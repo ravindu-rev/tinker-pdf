@@ -59,10 +59,60 @@ include!(concat!(env!("OUT_DIR"), "/width.rs"));
 
 /// The most columns a gap may carry a row to: 2^12. A gap past it is one
 /// space.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 0 700 Td (a) Tj 30000 0 Td (b) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::layout_text::{grid, GridOptions};
+/// use tinker_pdf_content::MAX_LAYOUT_COLUMNS;
+///
+/// // Two letters on one line, 30 000 points apart, in columns of five points.
+/// assert!(30_000 / 5 > MAX_LAYOUT_COLUMNS);
+/// let laid = grid(&text, &GridOptions { pitch: Some(5.0), ..GridOptions::default() });
+/// assert!(laid.compressed);
+/// assert_eq!(laid.text(), "a b\n");
+/// ```
 pub const MAX_LAYOUT_COLUMNS: usize = 1 << 12;
 
 /// The most rows a gap may carry a page to: 2^14. A gap past it is one blank
 /// row.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 0 200000 Td (a) Tj 0 -200000 Td (b) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::layout_text::{grid, GridOptions};
+/// use tinker_pdf_content::MAX_LAYOUT_ROWS;
+///
+/// // Two lines 200 000 points apart, in rows of ten points.
+/// assert!(200_000 / 10 > MAX_LAYOUT_ROWS);
+/// let laid = grid(&text, &GridOptions { leading: Some(10.0), ..GridOptions::default() });
+/// assert!(laid.compressed);
+/// assert_eq!(laid.text(), "a\n\nb\n");
+/// ```
 pub const MAX_LAYOUT_ROWS: usize = 1 << 14;
 
 /// `tan 5°`: how far a line on an axis may lean from it.

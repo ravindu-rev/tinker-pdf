@@ -128,6 +128,30 @@ use std::sync::Arc;
 use crate::text::{Alignment, CharFlags, Quad, TextChar, TextLine, TextPage, WritingMode};
 
 /// Which serialisation [`TextWriter`] writes.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{PageFrame, TextFormat};
+///
+/// let frame = PageFrame { index: 0, bounds: (0.0, 0.0, 200.0, 800.0), rotation: 0 };
+/// let html = text.serialize(TextFormat::Html, &frame);
+/// // The line stands where the page has it, from the top of the page down.
+/// assert!(html.contains("left:20pt;top:92pt;font-size:10pt"));
+/// assert!(text.serialize(TextFormat::Xml, &frame).starts_with("<?xml"));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextFormat {
     /// RFC 8259 JSON: one object, a `pages` array inside it, one page per
@@ -142,6 +166,29 @@ pub enum TextFormat {
 
 /// Where a page's text sits: what [`TextPage`] does not know about the page
 /// it came from.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{PageFrame, TextFormat};
+///
+/// // The third page of its document, cropped and turned by a quarter.
+/// let frame = PageFrame { index: 2, bounds: (0.0, 600.0, 200.0, 800.0), rotation: 90 };
+/// let xml = text.serialize(TextFormat::Xml, &frame);
+/// assert!(xml.contains(r#"<page index="2" box="0 600 200 800" rotation="90">"#));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageFrame {
     /// The page's zero-based index in its document.
@@ -155,11 +202,63 @@ pub struct PageFrame {
 
 /// The version of the model above. It changes when a field changes meaning or
 /// goes away; a new field does not change it.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{PageFrame, TextFormat, TEXT_FORMAT_VERSION};
+///
+/// let frame = PageFrame { index: 0, bounds: (0.0, 0.0, 200.0, 800.0), rotation: 0 };
+/// let json = text.serialize(TextFormat::Json, &frame);
+/// // What a reader asks of a file before it reads any more of it.
+/// let head = r#"{"format":"tinker-pdf/text","version":"#;
+/// assert!(json.starts_with(&(head.to_owned() + &TEXT_FORMAT_VERSION.to_string())));
+/// ```
 pub const TEXT_FORMAT_VERSION: u32 = 1;
 
 /// How [`TextWriter`] writes a page (`docs/design/extraction-options.md`,
 /// the writer's options). [`WriterOptions::default`] writes every page as it
 /// has always been written.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid) Tj ( on) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{PageFrame, TextFormat, TextWriter, WriterOptions};
+///
+/// // A line that two operators draw, "Paid" and " on", in how many spans it is written.
+/// let spans = |options: WriterOptions| {
+///     let frame = PageFrame { index: 0, bounds: (0.0, 0.0, 200.0, 800.0), rotation: 0 };
+///     let mut writer = TextWriter::with_options(TextFormat::Xml, options);
+///     writer.page(&frame, &text);
+///     writer.finish().matches("<span ").count()
+/// };
+/// assert_eq!(spans(WriterOptions::default()), 1);
+/// assert_eq!(spans(WriterOptions { unmerged_spans: true, ..WriterOptions::default() }), 2);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct WriterOptions {
     /// Whether a span is also cut where the text-showing operator that drew
@@ -177,6 +276,16 @@ pub struct WriterOptions {
 /// One image a page draws, as a block of the structured text
 /// (`docs/design/extraction-options.md`, option 10): plain numbers, so the
 /// writer stays free of image types.
+///
+/// ```
+/// use tinker_pdf_content::ImageBlock;
+///
+/// // `200 0 0 150 72 500 cm /Photo Do`, of a photograph of 800 samples by 600.
+/// let photo = ImageBlock::placed([200.0, 0.0, 0.0, 150.0, 72.0, 500.0], 800, 600);
+/// assert_eq!(photo.bbox, (72.0, 500.0, 272.0, 650.0));
+/// // Its resolution there, in samples to an inch.
+/// assert_eq!(f64::from(photo.width) / (photo.bbox.2 - photo.bbox.0) * 72.0, 288.0);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImageBlock {
     /// The enclosing rectangle of the unit square [`Self::matrix`] carries
@@ -237,6 +346,35 @@ impl ImageBlock {
 /// A document's worth of pages need not be held at once: [`TextWriter::take`]
 /// hands back what has been written so far, and [`TextWriter::finish`] the
 /// rest with the closing markup.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{PageFrame, TextFormat, TextWriter};
+///
+/// let mut writer = TextWriter::new(TextFormat::Json);
+/// let mut json = String::new();
+/// for index in 0..2 {
+///     let frame = PageFrame { index, bounds: (0.0, 0.0, 200.0, 800.0), rotation: 0 };
+///     writer.page(&frame, &text);
+///     // To where the file goes, before the next page is read.
+///     json += &writer.take();
+/// }
+/// json += &writer.finish();
+/// assert_eq!(json.matches(r#""text":"Paid on","spans""#).count(), 2);
+/// ```
 #[derive(Debug)]
 pub struct TextWriter {
     format: TextFormat,
@@ -412,6 +550,31 @@ impl TextWriter {
     /// The page is written a node at a time ([`walk`]), its spans cut as
     /// [`span_ranges`] cuts them under the writer's options: the calls a walk
     /// of the facade's text model makes, so the two write a page alike.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::{ImageBlock, PageFrame, TextFormat, TextWriter, WriterOptions};
+    ///
+    /// let frame = PageFrame { index: 0, bounds: (0.0, 0.0, 612.0, 792.0), rotation: 0 };
+    /// let photo = ImageBlock::placed([200.0, 0.0, 0.0, 150.0, 72.0, 500.0], 800, 600);
+    /// let options = WriterOptions { image_blocks: true, ..WriterOptions::default() };
+    /// let mut writer = TextWriter::with_options(TextFormat::Xml, options);
+    /// writer.page_with_images(&frame, &text, &[photo]);
+    /// assert!(writer.finish().contains(r#"<image bbox="72 500 272 650""#));
+    /// ```
     pub fn page_with_images(&mut self, frame: &PageFrame, page: &TextPage, images: &[ImageBlock]) {
         walk::begin_page(self, frame);
         for block in page.blocks() {
@@ -457,6 +620,28 @@ impl TextWriter {
 
 impl TextPage {
     /// This page alone, as a whole document in `format`.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::{PageFrame, TextFormat};
+    ///
+    /// let frame = PageFrame { index: 0, bounds: (0.0, 0.0, 200.0, 800.0), rotation: 0 };
+    /// let json = text.serialize(TextFormat::Json, &frame);
+    /// assert!(json.contains(r#""bbox":[20,698,55,708],"text":"Paid on""#));
+    /// ```
     #[must_use]
     pub fn serialize(&self, format: TextFormat, frame: &PageFrame) -> String {
         let mut writer = TextWriter::new(format);

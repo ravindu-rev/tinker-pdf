@@ -21,6 +21,16 @@ use crate::text_objects::TextObjects;
 use crate::words::{reads_right_to_left, word_break, WordBreak};
 
 /// Four corners, in device space (9.4.4).
+///
+/// ```
+/// use tinker_pdf_content::Quad;
+///
+/// // A square that stands on one of its corners, as a word of a turned line may.
+/// let turned = Quad { ul: (0.0, 1.0), ur: (1.0, 2.0), ll: (1.0, 0.0), lr: (2.0, 1.0) };
+/// assert!(turned.is_finite());
+/// // The rectangle round it: its left, its bottom, its right and its top.
+/// assert_eq!(turned.bounds(), (0.0, 0.0, 2.0, 2.0));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quad {
     /// Upper-left.
@@ -64,6 +74,31 @@ impl Quad {
 /// fields"). Each flag is an inference from ink, defined there with its
 /// evidence and its threshold, and a consumer may ignore any of them: the
 /// text it decorates is the same either way.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 2 Tr 0.4 w 20 700 Td (Paid) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::CharFlags;
+///
+/// // "Paid", filled and stroked in one colour: bold as it is drawn, and not by its font.
+/// let flags = text.lines()[0].chars[0].flags;
+/// assert!(flags.contains(CharFlags::FILLED.union(CharFlags::STROKED)));
+/// assert!(flags.contains(CharFlags::SYNTHETIC_BOLD) && !flags.contains(CharFlags::BOLD));
+/// // As one number and back, for whoever keeps them elsewhere.
+/// assert_eq!(CharFlags::from_bits(flags.bits()), flags);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct CharFlags(u16);
 
@@ -81,10 +116,56 @@ impl CharFlags {
     pub const SYNTHETIC_BOLD: CharFlags = CharFlags(1 << 3);
     /// Outside the clip in force as its glyph was shown, by the rectangle
     /// rule ([`inside`]).
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"q 18 690 24 30 re W n BT /F1 10 Tf 20 700 Td (Paid in full) Tj ET Q";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::CharFlags;
+    ///
+    /// // "Paid in full", of which a clip leaves the first word to be seen.
+    /// let line = text.lines()[0];
+    /// let seen = line.chars.iter().filter(|c| !c.flags.contains(CharFlags::CLIPPED));
+    /// assert_eq!(seen.map(|c| c.text.as_str()).collect::<String>(), "Paid");
+    /// ```
     pub const CLIPPED: CharFlags = CharFlags(1 << 4);
     /// Shown under a clip that is no rectangle, which this reading does not
     /// intersect: whether it shows is not known, and it is never
     /// [`CharFlags::CLIPPED`].
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"q 0 690 m 90 690 l 0 760 l h W n BT /F1 10 Tf 20 700 Td (Paid) Tj ET Q";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::CharFlags;
+    ///
+    /// // "Paid", under a clip that is a triangle.
+    /// let flags = text.lines()[0].chars[0].flags;
+    /// assert!(flags.contains(CharFlags::CLIP_UNKNOWN));
+    /// assert!(!flags.contains(CharFlags::CLIPPED));
+    /// ```
     pub const CLIP_UNKNOWN: CharFlags = CharFlags(1 << 5);
     /// Under a rule drawn in the band below its run's baseline.
     pub const UNDERLINE: CharFlags = CharFlags(1 << 6);
@@ -112,6 +193,16 @@ impl CharFlags {
     }
 
     /// Sets every flag of `other`.
+    ///
+    /// ```
+    /// use tinker_pdf_content::CharFlags;
+    ///
+    /// // What is said of a filled character once a rule is found under it.
+    /// let mut flags = CharFlags::FILLED;
+    /// flags.insert(CharFlags::UNDERLINE);
+    /// assert!(flags.contains(CharFlags::UNDERLINE));
+    /// assert!(!flags.contains(CharFlags::STRIKE_OUT));
+    /// ```
     pub fn insert(&mut self, other: CharFlags) {
         self.0 |= other.0;
     }
@@ -168,6 +259,31 @@ fn painted(glyph: &Glyph, state: &GraphicsState, size: f64, type3: bool) -> Char
 }
 
 /// One extracted character.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::TextChar;
+///
+/// // The last letter of "Paid", in a size of ten points from twenty points in.
+/// let letter: &TextChar = &text.blocks()[0].lines[0].chars[3];
+/// assert_eq!((letter.text.as_str(), letter.size), ("d", 10.0));
+/// // Where its glyph begins on the baseline, and the box round it.
+/// assert_eq!(letter.origin, (35.0, 700.0));
+/// assert_eq!(letter.quad.bounds(), (35.0, 698.0, 40.0, 708.0));
+/// ```
 #[derive(Clone, Debug)]
 pub struct TextChar {
     /// The text it stands for; more than one character for a ligature. Empty
@@ -273,6 +389,31 @@ pub struct TextChar {
 }
 
 /// Which way a line runs.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// #     fn is_vertical(&self, _: &[u8]) -> bool { true }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (ab) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::WritingMode;
+///
+/// // Two characters of a font that writes down the page.
+/// let line = text.lines()[0];
+/// assert_eq!(line.wmode, WritingMode::Vertical);
+/// let [above, below] = &line.chars[..] else { panic!("two characters") };
+/// assert!(below.origin.1 < above.origin.1);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WritingMode {
     /// Horizontal, the default (9.7.4.3 wmode 0).
@@ -283,6 +424,30 @@ pub enum WritingMode {
 }
 
 /// One line of text.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// let line = text.lines()[0];
+/// assert_eq!((line.text.as_str(), line.size), ("Paid on 9 March", 10.0));
+/// // The box over its first four characters, and none that runs past its end.
+/// let paid = line.span_quad(0, 3).ok_or("it has four")?;
+/// assert_eq!(paid.bounds(), (20.0, 698.0, 40.0, 708.0));
+/// assert!(line.span_quad(0, 99).is_none());
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct TextLine {
     /// The characters, in the order [`TextDevice`] collected them — the order
@@ -319,6 +484,30 @@ pub struct TextLine {
 }
 
 /// One block of lines.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid) Tj 0 -12 Td (on 9 March) Tj 0 -60 Td (by Ada) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{Alignment, TextBlock};
+///
+/// // Two lines close together, and a third far below them.
+/// let [paid, by]: &[TextBlock] = text.blocks() else { panic!("two blocks") };
+/// assert_eq!((paid.lines.len(), by.lines.len()), (2, 1));
+/// assert_eq!(paid.align, Some(Alignment::Left));
+/// assert_eq!(by.quad.bounds(), (20.0, 626.0, 50.0, 636.0));
+/// ```
 #[derive(Clone, Debug)]
 pub struct TextBlock {
     /// The lines, in reading order.
@@ -334,6 +523,29 @@ pub struct TextBlock {
 /// How a block's lines are set along its baseline
 /// (`docs/design/structured-text.md`, "Block alignment"), named as CSS Text's
 /// `text-align` names them.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 45 700 Td (Paid) Tj -15 -12 Td (on 9 March) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::Alignment;
+///
+/// // A short line over the middle of a long one.
+/// let block = &text.blocks()[0];
+/// assert_eq!(block.lines.len(), 2);
+/// assert_eq!(block.align, Some(Alignment::Center));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Alignment {
     /// Every row starts at the block's left edge.
@@ -486,6 +698,30 @@ pub fn block_alignment(block: &TextBlock) -> Option<Alignment> {
 /// them into ([`crate::search`]): `blocks_mut` drops every kept form before
 /// it hands the blocks out, so a search after any change reads the blocks as
 /// they are.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March) Tj 0 -14 Td (by Ada) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// // `text` is that of a page that says "Paid on 9 March" and, below it, "by Ada".
+/// assert_eq!(text.plain_text(), "Paid on 9 March\nby Ada\n");
+/// assert_eq!(text.blocks().len(), 1);
+/// assert_eq!(text.lines()[1].text, "by Ada");
+/// // A box for each place it says so, whatever the case of its letters.
+/// let [march] = text.search("march")[..] else { panic!("it says so once") };
+/// assert_eq!(march.bounds(), (70.0, 698.0, 95.0, 708.0));
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct TextPage {
     /// The blocks, in reading order.
@@ -545,6 +781,30 @@ pub struct TextPage {
 }
 
 /// Something extraction could not do exactly.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0))
+/// #             .map(|(code, text, wide)| (code, if code < 32 { String::new() } else { text }, wide))
+/// #             .collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid\\003) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::TextWarning;
+///
+/// // The font says of its code 3 nothing that could be read.
+/// assert_eq!(text.plain_text(), "Paid\n");
+/// assert_eq!(text.warnings, [TextWarning::UnmappedCode { code: 3 }]);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TextWarning {
     /// A font resource the page named could not be resolved, so its codes were
@@ -613,6 +873,38 @@ impl TextPage {
     /// A page of `blocks`, in reading order, with the property lists, the
     /// stated texts and the warnings [`TextDevice::finish`] would give it, and
     /// no form folded yet.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (by Ada) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let first: TextPage = device.finish();
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (and Ada again) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let second: TextPage = device.finish();
+    /// use std::collections::BTreeMap;
+    /// use tinker_pdf_content::TextPage;
+    ///
+    /// // The blocks of two pages, as one.
+    /// let mut blocks = first.into_blocks();
+    /// blocks.extend(second.into_blocks());
+    /// let mut both = TextPage::new(blocks, BTreeMap::new(), Vec::new(), Vec::new());
+    /// assert_eq!(both.search("ada").len(), 2);
+    /// // A search after a change reads the blocks as they are.
+    /// both.blocks_mut().pop();
+    /// assert_eq!(both.search("ada").len(), 1);
+    /// ```
     #[must_use]
     pub fn new(
         blocks: Vec<TextBlock>,
@@ -677,6 +969,30 @@ impl TextPage {
     /// hyphenated across a line end are rejoined — the rule, and why the
     /// inferred joins are counted apart from the certain ones, is in
     /// [`crate::plain`].
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (A well-) Tj 0 -12 Td (known word) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::PlainTextOptions;
+    ///
+    /// assert_eq!(text.plain_text(), "A well-\nknown word\n");
+    /// let joined = text.plain_text_with(&PlainTextOptions { rejoin_hyphens: true });
+    /// // Nothing on the page says that the hyphen was the word's own.
+    /// assert_eq!(joined.text, "A wellknown word\n");
+    /// assert_eq!(joined.hyphens.hard_joins, 1);
+    /// ```
     #[must_use]
     pub fn plain_text_with(&self, options: &PlainTextOptions) -> PlainText {
         crate::plain::assemble(
@@ -744,6 +1060,15 @@ pub(crate) fn span_quad(line: &TextLine, a: usize, b: usize) -> Option<Quad> {
 /// (`docs/design/extraction-options.md`, "5. Code or glyph-id fallback").
 ///
 /// Whatever the mode, the code is reported ([`TextWarning::UnmappedCode`]).
+///
+/// ```
+/// use tinker_pdf_content::Unmapped;
+///
+/// // What stands for code 65 of a font that says no character for it, and draws glyph 12.
+/// assert_eq!(Unmapped::Drop.text(65, Some(12)), None);
+/// assert_eq!(Unmapped::Code.text(65, Some(12)), Some('\u{F0041}'));
+/// assert_eq!(Unmapped::Glyph.text(65, Some(12)), Some('\u{10000C}'));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Unmapped {
     /// Dropped: the page's text is what its codes name, and nothing else.
@@ -802,6 +1127,36 @@ impl Unmapped {
 /// this says — which glyphs are a line, which lines a block, and ruling 14's
 /// reading — so a box option changes the quads a caller reads and nothing
 /// else ([`HeldBoxes`]).
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// #     fn font_extent(&self, _: &[u8]) -> Option<(f64, f64)> { Some((0.7, -0.25)) }
+/// # }
+/// # let read = |options: &ExtractionOptions| {
+/// #     let mut device = TextDevice::with_options(options);
+/// #     let content = b"BT /F1 10 Tf 20 700 Td (Paid) Tj ET";
+/// #     interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// #     device.finish()
+/// # };
+/// use tinker_pdf_content::{CharBoxes, ExtractionOptions};
+///
+/// // The box of the first letter of a page that `read` reads by the options it is given.
+/// let boxed = |boxes: CharBoxes| {
+///     let options = ExtractionOptions { boxes, ..ExtractionOptions::default() };
+///     read(&options).lines()[0].chars[0].quad.bounds()
+/// };
+/// assert_eq!(boxed(CharBoxes::EmBox), (20.0, 698.0, 25.0, 708.0));
+/// // Its font goes 0.7 of an em above the baseline and 0.25 below it.
+/// assert_eq!(boxed(CharBoxes::FontMetrics), (20.0, 697.5, 25.0, 707.0));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CharBoxes {
     /// The em box: the advance wide (at least a thousandth of an em), 0.2 of

@@ -600,6 +600,31 @@ pub fn is_word(segment: &str) -> bool {
 }
 
 /// One word of a line, with the box that covers it.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 3.14.) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::TextWord;
+///
+/// // The spaces and the full stop are no words, and the number is one.
+/// let words: Vec<TextWord> = text.lines()[0].words();
+/// assert_eq!(words.len(), 3);
+/// let TextWord { text, quad, chars } = &words[2];
+/// assert_eq!((text.as_str(), chars), ("3.14", &(8..12)));
+/// assert_eq!(quad.bounds(), (60.0, 698.0, 80.0, 708.0));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextWord {
     /// The word's text: exactly the slice of [`TextLine::text`] between two
@@ -625,6 +650,26 @@ impl TextLine {
     /// Segments that hold no letter or digit — the spaces and punctuation
     /// between words — are not returned; [`word_boundaries`] is the
     /// unfiltered segmentation for a caller that wants them.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (It can't be, can it?) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// let words = text.lines()[0].words();
+    /// let words: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+    /// assert_eq!(words, ["It", "can't", "be", "can", "it"]);
+    /// ```
     #[must_use]
     pub fn words(&self) -> Vec<TextWord> {
         segments(self)

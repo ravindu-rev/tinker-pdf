@@ -40,6 +40,15 @@ use crate::state::{ColorFamily, ColorantTints, GraphicsState, Rgb, Rgb16};
 const BLACK_INK: [u8; 4] = [0, 0, 0, 255];
 
 /// One class of content (`docs/design/render-controls.md`, "The classes").
+///
+/// ```
+/// use tinker_pdf_content::{Class, Cull};
+///
+/// let all = [Class::Text, Class::Paths, Class::Clips, Class::Images, Class::Shadings];
+/// // Text alone is still clipped as the page clips it.
+/// let kept: Vec<Class> = all.into_iter().filter(|&class| !Cull::TEXT_ONLY.drops(class)).collect();
+/// assert_eq!(kept, [Class::Text, Class::Clips]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Class {
     /// Every glyph shown, in every text rendering mode, and every call that
@@ -60,6 +69,32 @@ pub enum Class {
 /// Which classes a [`Culled`] device drops: each `true` drops its class.
 ///
 /// [`Cull::NONE`], the default, drops nothing.
+///
+/// ```
+/// # use tinker_pdf_content::FontSource;
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// use tinker_pdf_content::{interpret, Black, Cull, Culled, EventKind, Matrix, RecordingDevice};
+///
+/// // Whether a rule and a word are drawn, by what is dropped.
+/// let content = b"0 0 90 1 re f BT /F1 10 Tf (Paid) Tj ET";
+/// let left = |cull: Cull| {
+///     let mut drawn = RecordingDevice::new();
+///     let mut device = Culled::new(&mut drawn, cull, Black::NONE);
+///     interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+///     [EventKind::FillPath, EventKind::ShowGlyph].map(|kind| drawn.kinds().contains(&kind))
+/// };
+/// assert_eq!(left(Cull::NONE), [true, true]);
+/// assert_eq!(left(Cull::NO_TEXT), [true, false]);
+/// assert_eq!(left(Cull::TEXT_ONLY), [false, true]);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Cull {
     /// Drop every glyph, and everything a text object draws or clips.
@@ -105,6 +140,14 @@ impl Cull {
     };
 
     /// Whether `class` is dropped.
+    ///
+    /// ```
+    /// use tinker_pdf_content::{Class, Cull};
+    ///
+    /// let cull = Cull { images: true, ..Cull::NONE };
+    /// assert!(cull.drops(Class::Images) && !cull.drops(Class::Text));
+    /// assert!(!cull.is_none());
+    /// ```
     #[must_use]
     pub fn drops(&self, class: Class) -> bool {
         match class {
@@ -125,6 +168,17 @@ impl Cull {
 
 /// Which classes a [`Culled`] device forces black: each `true` forces its
 /// class. [`Black::NONE`], the default, forces nothing.
+///
+/// ```
+/// use tinker_pdf_content::{Black, Class};
+///
+/// // Text in black, whatever colour the page gives it.
+/// let black = Black { text: true, ..Black::NONE };
+/// assert!(black.forces(Class::Text) && !black.forces(Class::Paths));
+/// assert!(!black.is_none());
+/// // An image has colours of its own.
+/// assert!(!Black { text: true, paths: true }.forces(Class::Images));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Black {
     /// Every glyph, and everything a text object draws.

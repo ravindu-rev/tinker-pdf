@@ -26,6 +26,29 @@ use crate::tokenizer::{Token, Tokenizer};
 /// Every field is `Option` because every field is optional: 14.7.4.2 makes
 /// `/MCID` the only entry that associates content with structure, and 14.9's
 /// four are alternate descriptions a producer supplies or does not.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"/Span << /MCID 0 /ActualText (fi) >> BDC BT /F1 10 Tf 20 700 Td (?) Tj ET EMC";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::MarkedProps;
+///
+/// // What `/Span << /MCID 0 /ActualText (fi) >> BDC` says of the glyph it is round.
+/// let span: &MarkedProps = &text.mcid_props[&(0, 0)];
+/// assert_eq!(span.actual_text.as_deref(), Some("fi"));
+/// assert!(!span.is_empty() && MarkedProps::default().is_empty());
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MarkedProps {
     /// `/MCID`, the marked-content identifier (14.7.4.2).
@@ -713,6 +736,30 @@ pub trait Device {
 }
 
 /// One piece of a path, in device space.
+///
+/// ```
+/// # use tinker_pdf_content::FontSource;
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # use tinker_pdf_content::{interpret, Event, Matrix, RecordingDevice};
+/// # let mut drawn = RecordingDevice::new();
+/// # interpret(b"10 10 m 60 10 l 60 40 l h f", Matrix::IDENTITY, &mut drawn, &Fonts);
+/// # let [Event::FillPath { path, .. }] = drawn.events() else { panic!("one path") };
+/// use tinker_pdf_content::PathSegment;
+///
+/// // What `10 10 m 60 10 l 60 40 l h f` fills, a triangle.
+/// let triangle: &[PathSegment] = path;
+/// assert_eq!(triangle[0], PathSegment::MoveTo { x: 10.0, y: 10.0 });
+/// assert_eq!(triangle[2], PathSegment::LineTo { x: 60.0, y: 40.0 });
+/// assert_eq!(triangle[3], PathSegment::Close);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PathSegment {
     /// Start a new subpath.

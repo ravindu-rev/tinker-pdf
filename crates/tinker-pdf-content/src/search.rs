@@ -107,6 +107,31 @@ use crate::words::{member, word_boundaries};
 ///
 /// `Default` is [`TextPage::search`]'s behaviour: literal and
 /// case-insensitive, anywhere in a line, accents significant.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Her r\xe9sum\xe9, resumed) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::SearchOptions;
+///
+/// // "Her résumé, resumed".
+/// let found = |options: SearchOptions| text.search_with("resume", &options).len();
+/// let plain = SearchOptions::default();
+/// assert_eq!(found(plain), 1);
+/// assert_eq!(found(SearchOptions { diacritic_insensitive: true, ..plain }), 2);
+/// assert_eq!(found(SearchOptions { whole_word: true, ..plain }), 0);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SearchOptions {
     /// Match case exactly, rather than lower-casing both sides.
@@ -124,6 +149,13 @@ impl SearchOptions {
     /// its diacritics removed where they are not. A page is folded a glyph at
     /// a time, so a caller folding text to compare with a page's folds it a
     /// character or a glyph at a time too.
+    ///
+    /// ```
+    /// use tinker_pdf_content::SearchOptions;
+    ///
+    /// let options = SearchOptions { diacritic_insensitive: true, ..SearchOptions::default() };
+    /// assert_eq!(options.fold("Résumé"), "resume");
+    /// ```
     #[must_use]
     pub fn fold(&self, text: &str) -> String {
         Fold::of(self).text(text)
@@ -285,6 +317,31 @@ impl Form {
 /// and joined, and where each glyph's piece of it starts — what a page's
 /// search reads, for a caller that searches across lines and pages
 /// (`docs/design/document-search.md`).
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (R\xe9sum\xe9) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{FoldedLine, SearchOptions};
+///
+/// // "Résumé", as a search that asks for neither case nor accents reads it.
+/// let options = SearchOptions { diacritic_insensitive: true, ..SearchOptions::default() };
+/// let line: FoldedLine = text.folded_lines(&options)[0];
+/// assert_eq!((line.text(), line.glyphs()), ("resume", 6));
+/// // What the second glyph is there.
+/// assert_eq!(line.piece(1), "e");
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct FoldedLine<'p> {
     text: &'p str,
@@ -552,6 +609,28 @@ impl TextPage {
     ///
     /// An empty needle finds nothing, and so does one that folding empties
     /// (a needle of nothing but accents, searched without them).
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (cat, concat) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::SearchOptions;
+    ///
+    /// let words = SearchOptions { whole_word: true, ..SearchOptions::default() };
+    /// let [cat] = text.search_with("cat", &words)[..] else { panic!("one word is it") };
+    /// assert_eq!(cat.bounds(), (20.0, 698.0, 35.0, 708.0));
+    /// ```
     #[must_use]
     pub fn search_with(&self, needle: &str, options: &SearchOptions) -> Vec<Quad> {
         self.find(needle, options, None)
@@ -569,6 +648,31 @@ impl TextPage {
     /// A counted sibling, as `Page::text_counted` is, because `search` takes
     /// no options to carry a switch and the answer is a list
     /// (`docs/design/performance.md`, P-24, "The counted door").
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::SearchOptions;
+    ///
+    /// // The first search folds the page's text, and the next one reads what it kept.
+    /// let options = SearchOptions::default();
+    /// let (paid, first) = text.search_counted("paid", &options);
+    /// let (march, next) = text.search_counted("march", &options);
+    /// assert_eq!((paid.len(), march.len()), (1, 1));
+    /// assert_eq!((first.text_forms_built, next.text_forms_built), (1, 0));
+    /// ```
     #[must_use]
     pub fn search_counted(&self, needle: &str, options: &SearchOptions) -> (Vec<Quad>, Stats) {
         let work = Work::new();
@@ -580,6 +684,31 @@ impl TextPage {
     /// [`TextPage::lines`] gives them, as the page keeps it for its searches:
     /// folded now where no search has read the page in that fold, and kept for
     /// every search after, as [`TextPage::search_with`] keeps it.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on) Tj 0 -14 Td (9 March) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::SearchOptions;
+    ///
+    /// let options = SearchOptions::default();
+    /// let lines = text.folded_lines(&options);
+    /// let lines: Vec<&str> = lines.iter().map(|line| line.text()).collect();
+    /// assert_eq!(lines, ["paid on", "9 march"]);
+    /// // The same a glyph at a time, with nothing lent of the page.
+    /// assert_eq!(text.folded_pieces(&options)[0][..2], ["p", "a"]);
+    /// ```
     #[must_use]
     pub fn folded_lines(&self, options: &SearchOptions) -> Vec<FoldedLine<'_>> {
         self.form(Fold::of(options), None)
@@ -628,6 +757,31 @@ impl TextPage {
     /// is mapped back to the glyphs it covers as `search_with` maps its own,
     /// so the answer is a quad per hit in the order the lines are read. What
     /// folding does to a pattern is in [`crate::search`]'s documentation.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, PatternError, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March, due on 30 April) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::{SearchOptions, SearchPattern};
+    ///
+    /// // The dates of "Paid on 9 March, due on 30 April".
+    /// let date = SearchPattern::parse(r"\d{1,2} \w+")?;
+    /// let found = text.search_pattern(&date, &SearchOptions::default());
+    /// assert_eq!(found.len(), 2);
+    /// assert_eq!(found[0].bounds(), (60.0, 698.0, 95.0, 708.0));
+    /// # Ok::<(), PatternError>(())
+    /// ```
     #[must_use]
     pub fn search_pattern(&self, pattern: &SearchPattern, options: &SearchOptions) -> Vec<Quad> {
         self.find_pattern(pattern, options, None)
@@ -641,6 +795,32 @@ impl TextPage {
     /// glyphs — and `pattern_states_entered`, every state the simulation
     /// entered: at most [`SearchPattern::states`] times one more than a
     /// line's length in characters, summed over the lines.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, PatternError, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::{SearchOptions, SearchPattern};
+    ///
+    /// let number = SearchPattern::parse(r"\d+")?;
+    /// let (found, stats) = text.search_pattern_counted(&number, &SearchOptions::default());
+    /// assert_eq!(found.len(), 1);
+    /// // No more than the pattern's states at each place of the line.
+    /// let most = number.states() * ("Paid on 9 March".len() + 1);
+    /// assert!((1..=most as u64).contains(&stats.pattern_states_entered));
+    /// # Ok::<(), PatternError>(())
+    /// ```
     #[must_use]
     pub fn search_pattern_counted(
         &self,

@@ -345,6 +345,24 @@ struct Piece {
 
 /// What stands for one operation in [`Edits`], to take back later
 /// ([`Edits::take_back`]).
+///
+/// ```
+/// use tinker_pdf_content::filter::{Edits, Operations, Place};
+///
+/// // `q 1 w Q` draws nothing, which nothing before its `Q` says.
+/// let content = b"q 1 w Q 0 0 5 5 re f";
+/// let (mut operations, mut edits) = (Operations::new(content), Edits::new());
+/// let mut run: Vec<Place> = Vec::new();
+/// while let Some(operation) = operations.next_operation() {
+///     edits.at(&operation);
+///     run.push(edits.place());
+///     if operation.operator == b"Q" {
+///         run.drain(..).for_each(|place| edits.take_back(place));
+///     }
+/// }
+/// assert_eq!(edits.stream(content)?.trim_ascii(), b"0 0 5 5 re f");
+/// # Ok::<(), tinker_pdf_content::splice::SpliceError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
     span: Range<usize>,
@@ -355,6 +373,22 @@ pub struct Place {
 impl Place {
     /// What was written for the operation alone: taken back, the operation
     /// itself stands where it stood.
+    ///
+    /// ```
+    /// use tinker_pdf_content::filter::{Edits, Operations};
+    ///
+    /// let content = b"0 0 5 5 re f";
+    /// let (mut operations, mut edits) = (Operations::new(content), Edits::new());
+    /// edits.at(&operations.next_operation().ok_or("the rectangle")?);
+    /// // A `q` before the rectangle, which itself is kept.
+    /// edits.write(&[], b"q");
+    /// let saved = edits.place().written();
+    /// edits.keep();
+    /// // Nothing that follows wants the state back, so the `q` goes again.
+    /// edits.take_back(saved);
+    /// assert_eq!(&*edits.stream(content)?, content);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn written(mut self) -> Place {
         self.stands = false;
@@ -362,6 +396,26 @@ impl Place {
     }
 
     /// What was written from this on through `later`, which stands after it.
+    ///
+    /// ```
+    /// use tinker_pdf_content::filter::{Edits, Operations};
+    /// use tinker_pdf_content::Token;
+    ///
+    /// // Every width doubled, and of three in a row only the last is wanted.
+    /// let content = b"1 w 2 w 3 w";
+    /// let (mut operations, mut edits) = (Operations::new(content), Edits::new());
+    /// let mut places = Vec::new();
+    /// while let Some(operation) = operations.next_operation() {
+    ///     edits.at(&operation);
+    ///     if let [Token::Number(width)] = operation.operands {
+    ///         edits.write(&[Token::Number(2.0 * width)], b"w");
+    ///         places.push(edits.place());
+    ///     }
+    /// }
+    /// edits.take_back(places[0].clone().to(&places[1]));
+    /// assert_eq!(edits.stream(content)?.trim_ascii(), b"6 w");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn to(self, later: &Place) -> Place {
         Place {
@@ -372,6 +426,22 @@ impl Place {
     }
 
     /// What was written for the operation since `earlier` was asked, alone.
+    ///
+    /// ```
+    /// use tinker_pdf_content::filter::{Edits, Operations};
+    /// use tinker_pdf_content::Token;
+    ///
+    /// let content = b"1 w 0 0 m 9 9 l S";
+    /// let (mut operations, mut edits) = (Operations::new(content), Edits::new());
+    /// edits.at(&operations.next_operation().ok_or("the width")?);
+    /// edits.write(&[Token::Number(2.0)], b"w");
+    /// let wider = edits.place();
+    /// // Round ends as well, which go again, and the width stays.
+    /// edits.write(&[Token::Number(1.0)], b"J");
+    /// edits.take_back(edits.place().since(&wider));
+    /// assert_eq!(edits.stream(content)?.trim_ascii(), b"2 w\n 0 0 m 9 9 l S");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn since(self, earlier: &Place) -> Place {
         let from = earlier.written.end.min(self.written.end);
@@ -383,6 +453,20 @@ impl Place {
 
     /// Takes in `next`, the place of the operation right after, where nothing was
     /// written for either: both are taken back as one. Whether it does.
+    ///
+    /// ```
+    /// use tinker_pdf_content::filter::{Edits, Operations};
+    ///
+    /// let content = b"q Q 0 0 5 5 re f";
+    /// let (mut operations, mut edits) = (Operations::new(content), Edits::new());
+    /// edits.at(&operations.next_operation().ok_or("the q")?);
+    /// let mut both = edits.place();
+    /// edits.at(&operations.next_operation().ok_or("the Q")?);
+    /// assert!(both.goes_on(&edits.place()));
+    /// edits.take_back(both);
+    /// assert_eq!(edits.stream(content)?.trim_ascii(), b"0 0 5 5 re f");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn goes_on(&mut self, next: &Place) -> bool {
         let is_bare = |place: &Place| place.stands && place.written.is_empty();
         let goes_on = self.span.end == next.span.start && is_bare(self) && is_bare(next);

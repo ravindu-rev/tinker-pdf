@@ -141,6 +141,15 @@ pub struct Group {
 /// Exact conversion between these — which is what makes a CMYK group blend
 /// like one rather than merely be named as one — is `docs/design/icc.md`'s
 /// stage 1.
+///
+/// ```
+/// use tinker_pdf_content::GroupSpace;
+///
+/// // Those whose blending is another sum than that of red, green and blue.
+/// let spaces = [GroupSpace::Gray, GroupSpace::Rgb, GroupSpace::Cmyk, GroupSpace::Lab];
+/// let apart = spaces.into_iter().filter(|space| !space.blends_as_rgb());
+/// assert_eq!(apart.map(|space| space.name()).collect::<Vec<_>>(), ["DeviceCMYK", "Lab"]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupSpace {
     /// One component, additive.

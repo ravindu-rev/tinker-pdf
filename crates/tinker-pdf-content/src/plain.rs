@@ -43,6 +43,30 @@
 /// How [`crate::TextPage::plain_text_with`] assembles a page's lines.
 ///
 /// `Default` is [`crate::TextPage::plain_text`]'s behaviour, to the byte.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (a hyphen-) Tj 0 -12 Td (ated word) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::PlainTextOptions;
+///
+/// // As the page draws it, unless more is asked for.
+/// let drawn = text.plain_text_with(&PlainTextOptions::default());
+/// assert_eq!(drawn.text, "a hyphen-\nated word\n");
+/// let joined = text.plain_text_with(&PlainTextOptions { rejoin_hyphens: true });
+/// assert_eq!(joined.text, "a hyphenated word\n");
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlainTextOptions {
     /// Remove soft hyphens and rejoin words hyphenated across a line end —
@@ -51,6 +75,30 @@ pub struct PlainTextOptions {
 }
 
 /// A page's plain text, and what assembling it changed.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (a hyphen-) Tj 0 -12 Td (ated word) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{PlainText, PlainTextOptions};
+///
+/// let options = PlainTextOptions { rejoin_hyphens: true };
+/// let PlainText { text, hyphens } = text.plain_text_with(&options);
+/// assert_eq!(text, "a hyphenated word\n");
+/// // One hyphen is gone from it, and the end of the line that it stood at.
+/// assert_eq!(hyphens.joins(), 1);
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlainText {
     /// The text: one line per output line, each ending in `\n`.
@@ -66,6 +114,31 @@ pub struct PlainText {
 /// compares extractions, or indexes them, needs to know that the text is not
 /// the page's own and by how much. The certain case and the inferred one are
 /// kept apart for the reason the module documentation gives.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (a syl\\255) Tj 0 -12 Td (lable and a hyphen-) Tj 0 -12 Td (ated one) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{HyphenCounts, PlainTextOptions};
+///
+/// // One word broken at a soft hyphen, which is certain, and one at a hard one.
+/// let joined = text.plain_text_with(&PlainTextOptions { rejoin_hyphens: true });
+/// assert_eq!(joined.text, "a syllable and a hyphenated one\n");
+/// let counts: HyphenCounts = joined.hyphens;
+/// assert_eq!((counts.soft_joins, counts.hard_joins), (1, 1));
+/// assert_eq!(counts.joins(), 2);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HyphenCounts {
     /// Line ends joined at a soft hyphen (U+00AD). Certain.

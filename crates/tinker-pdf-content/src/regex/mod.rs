@@ -224,6 +224,14 @@ use crate::words::word_boundaries;
 ///
 /// The three zeros are facts about what those paths do: none of them parses
 /// a pattern, which only a caller hands the engine.
+///
+/// ```
+/// use tinker_pdf_content::{PatternErrorKind, SearchPattern, MAX_PATTERN_BYTES};
+///
+/// let why = |len: usize| SearchPattern::parse(&"a".repeat(len)).err().map(|error| error.kind);
+/// assert_eq!(why(MAX_PATTERN_BYTES), None);
+/// assert_eq!(why(MAX_PATTERN_BYTES + 1), Some(PatternErrorKind::TooLong));
+/// ```
 pub const MAX_PATTERN_BYTES: usize = 4_096;
 
 /// The most groups a pattern may hold open at once, and with them the depth of
@@ -242,6 +250,15 @@ pub const MAX_PATTERN_BYTES: usize = 4_096;
 /// | A 200-page fixed document | 0 |
 /// | A 300-page reflowable book | 0 |
 /// | **This cap** | **64** |
+///
+/// ```
+/// use tinker_pdf_content::{PatternErrorKind, SearchPattern, MAX_PATTERN_NESTING};
+///
+/// let nested = |deep: usize| format!("{}a{}", "(".repeat(deep), ")".repeat(deep));
+/// let why = |deep: usize| SearchPattern::parse(&nested(deep)).err().map(|error| error.kind);
+/// assert_eq!(why(MAX_PATTERN_NESTING), None);
+/// assert_eq!(why(MAX_PATTERN_NESTING + 1), Some(PatternErrorKind::TooDeep));
+/// ```
 pub const MAX_PATTERN_NESTING: usize = 64;
 
 /// The largest count a brace may state, `x{n}`, `x{n,}` or `x{n,m}`: a count
@@ -258,6 +275,14 @@ pub const MAX_PATTERN_NESTING: usize = 64;
 /// | A 200-page fixed document | 0 |
 /// | A 300-page reflowable book | 0 |
 /// | **This cap** | **1 000** |
+///
+/// ```
+/// use tinker_pdf_content::{PatternErrorKind, SearchPattern, MAX_PATTERN_REPETITION};
+///
+/// let why = |count: u32| SearchPattern::parse(&format!("a{{{count}}}")).err().map(|e| e.kind);
+/// assert_eq!(why(MAX_PATTERN_REPETITION), None);
+/// assert_eq!(why(MAX_PATTERN_REPETITION + 1), Some(PatternErrorKind::RepetitionTooLarge));
+/// ```
 pub const MAX_PATTERN_REPETITION: u32 = 1_000;
 
 /// The most states any of a pattern's four programs may hold, and with it a
@@ -281,6 +306,16 @@ pub const MAX_PATTERN_REPETITION: u32 = 1_000;
 ///
 /// The three zeros are facts about what those paths do: none of them compiles
 /// a pattern, which only a caller hands the engine.
+///
+/// ```
+/// use tinker_pdf_content::{PatternErrorKind, SearchPattern, MAX_PATTERN_STATES};
+///
+/// assert!(SearchPattern::parse("(a{100}){10}")?.states() <= MAX_PATTERN_STATES);
+/// // Fifteen bytes that ask for a million states.
+/// let refused = SearchPattern::parse("(a{1000}){1000}").err().map(|error| error.kind);
+/// assert_eq!(refused, Some(PatternErrorKind::ProgramTooLarge));
+/// # Ok::<(), tinker_pdf_content::PatternError>(())
+/// ```
 pub const MAX_PATTERN_STATES: usize = 8_192;
 
 /// A parsed pattern: its syntax tree, and the four programs it compiles to,
@@ -289,6 +324,16 @@ pub const MAX_PATTERN_STATES: usize = 8_192;
 /// Immutable, `Send` and `Sync`: parsed once, it is read from as many threads
 /// as read it, and each match allocates its own threads, sized by the
 /// program.
+///
+/// ```
+/// use tinker_pdf_content::SearchPattern;
+///
+/// let amount = SearchPattern::parse(r"\d+\.\d{2}")?;
+/// let line = "Paper 4.20, ink 18.00";
+/// let found: Vec<&str> = amount.matches(line).into_iter().map(|at| &line[at]).collect();
+/// assert_eq!(found, ["4.20", "18.00"]);
+/// # Ok::<(), tinker_pdf_content::PatternError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchPattern {
     syntax: Syntax,
@@ -337,6 +382,15 @@ impl SearchPattern {
     }
 
     /// The pattern's syntax tree.
+    ///
+    /// ```
+    /// use tinker_pdf_content::{SearchPattern, Syntax};
+    ///
+    /// // An escaped mark is the mark, and one that is not is any character.
+    /// assert_eq!(SearchPattern::parse(r"\.")?.syntax(), &Syntax::Char('.'));
+    /// assert_eq!(SearchPattern::parse(".")?.syntax(), &Syntax::Any);
+    /// # Ok::<(), tinker_pdf_content::PatternError>(())
+    /// ```
     #[must_use]
     pub fn syntax(&self) -> &Syntax {
         &self.syntax
@@ -374,6 +428,18 @@ impl SearchPattern {
     /// `pattern_states_entered`, every state the simulation entered — at most
     /// [`SearchPattern::states`] times one more than the line's length in
     /// characters.
+    ///
+    /// ```
+    /// use tinker_pdf_content::SearchPattern;
+    ///
+    /// // A pattern a backtracking reader takes twice as long over for each letter more.
+    /// let nested = SearchPattern::parse("(a*)*b")?;
+    /// let line = "a".repeat(1_000);
+    /// let (hits, stats) = nested.matches_counted(&line);
+    /// assert!(hits.is_empty());
+    /// assert!(stats.pattern_states_entered <= (nested.states() * (line.len() + 1)) as u64);
+    /// # Ok::<(), tinker_pdf_content::PatternError>(())
+    /// ```
     #[must_use]
     pub fn matches_counted(&self, line: &str) -> (Vec<Range<usize>>, Stats) {
         let program = self.program(Fold::Exact);
@@ -414,6 +480,16 @@ impl SearchPattern {
 }
 
 /// A pattern's syntax tree: nine kinds of node.
+///
+/// ```
+/// use tinker_pdf_content::{SearchPattern, Syntax};
+///
+/// let pattern = SearchPattern::parse("a|b+")?;
+/// let Syntax::Alternate(either) = pattern.syntax() else { panic!("two alternatives") };
+/// assert_eq!(either[0], Syntax::Char('a'));
+/// assert!(matches!(either[1], Syntax::Repeat { min: 1, max: None, greedy: true, .. }));
+/// # Ok::<(), tinker_pdf_content::PatternError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Syntax {
     /// An empty pattern, alternative or group.
@@ -453,6 +529,17 @@ pub enum Syntax {
 }
 
 /// One member of a class.
+///
+/// ```
+/// use tinker_pdf_content::{ClassMember, SearchPattern, Shorthand, Syntax};
+///
+/// let pattern = SearchPattern::parse(r"[a-f\d_]")?;
+/// let Syntax::Class { members, negated: false } = pattern.syntax() else { panic!("a class") };
+/// assert_eq!(members[0], ClassMember::Range('a', 'f'));
+/// assert_eq!(members[1], ClassMember::Shorthand(Shorthand::Digit));
+/// assert_eq!(members[2], ClassMember::Char('_'));
+/// # Ok::<(), tinker_pdf_content::PatternError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClassMember {
     /// A character: a literal, an escaped character, a control escape or a
@@ -467,6 +554,18 @@ pub enum ClassMember {
 
 /// The six shorthand classes, as written: each a table compiled from the
 /// vendored UCD (`docs/design/regex-search.md`, "The classes").
+///
+/// ```
+/// use tinker_pdf_content::{ClassMember, SearchPattern, Shorthand, Syntax};
+///
+/// // Outside brackets one is a class of itself alone.
+/// let space = SearchPattern::parse(r"\s")?;
+/// let members = vec![ClassMember::Shorthand(Shorthand::Space)];
+/// assert_eq!(space.syntax(), &Syntax::Class { negated: false, members });
+/// // It is every white space there is, a no-break space among it.
+/// assert_eq!(space.matches("a\u{a0}b"), [1..3]);
+/// # Ok::<(), tinker_pdf_content::PatternError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shorthand {
     /// `\d`: General_Category `Nd`.
@@ -484,6 +583,17 @@ pub enum Shorthand {
 }
 
 /// The four zero-width assertions.
+///
+/// ```
+/// use tinker_pdf_content::{Assertion, SearchPattern, Syntax};
+///
+/// // A number that a line begins with.
+/// let numbered = SearchPattern::parse(r"^\d+")?;
+/// let Syntax::Concat(parts) = numbered.syntax() else { panic!("two parts") };
+/// assert_eq!(parts[0], Syntax::Assert(Assertion::LineStart));
+/// assert_eq!(numbered.matches("12 of 30"), [0..2]);
+/// # Ok::<(), tinker_pdf_content::PatternError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Assertion {
     /// `^`: the start of a line's text.
@@ -497,6 +607,14 @@ pub enum Assertion {
 }
 
 /// Why a pattern is refused, and where.
+///
+/// ```
+/// use tinker_pdf_content::{PatternError, PatternErrorKind, SearchPattern};
+///
+/// // The group that is never closed begins at the fourth byte.
+/// let refused = SearchPattern::parse("ab (c|d");
+/// assert_eq!(refused, Err(PatternError { offset: 3, kind: PatternErrorKind::UnclosedGroup }));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PatternError {
     /// The byte of the pattern the refused construct starts at; the table in
@@ -507,6 +625,16 @@ pub struct PatternError {
 }
 
 /// What [`PatternError`] refuses.
+///
+/// ```
+/// use tinker_pdf_content::{PatternErrorKind, SearchPattern};
+///
+/// let why = |pattern: &str| SearchPattern::parse(pattern).err().map(|error| error.kind);
+/// // What no automaton finds in time linear in the text is refused by its name.
+/// assert_eq!(why("(?=a)"), Some(PatternErrorKind::LookAround));
+/// assert_eq!(why(r"(a)\1"), Some(PatternErrorKind::Backreference));
+/// assert_eq!(why("*a"), Some(PatternErrorKind::NothingToRepeat));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PatternErrorKind {

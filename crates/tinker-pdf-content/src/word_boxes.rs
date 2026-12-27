@@ -161,6 +161,23 @@ use crate::words::{is_word, oriented_union, word_boundaries, TextWord};
 
 /// A document's word boxes: its pages, and the two dates PAGE XML's metadata
 /// requires.
+///
+/// ```
+/// use tinker_pdf_content::{
+///     LineDirection, Quad, WordBlock, WordBox, WordBoxes, WordLine, WordPage, WordParagraph,
+/// };
+///
+/// // One word that a recogniser read on a picture of 200 pixels by 100.
+/// let quad = Quad { ul: (20.0, 10.0), ur: (60.0, 10.0), ll: (20.0, 22.0), lr: (60.0, 22.0) };
+/// let word = WordBox { text: "Paid".into(), quad, confidence: Some(96.0) };
+/// let line = WordLine { quad, direction: LineDirection::LeftToRight, words: vec![word] };
+/// let block = WordBlock { quad, paragraphs: vec![WordParagraph { quad, lines: vec![line] }] };
+/// let page = WordPage {
+///     index: 0, width: 200, height: 100, resolution: 72.0, image: None, blocks: vec![block],
+/// };
+/// let boxes = WordBoxes { pages: vec![page], ..WordBoxes::default() };
+/// assert!(boxes.tsv().ends_with("\t20\t10\t40\t12\t96.000000\tPaid\n"));
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WordBoxes {
     /// The pages, in document order.
@@ -173,6 +190,26 @@ pub struct WordBoxes {
 }
 
 /// One page's word boxes, in the page's frame (see the module documentation).
+///
+/// ```
+/// # use tinker_pdf_content::{Quad, WordBlock, WordBox, WordBoxes, WordLine, WordParagraph};
+/// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+/// # let quad = Quad { ul, ur, ll, lr };
+/// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+/// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+/// # let paragraphs = vec![WordParagraph { quad, lines }];
+/// # let blocks = vec![WordBlock { quad, paragraphs }];
+/// # let (width, height, resolution) = (200, 100, 72.0);
+/// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+/// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+/// use tinker_pdf_content::WordPage;
+///
+/// let page: &WordPage = &boxes.pages[0];
+/// // 200 pixels at 72 to an inch, in millimetres.
+/// assert_eq!((f64::from(page.width) / page.resolution * 25.4).round(), 71.0);
+/// let lines = page.blocks.iter().flat_map(|block| &block.paragraphs).flat_map(|own| &own.lines);
+/// assert_eq!(lines.count(), 1);
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct WordPage {
     /// The page's zero-based index in its document.
@@ -191,6 +228,24 @@ pub struct WordPage {
 }
 
 /// A block of paragraphs.
+///
+/// ```
+/// # use tinker_pdf_content::{Quad, WordBox, WordBoxes, WordLine, WordPage, WordParagraph};
+/// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+/// # let quad = Quad { ul, ur, ll, lr };
+/// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+/// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+/// # let paragraphs = vec![WordParagraph { quad, lines }];
+/// # let blocks = vec![WordBlock { quad, paragraphs }];
+/// # let (width, height, resolution) = (200, 100, 72.0);
+/// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+/// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+/// use tinker_pdf_content::WordBlock;
+///
+/// let WordBlock { quad, paragraphs } = &boxes.pages[0].blocks[0];
+/// assert_eq!(quad.bounds(), (20.0, 10.0, 60.0, 22.0));
+/// assert_eq!(paragraphs[0].lines[0].words[0].text, "Paid");
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct WordBlock {
     /// The block's box, in the page's frame.
@@ -201,6 +256,31 @@ pub struct WordBlock {
 }
 
 /// A paragraph of lines.
+///
+/// ```
+/// # use tinker_pdf_content::{Quad, WordBlock, WordBox, WordBoxes, WordLine, WordPage};
+/// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+/// # let quad = Quad { ul, ur, ll, lr };
+/// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+/// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+/// # let paragraphs = vec![WordParagraph { quad, lines }];
+/// # let blocks = vec![WordBlock { quad, paragraphs }];
+/// # let (width, height, resolution) = (200, 100, 72.0);
+/// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+/// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+/// use tinker_pdf_content::WordParagraph;
+///
+/// // What a paragraph says, a line of it to a line.
+/// let said = |paragraph: &WordParagraph| {
+///     let mut said = String::new();
+///     for line in &paragraph.lines {
+///         let words: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
+///         said += &(words.join(" ") + "\n");
+///     }
+///     said
+/// };
+/// assert_eq!(said(&boxes.pages[0].blocks[0].paragraphs[0]), "Paid\n");
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct WordParagraph {
     /// The paragraph's box, in the page's frame.
@@ -210,6 +290,25 @@ pub struct WordParagraph {
 }
 
 /// A line of words.
+///
+/// ```
+/// # use tinker_pdf_content::{Quad, WordBlock, WordBox, WordBoxes, WordPage, WordParagraph};
+/// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+/// # let quad = Quad { ul, ur, ll, lr };
+/// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+/// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+/// # let paragraphs = vec![WordParagraph { quad, lines }];
+/// # let blocks = vec![WordBlock { quad, paragraphs }];
+/// # let (width, height, resolution) = (200, 100, 72.0);
+/// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+/// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+/// use tinker_pdf_content::{LineDirection, WordLine};
+///
+/// let WordLine { direction, words, quad } = &boxes.pages[0].blocks[0].paragraphs[0].lines[0];
+/// assert_eq!(*direction, LineDirection::LeftToRight);
+/// // Its one word is as long as it is.
+/// assert_eq!((words.len(), words[0].quad), (1, *quad));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct WordLine {
     /// The line's box, in the page's frame, turned with a turned line.
@@ -221,6 +320,26 @@ pub struct WordLine {
 }
 
 /// Which way a line reads.
+///
+/// ```
+/// # use tinker_pdf_content::{Quad, WordBlock, WordBox, WordBoxes, WordLine, WordPage, WordParagraph};
+/// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+/// # let quad = Quad { ul, ur, ll, lr };
+/// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+/// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+/// # let paragraphs = vec![WordParagraph { quad, lines }];
+/// # let blocks = vec![WordBlock { quad, paragraphs }];
+/// # let (width, height, resolution) = (200, 100, 72.0);
+/// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+/// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+/// # let mut boxes = boxes;
+/// use tinker_pdf_content::LineDirection;
+///
+/// let line = &mut boxes.pages[0].blocks[0].paragraphs[0].lines[0];
+/// line.direction = LineDirection::RightToLeft;
+/// // hOCR says so of the line.
+/// assert!(boxes.hocr().contains(r#"dir="rtl""#));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LineDirection {
     /// Left to right.
@@ -233,6 +352,27 @@ pub enum LineDirection {
 }
 
 /// One word and its box.
+///
+/// ```
+/// # use tinker_pdf_content::{Quad, WordBlock, WordBoxes, WordLine, WordPage, WordParagraph};
+/// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+/// # let quad = Quad { ul, ur, ll, lr };
+/// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+/// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+/// # let paragraphs = vec![WordParagraph { quad, lines }];
+/// # let blocks = vec![WordBlock { quad, paragraphs }];
+/// # let (width, height, resolution) = (200, 100, 72.0);
+/// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+/// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+/// use tinker_pdf_content::WordBox;
+///
+/// // The words of a page that whoever read it was sure of.
+/// let mut words = boxes.pages[0].blocks[0].paragraphs[0].lines[0].words.clone();
+/// words.push(WordBox { text: "0n".into(), quad: words[0].quad, confidence: Some(41.0) });
+/// words.retain(|word| word.confidence.is_none_or(|sure| sure >= 60.0));
+/// assert_eq!(words.len(), 1);
+/// assert_eq!(words[0].text, "Paid");
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct WordBox {
     /// What the word says.
@@ -379,6 +519,28 @@ pub fn box_line(line: &TextLine) -> Option<Quad> {
 }
 
 /// TSV's header line: its twelve field names, a tab between each two.
+///
+/// ```
+/// # use tinker_pdf_content::{Quad, WordBlock, WordBox, WordBoxes, WordLine, WordPage, WordParagraph};
+/// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+/// # let quad = Quad { ul, ur, ll, lr };
+/// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+/// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+/// # let paragraphs = vec![WordParagraph { quad, lines }];
+/// # let blocks = vec![WordBlock { quad, paragraphs }];
+/// # let (width, height, resolution) = (200, 100, 72.0);
+/// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+/// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+/// use tinker_pdf_content::TSV_HEADER;
+///
+/// let tsv = boxes.tsv();
+/// let mut rows = tsv.lines();
+/// assert_eq!(rows.next(), Some(TSV_HEADER));
+/// // The field called "conf" of the last row, the word's.
+/// let at = TSV_HEADER.split('\t').position(|name| name == "conf").ok_or("no such field")?;
+/// assert_eq!(rows.last().and_then(|row| row.split('\t').nth(at)), Some("96.000000"));
+/// # Ok::<(), &str>(())
+/// ```
 pub const TSV_HEADER: &str =
     "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
 
@@ -516,6 +678,22 @@ impl WordBoxes {
     /// The document as bbox HTML: a `page` element a page, holding a `block`
     /// a block, a `line` a line and a `word` a word, each box clipped to the
     /// page to six decimals, as the module documentation says.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{Quad, WordBlock, WordBox, WordBoxes, WordLine, WordPage, WordParagraph};
+    /// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+    /// # let quad = Quad { ul, ur, ll, lr };
+    /// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+    /// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+    /// # let paragraphs = vec![WordParagraph { quad, lines }];
+    /// # let blocks = vec![WordBlock { quad, paragraphs }];
+    /// # let (width, height, resolution) = (200, 100, 72.0);
+    /// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+    /// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+    /// // The word "Paid", from (20, 10) to (60, 22).
+    /// let word = r#"xMin="20.000000" yMin="10.000000" xMax="60.000000" yMax="22.000000">Paid"#;
+    /// assert!(boxes.bbox_html().contains(word));
+    /// ```
     #[must_use]
     pub fn bbox_html(&self) -> String {
         let mut out = String::from(XHTML_HEAD);
@@ -553,6 +731,22 @@ impl WordBoxes {
     /// `ocr_carea` a block, an `ocr_par` a paragraph, an `ocr_line` a line and
     /// an `ocrx_word` a word, each with its `id` and its properties, as the
     /// module documentation says.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{Quad, WordBlock, WordBox, WordBoxes, WordLine, WordPage, WordParagraph};
+    /// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+    /// # let quad = Quad { ul, ur, ll, lr };
+    /// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+    /// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+    /// # let paragraphs = vec![WordParagraph { quad, lines }];
+    /// # let blocks = vec![WordBlock { quad, paragraphs }];
+    /// # let (width, height, resolution) = (200, 100, 72.0);
+    /// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+    /// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+    /// // The word "Paid", from (20, 10) to (60, 22), that a recogniser is 96 % sure of.
+    /// let hocr = boxes.hocr();
+    /// assert!(hocr.contains(r#"title="bbox 20 10 60 22; x_wconf 96.00">Paid</span>"#));
+    /// ```
     #[must_use]
     pub fn hocr(&self) -> String {
         let mut out = String::from(XHTML_HEAD);
@@ -734,6 +928,26 @@ const NO_DATE: &str = "1970-01-01T00:00:00Z";
 impl WordBoxes {
     /// The document as ALTO 4.4, as the module documentation says: `None` for
     /// a model of no pages, since ALTO's `Layout` holds a page at least.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{Quad, WordBlock, WordBox, WordLine, WordPage, WordParagraph};
+    /// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+    /// # let quad = Quad { ul, ur, ll, lr };
+    /// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+    /// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+    /// # let paragraphs = vec![WordParagraph { quad, lines }];
+    /// # let blocks = vec![WordBlock { quad, paragraphs }];
+    /// # let (width, height, resolution) = (200, 100, 72.0);
+    /// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+    /// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+    /// use tinker_pdf_content::WordBoxes;
+    ///
+    /// let alto = boxes.alto().ok_or("it has a page")?;
+    /// assert!(alto.contains(r#"CONTENT="Paid" HPOS="20" VPOS="10" WIDTH="40" HEIGHT="12""#));
+    /// // There is no ALTO of no page.
+    /// assert!(WordBoxes::default().alto().is_none());
+    /// # Ok::<(), &str>(())
+    /// ```
     #[must_use]
     pub fn alto(&self) -> Option<String> {
         if self.pages.is_empty() {
@@ -757,6 +971,22 @@ impl WordBoxes {
 
     /// The document as PAGE XML 2019-07-15, one document a page, as the module
     /// documentation says.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{Quad, WordBlock, WordBox, WordBoxes, WordLine, WordPage, WordParagraph};
+    /// # let (ul, ur, ll, lr) = ((20.0, 10.0), (60.0, 10.0), (20.0, 22.0), (60.0, 22.0));
+    /// # let quad = Quad { ul, ur, ll, lr };
+    /// # let words = vec![WordBox { text: "Paid".into(), quad, confidence: Some(96.0) }];
+    /// # let lines = vec![WordLine { quad, direction: Default::default(), words }];
+    /// # let paragraphs = vec![WordParagraph { quad, lines }];
+    /// # let blocks = vec![WordBlock { quad, paragraphs }];
+    /// # let (width, height, resolution) = (200, 100, 72.0);
+    /// # let page = WordPage { index: 0, width, height, resolution, image: None, blocks };
+    /// # let boxes = WordBoxes { pages: vec![page], ..Default::default() };
+    /// let documents = boxes.page_xml();
+    /// assert_eq!(documents.len(), boxes.pages.len());
+    /// assert!(documents[0].contains(r#"<TextEquiv conf="0.9600"><Unicode>Paid</Unicode>"#));
+    /// ```
     #[must_use]
     pub fn page_xml(&self) -> Vec<String> {
         let created = self.created.as_deref().filter(|date| is_date_time(date));

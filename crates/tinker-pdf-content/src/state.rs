@@ -100,6 +100,18 @@ impl Matrix {
 }
 
 /// How glyphs are painted (9.3.6).
+///
+/// ```
+/// use tinker_pdf_content::TextRenderMode;
+///
+/// // `2 Tr` fills a glyph and strokes its outline, and `7 Tr` clips by it alone.
+/// let both = TextRenderMode::from_i64(2);
+/// assert!(both.fills() && both.strokes() && !both.clips());
+/// let clip = TextRenderMode::from_i64(7);
+/// assert!(clip.clips() && !clip.paints());
+/// // The text that lies under a scanned page.
+/// assert!(!TextRenderMode::Invisible.paints());
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextRenderMode {
     /// 0: fill.
@@ -601,6 +613,17 @@ impl BlendMode {
 /// colour space"; a device space a default colour space replaces (8.6.5.6)
 /// is its substitute's. Every CIE-based, ICC and pattern space with no base
 /// is `Other`.
+///
+/// ```
+/// use tinker_pdf_content::ColorFamily;
+///
+/// assert_eq!(ColorFamily::of_device_name(b"DeviceCMYK"), ColorFamily::Cmyk);
+/// // As an inline image shortens it, and a space that is no device's.
+/// assert_eq!(ColorFamily::of_device_name(b"G"), ColorFamily::Gray);
+/// assert_eq!(ColorFamily::of_device_name(b"Lab"), ColorFamily::Other);
+/// // `0.1 0.2 0.3 sc` where no space is named.
+/// assert_eq!(ColorFamily::by_count(3), ColorFamily::Rgb);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ColorFamily {
     /// DeviceGray, the initial space (8.6.8).

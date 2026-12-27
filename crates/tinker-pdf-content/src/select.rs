@@ -78,6 +78,34 @@ use crate::text::{inside, Quad, TextLine, TextPage};
 use crate::words::{oriented_union, segments};
 
 /// How far a selection's ends reach.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::Snap;
+///
+/// // A click on the "i" of "Paid on 9 March", and what each snap makes of it.
+/// let at = (32.0, 703.0);
+/// let copied = |snap: Snap| {
+///     let selection = text.select(at, at, snap)?;
+///     Some(text.selection_text(&selection))
+/// };
+/// assert_eq!(copied(Snap::Character).as_deref(), Some("i"));
+/// assert_eq!(copied(Snap::Word).as_deref(), Some("Paid"));
+/// assert_eq!(copied(Snap::Line).as_deref(), Some("Paid on 9 March"));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Snap {
     /// The ends are the characters the points hit.
@@ -94,6 +122,32 @@ pub enum Snap {
 /// [`TextPage::blocks`], into that block's `lines` and into that line's
 /// `chars`. Valid exactly for the page that handed it out. Its order is
 /// reading order.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March) Tj 0 -14 Td (by Ada) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::TextPosition;
+///
+/// // A point on the first letter of the second line.
+/// let hit = text.hit((22.0, 689.0)).ok_or("there is no text")?;
+/// assert_eq!(hit, TextPosition { block: 0, line: 1, char: 0 });
+/// assert_eq!(text.blocks()[hit.block].lines[hit.line].chars[hit.char].text, "b");
+/// // It is read after all of the first.
+/// assert!(hit > TextPosition { block: 0, line: 0, char: 14 });
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TextPosition {
     /// The block.
@@ -106,6 +160,31 @@ pub struct TextPosition {
 
 /// The characters between two positions, snapped, and the quads that box
 /// them.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March) Tj 0 -14 Td (by Ada) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{Selection, Snap};
+///
+/// // Drawn upwards, from "Ada" on the second line to "March" on the first.
+/// let drawn: Selection = text.select((42.0, 689.0), (85.0, 703.0), Snap::Word).ok_or("no text")?;
+/// assert!(drawn.start < drawn.end);
+/// assert_eq!((drawn.start.line, drawn.start.char), (0, 10));
+/// assert_eq!(text.selection_text(&drawn), "March\nby Ada");
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Selection {
     /// The earlier end, after the snap.
@@ -119,6 +198,31 @@ pub struct Selection {
 }
 
 /// One quad of a [`Selection`], with the line whose run it boxes.
+///
+/// ```
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+/// # struct Fonts;
+/// # impl FontSource for Fonts {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+/// #         (0.0, 880.0, -1000.0)
+/// #     }
+/// # }
+/// # let mut device = TextDevice::new();
+/// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March) Tj 0 -14 Td (by Ada) Tj ET";
+/// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+/// # let text: TextPage = device.finish();
+/// use tinker_pdf_content::{SelectionQuad, Snap};
+///
+/// // What is lit of each line of a selection from "March" to "Ada", below it.
+/// let selection = text.select((72.0, 703.0), (48.0, 689.0), Snap::Word).ok_or("no text")?;
+/// let lit = selection.quads.iter();
+/// let lit: Vec<_> = lit.map(|SelectionQuad { line, quad, .. }| (*line, quad.bounds())).collect();
+/// assert_eq!(lit, [(0, (70.0, 698.0, 95.0, 708.0)), (1, (20.0, 684.0, 50.0, 694.0))]);
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SelectionQuad {
     /// The line's block.
@@ -133,6 +237,31 @@ impl TextPage {
     /// The character nearest `point`, or `None` for a page with no character
     /// whose quad is finite and for a point with a coordinate that is not a
     /// number (the module documentation, "The hit test").
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::Snap;
+    ///
+    /// // Points in the margins on either side of a line hit its ends.
+    /// let from = text.hit((2.0, 703.0)).ok_or("there is no text")?;
+    /// let to = text.hit((400.0, 703.0)).ok_or("there is no text")?;
+    /// let line = text.select_between(from, to, Snap::Character).ok_or("the page has both")?;
+    /// assert_eq!(text.selection_text(&line), "Paid on 9 March");
+    /// # Ok::<(), &str>(())
+    /// ```
     #[must_use]
     pub fn hit(&self, point: (f64, f64)) -> Option<TextPosition> {
         if !point.0.is_finite() || !point.1.is_finite() {
@@ -167,6 +296,29 @@ impl TextPage {
 
     /// The selection between the characters `from` and `to` hit, snapped as
     /// `snap` says; `None` where either point hits nothing.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (Paid on 9 March) Tj 0 -14 Td (by Ada) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// use tinker_pdf_content::Snap;
+    ///
+    /// // A drag from the middle of "March" to the middle of "Ada" takes the words whole.
+    /// let selection = text.select((85.0, 703.0), (42.0, 689.0), Snap::Word).ok_or("no text")?;
+    /// assert_eq!(text.selection_text(&selection), "March\nby Ada");
+    /// # Ok::<(), &str>(())
+    /// ```
     #[must_use]
     pub fn select(&self, from: (f64, f64), to: (f64, f64), snap: Snap) -> Option<Selection> {
         self.select_between(self.hit(from)?, self.hit(to)?, snap)
@@ -276,6 +428,25 @@ impl TextPage {
     /// the lines holding any of them joined by a line feed with none after
     /// the last. A rectangle with a coordinate that is not a number, or whose
     /// far edge is below its near one, holds nothing.
+    ///
+    /// ```
+    /// # use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage};
+    /// # struct Fonts;
+    /// # impl FontSource for Fonts {
+    /// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+    /// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+    /// #     }
+    /// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+    /// #         (0.0, 880.0, -1000.0)
+    /// #     }
+    /// # }
+    /// # let mut device = TextDevice::new();
+    /// # let content = b"BT /F1 10 Tf 20 700 Td (Paper 4.20) Tj 0 -14 Td (Ink   1.80) Tj ET";
+    /// # interpret(content, Matrix::IDENTITY, &mut device, &Fonts);
+    /// # let text: TextPage = device.finish();
+    /// // A rectangle drawn round the prices of "Paper 4.20" and "Ink   1.80".
+    /// assert_eq!(text.rectangle_text((48.0, 680.0, 80.0, 712.0)), "4.20\n1.80");
+    /// ```
     #[must_use]
     pub fn rectangle_text(&self, rect: (f64, f64, f64, f64)) -> String {
         let mut out = String::new();

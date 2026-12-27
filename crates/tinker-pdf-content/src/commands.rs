@@ -53,6 +53,16 @@ use crate::state::{
 pub const MAGIC: [u8; 8] = *b"\x89TPCMD\r\n";
 
 /// The major version this build writes and reads.
+///
+/// ```
+/// use tinker_pdf_content::commands::{read_stream, write_stream_at, Budgets, CommandError, Meter};
+/// use tinker_pdf_content::commands::{MAJOR, MINOR};
+///
+/// // A stream of a version to come is refused by name.
+/// let newer = write_stream_at(MAJOR + 1, MINOR, &[]);
+/// let refused = read_stream(&newer, &mut Meter::new(Budgets::DEFAULT)).err();
+/// assert_eq!(refused, Some(CommandError::NewerMajor { found: MAJOR + 1, read: MAJOR }));
+/// ```
 pub const MAJOR: u16 = 1;
 
 /// The minor version this build writes, and the newest whose every kind it
@@ -82,6 +92,16 @@ pub const MAJOR: u16 = 1;
 /// stream. Minor 7 appends to [`CommandKind::Page`] the page's `/UserUnit`
 /// (Table 30), the points a unit of its default user space is, written only
 /// where it is not 1, so a page record that ends before it reads as 1.
+///
+/// ```
+/// use tinker_pdf_content::commands::{read_stream, write_stream_at, Budgets, Meter, MAJOR, MINOR};
+///
+/// // A newer minor of this major is read, what is new in it passed over.
+/// let newer = write_stream_at(MAJOR, MINOR + 1, &[]);
+/// let stream = read_stream(&newer, &mut Meter::new(Budgets::DEFAULT))?;
+/// assert_eq!(stream.minor, MINOR + 1);
+/// # Ok::<(), tinker_pdf_content::commands::CommandError>(())
+/// ```
 pub const MINOR: u16 = 7;
 
 /// The most glyphs one [`CommandKind::GlyphRun`] holds; a longer run of one
@@ -95,6 +115,16 @@ pub const MAX_RUN: usize = 1 << 16;
 /// Equality is bitwise for the reals, so a NaN equals the NaN of the same bits
 /// and `0.0` is not `-0.0`: two fields are equal exactly when they encode to
 /// the same bytes.
+///
+/// ```
+/// use tinker_pdf_content::commands::Field;
+///
+/// // The tag each value goes under.
+/// assert_eq!((Field::Real(0.5).tag(), Field::bytes(b"F1").tag()), (3, 4));
+/// // Two are equal where they are written alike, bit for bit.
+/// assert_eq!(Field::Real(f64::NAN), Field::Real(f64::NAN));
+/// assert_ne!(Field::Real(0.0), Field::Real(-0.0));
+/// ```
 #[derive(Clone, Debug)]
 pub enum Field {
     /// Tag 0: an absent value.
@@ -159,6 +189,17 @@ impl Field {
 }
 
 /// One record: its kind's number and its fields, in their places.
+///
+/// ```
+/// use tinker_pdf_content::commands::{CommandKind, Field, Record};
+///
+/// let record = Record::new(CommandKind::MissingFont).with(Field::bytes(b"F1"));
+/// assert_eq!(record.command_kind(), Some(CommandKind::MissingFont));
+/// // Its first field is bytes, and is not read as a number.
+/// assert_eq!(record.read().bytes(0)?[..], *b"F1");
+/// assert!(record.read().real(0).is_err());
+/// # Ok::<(), tinker_pdf_content::commands::CommandError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     /// The kind's number ([`CommandKind::number`]); a reader keeps a kind it
@@ -207,6 +248,19 @@ macro_rules! kinds {
         /// Every kind of record this build knows, by its number on the wire
         /// (`docs/design/command-stream.md`, "The records"): the codec's,
         /// 0 to 37, and the facade's page and tables, 64 to 79.
+        ///
+        /// ```
+        /// use tinker_pdf_content::commands::CommandKind;
+        ///
+        /// let fill = CommandKind::from_number(19).ok_or("no such kind")?;
+        /// assert_eq!((fill.name(), fill.number()), ("FillPath", 19));
+        /// assert_eq!(fill.fields(), ["state", "even-odd", "operators", "numbers"]);
+        /// // A state is written for the commands to refer to, and the page beside them all.
+        /// assert!(fill.is_command() && !CommandKind::State.is_command());
+        /// assert!(fill.is_codec() && !CommandKind::Page.is_codec());
+        /// assert!(CommandKind::ALL.contains(&fill));
+        /// # Ok::<(), &str>(())
+        /// ```
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         #[non_exhaustive]
         pub enum CommandKind {
@@ -329,6 +383,17 @@ impl CommandKind {
 // ---- errors and budgets -----------------------------------------------------------
 
 /// Why a stream was not read.
+///
+/// ```
+/// use tinker_pdf_content::commands::{read_stream, write_stream, Budgets, CommandError, Meter};
+///
+/// let why = |bytes: &[u8]| read_stream(bytes, &mut Meter::new(Budgets::DEFAULT)).err();
+/// assert_eq!(why(b"%PDF-1.7"), Some(CommandError::NotACommandStream));
+/// // A stream whose last byte is not there.
+/// let whole = write_stream(&[]);
+/// assert!(why(&whole).is_none());
+/// assert!(matches!(why(&whole[..whole.len() - 1]), Some(CommandError::Truncated { .. })));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CommandError {
@@ -426,6 +491,18 @@ impl std::error::Error for CommandError {}
 
 /// The most a stream may make a reader hold (`docs/design/command-stream.md`,
 /// "The reader's budgets"). A stream past any of them is refused by name.
+///
+/// ```
+/// use tinker_pdf_content::commands::{read_stream, write_stream, Budgets, CommandError};
+/// use tinker_pdf_content::commands::{CommandKind, Meter, Record};
+///
+/// let saved = [CommandKind::SaveState, CommandKind::RestoreState].map(Record::new);
+/// let stream = write_stream(&saved);
+/// let why = |budgets: Budgets| read_stream(&stream, &mut Meter::new(budgets)).err();
+/// assert_eq!(why(Budgets::DEFAULT), None);
+/// let few = Budgets { records: 1, ..Budgets::DEFAULT };
+/// assert_eq!(why(few), Some(CommandError::OverBudget { budget: "records" }));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budgets {
     /// Records in a stream, nested streams' included.
