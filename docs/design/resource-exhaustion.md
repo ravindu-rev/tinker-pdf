@@ -208,7 +208,8 @@ on one that nobody has decided of. It is the default of one limit, unless
 A private constant is a detail of the code that has it, and no limit. And what a
 call of its own reads, with no `OpenOptions`, is held to the caps as they are:
 form data, an OFD package, a Mobipocket book, the narration of a book, what a
-recogniser wrote.
+recogniser wrote, and whatever new pages are made of, HTML, Markdown and SVG
+among it.
 
 **A ceiling.** A limit goes as far as its ceiling, `DocumentLimits::ceilings()`,
 and one that is asked past it is `OpenError::Limit`, with its name, what was
