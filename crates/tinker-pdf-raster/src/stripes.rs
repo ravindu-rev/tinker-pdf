@@ -20,6 +20,20 @@ use crate::geom::{FillRule, Path};
 use crate::image::Transform;
 
 /// The order a panel's three stripes stand in, left to right.
+///
+/// ```
+/// use tinker_pdf_raster::{fill_stripes, FillRule, Path, SubpixelOrder};
+///
+/// // The left third of a pixel, which is red on one panel and blue on another.
+/// let mut path = Path::new();
+/// path.rect(0.0, 0.0, 1.0 / 3.0, 1.0);
+/// let lit = |order: SubpixelOrder| {
+///     fill_stripes(&path, FillRule::NonZero, 0, 0, 1, 1, 0.1, order, None).at(0, 0)
+/// };
+/// let [red, _, blue] = lit(SubpixelOrder::Rgb);
+/// assert!(red > blue);
+/// assert_eq!(lit(SubpixelOrder::Bgr)[2], red);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SubpixelOrder {
     /// Red, green, blue.

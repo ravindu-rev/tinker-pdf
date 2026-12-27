@@ -528,6 +528,22 @@ pub fn fill_with(
 /// rules read the shape itself, which a coverage does not hold, so they are
 /// the filler's own and are asked of it ([`fill_hard_with`],
 /// [`fill_outline_hard`]).
+///
+/// ```
+/// use tinker_pdf_raster::{fill_hard_with, FillRule, FillScratch, HardEdge, Path};
+///
+/// // A sliver through the middle of the first pixel, and one along the left of the second.
+/// let mut path = Path::new();
+/// path.rect(0.4, 0.0, 0.2, 1.0);
+/// path.rect(1.0, 0.0, 0.3, 1.0);
+/// let whole = |edge: HardEdge| {
+///     let mut scratch = FillScratch::new();
+///     fill_hard_with(&mut scratch, &path, FillRule::NonZero, 0, 0, 2, 1, 0.1, None, edge).data
+/// };
+/// assert_eq!(whole(HardEdge::Half), [0, 0]);
+/// assert_eq!(whole(HardEdge::Centre), [255, 0]);
+/// assert_eq!(whole(HardEdge::AnyPart), [255, 255]);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum HardEdge {
     /// Whole where the shape covers at least half the pixel: the coverage

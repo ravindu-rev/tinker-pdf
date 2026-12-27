@@ -11,6 +11,19 @@ use crate::fill::Mask;
 use crate::stripes::{mean_coverage, StripeMask};
 
 /// How pixels are stored.
+///
+/// ```
+/// use tinker_pdf_raster::{Canvas, Color, PixelFormat};
+///
+/// // A pixel of red as a window of the system's stores it.
+/// let format = PixelFormat::Bgra8;
+/// assert_eq!(Canvas::new(1, 1, format, Color::rgb(255, 0, 0)).data, [0, 0, 255, 255]);
+/// assert!(format.has_alpha() && format.is_blue_first());
+/// // The same with two bytes to each of its four components.
+/// let wide = format.wide();
+/// assert!(wide.is_wide() && wide.narrow() == format);
+/// assert_eq!((wide.components(), wide.sample_bytes(), wide.pixel_bytes()), (4, 2, 8));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PixelFormat {
     /// One byte of grey per pixel.
@@ -141,11 +154,32 @@ pub use wide::{rgb_to_cmyk_wide, widen, Color16, WideSpotColour};
 /// their count, so a page names at most 2 + 5 + 6 + 7 + 8. Reachable: a page's
 /// spaces name as many colorants as their arrays hold, and its inventory lists
 /// 4 096 of them, each asking for a plate.
+///
+/// ```
+/// use tinker_pdf_raster::{PixelFormat, Spots, MAX_SPOT_PLATES};
+///
+/// let spots = Spots::new(MAX_SPOT_PLATES)?;
+/// // Those, the four process plates and an alpha.
+/// assert_eq!(PixelFormat::Plates { spots }.pixel_bytes(), 69);
+/// assert!(Spots::new(MAX_SPOT_PLATES + 1).is_err());
+/// # Ok::<(), tinker_pdf_raster::TooManySpots>(())
+/// ```
 pub const MAX_SPOT_PLATES: usize = 64;
 
 /// How many spot channels a [`PixelFormat::Plates`] canvas carries: at most
 /// [`MAX_SPOT_PLATES`], which [`Spots::new`] holds, so a canvas past the cap
 /// cannot be asked for.
+///
+/// ```
+/// use tinker_pdf_raster::{PixelFormat, Spots};
+///
+/// // A page that is printed in cyan, magenta, yellow, black and two inks more.
+/// let spots = Spots::new(2)?;
+/// assert_eq!(spots.count(), 2);
+/// assert_eq!(PixelFormat::Plates { spots }.components(), 7);
+/// assert_eq!(PixelFormat::Plates { spots: Spots::NONE }.components(), 5);
+/// # Ok::<(), tinker_pdf_raster::TooManySpots>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Spots(u8);
 
@@ -180,6 +214,14 @@ impl Spots {
 ///
 /// Remedy: render fewer spot colours at a time, or let the rest be drawn by
 /// their process colours.
+/// ```
+/// use tinker_pdf_raster::{Spots, TooManySpots, MAX_SPOT_PLATES};
+///
+/// // A caller that is refused keeps as many of its inks as it may.
+/// let refused = |TooManySpots { asked }| Spots::new(asked.min(MAX_SPOT_PLATES));
+/// let kept = Spots::new(100).or_else(refused);
+/// assert_eq!(kept.map(|spots| spots.count()), Ok(64));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooManySpots {
     /// How many spot channels were asked for.
@@ -578,6 +620,18 @@ impl PixelFormat {
 }
 
 /// A colour in 8-bit sRGB with alpha.
+///
+/// ```
+/// use tinker_pdf_raster::{Canvas, Color, PixelFormat};
+///
+/// let blue = Color::rgb(0, 0, 200);
+/// // The grey that a grey page stores it as, and how light a soft mask finds it.
+/// assert_eq!((blue.luma(), blue.luminosity()), (23, 22));
+/// // Black at half its strength over white.
+/// let mut canvas = Canvas::new(1, 1, PixelFormat::Rgb8, Color::WHITE);
+/// canvas.blend_pixel(0, 0, Color::BLACK, 0.5);
+/// assert_eq!(canvas.pixel(0, 0), Some(Color::rgb(127, 127, 127)));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Color {
     /// Red.
@@ -602,6 +656,15 @@ impl Color {
     /// Opaque white.
     pub const WHITE: Color = Color::rgb(255, 255, 255);
     /// Nothing at all: the background a group or tile buffer starts from.
+    ///
+    /// ```
+    /// use tinker_pdf_raster::{Canvas, Color, PixelFormat};
+    ///
+    /// // One pixel of red on a canvas that has nothing on it yet.
+    /// let mut canvas = Canvas::new(2, 1, PixelFormat::Rgba8, Color::TRANSPARENT);
+    /// canvas.blend_pixel(0, 0, Color::rgb(255, 0, 0), 1.0);
+    /// assert_eq!(canvas.data, [255, 0, 0, 255, 0, 0, 0, 0]);
+    /// ```
     pub const TRANSPARENT: Color = Color {
         r: 0,
         g: 0,
