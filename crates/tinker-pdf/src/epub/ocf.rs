@@ -543,10 +543,10 @@ pub enum MimetypeDefect {
 
 /// What reading an OCF container tolerated (ruling 10).
 ///
-/// One variant, and `#[non_exhaustive]` because milestone 4 adds the spine's.
-/// Every one of §4.3.2's clauses lands here rather than in a refusal: the whole
-/// asymmetry of this layer is that the format is decided by
-/// [`CONTAINER_ITEM`]'s presence and reported on by everything else.
+/// Every one of §4.3.2's clauses lands here rather than in a refusal, and so
+/// does a path that two files have: the whole asymmetry of this layer is that
+/// the format is decided by [`CONTAINER_ITEM`]'s presence and reported on by
+/// everything else.
 ///
 /// Remedy: have the book packed again as OCF asks. The book is read all the
 /// same.
@@ -559,13 +559,11 @@ pub enum OcfWarning {
     /// §4.2.3 forbids a container from holding two files at one path, and this
     /// one does.
     ///
-    /// **Milestone 3 left this owed and named milestone 4 as the milestone that
-    /// would decide it, *"with the manifest in front of it"*.** With the
-    /// manifest in front of it the answer is a warning rather than a refusal or
-    /// a silence, and the reason is what the manifest does with a path: an
-    /// `href` resolves to a *name*, [`Ocf::index_of`] hands back the first entry
-    /// of that name, and which of two files a chapter is therefore depends on
-    /// central-directory order — which is whatever the producing tool walked.
+    /// It is a warning rather than a refusal or a silence, and the reason is
+    /// what the manifest does with a path: an `href` resolves to a *name*,
+    /// [`Ocf::index_of`] hands back the first entry of that name, and which of
+    /// two files a chapter is therefore depends on central-directory order —
+    /// which is whatever the producing tool walked.
     ///
     /// Refusing would lose a book over a ZIP quirk that changes nothing about
     /// the resource anybody meant; staying silent would leave a resource
@@ -1259,9 +1257,8 @@ impl<'a> Ocf<'a> {
     ///
     /// Byte-exact and case-sensitive (§4.2.3), and the **first** entry of that
     /// name. A ZIP may legally hold two entries with one name and §4.2.3
-    /// forbids a container from doing so; this build does not detect it, which
-    /// is written down in gap 31's milestone 3 progress as owed rather than
-    /// left to be discovered.
+    /// forbids a container from doing so; [`Ocf::warnings`] says of one that it
+    /// does ([`OcfWarning::DuplicatePath`]).
     #[must_use]
     pub fn index_of(&self, item: &str) -> Option<usize> {
         self.by_name.get(item).copied()

@@ -468,20 +468,22 @@ impl Default for Limits {
 /// Recognising a container rather than falling through to "not a PDF" is the
 /// point rather than an afterthought: "this is a CBR and I do not read CBR" is
 /// a different sentence from "this is not a PDF", and a host shows different
-/// things for them. Since tier 4 most of these are read, and the distinction
-/// still earns its keep: what is left is refused by name.
+/// things for them. Most of these are read, and what is not is refused by name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Container {
     /// `PK\x03\x04` — a ZIP local file header, which is what a CBZ is.
     Zip,
-    /// `Rar!\x1A\x07` — RAR, which a CBR is. Not read here.
+    /// `Rar!\x1A\x07` — RAR, which a CBR is. Read, through
+    /// `tinker_pdf_archive::rar`, where it is of version 5: an entry that is
+    /// stored is the page that it is, and one that is compressed has a
+    /// placeholder in its place. One of version 4 is refused.
     Rar,
-    /// `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read since tier 4,
-    /// through `tinker_pdf_archive::sevenz`.
+    /// `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read, through
+    /// `tinker_pdf_archive::sevenz`.
     SevenZip,
-    /// POSIX `ustar` — tar, which a CBT is. Read since tier 4,
-    /// through `tinker_pdf_archive::tar`.
+    /// POSIX `ustar` — tar, which a CBT is. Read, through
+    /// `tinker_pdf_archive::tar`.
     Tar,
 }
 
@@ -535,10 +537,11 @@ pub fn container(bytes: &[u8]) -> Option<Container> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ArchiveRefusal {
-    /// A container this build does not read: RAR, 7z, tar.
+    /// A container this build does not read: a RAR of version 4, or a 7z that is
+    /// packed by a method there is no decoder for. Bytes that are opened as one
+    /// container and are another's, or none's, are refused so too.
     ///
-    /// Remedy: pack the pages as ZIP, or have a build with the reader of that
-    /// format.
+    /// Remedy: pack the pages as ZIP.
     NotAZip,
     /// The central directory could not be located and no local header was
     /// found either.
@@ -1254,10 +1257,6 @@ pub enum ArchiveWarning {
     /// spine item does not renumber a page, it **removes a chapter**, and a book
     /// that jumps from chapter 4 to chapter 6 reads as a bad conversion rather
     /// than as a bug.
-    ///
-    /// **Every page of every book carries one at milestone 4**, because there
-    /// is no layout engine yet and a page that draws nothing while saying
-    /// nothing is a book of blank paper reported as a success.
     SpinePage {
         /// Zero-based page index.
         page: u32,

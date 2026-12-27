@@ -490,7 +490,7 @@ pub const MAX_OCF_PATH_LEN: usize = 65_535;
 /// `MAX_ZIP_ENTRY_BYTES` can name nine million of them.
 pub const MAX_EPUB_MANIFEST_ITEMS: usize = 8_192;
 
-/// Spine itemrefs admitted (§5.7), which at this milestone is the page count.
+/// Spine itemrefs admitted (§5.7), each of which is a page or more.
 ///
 /// | | Itemrefs |
 /// | --- | --- |
@@ -565,17 +565,9 @@ pub const MAX_EPUB_FALLBACK_DEPTH: usize = 16;
 /// it: a relation between constants is checked where the constants are, not in
 /// a test that might not be run.
 ///
-/// **`MAX_EPUB_PAGES` is deliberately absent from this list and from this
-/// build.** Gap 31's bounds table names it and argues that it cannot be bounded
-/// by the spine item count, because one spine item of 128 MiB of text fragments
-/// into as many pages as its length allows. That argument is right and it is
-/// about a build that fragments. This one does not: milestone 4 puts exactly
-/// one page on each itemref, so a page cap above [`MAX_EPUB_SPINE_ITEMS`] could
-/// never fire and a cap below it would be the spine cap wearing another name.
-/// That is gap 18a milestone 8's failure reached from the direction that writes
-/// the constant first, and `bounds_ledger.rs` already records the same argument
-/// for `MAX_XPS_VISUAL_DEPTH`: **the bound arrives with the fragmentation or
-/// not at all**, which is milestone 7.
+/// The bound on how many pages a book comes to is none of these: one spine item
+/// of 128 MiB of text is as many pages as its length allows, so that is a bound
+/// of layout's, [`tinker_pdf_layout::limits::MAX_LAYOUT_PAGES`].
 const _: () = {
     assert!(
         MAX_EPUB_FALLBACK_DEPTH < MAX_EPUB_MANIFEST_ITEMS,
@@ -693,19 +685,18 @@ pub const PAGE_MARGIN: f64 = 36.0;
 /// The base font size a reflowable book is laid out at, in points, when the
 /// caller states none.
 ///
-/// Twelve, which is what `1rem` and an unstyled paragraph resolve to. It has no
-/// consumer at this milestone — line breaking is milestone 7 — and it is on the
-/// type now rather than later because adding it later would change a page count
-/// that callers had already calibrated against.
+/// Twelve, which is what `1rem` and an unstyled paragraph resolve to. How many
+/// pages a book has goes by it as it does by the page: larger letters break into
+/// more lines.
 pub const DEFAULT_FONT_SIZE: f64 = 12.0;
 
 /// The largest page side this build will lay a book into, in points.
 ///
 /// PDF 1.7 Annex C.2 fixes the maximum coordinate of a page at 14 400 units —
 /// two hundred inches — so a caller asking for more is asking for a page no
-/// conforming reader will display. Clamped rather than refused, because it is
-/// the *caller's* number rather than the file's and a host that passes nonsense
-/// should still get its book.
+/// conforming reader will display. The side is [`DEFAULT_PAGE`]'s then and the
+/// book is not refused, because it is the *caller's* number rather than the
+/// file's and a host that passes nonsense should still get its book.
 pub const MAX_PAGE_SIDE: f64 = 14_400.0;
 
 /// What one book spent against the caps that bound it (gap 31, milestone 13).

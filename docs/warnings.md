@@ -159,7 +159,7 @@ Why a container this build recognises could not be opened as a document.
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
-| `NotAZip` | A container this build does not read: RAR, 7z, tar. | Pack the pages as ZIP, or have a build with the reader of that format. |
+| `NotAZip` | A container this build does not read: a RAR of version 4, or a 7z that is packed by a method there is no decoder for. Bytes that are opened as one container and are another's, or none's, are refused so too. | Pack the pages as ZIP. |
 | `Damaged` | The central directory could not be located and no local header was found either. | Get the file again from where it came. |
 | `Encrypted` | Every entry that could have been a page is encrypted, so there is nothing to page. Neither ZipCrypto nor the AES extensions are in scope. | Unpack the file with the program that has its password, and pack it without one. |
 | `MultiDisk` | Spanned or multi-disk. The fragment that happens to be here is not the archive. | Put the parts together with the program that split them, and open the whole archive. |
