@@ -140,7 +140,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
 
-use namespace::Scope;
+use namespace::{Namespace, Scope};
 use scan::Cursor;
 
 /// The namespace the `xml` prefix is bound to, always, without a declaration.
@@ -677,7 +677,7 @@ impl fmt::Display for Warning {
 pub struct Name<'a> {
     qualified: &'a str,
     colon: Option<usize>,
-    namespace: Option<Cow<'a, str>>,
+    namespace: Option<Namespace<'a>>,
 }
 
 impl<'a> Name<'a> {
@@ -709,7 +709,15 @@ impl<'a> Name<'a> {
     /// one either when no default namespace is declared.
     #[must_use]
     pub fn namespace(&self) -> Option<&str> {
-        self.namespace.as_deref()
+        self.namespace.as_ref().map(Namespace::as_str)
+    }
+
+    /// What tells the name from the others of its document: its namespace, by its
+    /// number, and its local part. What the namespace is called was gone through
+    /// where it was declared, and is as long as a file cares to make it.
+    fn identity(&self) -> (Option<usize>, &'a str) {
+        let namespace = self.namespace.as_ref().map(Namespace::number);
+        (namespace, self.local())
     }
 }
 
@@ -1099,9 +1107,10 @@ impl<'a> Reader<'a> {
     /// data, an attribute value, a comment, a CDATA section or a processing
     /// instruction read again to resolve its references and line ends, every
     /// attribute name checked against the element's others, once by its
-    /// spelling and once by its expanded name, and every namespace binding
-    /// declared, looked up or unbound. A count only adds; the reader reads
-    /// what it would read without it.
+    /// spelling and once by its expanded name, every namespace binding
+    /// declared, looked up or unbound, and every byte of what a declaration
+    /// calls its namespace, gone through once to tell which it is. A count only
+    /// adds; the reader reads what it would read without it.
     #[must_use]
     pub fn steps(&self) -> u64 {
         let events = u64::try_from(self.tokens).unwrap_or(u64::MAX);
@@ -1668,15 +1677,14 @@ impl<'a> Reader<'a> {
         // in source order, so the first repeat is refused where it stands and
         // a name after it that does not resolve is never reached.
         let mut attributes: Vec<Attribute<'a>> = Vec::new();
-        let mut expanded: HashSet<(Option<Cow<'a, str>>, &'a str)> =
-            HashSet::with_capacity(raw.len());
+        let mut expanded: HashSet<(Option<usize>, &'a str)> = HashSet::with_capacity(raw.len());
         for (name, value) in raw {
             if name == "xmlns" || name.starts_with("xmlns:") {
                 continue;
             }
             let resolved = self.resolve(name, false)?;
             self.count(1);
-            if !expanded.insert((resolved.namespace.clone(), resolved.local())) {
+            if !expanded.insert(resolved.identity()) {
                 return Err(Error::DuplicateAttribute);
             }
             attributes.push(Attribute {
@@ -1738,8 +1746,8 @@ impl<'a> Reader<'a> {
             } else {
                 Some(value.clone())
             };
+            self.count(1 + uri.len());
             self.scope.bind(prefix, bound);
-            self.count(1);
             pushed += 1;
         }
         Ok(pushed)
@@ -1783,9 +1791,9 @@ impl<'a> Reader<'a> {
     /// An inner declaration shadows an outer one, and [`Reader::close_top`]
     /// unbinds what the closing element bound, so a shadowed binding comes
     /// back when the shadowing element closes (`namespace.rs`).
-    fn lookup(&mut self, prefix: &str) -> Option<Cow<'a, str>> {
+    fn lookup(&mut self, prefix: &str) -> Option<Namespace<'a>> {
         if prefix == "xml" {
-            return Some(Cow::Borrowed(XML_NAMESPACE));
+            return Some(Namespace::XML);
         }
         self.count(1);
         self.scope.lookup(prefix)

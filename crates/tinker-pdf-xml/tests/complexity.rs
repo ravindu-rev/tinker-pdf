@@ -4,7 +4,8 @@
 //! Each shape is markup this file writes at a size n and at four times n,
 //! read through a door that counts: [`Reader::steps`], the XML reader's
 //! events, the bytes it passed and read again, the attribute names it checked
-//! and the namespace bindings it declared, looked up and unbound; and
+//! and the namespace bindings it declared, by their bytes, looked up and
+//! unbound; and
 //! [`html::parse_counted`], the tree builder's own step count — the one its
 //! unit tests hold to the input's length. The law is the design's: the work
 //! at 4 n is at most 1.1 × 4 times the work at n. A quadratic shape costs
@@ -245,6 +246,64 @@ fn more_declarations_in_scope_cost_each_name_no_more() {
         declarations_nested(50),
         declarations_nested(200),
     );
+}
+
+/// One namespace, called by `4 n` characters and a reference where `resolved`, and
+/// `n` elements inside the one that declares it, each in it and with two attributes
+/// in it, under the two prefixes that it is bound to.
+fn names_in_a_long_namespace(n: usize, resolved: bool) -> u64 {
+    let long = "x".repeat(4 * n);
+    let (spelled, called) = match resolved {
+        true => (format!("urn:&amp;{long}"), format!("urn:&{long}")),
+        false => (format!("urn:{long}"), format!("urn:{long}")),
+    };
+    let mut markup = format!("<p:r xmlns:p=\"{spelled}\" xmlns:q=\"{spelled}\">");
+    for i in 0..n {
+        markup.push_str(&format!("<p:e p:a=\"{i}\" q:b=\"\"/>"));
+    }
+    markup.push_str("</p:r>");
+    let source = Source::new(markup.as_bytes()).expect("the markup decodes");
+    let mut reader = source.reader(&Limits::DEFAULT);
+    let mut places = Vec::new();
+    for event in reader.by_ref() {
+        let Event::Start(element) = event.expect("the markup is well formed") else {
+            continue;
+        };
+        let namespace = element.namespace().expect("it is in one");
+        assert_eq!(namespace, called);
+        for attribute in element.attributes() {
+            assert_eq!(attribute.namespace(), Some(namespace));
+        }
+        places.push(namespace.as_ptr());
+    }
+    assert_eq!(places.len(), n + 1, "every element is read");
+    assert!(
+        places.iter().all(|place| *place == places[0]),
+        "every name has the declaration's own, and none a copy of it"
+    );
+    // What the declarations and the names are long, each gone through a few times,
+    // and no name by the length of the namespace it is in.
+    let steps = reader.steps();
+    let long = u64::try_from(markup.len()).expect("it is short");
+    assert!(
+        steps <= 4 * long,
+        "{steps} steps over {long} bytes, resolved: {resolved}"
+    );
+    steps
+}
+
+#[test]
+fn a_long_namespace_costs_each_name_that_is_in_it_no_more() {
+    // The namespace and the names grow together. A namespace hashed for every
+    // attribute that is in it, or copied for every name where the source does not
+    // have it as it is, was the square.
+    for resolved in [false, true] {
+        holds_the_law(
+            "XML n names in a namespace of 4n",
+            names_in_a_long_namespace(500, resolved),
+            names_in_a_long_namespace(2000, resolved),
+        );
+    }
 }
 
 /// Character data of `n` references, numeric in both radixes and predefined.

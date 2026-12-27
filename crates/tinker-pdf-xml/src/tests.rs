@@ -16,6 +16,7 @@
 //! megabytes of it.
 
 use std::borrow::Cow;
+use std::hash::{Hash, Hasher};
 
 use crate::limits::{MAX_XML_ATTRIBUTES, MAX_XML_DEPTH, MAX_XML_NAME_LEN, MAX_XML_TOKENS};
 use crate::{
@@ -1792,9 +1793,30 @@ fn two_prefixes_bound_to_one_namespace_are_one_attribute_name() {
         refusal(b"<a xmlns:p=\"u\" xmlns:q=\"u\" p:x=\"1\" q:x=\"2\"/>"),
         Error::DuplicateAttribute
     );
+    // However each is spelled, and wherever it was declared: a namespace is the
+    // characters its declaration comes to.
+    assert_eq!(
+        refusal(b"<a xmlns:p=\"u&amp;v\"><b xmlns:q=\"u&#38;v\" p:x=\"1\" q:x=\"2\"/></a>"),
+        Error::DuplicateAttribute
+    );
+    assert_eq!(
+        refusal(b"<a xmlns:p=\"uv\" xmlns:q=\"u&#118;\" p:x=\"1\" q:x=\"2\"/>"),
+        Error::DuplicateAttribute
+    );
     // And the other direction, which says the check is not simply refusing
-    // everything: an unprefixed attribute is in **no** namespace, so it never
-    // collides with a prefixed one.
+    // everything: two that are not the same characters are two, and an
+    // unprefixed attribute is in **no** namespace, so it never collides with a
+    // prefixed one.
+    read(
+        b"<a xmlns:p=\"u&amp;v\" xmlns:q=\"u&amp;w\" p:x=\"1\" q:x=\"2\"/>",
+        |events| {
+            let Event::Start(element) = &events[0] else {
+                panic!("not a start")
+            };
+            assert_eq!(element.attribute(Some("u&v"), "x"), Some("1"));
+            assert_eq!(element.attribute(Some("u&w"), "x"), Some("2"));
+        },
+    );
     read(
         b"<a xmlns=\"u\" xmlns:p=\"u\" p:x=\"1\" x=\"2\"/>",
         |events| {
@@ -1805,6 +1827,37 @@ fn two_prefixes_bound_to_one_namespace_are_one_attribute_name() {
             assert_eq!(element.attribute(None, "x"), Some("2"));
         },
     );
+}
+
+/// What is hashed of an attribute's name, to tell it from the others of its
+/// element, is as long as its local part whatever its namespace is called: a
+/// namespace of a hundred thousand characters is gone through by its declaration
+/// and by none of the names that are in it.
+#[test]
+fn what_tells_a_name_apart_is_as_long_for_every_namespace() {
+    struct Counted(usize);
+    impl Hasher for Counted {
+        fn write(&mut self, bytes: &[u8]) {
+            self.0 += bytes.len();
+        }
+        fn finish(&self) -> u64 {
+            0
+        }
+    }
+    let hashed = |namespace: &str| {
+        let markup = format!("<a xmlns:p=\"{namespace}\" p:local=\"1\"/>");
+        let mut counted = Counted(0);
+        read(markup.as_bytes(), |events| {
+            let Event::Start(element) = &events[0] else {
+                panic!("not a start")
+            };
+            element.attributes()[0].name().identity().hash(&mut counted);
+        });
+        counted.0
+    };
+    let long = "x".repeat(100_000);
+    assert_eq!(hashed("u"), hashed(&long));
+    assert_eq!(hashed("u"), hashed(&format!("&amp;{long}")));
 }
 
 #[test]
