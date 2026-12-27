@@ -15,6 +15,7 @@ pub mod geom;
 pub mod halftone;
 pub mod image;
 pub mod mesh;
+pub mod rules;
 pub mod stripes;
 pub mod stroke;
 pub mod toolbox;
@@ -40,6 +41,7 @@ pub use mesh::{
     draw_mesh, draw_mesh_over, draw_mesh_over_wide, draw_mesh_tints_over, MeshBuffer, MeshDraw,
     MeshTintBuffer, MeshTints,
 };
+pub use rules::widened_rectangles;
 pub use stripes::{fill_stripes, fill_stripes_with, StripeMask, SubpixelOrder};
 pub use stroke::{
     adjusted_to_pixels, dash, stretches, stroke, stroke_mapped, stroke_mapped_with, stroke_with,

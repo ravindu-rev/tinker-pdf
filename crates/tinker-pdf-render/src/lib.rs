@@ -64,6 +64,7 @@ use tinker_pdf_raster::{
         draw_mesh_over, draw_mesh_over_wide, draw_mesh_tints_over, MeshBuffer, MeshDraw,
         MeshTintBuffer, MeshTints,
     },
+    rules::widened_rectangles,
     stripes::{fill_stripes_with, StripeMask, SubpixelOrder},
     stroke::{
         adjusted_to_pixels, stretches, stroke_mapped_with, stroke_with, whole_pixel_width, LineCap,
@@ -592,6 +593,17 @@ pub struct TilingPattern {
     pub uncolored: bool,
 }
 
+/// The least width the lines of a render are drawn at
+/// ([`Renderer::with_least_line`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeastLine {
+    /// The width, in device pixels of the page's frame.
+    pub width: f64,
+    /// Whether a line drawn as a thin filled rectangle has it, as a stroked one
+    /// does.
+    pub filled: bool,
+}
+
 /// What one cell of a tiling pattern has to be drawn into.
 ///
 /// The renderer decides all of this — it is the only thing that knows `base`,
@@ -677,6 +689,9 @@ pub struct TileRequest {
     /// The page's thinnest stroke, in device pixels, which a cell drawn at
     /// the page's resolution keeps ([`Renderer::with_thinnest_line`]).
     pub thinnest_line: Option<f64>,
+    /// The least width of the page's lines, which the cell's have too
+    /// ([`Renderer::with_least_line`]).
+    pub least_line: Option<LeastLine>,
     /// The plate plan a coloured cell (`/PaintType 1`) drawn on plates
     /// paints its colorants by — the page's ([`Renderer::with_plates`]), so a
     /// spot inside the cell reaches its own plate — and `None` for every
@@ -2351,6 +2366,11 @@ pub struct Renderer<'g> {
     /// The thinnest stroke, in device pixels, in place of the table's. See
     /// [`Renderer::with_thinnest_line`].
     thinnest_line: Option<f64>,
+    /// The least width of a line. See [`Renderer::with_least_line`].
+    least_line: Option<LeastLine>,
+    /// Where lines have a least width, the path the last paint filled, until
+    /// something else is painted: a stroke of it in the same paint is its edge.
+    filled: Option<Filled>,
     /// The order of a panel's stripes glyphs are drawn in where the design
     /// allows, or `None` for grey text. See [`Renderer::with_subpixel`].
     subpixel: Option<SubpixelOrder>,
@@ -3054,6 +3074,8 @@ impl<'g> Renderer<'g> {
             text_bits: 8,
             hard_edge: HardEdge::Half,
             thinnest_line: None,
+            least_line: None,
+            filled: None,
             subpixel: None,
             text_contrast: 0,
             stem_darkening: false,
@@ -3513,6 +3535,44 @@ impl<'g> Renderer<'g> {
     pub fn with_thinnest_line(mut self, width: Option<f64>) -> Self {
         self.thinnest_line = width.filter(|width| width.is_finite() && *width > 0.0);
         self
+    }
+
+    /// The least width a line is drawn at, in device pixels of the page's
+    /// frame: a hairline fix-up for a press, which holds no line under some
+    /// width, where [`Renderer::with_thinnest_line`] says what the device
+    /// itself can show. `None`, the default, draws every line as the page has
+    /// it. A width that is not a finite number above zero is read as `None`.
+    ///
+    /// A stroke whose pen is thinner than that, a path's or a glyph's, is
+    /// drawn as one stated at that width is: adjusted where the state adjusts
+    /// (10.7.5), dashed as it is dashed, and under a map that stretches one way
+    /// more than another no thinner than that in any direction. A stroke that
+    /// goes with a fill in the same paint — `B`, or text drawn a little bolder
+    /// than its face by mode 2 — is the edge of a shape and no line, and keeps
+    /// its width.
+    ///
+    /// With [`LeastLine::filled`] a line that is drawn as a filled rectangle
+    /// has it too: a fill of rectangles alone has every side of theirs that is
+    /// shorter brought to it ([`widened_rectangles`]). A fill inside a text
+    /// object is a Type 3 glyph's, whose shape is its letter's and stays.
+    ///
+    /// A pen and a rectangle that are as wide as that or wider are drawn as
+    /// without it, byte for byte.
+    #[must_use]
+    pub fn with_least_line(mut self, least: Option<LeastLine>) -> Self {
+        self.least_line = least.filter(|least| least.width.is_finite() && least.width > 0.0);
+        self
+    }
+
+    /// The floor of a stroke's width, in device pixels: the thinnest line there
+    /// is, and no less than the least width a line is drawn at where the stroke
+    /// is one, which the `edge` of a shape filled in the same paint is not.
+    fn stroke_floor(&self, glyph: bool, edge: bool) -> f64 {
+        let thinnest = self.thinnest(glyph);
+        match self.least_line {
+            Some(least) if !edge => thinnest.max(least.width),
+            _ => thinnest,
+        }
     }
 
     /// Draws glyphs a stripe at a time for a liquid-crystal panel whose
@@ -4382,6 +4442,7 @@ impl<'g> Renderer<'g> {
     /// through one of those, so the state in force now is the state every
     /// draw in the run was made with.
     fn flush_run(&mut self) {
+        self.filled = None;
         // What ends the real run for anything but an overlap ends the page's,
         // so it ends every shadow's too (`run_shadows`).
         #[cfg(test)]
@@ -6456,6 +6517,7 @@ impl<'g> Renderer<'g> {
             no_cache: self.no_cache,
             hard_edge: self.hard_edge,
             thinnest_line: self.thinnest_line,
+            least_line: self.least_line,
             overprint: self.overprint && plates.is_some(),
             plates,
             plate_bytes,
@@ -8577,6 +8639,53 @@ fn stroke_color(state: &GraphicsState) -> Color {
     )
 }
 
+/// What one of a state's two slots paints with, to be told from what another
+/// paint was made with: its pattern, or its colour on light and on every plate,
+/// and how much of it.
+#[derive(Clone, Debug, PartialEq)]
+struct Slot {
+    pattern: Option<Vec<u8>>,
+    color: tinker_pdf_content::Rgb,
+    wide: tinker_pdf_content::Rgb16,
+    ink: Option<[u8; 4]>,
+    colorants: Option<Arc<ColorantTints>>,
+    alpha: f64,
+}
+
+impl Slot {
+    /// The one `state` fills with.
+    fn fill(state: &GraphicsState) -> Slot {
+        Slot {
+            pattern: state.fill_pattern.clone(),
+            color: state.fill_color,
+            wide: state.fill_wide,
+            ink: state.fill_ink,
+            colorants: state.fill_colorants.clone(),
+            alpha: state.fill_alpha,
+        }
+    }
+
+    /// The one it strokes with.
+    fn stroke(state: &GraphicsState) -> Slot {
+        Slot {
+            pattern: state.stroke_pattern.clone(),
+            color: state.stroke_color,
+            wide: state.stroke_wide,
+            ink: state.stroke_ink,
+            colorants: state.stroke_colorants.clone(),
+            alpha: state.stroke_alpha,
+        }
+    }
+}
+
+/// A shape just filled, whose own edge a stroke of it in the same paint is
+/// ([`Renderer::with_least_line`]).
+#[derive(Debug)]
+struct Filled {
+    path: Path,
+    paint: Slot,
+}
+
 /// The pen `state` strokes a path with (8.4.3): the line width, cap, join,
 /// miter limit and dashes in force, all in user space.
 fn stroke_style(state: &GraphicsState) -> StrokeStyle {
@@ -8683,8 +8792,10 @@ impl Renderer<'_> {
         );
     }
 
-    /// Fills `path` under `rule` and then strokes it with `style`, no thinner
-    /// than `floor`: `B`'s fill and stroke, and a glyph's in mode 2 or 6.
+    /// Fills `inside`, a path under a rule, and then strokes `path` with
+    /// `style`, no thinner than `floor`: `B`'s fill and stroke, and a glyph's in
+    /// mode 2 or 6. The two paths are one, but where a thin rectangle is filled
+    /// at a least width ([`Renderer::with_least_line`]).
     /// Where the render simulates overprint and either slot overprints, the
     /// two are one object (11.7.4.4, [`Compound`]): painted into a
     /// non-isolated group over the box both reach — at alpha 1 under
@@ -8695,12 +8806,13 @@ impl Renderer<'_> {
     /// always has been.
     fn fill_and_stroke(
         &mut self,
+        inside: (&Path, FillRule),
         path: &Path,
-        rule: FillRule,
         state: &GraphicsState,
         style: StrokeStyle,
         floor: f64,
     ) {
+        let (filled, rule) = inside;
         let Some(compound) = self.compound(state) else {
             // 11.7.4.4: with overprinting off, the fill and the stroke are one
             // object, a non-isolated knockout group of the two, so the stroke
@@ -8718,7 +8830,7 @@ impl Renderer<'_> {
                     procedure: None,
                 });
             }
-            self.fill_in_slot(path, rule, state);
+            self.fill_in_slot(filled, rule, state);
             self.stroke_in_slot(path, state, style, floor);
             // Ended unless a glyph's text object took it over as its own.
             if pair
@@ -8738,7 +8850,7 @@ impl Renderer<'_> {
         // penned again to be stroked.
         let stop = self.stop_predicate();
         let _ = self.pen(path, state, style.clone(), floor, &stop);
-        let bounds = match (path.bounds(), self.scratch.outline_bounds()) {
+        let bounds = match (filled.bounds(), self.scratch.outline_bounds()) {
             (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))),
             (a, b) => a.or(b),
         };
@@ -8769,7 +8881,7 @@ impl Renderer<'_> {
                 std::borrow::Cow::Borrowed(state)
             }
         };
-        self.fill_in_slot(path, rule, &inner);
+        self.fill_in_slot(filled, rule, &inner);
         self.stroke_in_slot(path, &inner, style, floor);
         self.close_group();
     }
@@ -9104,10 +9216,12 @@ impl Renderer<'_> {
         // CTM's, not the text matrix's. Modes 2 and 6 fill and stroke it as
         // one object (11.7.4.4).
         let style = || stroke_style(state);
-        let floor = self.thinnest(true);
+        let both = mode.fills() && mode.strokes();
+        let edge = self.least_line.is_some() && both && Slot::fill(state) == Slot::stroke(state);
+        let floor = self.stroke_floor(true, edge);
         match (paints && mode.fills(), paints && mode.strokes()) {
             (true, true) => {
-                self.fill_and_stroke(&path, FillRule::NonZero, state, style(), floor);
+                self.fill_and_stroke((&path, FillRule::NonZero), &path, state, style(), floor);
             }
             (true, false) => match stripes {
                 Some(order) => self.fill_stripes_in_slot(&path, state, order),
@@ -9208,7 +9322,8 @@ impl Device for Renderer<'_> {
                 ..stroke_style(state)
             };
             let stop = self.stop_predicate();
-            let outline = self.pen(&built, state, style, self.thinnest(false), &stop);
+            let floor = self.stroke_floor(false, false);
+            let outline = self.pen(&built, state, style, floor, &stop);
             let set = self.device_set(state, state.stroke_alpha, state.stroke_family, true);
             self.paint_inked(
                 outline,
@@ -9220,6 +9335,19 @@ impl Device for Renderer<'_> {
             return;
         }
 
+        // Where lines have a least width, a rule drawn as a thin rectangle at
+        // that. Whatever is that thin is a line, and what strokes it draws one:
+        // of anything else, a stroke in the same paint is the edge.
+        let widened = self
+            .least_line
+            .and_then(|least| widened_rectangles(&built, rule, least.width));
+        let has_edge = self.least_line.is_some() && widened.is_none();
+        let filled = self.least_line.is_some_and(|least| least.filled) && self.text_depth == 0;
+        let inside = match &widened {
+            Some(widened) if filled => (widened, FillRule::NonZero),
+            _ => (&built, rule),
+        };
+
         // 11.7.4.4: `B` and its kind paint the fill and the stroke as one
         // object where the render simulates overprint and either overprints,
         // and where the two make a knockout group that parts from the stroke
@@ -9228,12 +9356,17 @@ impl Device for Renderer<'_> {
         if state.fill_and_stroke && (self.compound(state).is_some() || self.knocks_out_pair(state))
         {
             tally(&mut self.counts.drawn_strokes);
-            let floor = self.thinnest(false);
-            self.fill_and_stroke(&built, rule, state, stroke_style(state), floor);
+            let edge = has_edge && Slot::fill(state) == Slot::stroke(state);
+            let floor = self.stroke_floor(false, edge);
+            self.fill_and_stroke(inside, &built, state, stroke_style(state), floor);
             self.stroked_with_fill = true;
             return;
         }
-        self.fill_in_slot(&built, rule, state);
+        self.fill_in_slot(inside.0, inside.1, state);
+        if has_edge {
+            let paint = Slot::fill(state);
+            self.filled = Some(Filled { path: built, paint });
+        }
     }
 
     fn clip_path(&mut self, path: &[PathSegment], state: &GraphicsState, even_odd: bool) {
@@ -9397,6 +9530,7 @@ impl Device for Renderer<'_> {
     }
 
     fn stroke_path(&mut self, path: &[PathSegment], state: &GraphicsState) {
+        let filled = self.filled.take();
         // Ends the image run: a run only holds while nothing else draws,
         // which is what keeps its clip, soft mask and alpha constant.
         self.flush_run();
@@ -9422,7 +9556,11 @@ impl Device for Renderer<'_> {
         // 8.4.3.2: the line width is in user space, and so are the dashes —
         // the pen is stated in user units and `pen` carries it to the device.
         // A hairline still has to cover a pixel to be visible.
-        let floor = self.thinnest(false);
+        // And in a render whose lines have a least width, to be a line's.
+        let edge = filled.is_some_and(|filled| {
+            filled.paint == Slot::stroke(state) && filled.path.verbs() == built.verbs()
+        });
+        let floor = self.stroke_floor(false, edge);
         self.stroke_in_slot(&built, state, stroke_style(state), floor);
     }
 
@@ -9443,6 +9581,7 @@ impl Device for Renderer<'_> {
         if self.skips_paint() {
             return;
         }
+        self.filled = None;
         let painting = self.painting(state);
         let state: &GraphicsState = &painting;
 
@@ -11180,6 +11319,40 @@ mod tests {
                 (0.8, 0.6),
                 "{width:?} is no width"
             );
+        }
+    }
+
+    /// **The floor of a stroke is the wider of the thinnest line and the least
+    /// width that lines have** (FO-22.2), a path's and a glyph's alike; the edge
+    /// of a shape filled in the same paint has the first alone; and a width that
+    /// is no finite number above zero asks for none.
+    #[test]
+    fn a_strokes_floor_is_the_wider_of_the_two_widths() {
+        let floors = |least: Option<f64>, thinnest: Option<f64>| {
+            let renderer = Renderer::new(
+                Canvas::new(4, 4, PixelFormat::Rgb8, Color::WHITE),
+                page_transform(4.0, 1.0),
+                &NoGlyphs,
+            )
+            .with_thinnest_line(thinnest)
+            .with_least_line(least.map(|width| LeastLine {
+                width,
+                filled: true,
+            }));
+            [(false, false), (true, false), (false, true), (true, true)]
+                .map(|(glyph, edge)| renderer.stroke_floor(glyph, edge))
+        };
+        assert_eq!(floors(Some(2.5), None), [2.5, 2.5, 0.8, 0.6]);
+        assert_eq!(floors(Some(2.5), Some(3.0)), [3.0; 4]);
+        assert_eq!(floors(Some(0.7), None), [0.8, 0.7, 0.8, 0.6]);
+        for none in [
+            None,
+            Some(0.0),
+            Some(-1.0),
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+        ] {
+            assert_eq!(floors(none, None), [0.8, 0.6, 0.8, 0.6], "{none:?}");
         }
     }
 

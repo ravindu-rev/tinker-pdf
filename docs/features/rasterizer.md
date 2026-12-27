@@ -245,6 +245,25 @@ it (`an_adjusted_width_is_the_nearest_whole_pixel_and_never_under_one`,
 `every_point_goes_to_the_grid_its_axis_asks_for`,
 `an_adjusted_thin_line_covers_whole_pixels_across_its_width`).
 
+**Rules that are filled.** `widened_rectangles` gives the rectangles of a path a
+least width, as the floor of a stroke gives a pen one: each side shorter than it is
+brought to it about the rectangle's centre, at any turn, and drawn out along the
+sides that end it where the figure leans, as a shearing map has it lean. A line
+that is filled, and a rectangle of no height, are rectangles of that width. The
+path it hands back is filled under the non-zero rule, each rectangle wound alike,
+so that two which met at a corner paint what they come to share, whichever way
+they were wound and under either rule. It hands back none, and the path is filled
+as it is, where every side is long enough, where the path holds anything but
+rectangles, and where one of them cuts out of another as much as a line; the
+square that two thin ones cut out of each other where they cross is painted. The
+corners may be an eighth of the width from where a rectangle would have them, and
+two rectangles may reach as far into each other and only touch, since a producer
+writes a turned one in two or three decimals. At most four million pairs of one
+path are looked at for a hole (`rules.rs`'s
+`thin_ones_that_touch_paint_what_they_come_to_share`,
+`a_crossing_is_painted_and_a_line_cut_out_is_kept` and
+`a_wide_one_keeps_its_pixels_beside_a_thin_one`).
+
 **Hard edges.** `Mask::harden` turns a coverage mask into one that is whole or
 empty at every pixel: at least half becomes 255, less becomes 0. It is what
 turning anti-aliasing off means one layer up ([rendering](rendering.md)). A
@@ -1051,7 +1070,7 @@ The crate root re-exports the working set: `Path`, `Verb`, `Point`,
 `fill_scan_converted`, `fill_scan_converted_with`, `ScanRules`, `Dropout`;
 `stroke`, `stroke_mapped`, `stroke_with`, `stroke_mapped_with`,
 `stretches`, `dash`, `whole_pixel_width`, `adjusted_to_pixels`,
-`StrokeStyle`, `LineCap`, `LineJoin`; `Canvas`, `Color`, `PixelFormat`, `MaskKind`;
+`widened_rectangles`, `StrokeStyle`, `LineCap`, `LineJoin`; `Canvas`, `Color`, `PixelFormat`, `MaskKind`;
 `PlateInk`, `Spots`, `TooManySpots`, `MAX_SPOT_PLATES`; `BlendMode` (in
 `blend`); `draw_image`, `ImageDraw`, `ImageSource`, `SourceWindow`, `TwoColour`, `Transform`,
 `Filter`, `Sampling`, `Pyramid`, `image_bounds_in`, `resample`; `draw_mesh`, `draw_mesh_over`,

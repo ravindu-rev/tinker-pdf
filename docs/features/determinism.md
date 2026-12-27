@@ -447,6 +447,14 @@ spot-function cells and the screened pages are where a platform
 transcendental would show first. Every byte of each page, its faces and its
 functions included, is written in the test, so one table serves both builds.
 
+**A print render's hairlines are pinned as two pages.**
+`a_print_render_s_hairlines_are_stable_across_targets` (`print_marks.rs`) draws a
+page that strokes a line in every way there is, and one that fills its rules as
+thin rectangles, each a twentieth of a point wide, for print with a minimum of half
+a point ([rendering](rendering.md), "Hairlines in print"), and holds the SHA-256 of
+each one's pixels to a committed value. What a rectangle becomes is worked out in
+square roots and divisions that no other page asks for.
+
 **The SVG writer's output** is pinned beside the render fingerprints:
 `svg_output_is_stable_across_targets` writes every page of the table with the
 default `SvgOptions` and holds the SHA-256 of its markup to a committed value.
@@ -1206,7 +1214,7 @@ halftones, its render controls and its layout-only render; `lcd_text.rs`'s text 
 `bitmap_toolbox.rs`'s
 toolbox outputs; `separations.rs`'s plates of the separations fixture;
 `soft_proof.rs`'s proofed pages; `device_state.rs`'s device-dependent
-pages; the
+pages; `print_marks.rs`'s pages of thin lines drawn for print; the
 shaper's nine fingerprints — its shaping, its bidi
 levels, its columns of mixed orientation, shaped through faces
 `crates/tinker-pdf-shape/tests/column_face` builds byte by byte, its columns

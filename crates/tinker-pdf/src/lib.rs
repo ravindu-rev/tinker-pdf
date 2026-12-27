@@ -1540,6 +1540,20 @@ pub struct RenderOptions {
     /// width that is not a finite number above zero reads as `None`. A tile
     /// draws the page's strokes.
     pub thinnest_line: Option<f64>,
+    /// The hairline fix-up of a print render ([`Hairlines`]): the least width a
+    /// line has on the paper, which a press does not hold thinner. `None`, the
+    /// default, draws every line as the page has it.
+    ///
+    /// Read by a render that names [`Usage::Print`]
+    /// ([`RenderOptions::usage`]) and by no other, and by one of a
+    /// [`CommandStream`] that was written for it. A line that is thinner is
+    /// drawn as one of that width is, wherever it is drawn: on the page, in a
+    /// form, in a tiling cell, in an annotation's appearance and as the outline
+    /// of a glyph. One that is as wide or wider keeps its pixels, and so does
+    /// everything else. The width is the paper's, whatever the resolution, and
+    /// a tile draws the page's lines; [`RenderOptions::thinnest_line`] says what
+    /// the device can show, and the wider of the two is the floor.
+    pub hairlines: Option<Hairlines>,
     /// The order of a liquid-crystal panel's red, green and blue stripes, to
     /// draw text a stripe at a time for it (`docs/design/lcd-text.md`), or
     /// `None`, the default, for grey text.
@@ -1896,6 +1910,7 @@ impl Default for RenderOptions {
             text_bits: 8,
             hard_edge: HardEdge::Half,
             thinnest_line: None,
+            hairlines: None,
             subpixel: None,
             text_contrast: 0,
             stem_darkening: false,
@@ -1913,6 +1928,58 @@ impl Default for RenderOptions {
             no_interpolation: false,
             cull_to: None,
             no_cache: false,
+        }
+    }
+}
+
+/// The hairline fix-up of a print render ([`RenderOptions::hairlines`]): what a
+/// line is no thinner than.
+///
+/// 8.4.3.2 asks a line of width 0 for the thinnest that the device has, which on
+/// a press of 2 400 dots an inch is nearly invisible and on none is sure to
+/// hold; a line stated a twentieth of a point wide fares no better. The fix-up
+/// draws each as a line of [`Hairlines::minimum`] is drawn, at whatever
+/// resolution.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hairlines {
+    /// The least width of a line, in points on the paper, 1/72 inch: 0.25 is
+    /// usual for a line of one ink, and more for one that is several inks or is
+    /// left open in them. A width that is not a finite number above zero is no
+    /// fix-up.
+    ///
+    /// A stroke of a pen that is thinner is drawn with one of this width,
+    /// dashed and adjusted (10.7.5) as it is, and under a transformation that
+    /// stretches one way more than another with one no thinner than this in any
+    /// direction. A stroke that goes round a shape just filled in the same
+    /// paint — `B`, or text made a little bolder by text rendering mode 2 — is
+    /// the shape's edge and no line, and keeps its width.
+    pub minimum: f64,
+    /// Whether a rule drawn as a thin filled rectangle is a line too, as
+    /// producers draw the borders of tables and what underlines a word.
+    ///
+    /// With it, a path that is filled and holds rectangles alone, however they
+    /// are turned, has each side of theirs that is shorter than the minimum
+    /// brought to it about the rectangle's centre; what several of one path
+    /// come to share is painted, and one that cuts a line out of another leaves
+    /// the path as it is. A rectangle of no height is one of them, and is seen.
+    /// The filled shapes of a Type 3 font's glyphs are its letters and are left
+    /// alone, as are clips, images and shadings.
+    ///
+    /// Without it, only what is stroked is a line. That is for artwork that is
+    /// made of strips laid side by side, each its own thin rectangle: brought to
+    /// the minimum they lie over one another, which moves an opaque blend by
+    /// half of that width and doubles one that is seen through.
+    pub filled_rules: bool,
+}
+
+impl Hairlines {
+    /// Every line no thinner than `minimum` points, those drawn as thin filled
+    /// rectangles among them.
+    #[must_use]
+    pub fn new(minimum: f64) -> Hairlines {
+        Hairlines {
+            minimum,
+            filled_rules: true,
         }
     }
 }
@@ -2038,6 +2105,19 @@ impl RenderOptions {
             scale: dpi / 72.0,
             ..RenderOptions::default()
         }
+    }
+
+    /// The least width of a line in device pixels, where a point of the page is
+    /// `applied` of them: that of [`RenderOptions::hairlines`] in a print
+    /// render, and none in any other.
+    fn least_line(&self, applied: f64) -> Option<tinker_pdf_render::LeastLine> {
+        let hairlines = self
+            .hairlines
+            .filter(|_| self.usage == Some(Usage::Print))?;
+        Some(tinker_pdf_render::LeastLine {
+            width: hairlines.minimum * applied,
+            filled: hairlines.filled_rules,
+        })
     }
 }
 
@@ -7072,6 +7152,7 @@ pub(crate) fn open_canvas<'g, S: Drawn>(
         .with_levels(options.graphics_bits, options.text_bits)
         .with_hard_edge(options.hard_edge)
         .with_thinnest_line(options.thinnest_line)
+        .with_least_line(options.least_line(applied))
         .with_subpixel(options.subpixel.filter(|_| !clear))
         .with_text_contrast(options.text_contrast)
         .with_stem_darkening(options.stem_darkening)

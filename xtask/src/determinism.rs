@@ -133,6 +133,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/device_state.rs",
         test: "device_dependent_rendering_is_stable_across_targets",
     },
+    // FO-22.2: a page of lines and one of filled rules, each too thin for a
+    // press, drawn for print at the least width a line has there.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/print_marks.rs",
+        test: "a_print_render_s_hairlines_are_stable_across_targets",
+    },
     // The engine's own sRGB profile, computed on the build host by
     // `tinker-pdf-color/build.rs`: its bytes on every target (RC-19).
     Fingerprint {

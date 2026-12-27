@@ -1012,12 +1012,12 @@ pub(crate) struct KeptForm {
 /// and the sub-pixel phase are unquantised and a hit is the bytes a miss
 /// draws, the `/BBox` the cell is clipped to by its bits, the buffer's size
 /// and format, the anti-aliasing, the graphics and text levels, the rule at
-/// level 0 and the thinnest stroke the cell is drawn with, the nesting
-/// depth, which the recursion cap reads, and on plates the plan a coloured
-/// cell paints its colorants by and the plates held live outside it; for a
-/// pattern that brings no
-/// resources of its own, the scope its names resolve in, its resource
-/// dictionary written exactly ([`Written`]); and the usage, the layer options
+/// level 0, the thinnest stroke and the least width of a line the cell is
+/// drawn with, the nesting depth, which the recursion cap reads, and on plates
+/// the plan a coloured cell paints its colorants by and the plates held live
+/// outside it; for a pattern that brings no resources of its own, the scope its
+/// names resolve in, its resource dictionary written exactly ([`Written`]); and
+/// the usage, the layer options
 /// and, where those states read a `/Zoom` entry, the magnification the render
 /// names, whose optional-content states the cell's content is shown or hidden
 /// by (8.11.4.4, 8.11.4.3), as a form's kept drawing is keyed
@@ -1044,6 +1044,9 @@ pub(crate) struct CellKey {
     pub(crate) hard_edge: tinker_pdf_raster::HardEdge,
     /// The thinnest stroke, in device pixels, by its bits.
     pub(crate) thinnest_line: Option<u64>,
+    /// The least width of the cell's lines, by its bits, and whether a thin
+    /// filled rectangle is one of them.
+    pub(crate) least_line: Option<(u64, bool)>,
     /// The text contrast level the cell's text is drawn at.
     pub(crate) text_contrast: u8,
     /// Whether the cell's text is darkened.

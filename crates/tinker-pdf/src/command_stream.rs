@@ -176,7 +176,8 @@ impl CommandStream {
     /// Draws the page as [`crate::DisplayList::render`] draws it with the same
     /// `options`, through the same pipeline over the stream's tables: the
     /// scale and its clamp, the region, the format, anti-aliasing and its
-    /// levels and rule, the thinnest line, text in a panel's stripes and its
+    /// levels and rule, the thinnest line, the hairlines of a stream written for
+    /// [`crate::Usage::Print`], text in a panel's stripes and its
     /// contrast, forced colours, the classes the render culls and forces
     /// black — each layer of the stream replayed through the filter a render
     /// draws through, a tiling cell's too — a transparent or premultiplied
@@ -199,6 +200,18 @@ impl CommandStream {
     /// as a render with [`ArtworkRendering::Never`](crate::three_d::ArtworkRendering::Never).
     #[must_use]
     pub fn render(&self, options: &RenderOptions) -> Bitmap {
+        // A print render is one of a stream that was written for print, whatever
+        // the options name.
+        let own: RenderOptions;
+        let options = if options.hairlines.is_some() {
+            own = RenderOptions {
+                usage: self.usage(),
+                ..options.clone()
+            };
+            &own
+        } else {
+            options
+        };
         let source =
             StreamScope::root(Arc::clone(&self.stream), crate::stats::tally(options.stats));
         draw_sheet(

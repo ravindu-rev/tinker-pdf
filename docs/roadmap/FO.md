@@ -506,7 +506,6 @@ preflight — that the standards tier's conversions need.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | FO-22.1 | build | Printer marks: crop, bleed and registration marks, colour bars and page information, placed from the boxes. | `crates/tinker-pdf/src/print_marks.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/print_marks.rs` (new) | `print_marks.rs` (new): marks sit at the geometry computed from the boxes. | — |
-| FO-22.2 | build | Print-intent rendering with a hairline fix-up to a stated minimum width. | `crates/tinker-pdf-render/src/lib.rs`, `crates/tinker-pdf/tests/print_marks.rs` (new) | Under print usage, hairlines render at the stated minimum. | RC-13 |
 
 ## FO-23 — Ink coverage and total-area-coverage analysis
 

@@ -646,9 +646,9 @@ between fills and pages (*The document's cache*, below): under its pattern
 object, `TileRequest::to_pixels` by its bits — the device matrix and the
 sub-pixel phase unquantised, so a hit is the bytes a miss draws — the
 `/BBox` by its bits, the buffer's size and format, the anti-aliasing, the
-levels, the rule at level 0 and the thinnest stroke it is drawn with, the
-nesting depth, the scope its names resolve in where it brings no resources
-of its own, and the usage the render names. So every fill of a pattern under
+levels, the rule at level 0, the thinnest stroke and the least width of a line
+it is drawn with, the nesting depth, the scope its names resolve in where it
+brings no resources of its own, and the usage the render names. So every fill of a pattern under
 one page frame meets one cell, a `PaintType 2` one in every colour it is
 filled in, and the cells rasterised over a document are at most the distinct
 keys its fills ask for (`Stats::tiling_cells_rasterised`, `pattern_cache.rs`'s
@@ -2889,6 +2889,51 @@ under a pixel and a half — every floor of the table — adjusts a stroke as
 the asked width alone does, and a wider one draws as its nearest whole
 pixels.
 
+**Hairlines in print.** The thinnest line a device can show is not one that a
+press holds: at 2 400 dots an inch it is nearly invisible (8.4.3.2), and a line
+stated a twentieth of a point wide fares no better. `RenderOptions::hairlines`,
+`None` by default, gives a print render the least width of a line, a
+`Hairlines` whose `minimum` is in points on the paper, so that it is one width
+at every resolution and on a page of any `/UserUnit`. It is read by a render
+that names `Usage::Print`, and by a `CommandStream` that was written for it, and
+every other render is what it was.
+
+- **A stroke whose pen is thinner is drawn as one stated at the minimum is**,
+  byte for byte: with its caps, joins and dashes, made whole after it is raised
+  where stroke adjustment is on, and under a map that is no similarity no thinner
+  than that in any direction. The floor is the wider of the minimum and the
+  thinnest line above. It reaches every scope a render opens — a form, a tiling
+  cell, an annotation's appearance, a Type 3 glyph's procedure — and the outline
+  of a glyph that is stroked.
+- **A rule drawn as a filled rectangle is a line too**, unless
+  `Hairlines::filled_rules` is turned off. Tables' borders and underlines are
+  mostly drawn so, and nothing but its shape says that such a rectangle is a line.
+  A path that is filled and holds rectangles alone, however they are turned, has
+  every side of theirs that is shorter than the minimum brought to it about the
+  rectangle's middle; one of no height, which 10.7.4 has a device paint a pixel
+  wide, is among them. The rules of a box that meet at its corners still meet
+  there, and what one path cuts out of itself stays cut out
+  (`tinker_pdf_raster::widened_rectangles`, [rasterizer](rasterizer.md)). Turned
+  off, only strokes are lines: for artwork of strips laid side by side, which
+  would come to lie over one another.
+- **The edge of a shape is no line.** A stroke round a shape that was filled just
+  before it in the same paint, by `B`, by `f` and `S`, or by text rendering mode 2,
+  which is how text is made a little bolder, keeps its width: it adds to the shape
+  and cannot drop out. One in another colour is a line, and so is one round a
+  rectangle that is itself no wider than a line.
+- **All else keeps its pixels**: every line that is as wide or wider, every other
+  filled shape, clips, images, shadings, and what a Type 3 glyph fills, which is
+  the shape of a letter.
+
+A tile, a display list, a page in bands, the plates of a separations render and a
+1-bit page draw the same lines (`print_marks.rs`'s
+`hairlines_render_at_the_stated_minimum`, which holds a page to its twin with
+every pen at the minimum, `a_line_above_the_minimum_keeps_its_pixels`,
+`a_rule_drawn_as_a_filled_rectangle_is_brought_to_the_minimum`,
+`the_edge_of_a_shape_filled_in_the_same_paint_keeps_its_width` and
+`every_way_of_drawing_a_page_draws_the_same_lines`; its fingerprint is
+`a_print_render_s_hairlines_are_stable_across_targets`).
+
 **A stroke under a transform that is not a similarity.** 8.4.3.2 measures
 the line width in user space — a stroke paints every point within half the
 width of the path *in user space* — so under an anisotropic scale or a
@@ -3195,7 +3240,8 @@ default), `region` (an optional `PixelRegion`, `None` for the whole page) and
 light), `antialias` (on; off makes every pixel of every shape whole or
 empty), `graphics_bits` and `text_bits` (8 each; the bits of coverage each
 class keeps), `hard_edge` (`HardEdge::Half`; the rule at 0 bits),
-`thinnest_line` (`None`; the thinnest stroke, in device pixels), `subpixel`
+`thinnest_line` (`None`; the thinnest stroke, in device pixels), `hairlines`
+(`None`; the least width of a print render's lines, in points, above), `subpixel`
 (`None`; a `SubpixelOrder` draws text in a panel's stripes, above),
 `text_contrast` (0; up to 8 darkens glyph coverage through one curve, above),
 `stem_darkening` (off; on thickens filled glyphs below 24 pixels an em,
