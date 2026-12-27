@@ -5760,7 +5760,13 @@ fn fuzz_paths() -> Vec<FuzzPath> {
         written(
             "jbig2",
             vec![
-                buffer(Value(1 << 16), 1, 1, "the page"),
+                buffer(
+                    Value(1 << 16),
+                    1,
+                    2,
+                    "the page, or the page with the places of its colours, and beside that a \
+                     coloured text region's by the pixel",
+                ),
                 Buffer {
                     held: Row("MAX_JBIG2_SYMBOL_PIXELS"),
                     unit: 1,
