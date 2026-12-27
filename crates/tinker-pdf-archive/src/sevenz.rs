@@ -119,6 +119,26 @@ const BCJ2: &[u8] = &[0x03, 0x03, 0x01, 0x1B];
 /// Why an archive could not be opened at all.
 ///
 /// Remedy: get the archive again from where it came: this copy is damaged.
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let sevenz = |data: &[u8], header: &[u8]| {
+/// #     let mut start = [data.len() as u64, header.len() as u64].map(u64::to_le_bytes).concat();
+/// #     start.extend(crc32(header).to_le_bytes());
+/// #     let mark = b"7z\xBC\xAF\x27\x1C\0\x04";
+/// #     [&mark[..], &crc32(&start).to_le_bytes(), &start, data, header].concat()
+/// # };
+/// # let header = b"\x01\x04\x06\0\x01\t\x0F\0\x07\x0B\x01\0\x01\x01\0\x0C\x0F\0\x08\n\x01\x18\
+/// #     bob\0\0\x05\x01\x11\r\0a\0.\0t\0x\0t\0\0\0\0\0";
+/// # let zipped = sevenz(b"Paid on 9 March", header);
+/// use tinker_pdf_archive::sevenz::{Archive, Error, Limits};
+///
+/// let why = |bytes: &[u8]| Archive::open(bytes, &Limits::DEFAULT).err();
+/// // `zipped` is an archive of one entry, and then one whose first header is damaged.
+/// assert_eq!(why(&zipped), None);
+/// let damaged = [&zipped[..12], &[9], &zipped[13..]].concat();
+/// assert_eq!(why(&damaged), Some(Error::StartHeaderCorrupt));
+/// assert_eq!(why(b"Paid on 9 March"), Some(Error::NotA7z));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Error {
@@ -202,6 +222,27 @@ impl core::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Why one entry's bytes were not handed over.
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let sevenz = |data: &[u8], header: &[u8]| {
+/// #     let mut start = [data.len() as u64, header.len() as u64].map(u64::to_le_bytes).concat();
+/// #     start.extend(crc32(header).to_le_bytes());
+/// #     let mark = b"7z\xBC\xAF\x27\x1C\0\x04";
+/// #     [&mark[..], &crc32(&start).to_le_bytes(), &start, data, header].concat()
+/// # };
+/// # let header = b"\x01\x04\x06\0\x01\t\x0F\0\x07\x0B\x01\0\x01\x01\0\x0C\x0F\0\x08\n\x01\x18\
+/// #     bob\0\0\x05\x01\x11\r\0a\0.\0t\0x\0t\0\0\0\0\0";
+/// # let mut zipped = sevenz(b"Paid on 9 March", header);
+/// use tinker_pdf_archive::sevenz::{Archive, EntryError, Limits};
+///
+/// // One byte of what `zipped` holds of its entry is another than was packed.
+/// zipped[32] = b'S';
+/// let mut archive = Archive::open(zipped, &Limits::DEFAULT)?;
+/// assert_eq!(archive.read(0), Err(EntryError::CrcMismatch));
+/// assert_eq!(archive.read(1), Err(EntryError::NoSuchEntry));
+/// # Ok::<(), tinker_pdf_archive::sevenz::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EntryError {
@@ -287,6 +328,26 @@ impl core::fmt::Display for EntryError {
 impl std::error::Error for EntryError {}
 
 /// What reading an archive tolerated (ruling 10).
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let sevenz = |data: &[u8], header: &[u8]| {
+/// #     let mut start = [data.len() as u64, header.len() as u64].map(u64::to_le_bytes).concat();
+/// #     start.extend(crc32(header).to_le_bytes());
+/// #     let mark = b"7z\xBC\xAF\x27\x1C\0\x04";
+/// #     [&mark[..], &crc32(&start).to_le_bytes(), &start, data, header].concat()
+/// # };
+/// # let header = b"\x01\x04\x06\0\x01\t\x0F\0\x07\x0B\x01\0\x01\x01\0\x0C\x0F\0\0\x05\x01\x11\r\
+/// #     \0a\0.\0t\0x\0t\0\0\0\0\0";
+/// # let zipped = sevenz(b"Paid on 9 March", header);
+/// use tinker_pdf_archive::sevenz::{Archive, Limits, Warning};
+///
+/// // `zipped` states no checksum of its entry, so nothing says that what is read is right.
+/// let archive = Archive::open(zipped, &Limits::DEFAULT)?;
+/// assert_eq!(archive.warnings(), [Warning::NoCrcRecorded { index: 0 }]);
+/// assert_eq!(archive.entries()[0].crc, None);
+/// # Ok::<(), tinker_pdf_archive::sevenz::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Warning {
@@ -321,6 +382,27 @@ pub enum Warning {
 }
 
 /// What an entry is.
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let sevenz = |data: &[u8], header: &[u8]| {
+/// #     let mut start = [data.len() as u64, header.len() as u64].map(u64::to_le_bytes).concat();
+/// #     start.extend(crc32(header).to_le_bytes());
+/// #     let mark = b"7z\xBC\xAF\x27\x1C\0\x04";
+/// #     [&mark[..], &crc32(&start).to_le_bytes(), &start, data, header].concat()
+/// # };
+/// # let header = b"\x01\x04\x06\0\x01\t\x0F\0\x07\x0B\x01\0\x01\x01\0\x0C\x0F\0\x08\n\x01\x18\
+/// #     bob\0\0\x05\x03\x0E\x01`\x0F\x01\x80\x11%\0a\0.\0t\0x\0t\0\0\0b\0.\0t\0x\0t\0\0\0n\0o\
+/// #     \0t\0e\0s\0\0\0\0\0";
+/// # let zipped = sevenz(b"Paid on 9 March", header);
+/// use tinker_pdf_archive::sevenz::{Archive, Kind, Limits};
+///
+/// // `zipped` has a text, a file with nothing in it and a directory.
+/// let archive = Archive::open(zipped, &Limits::DEFAULT)?;
+/// let kinds: Vec<Kind> = archive.entries().iter().map(|entry| entry.kind).collect();
+/// assert_eq!(kinds, [Kind::File, Kind::EmptyFile, Kind::Directory]);
+/// # Ok::<(), tinker_pdf_archive::sevenz::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Kind {
@@ -335,6 +417,28 @@ pub enum Kind {
 }
 
 /// One entry, as the header describes it.
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let sevenz = |data: &[u8], header: &[u8]| {
+/// #     let mut start = [data.len() as u64, header.len() as u64].map(u64::to_le_bytes).concat();
+/// #     start.extend(crc32(header).to_le_bytes());
+/// #     let mark = b"7z\xBC\xAF\x27\x1C\0\x04";
+/// #     [&mark[..], &crc32(&start).to_le_bytes(), &start, data, header].concat()
+/// # };
+/// # let header = b"\x01\x04\x06\0\x01\t\x0F\0\x07\x0B\x01\0\x01\x01\0\x0C\x0F\0\x08\n\x01\x18\
+/// #     bob\0\0\x05\x03\x0E\x01`\x0F\x01\x80\x11%\0a\0.\0t\0x\0t\0\0\0b\0.\0t\0x\0t\0\0\0n\0o\
+/// #     \0t\0e\0s\0\0\0\0\0";
+/// # let zipped = sevenz(b"Paid on 9 March", header);
+/// use tinker_pdf_archive::sevenz::{Archive, Entry, Limits};
+///
+/// let archive = Archive::open(zipped, &Limits::DEFAULT)?;
+/// let [text, empty, notes]: &[Entry] = archive.entries() else { panic!("three entries") };
+/// assert_eq!((text.name.as_str(), text.size), ("a.txt", 15));
+/// assert_eq!((empty.name.as_str(), empty.size), ("b.txt", 0));
+/// assert!(notes.is_directory() && !empty.is_directory());
+/// # Ok::<(), tinker_pdf_archive::sevenz::Error>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     /// The stored path, `\` already turned into `/`.
@@ -361,6 +465,27 @@ impl Entry {
 
 /// Resource ceilings. Mandatory rather than defaulted, for
 /// `tinker_pdf_zip::Limits`' reason.
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let sevenz = |data: &[u8], header: &[u8]| {
+/// #     let mut start = [data.len() as u64, header.len() as u64].map(u64::to_le_bytes).concat();
+/// #     start.extend(crc32(header).to_le_bytes());
+/// #     let mark = b"7z\xBC\xAF\x27\x1C\0\x04";
+/// #     [&mark[..], &crc32(&start).to_le_bytes(), &start, data, header].concat()
+/// # };
+/// # let header = b"\x01\x04\x06\0\x01\t\x0F\0\x07\x0B\x01\0\x01\x01\0\x0C\x0F\0\x08\n\x01\x18\
+/// #     bob\0\0\x05\x01\x11\r\0a\0.\0t\0x\0t\0\0\0\0\0";
+/// # let zipped = sevenz(b"Paid on 9 March", header);
+/// use tinker_pdf_archive::sevenz::{Archive, Limits, Warning};
+///
+/// // No more than three bytes are to be kept of a name, and that of its entry is "a.txt".
+/// let limits = Limits { max_name_len: 3, ..Limits::DEFAULT };
+/// let archive = Archive::open(zipped, &limits)?;
+/// assert_eq!(archive.entries()[0].name, "a.t");
+/// assert_eq!(archive.warnings(), [Warning::NameTruncated { index: 0 }]);
+/// # Ok::<(), tinker_pdf_archive::sevenz::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Entries listed. See [`limits::MAX_7Z_ENTRIES`].
@@ -513,6 +638,27 @@ impl Folder {
 ///
 /// Holds the input, the entry list and one decompressed folder — see this
 /// module's header for why the last of those is not optional.
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let sevenz = |data: &[u8], header: &[u8]| {
+/// #     let mut start = [data.len() as u64, header.len() as u64].map(u64::to_le_bytes).concat();
+/// #     start.extend(crc32(header).to_le_bytes());
+/// #     let mark = b"7z\xBC\xAF\x27\x1C\0\x04";
+/// #     [&mark[..], &crc32(&start).to_le_bytes(), &start, data, header].concat()
+/// # };
+/// # let header = b"\x01\x04\x06\0\x01\t\x0F\0\x07\x0B\x01\0\x01\x01\0\x0C\x0F\0\x08\n\x01\x18\
+/// #     bob\0\0\x05\x01\x11\r\0a\0.\0t\0x\0t\0\0\0\0\0";
+/// # let zipped = sevenz(b"Paid on 9 March", header);
+/// use tinker_pdf_archive::sevenz::{Archive, Limits};
+///
+/// // `zipped` is an archive of one entry, a text.
+/// let mut archive = Archive::open(zipped, &Limits::DEFAULT)?;
+/// assert_eq!(archive.entries()[0].name, "a.txt");
+/// assert_eq!(archive.read(0).as_deref(), Ok(&b"Paid on 9 March"[..]));
+/// assert!(archive.warnings().is_empty());
+/// # Ok::<(), tinker_pdf_archive::sevenz::Error>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct Archive<'a> {
     /// Lent to it, or its own where whoever opened it handed them over.

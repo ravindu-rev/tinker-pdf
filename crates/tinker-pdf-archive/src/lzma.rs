@@ -78,6 +78,17 @@ const MATCH_MIN_LEN: u32 = 2;
 /// arm, and there is nothing here a caller can retry.
 ///
 /// Remedy: get the archive again from where it came: this copy is damaged.
+/// ```
+/// use tinker_pdf_archive::lzma::{decode_lzma2, Error, Limits};
+///
+/// // A chunk that is stored as it is, of 14 bytes and one more, and the end after it.
+/// let stream = b"\x01\0\x0EPaid on 9 March\0";
+/// let limits = Limits { max_unpacked: 1 << 10 };
+/// assert_eq!(decode_lzma2(stream, 15, &limits), Ok(b"Paid on 9 March".to_vec()));
+/// assert_eq!(decode_lzma2(&stream[..9], 15, &limits), Err(Error::Truncated));
+/// // No chunk begins with a 3.
+/// assert_eq!(decode_lzma2(b"\x03\0\x0E", 15, &limits), Err(Error::BadChunk));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Error {

@@ -44,6 +44,31 @@
 /// Reachable: a header is 512 bytes, so 16 385 of them is an 8.4 MB archive —
 /// which `an_archive_with_more_entries_than_the_cap_is_refused_by_name`
 /// builds.
+///
+/// ```
+/// # let entry = |name: &str, kind: u8, data: &[u8]| {
+/// #     let mut head = vec![0; 512];
+/// #     let size = format!("{:011o}", data.len());
+/// #     let fields = [name.as_bytes(), size.as_bytes(), b"        ", &[kind], b"ustar\x0000"];
+/// #     for (at, field) in [0, 124, 148, 156, 257].into_iter().zip(fields) {
+/// #         head[at..at + field.len()].copy_from_slice(field);
+/// #     }
+/// #     let sum: u32 = head.iter().map(|&byte| u32::from(byte)).sum();
+/// #     head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+/// #     head.extend(data);
+/// #     head.resize(head.len().next_multiple_of(512), 0);
+/// #     head
+/// # };
+/// use tinker_pdf_archive::tar::limits::MAX_TAR_ENTRIES;
+/// use tinker_pdf_archive::tar::{Archive, Error, Limits};
+///
+/// let entries = |count: usize| {
+///     let archive = Archive::open(entry("a.txt", b'0', b"").repeat(count), &Limits::DEFAULT)?;
+///     Ok(archive.entries().len())
+/// };
+/// assert_eq!(entries(MAX_TAR_ENTRIES), Ok(16_384));
+/// assert_eq!(entries(MAX_TAR_ENTRIES + 1), Err(Error::TooManyEntries));
+/// ```
 pub const MAX_TAR_ENTRIES: usize = 16_384;
 
 /// The most bytes of one stored path.
@@ -69,4 +94,30 @@ pub const MAX_TAR_ENTRIES: usize = 16_384;
 ///
 /// Reachable: a long-name pseudo-entry's size field is eleven octal digits,
 /// so a name may be declared up to 8 GiB long.
+///
+/// ```
+/// # let entry = |name: &str, kind: u8, data: &[u8]| {
+/// #     let mut head = vec![0; 512];
+/// #     let size = format!("{:011o}", data.len());
+/// #     let fields = [name.as_bytes(), size.as_bytes(), b"        ", &[kind], b"ustar\x0000"];
+/// #     for (at, field) in [0, 124, 148, 156, 257].into_iter().zip(fields) {
+/// #         head[at..at + field.len()].copy_from_slice(field);
+/// #     }
+/// #     let sum: u32 = head.iter().map(|&byte| u32::from(byte)).sum();
+/// #     head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+/// #     head.extend(data);
+/// #     head.resize(head.len().next_multiple_of(512), 0);
+/// #     head
+/// # };
+/// use tinker_pdf_archive::tar::limits::MAX_TAR_NAME_LEN;
+/// use tinker_pdf_archive::tar::{Archive, Limits, Warning};
+///
+/// // A name that is too long for a header has an entry of its own before the file's.
+/// let name = [b'a'; MAX_TAR_NAME_LEN + 1];
+/// let tar = [entry("././@LongLink", b'L', &name), entry("a", b'0', b"Paid")].concat();
+/// let archive = Archive::open(tar, &Limits::DEFAULT)?;
+/// assert_eq!(archive.entries()[0].name.len(), MAX_TAR_NAME_LEN);
+/// assert_eq!(archive.warnings()[0], Warning::NameTruncated { index: 0 });
+/// # Ok::<(), tinker_pdf_archive::tar::Error>(())
+/// ```
 pub const MAX_TAR_NAME_LEN: usize = 1_024;

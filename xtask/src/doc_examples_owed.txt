@@ -223,15 +223,6 @@ tinker_pdf_3d::scene
 tinker_pdf_3d::shown
 tinker_pdf_3d::texture
 tinker_pdf_3d::u3d
-tinker_pdf_archive::bzip2
-tinker_pdf_archive::lzma
-tinker_pdf_archive::ppmd
-tinker_pdf_archive::rar
-tinker_pdf_archive::rar::limits
-tinker_pdf_archive::sevenz
-tinker_pdf_archive::sevenz::limits
-tinker_pdf_archive::tar
-tinker_pdf_archive::tar::limits
 tinker_pdf_barcode
 tinker_pdf_barcode::postal
 tinker_pdf_barcode::reed_solomon

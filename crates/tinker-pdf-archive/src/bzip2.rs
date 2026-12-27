@@ -54,6 +54,18 @@ pub struct Limits {
 /// Why a stream did not decode. Every variant is a fact about the input.
 ///
 /// Remedy: get the archive again from where it came: this copy is damaged.
+/// ```
+/// # let file = b"BZh11AY&SYSR\xB4\x04\0\0\x02\x9F\x80@\0\0 \0\x02@\0,a\x90\0 \01\x03@\xD0 \
+/// #     \x03M\x1A\xF9\x08.\xF8\x93\xC1\xFC]\xC9\x14\xE1BAMJ\xD0\x10";
+/// use tinker_pdf_archive::bzip2::{decode, Error, Limits};
+///
+/// // `file` is "Paid on 9 March" as `bzip2` packs it.
+/// let limits = Limits { max_unpacked: 1 << 10 };
+/// assert_eq!(decode(file, &limits), Ok(b"Paid on 9 March".to_vec()));
+/// assert_eq!(decode(&file[..30], &limits), Err(Error::Truncated));
+/// assert_eq!(decode(b"Paid", &limits), Err(Error::NotBzip2));
+/// assert_eq!(decode(file, &Limits { max_unpacked: 3 }), Err(Error::TooLarge));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Error {

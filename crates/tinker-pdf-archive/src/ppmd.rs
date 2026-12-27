@@ -62,6 +62,19 @@ pub struct Limits {
 /// Why a stream did not decode.
 ///
 /// Remedy: get the archive again from where it came: this copy is damaged.
+/// ```
+/// use tinker_pdf_archive::ppmd::{decode, Error, Limits};
+///
+/// let limits = Limits { max_unpacked: 1 << 10, max_memory: 1 << 24 };
+/// // Why nothing is read by a model of an order in an arena of so many bytes.
+/// let why = |order: u8, arena: u32| {
+///     let props = [&[order][..], &arena.to_le_bytes()].concat();
+///     decode(&[], &props, 15, &limits).err()
+/// };
+/// assert_eq!(why(1, 1 << 24), Some(Error::BadProperties));
+/// assert_eq!(why(6, 1 << 25), Some(Error::TooLarge));
+/// assert_eq!(why(6, 1 << 24), Some(Error::Truncated));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Error {

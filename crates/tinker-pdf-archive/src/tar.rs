@@ -73,6 +73,32 @@ const BLOCK: usize = 512;
 /// own length is already the bound on every entry and on all of them together.
 /// A second cap over the same number would be a constant that no input can
 /// reach past, which is decoration with a `MAX_` prefix.
+///
+/// ```
+/// # let entry = |name: &str, kind: u8, data: &[u8]| {
+/// #     let mut head = vec![0; 512];
+/// #     let size = format!("{:011o}", data.len());
+/// #     let fields = [name.as_bytes(), size.as_bytes(), b"        ", &[kind], b"ustar\x0000"];
+/// #     for (at, field) in [0, 124, 148, 156, 257].into_iter().zip(fields) {
+/// #         head[at..at + field.len()].copy_from_slice(field);
+/// #     }
+/// #     let sum: u32 = head.iter().map(|&byte| u32::from(byte)).sum();
+/// #     head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+/// #     head.extend(data);
+/// #     head.resize(head.len().next_multiple_of(512), 0);
+/// #     head
+/// # };
+/// use tinker_pdf_archive::tar::{Archive, Error, Limits};
+///
+/// // `entry` writes one: its name, its kind and what it holds.
+/// let tar = [entry("a.txt", b'0', b"Paid"), entry("b.txt", b'0', b"by Ada"), vec![0; 1024]];
+/// let entries = |max_entries: usize| {
+///     let limits = Limits { max_entries, ..Limits::DEFAULT };
+///     Archive::open(tar.concat(), &limits).map(|tar| tar.entries().len())
+/// };
+/// assert_eq!(entries(2), Ok(2));
+/// assert_eq!(entries(1), Err(Error::TooManyEntries));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Entries listed. See [`limits::MAX_TAR_ENTRIES`].
@@ -102,6 +128,28 @@ impl Default for Limits {
 /// directory to be damaged, no end record to be missing and no offsets to be
 /// out of range. Everything that goes wrong *inside* one is either a warning
 /// or the end of the walk.
+///
+/// ```
+/// # let entry = |name: &str, kind: u8, data: &[u8]| {
+/// #     let mut head = vec![0; 512];
+/// #     let size = format!("{:011o}", data.len());
+/// #     let fields = [name.as_bytes(), size.as_bytes(), b"        ", &[kind], b"ustar\x0000"];
+/// #     for (at, field) in [0, 124, 148, 156, 257].into_iter().zip(fields) {
+/// #         head[at..at + field.len()].copy_from_slice(field);
+/// #     }
+/// #     let sum: u32 = head.iter().map(|&byte| u32::from(byte)).sum();
+/// #     head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+/// #     head.extend(data);
+/// #     head.resize(head.len().next_multiple_of(512), 0);
+/// #     head
+/// # };
+/// use tinker_pdf_archive::tar::{Archive, Error, Limits};
+///
+/// let why = |bytes: &[u8]| Archive::open(bytes, &Limits::DEFAULT).err();
+/// assert_eq!(why(b"Paid on 9 March"), Some(Error::NotATar));
+/// // One that ends without the blocks of zeros that should end it is opened.
+/// assert_eq!(why(&entry("a.txt", b'0', b"Paid on 9 March")), None);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Error {
@@ -133,6 +181,31 @@ impl core::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Why one entry's bytes were not handed over.
+///
+/// ```
+/// # let entry = |name: &str, kind: u8, data: &[u8]| {
+/// #     let mut head = vec![0; 512];
+/// #     let size = format!("{:011o}", data.len());
+/// #     let fields = [name.as_bytes(), size.as_bytes(), b"        ", &[kind], b"ustar\x0000"];
+/// #     for (at, field) in [0, 124, 148, 156, 257].into_iter().zip(fields) {
+/// #         head[at..at + field.len()].copy_from_slice(field);
+/// #     }
+/// #     let sum: u32 = head.iter().map(|&byte| u32::from(byte)).sum();
+/// #     head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+/// #     head.extend(data);
+/// #     head.resize(head.len().next_multiple_of(512), 0);
+/// #     head
+/// # };
+/// use tinker_pdf_archive::tar::{Archive, EntryError, Limits};
+///
+/// // A directory, and a file whose end is not there.
+/// let tar = [entry("notes/", b'5', b""), entry("a.txt", b'0', &[b'a'; 1000])].concat();
+/// let archive = Archive::open(&tar[..1500], &Limits::DEFAULT)?;
+/// assert_eq!(archive.read(0), Err(EntryError::NotAFile));
+/// assert_eq!(archive.read(1), Err(EntryError::Truncated));
+/// assert_eq!(archive.read(2), Err(EntryError::NoSuchEntry));
+/// # Ok::<(), tinker_pdf_archive::tar::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EntryError {
@@ -185,6 +258,32 @@ impl std::error::Error for EntryError {}
 /// Every one of these carries the entry index it happened at, because a tar
 /// with one bad header among two hundred is the case they exist for and "a
 /// header checksum failed" with no index is a sentence a host cannot act on.
+///
+/// ```
+/// # let entry = |name: &str, kind: u8, data: &[u8]| {
+/// #     let mut head = vec![0; 512];
+/// #     let size = format!("{:011o}", data.len());
+/// #     let fields = [name.as_bytes(), size.as_bytes(), b"        ", &[kind], b"ustar\x0000"];
+/// #     for (at, field) in [0, 124, 148, 156, 257].into_iter().zip(fields) {
+/// #         head[at..at + field.len()].copy_from_slice(field);
+/// #     }
+/// #     let sum: u32 = head.iter().map(|&byte| u32::from(byte)).sum();
+/// #     head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+/// #     head.extend(data);
+/// #     head.resize(head.len().next_multiple_of(512), 0);
+/// #     head
+/// # };
+/// use tinker_pdf_archive::tar::{Archive, Limits, Warning};
+///
+/// // The second entry's header is another than its checksum is of.
+/// let mut tar = [entry("a.txt", b'0', b"Paid"), entry("b.txt", b'0', b"by Ada")].concat();
+/// tar[1024] = b'c';
+/// let archive = Archive::open(tar, &Limits::DEFAULT)?;
+/// assert_eq!(archive.warnings()[0], Warning::HeaderChecksumFailed { index: 1 });
+/// // What comes before it is read.
+/// assert_eq!(archive.entries().len(), 1);
+/// # Ok::<(), tinker_pdf_archive::tar::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Warning {
@@ -240,6 +339,30 @@ pub enum Warning {
 }
 
 /// What an entry is, by its type flag.
+///
+/// ```
+/// # let entry = |name: &str, kind: u8, data: &[u8]| {
+/// #     let mut head = vec![0; 512];
+/// #     let size = format!("{:011o}", data.len());
+/// #     let fields = [name.as_bytes(), size.as_bytes(), b"        ", &[kind], b"ustar\x0000"];
+/// #     for (at, field) in [0, 124, 148, 156, 257].into_iter().zip(fields) {
+/// #         head[at..at + field.len()].copy_from_slice(field);
+/// #     }
+/// #     let sum: u32 = head.iter().map(|&byte| u32::from(byte)).sum();
+/// #     head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+/// #     head.extend(data);
+/// #     head.resize(head.len().next_multiple_of(512), 0);
+/// #     head
+/// # };
+/// use tinker_pdf_archive::tar::{Archive, Kind, Limits};
+///
+/// // Entries of the type flags for a file, a directory and a symbolic link.
+/// let flags = [b'0', b'5', b'2'].map(|flag| entry("a", flag, b"")).concat();
+/// let archive = Archive::open(flags, &Limits::DEFAULT)?;
+/// let kinds: Vec<Kind> = archive.entries().iter().map(|entry| entry.kind).collect();
+/// assert_eq!(kinds, [Kind::File, Kind::Directory, Kind::Link]);
+/// # Ok::<(), tinker_pdf_archive::tar::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Kind {
@@ -259,6 +382,32 @@ pub enum Kind {
 }
 
 /// One entry, as its header describes it.
+///
+/// ```
+/// # let entry = |name: &str, kind: u8, data: &[u8]| {
+/// #     let mut head = vec![0; 512];
+/// #     let size = format!("{:011o}", data.len());
+/// #     let fields = [name.as_bytes(), size.as_bytes(), b"        ", &[kind], b"ustar\x0000"];
+/// #     for (at, field) in [0, 124, 148, 156, 257].into_iter().zip(fields) {
+/// #         head[at..at + field.len()].copy_from_slice(field);
+/// #     }
+/// #     let sum: u32 = head.iter().map(|&byte| u32::from(byte)).sum();
+/// #     head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+/// #     head.extend(data);
+/// #     head.resize(head.len().next_multiple_of(512), 0);
+/// #     head
+/// # };
+/// use tinker_pdf_archive::tar::{Archive, Entry, Limits};
+///
+/// let tar = [entry("notes/", b'5', b""), entry("notes/a.txt", b'0', b"Paid on 9 March")].concat();
+/// let archive = Archive::open(&tar[..], &Limits::DEFAULT)?;
+/// let [notes, page]: &[Entry] = archive.entries() else { panic!("two entries") };
+/// assert!(notes.is_directory() && !page.is_directory());
+/// assert_eq!((page.name.as_str(), page.size), ("notes/a.txt", 15));
+/// // Its data as it lies in the archive.
+/// assert_eq!(&tar[page.offset..][..4], b"Paid");
+/// # Ok::<(), tinker_pdf_archive::tar::Error>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     /// The stored path, with a `prefix`, a GNU long name or a PAX `path`
@@ -290,6 +439,31 @@ impl Entry {
 /// `PartialEq` compares the entry list and the warnings, which is what a test
 /// asserting `open(..) == Err(..)` needs and the only equality that means
 /// anything here — two archives over the same bytes are the same archive.
+///
+/// ```
+/// # let entry = |name: &str, kind: u8, data: &[u8]| {
+/// #     let mut head = vec![0; 512];
+/// #     let size = format!("{:011o}", data.len());
+/// #     let fields = [name.as_bytes(), size.as_bytes(), b"        ", &[kind], b"ustar\x0000"];
+/// #     for (at, field) in [0, 124, 148, 156, 257].into_iter().zip(fields) {
+/// #         head[at..at + field.len()].copy_from_slice(field);
+/// #     }
+/// #     let sum: u32 = head.iter().map(|&byte| u32::from(byte)).sum();
+/// #     head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+/// #     head.extend(data);
+/// #     head.resize(head.len().next_multiple_of(512), 0);
+/// #     head
+/// # };
+/// use tinker_pdf_archive::tar::{Archive, Limits};
+///
+/// // `entry` writes one: its name, its kind and what it holds.
+/// let tar = [entry("a.txt", b'0', b"Paid on 9 March"), vec![0; 1024]].concat();
+/// let archive = Archive::open(&tar[..], &Limits::DEFAULT)?;
+/// assert_eq!(archive.entries()[0].name, "a.txt");
+/// assert_eq!(archive.read(0).as_deref(), Ok(&b"Paid on 9 March"[..]));
+/// assert!(archive.warnings().is_empty());
+/// # Ok::<(), tinker_pdf_archive::tar::Error>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Archive<'a> {
     /// Lent to it, or its own where whoever opened it handed them over.

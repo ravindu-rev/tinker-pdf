@@ -89,6 +89,15 @@ const ARCHIVE_HAS_VOLUME_NUMBER: u64 = 0x0002;
 const EXTRA_ENCRYPTION: u64 = 0x01;
 
 /// Why an archive could not be opened at all.
+///
+/// ```
+/// use tinker_pdf_archive::rar::{Archive, Error, Limits};
+///
+/// let why = |bytes: &[u8]| Archive::open(bytes, &Limits::DEFAULT).err();
+/// // The signature of a version that is known and not read.
+/// assert_eq!(why(b"Rar!\x1A\x07\0"), Some(Error::Rar4));
+/// assert_eq!(why(b"Paid on 9 March"), Some(Error::NotARar));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Error {
@@ -147,6 +156,38 @@ impl core::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Why one entry's bytes were not handed over.
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let vint = |n: usize| match n >> 7 {
+/// #     0 => vec![n as u8],
+/// #     high => vec![n as u8 | 128, high as u8],
+/// # };
+/// # let block = |head: &[u8]| {
+/// #     let sized = [&vint(head.len())[..], head].concat();
+/// #     [&crc32(&sized).to_le_bytes()[..], &sized].concat()
+/// # };
+/// # let file = |name: &str, method: u8, data: &[u8]| {
+/// #     let (size, crc) = (data.len() as u8, crc32(data).to_le_bytes());
+/// #     let mut head = [&[2, 2, size, 4, size, 0][..], &crc, &[128, method, 1]].concat();
+/// #     head.extend(vint(name.len()));
+/// #     head.extend(name.as_bytes());
+/// #     [&block(&head)[..], data].concat()
+/// # };
+/// # let rar = |files: &[Vec<u8>]| {
+/// #     let head = [&b"Rar!\x1A\x07\x01\0"[..], &block(&[1, 0, 0])].concat();
+/// #     [&head[..], &files.concat(), &block(&[5, 0, 0])].concat()
+/// # };
+/// use tinker_pdf_archive::rar::{Archive, EntryError, Limits};
+///
+/// // `file` writes one: its name, how it is packed and what is stored of it.
+/// let rar = rar(&[file("a.txt", 3, b"Paid"), file("b.txt", 0, b"by Ada")]);
+/// let archive = Archive::open(rar, &Limits::DEFAULT)?;
+/// assert_eq!(archive.read(0), Err(EntryError::Compressed { method: 3 }));
+/// // What is stored beside it is read.
+/// assert_eq!(archive.read(1).as_deref(), Ok(&b"by Ada"[..]));
+/// # Ok::<(), tinker_pdf_archive::rar::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EntryError {
@@ -213,6 +254,37 @@ impl core::fmt::Display for EntryError {
 impl std::error::Error for EntryError {}
 
 /// What reading an archive tolerated (ruling 10).
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let vint = |n: usize| match n >> 7 {
+/// #     0 => vec![n as u8],
+/// #     high => vec![n as u8 | 128, high as u8],
+/// # };
+/// # let block = |head: &[u8]| {
+/// #     let sized = [&vint(head.len())[..], head].concat();
+/// #     [&crc32(&sized).to_le_bytes()[..], &sized].concat()
+/// # };
+/// # let file = |name: &str, method: u8, data: &[u8]| {
+/// #     let (size, crc) = (data.len() as u8, crc32(data).to_le_bytes());
+/// #     let mut head = [&[2, 2, size, 4, size, 0][..], &crc, &[128, method, 1]].concat();
+/// #     head.extend(vint(name.len()));
+/// #     head.extend(name.as_bytes());
+/// #     [&block(&head)[..], data].concat()
+/// # };
+/// # let rar = |files: &[Vec<u8>]| {
+/// #     let head = [&b"Rar!\x1A\x07\x01\0"[..], &block(&[1, 0, 0])].concat();
+/// #     [&head[..], &files.concat(), &block(&[5, 0, 0])].concat()
+/// # };
+/// use tinker_pdf_archive::rar::{Archive, Limits, Warning};
+///
+/// // The archive without the eight bytes that say it ends.
+/// let mut rar = rar(&[file("a.txt", 0, b"Paid on 9 March")]);
+/// rar.truncate(rar.len() - 8);
+/// let archive = Archive::open(rar, &Limits::DEFAULT)?;
+/// assert_eq!(archive.warnings(), [Warning::NoEndOfArchive]);
+/// # Ok::<(), tinker_pdf_archive::rar::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Warning {
@@ -252,6 +324,37 @@ pub enum Warning {
 }
 
 /// What an entry is.
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let vint = |n: usize| match n >> 7 {
+/// #     0 => vec![n as u8],
+/// #     high => vec![n as u8 | 128, high as u8],
+/// # };
+/// # let block = |head: &[u8]| {
+/// #     let sized = [&vint(head.len())[..], head].concat();
+/// #     [&crc32(&sized).to_le_bytes()[..], &sized].concat()
+/// # };
+/// # let file = |name: &str, method: u8, data: &[u8]| {
+/// #     let (size, crc) = (data.len() as u8, crc32(data).to_le_bytes());
+/// #     let mut head = [&[2, 2, size, 4, size, 0][..], &crc, &[128, method, 1]].concat();
+/// #     head.extend(vint(name.len()));
+/// #     head.extend(name.as_bytes());
+/// #     [&block(&head)[..], data].concat()
+/// # };
+/// # let rar = |files: &[Vec<u8>]| {
+/// #     let head = [&b"Rar!\x1A\x07\x01\0"[..], &block(&[1, 0, 0])].concat();
+/// #     [&head[..], &files.concat(), &block(&[5, 0, 0])].concat()
+/// # };
+/// use tinker_pdf_archive::rar::{Archive, Kind, Limits};
+///
+/// let directory = block(b"\x02\0\x01\0\0\0\x01\x05notes");
+/// let rar = rar(&[file("a.txt", 0, b"Paid"), directory]);
+/// let archive = Archive::open(rar, &Limits::DEFAULT)?;
+/// let kinds: Vec<Kind> = archive.entries().iter().map(|entry| entry.kind).collect();
+/// assert_eq!(kinds, [Kind::File, Kind::Directory]);
+/// # Ok::<(), tinker_pdf_archive::rar::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Kind {
@@ -265,6 +368,37 @@ pub enum Kind {
 }
 
 /// One entry, as its header describes it.
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let vint = |n: usize| match n >> 7 {
+/// #     0 => vec![n as u8],
+/// #     high => vec![n as u8 | 128, high as u8],
+/// # };
+/// # let block = |head: &[u8]| {
+/// #     let sized = [&vint(head.len())[..], head].concat();
+/// #     [&crc32(&sized).to_le_bytes()[..], &sized].concat()
+/// # };
+/// # let file = |name: &str, method: u8, data: &[u8]| {
+/// #     let (size, crc) = (data.len() as u8, crc32(data).to_le_bytes());
+/// #     let mut head = [&[2, 2, size, 4, size, 0][..], &crc, &[128, method, 1]].concat();
+/// #     head.extend(vint(name.len()));
+/// #     head.extend(name.as_bytes());
+/// #     [&block(&head)[..], data].concat()
+/// # };
+/// # let rar = |files: &[Vec<u8>]| {
+/// #     let head = [&b"Rar!\x1A\x07\x01\0"[..], &block(&[1, 0, 0])].concat();
+/// #     [&head[..], &files.concat(), &block(&[5, 0, 0])].concat()
+/// # };
+/// use tinker_pdf_archive::rar::{Archive, Entry, Limits};
+///
+/// let archive = Archive::open(rar(&[file("a.txt", 3, b"Paid")]), &Limits::DEFAULT)?;
+/// let entry: &Entry = &archive.entries()[0];
+/// // The third of the ways to compress, by which a caller tells that it is not read.
+/// assert_eq!((entry.name.as_str(), entry.method), ("a.txt", 3));
+/// assert!(!entry.is_directory() && !entry.encrypted && !entry.solid);
+/// # Ok::<(), tinker_pdf_archive::rar::Error>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     /// The stored path, `\` already turned into `/`.
@@ -298,6 +432,38 @@ impl Entry {
 
 /// Resource ceilings. Mandatory rather than defaulted, for
 /// `tinker_pdf_zip::Limits`' reason.
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let vint = |n: usize| match n >> 7 {
+/// #     0 => vec![n as u8],
+/// #     high => vec![n as u8 | 128, high as u8],
+/// # };
+/// # let block = |head: &[u8]| {
+/// #     let sized = [&vint(head.len())[..], head].concat();
+/// #     [&crc32(&sized).to_le_bytes()[..], &sized].concat()
+/// # };
+/// # let file = |name: &str, method: u8, data: &[u8]| {
+/// #     let (size, crc) = (data.len() as u8, crc32(data).to_le_bytes());
+/// #     let mut head = [&[2, 2, size, 4, size, 0][..], &crc, &[128, method, 1]].concat();
+/// #     head.extend(vint(name.len()));
+/// #     head.extend(name.as_bytes());
+/// #     [&block(&head)[..], data].concat()
+/// # };
+/// # let rar = |files: &[Vec<u8>]| {
+/// #     let head = [&b"Rar!\x1A\x07\x01\0"[..], &block(&[1, 0, 0])].concat();
+/// #     [&head[..], &files.concat(), &block(&[5, 0, 0])].concat()
+/// # };
+/// use tinker_pdf_archive::rar::{Archive, Error, Limits};
+///
+/// let rar = rar(&[file("a.txt", 0, b"Paid"), file("b.txt", 0, b"by Ada")]);
+/// let entries = |max_entries: usize| {
+///     let limits = Limits { max_entries, ..Limits::DEFAULT };
+///     Archive::open(&rar[..], &limits).map(|rar| rar.entries().len())
+/// };
+/// assert_eq!(entries(2), Ok(2));
+/// assert_eq!(entries(1), Err(Error::TooManyEntries));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Entries listed. See [`limits::MAX_RAR_ENTRIES`].
@@ -325,6 +491,38 @@ impl Default for Limits {
 }
 
 /// A RAR 5 archive, walked.
+///
+/// ```
+/// # use tinker_pdf_filters::crc32;
+/// # let vint = |n: usize| match n >> 7 {
+/// #     0 => vec![n as u8],
+/// #     high => vec![n as u8 | 128, high as u8],
+/// # };
+/// # let block = |head: &[u8]| {
+/// #     let sized = [&vint(head.len())[..], head].concat();
+/// #     [&crc32(&sized).to_le_bytes()[..], &sized].concat()
+/// # };
+/// # let file = |name: &str, method: u8, data: &[u8]| {
+/// #     let (size, crc) = (data.len() as u8, crc32(data).to_le_bytes());
+/// #     let mut head = [&[2, 2, size, 4, size, 0][..], &crc, &[128, method, 1]].concat();
+/// #     head.extend(vint(name.len()));
+/// #     head.extend(name.as_bytes());
+/// #     [&block(&head)[..], data].concat()
+/// # };
+/// # let rar = |files: &[Vec<u8>]| {
+/// #     let head = [&b"Rar!\x1A\x07\x01\0"[..], &block(&[1, 0, 0])].concat();
+/// #     [&head[..], &files.concat(), &block(&[5, 0, 0])].concat()
+/// # };
+/// use tinker_pdf_archive::rar::{Archive, Limits};
+///
+/// // `file` writes one: its name, how it is packed (0, as it is) and what is stored of it.
+/// let rar = rar(&[file("a.txt", 0, b"Paid on 9 March")]);
+/// let archive = Archive::open(&rar[..], &Limits::DEFAULT)?;
+/// assert_eq!(archive.entries()[0].name, "a.txt");
+/// assert_eq!(archive.read(0).as_deref(), Ok(&b"Paid on 9 March"[..]));
+/// assert!(archive.warnings().is_empty());
+/// # Ok::<(), tinker_pdf_archive::rar::Error>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Archive<'a> {
     /// Lent to it, or its own where whoever opened it handed them over.
