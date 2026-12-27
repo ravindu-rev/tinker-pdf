@@ -575,6 +575,43 @@ each of its pages a copy of it (`a_page_is_labelled_by_the_range_it_is_in`,
 themselves, as the writing side takes them, with one of no style and no prefix for the
 pages before the document's first (`the_ranges_are_the_ones_the_labels_are_of`).
 
+**What a document has, by category.** `Document::feature_report()` answers what
+there is in a document, right or wrong, for whoever decides by it whether a file
+is taken in or what is taken out of it (`crates/tinker-pdf/src/feature_report.rs`).
+A `FeatureReport` has a field for each `FeatureCategory`:
+
+- `actions`: every action, with what sets it off (`ActionTrigger`), the object
+  that has it, its page, and all that follows it. The catalog's `/OpenAction`,
+  scripts and `/AA`, the `/A` of the outline's entries, the `/AA` of the pages,
+  the `/A` and the `/AA` of their annotations and the `/AA` of the fields. An
+  action is told also where a viewer would do something else in its place, such as
+  the `/A` of a link that has a `/Dest` too;
+- `security`: how the document is encrypted, what may be done with it, and the
+  encrypted document that it is the wrapper of;
+- `embedded_files`: each file once, by its file specification, with every place
+  that has it (`FilePlace`): the document's list, the `/AF` of the catalog, the
+  structure and its elements, a page or an annotation, and a file attachment
+  annotation;
+- `form`: the fields and what the form says of itself, `/XFA` among it;
+- `metadata`: the information dictionary with the entries that no table has, the
+  packet's properties and defects, the language and what is said of the tags;
+- `outline`: its entries in the order they are read in, each with its depth;
+- `output_intents`, the document's and its pages';
+- `pages`: the object, the label, the boxes, how the page is turned and how it
+  comes to the screen; a bleed, a trim or an art box only where the page states one;
+- `signatures`, as `Document::signatures()` has them.
+
+Each is read by the reader that the engine has for it, so the report says what the
+call for one of them says. An annotation that several pages list is told once, of
+the first, and so is a list of them. A document that nothing has opened yet
+(`readable()`) is told no further than how it is locked: its texts are not what they
+say. `incomplete` names the categories that have not all there is: every other one
+of a document that is locked, and those of which there was more than a reader reads,
+or than the report's own walks and copies go to. Those are bounded as a verdict's
+are, `MAX_JUDGED_MULTIPLE`, and as the listings' of files and of output intents. A
+policy that looks for something and does not find it in such a category has not
+found that it is not there.
+
 ## API
 
 Everything is on the facade `Document` and `Page`: `metadata()`,
@@ -582,7 +619,7 @@ Everything is on the facade `Document` and `Page`: `metadata()`,
 `page_label_ranges()`, `actions_of()`, `actions_at()`, `action_chain()`, `attachments()`, `embedded_file_info()`, `embedded_file_data()`,
 `portfolio()`, `portfolio_files()`, `xmp_metadata()`, `xmp()`, `viewer_preferences()`,
 `language()`, `page_mode()`, `page_layout()`, `mark_info()`, `output_intents()`,
-`associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
+`associated_files()`, `extensions()`, `feature_report()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
 `fonts()`, and `Page::media_box()`, `crop_box()`, `bleed_box()`,
 `trim_box()`, `art_box()`, `boundary(PageBoundary)`, `rotation()`, `size()`,
 `transition()`, `display_duration()`,
@@ -598,7 +635,7 @@ its arms hold in `form_actions`, `Link`, `Attachment`, `EmbeddedFileInfo`,
 `PageArrangement`, `MarkInfo`, `OptionalGroup`, `Annotation`, `AnnotationKind`,
 `AnnotationFlags`,
 `OutputIntent`, `AssociatedFile`, `FileRelationship`, `DeveloperExtension` — are re-exported from the same crate, and those of a packet of
-XMP are in its `xmp`. The writing side takes the same vocabulary: `Target` wraps a page
+XMP are in its `xmp`, those of a report in its `feature_report`. The writing side takes the same vocabulary: `Target` wraps a page
 plus `DestKind`, a registered name or a URI for `PageBuilder::link` and
 `OutlineEntry`, so a write followed by a read is an equality, not a
 translation.
@@ -865,6 +902,8 @@ a question about targets rather than about annotations (ruling 6).
 | Reading what RDF or XML has in a packet and XMP does not where a property, a field, an item or a qualifier is to stand: a typed node at the top, `rdf:ID`, `rdf:nodeID` and `rdf:datatype`, a text beside elements, an attribute without a prefix | `XmpDefectKind::Unread`, with its name; an edit leaves it where it is | the model has nothing that would hold it, and guessing at one would state what the packet does not | ISO 16684-1 7.2, 7.9.3 |
 | Values of a packet that stand in more than sixty others, and what a packet has past the bounds of the reader of XML | `XmpDefectKind::Unread`, `TooMuch`; `XmpError::TooDeep` for one that is to be written | nothing is modelled so deep, and a value of it could not be handed to another language | [ruling 1](../rulings.md) |
 | What a packet has after its markup breaks off | `XmpDefectKind::BreaksOff`; a packet that is edited is written without it | nothing says what it is any more; what stands before is read | ISO 16684-1 7.1 |
+| A report of what a document has beyond how it is locked, before it has been opened | every other category empty, and in `FeatureReport::incomplete` | a text of it reads as what its cipher made of it, which is not what the document says | 7.6 |
+| In that report, a file that nothing but a medium, a form or an image XObject or a marked-content sequence has | none; `Page::media`, `Document::associated_files_of` and `Page::marked_content_associated_files` read them | they are of what a page draws and plays, and not of the document, its structure, its pages or its annotations | 14.13 |
 | A name/number tree cycle, cap breach, or odd-length leaf | `WarningKind::TreeCycle`, `TreeTruncated`, `TreeOddEntries` | the last key of an odd `/Names` array has no value | [ruling 10](../rulings.md) |
 | An embedded file whose bytes are not those its `/CheckSum` is of, or not as many as its `/Size` | `FileChecksum::Differs` and `WarningKind::EmbeddedFileChecksum`; `WarningKind::EmbeddedFileSize` | the bytes there are are handed over; a file damaged or changed since it was embedded is on the record | [ruling 10](../rulings.md); 7.11.4 |
 | No readable version in header or catalog | `WarningKind::HeaderMissing` | the 1.7 baseline is reported and the guess stays on the record | [ruling 10](../rulings.md) |
@@ -944,6 +983,12 @@ a question about targets rather than about annotations (ruling 6).
   folders in folders reads as it is stated, with what is listed of each file and the
   folder it is in; one that is damaged reads as far as it goes, with the warning, and a
   document that is none has its files in no folder.
+- `crates/tinker-pdf/tests/feature_report.rs` — the report of every committed
+  document, category by category, is what a walk of the file's objects finds that the
+  test makes itself; so is that of a document that has some of everything, which is
+  held to what it was written with besides; and one that is locked says how and no
+  more. `src/feature_report.rs`'s own tests lower each bound and hold what is told
+  then, and by which category it is said.
 - `crates/tinker-pdf/src/xmp/tests.rs` — each form that RDF has for a value, read
   as the value that it is, and what is told of those XMP does not have; every
   form written and read back; what an edit leaves as it stood, to the byte; the

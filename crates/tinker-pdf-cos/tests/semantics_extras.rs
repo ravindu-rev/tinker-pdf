@@ -251,7 +251,8 @@ fn as_many_ranges_as_pages_are_read() {
     let nums: String = (0..pages)
         .map(|page| format!("{page} << /P (p{page}) >> "))
         .collect();
-    let labels = outline::page_labels(&labelled(&nums, &[]), pages);
+    let (labels, is_cut) = outline::page_labels_and_cut(&labelled(&nums, &[]), pages);
+    assert!(!is_cut);
     assert_eq!(labels.len(), pages as usize);
     for (page, label) in labels.iter().enumerate() {
         assert_eq!(*label, format!("p{page}"));
@@ -264,7 +265,8 @@ fn as_many_ranges_as_pages_are_read() {
 fn labels_are_read_up_to_a_bound() {
     let prefix = "p".repeat(1 << 20);
     let doc = labelled(&format!("0 << /P ({prefix}) >>"), &[]);
-    let labels = outline::page_labels(&doc, 100);
+    let (labels, is_cut) = outline::page_labels_and_cut(&doc, 100);
+    assert!(is_cut);
     let read = labels.iter().take_while(|label| **label == prefix).count();
     assert_eq!(read, limits::MAX_LABEL_BYTES >> 20);
     assert_eq!(labels.len(), 100);

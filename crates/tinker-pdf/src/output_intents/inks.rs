@@ -37,7 +37,7 @@ pub struct SpectralData {
 }
 
 /// Where the functions of a listing are read, each once however many intents name it.
-pub(super) fn scope(doc: &Arc<CosDocument>) -> PageResources {
+pub(crate) fn scope(doc: &Arc<CosDocument>) -> PageResources {
     PageResources::unscoped(doc, Operation::new(None))
 }
 

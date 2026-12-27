@@ -443,7 +443,13 @@ pub(crate) fn files_in(
         .collect()
 }
 
-fn file_of(doc: &CosDocument, entry: &Object, copies: &mut Copies) -> Option<AssociatedFile> {
+/// The file that `entry`, a file specification dictionary (7.11.3), is of, what it says
+/// charged to `copies`. `None` where it is none.
+pub(crate) fn file_of(
+    doc: &CosDocument,
+    entry: &Object,
+    copies: &mut Copies,
+) -> Option<AssociatedFile> {
     let refused = copies.refused();
     let specification = entry.as_objref();
     let mut held = None;

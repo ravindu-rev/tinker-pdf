@@ -25,7 +25,9 @@ use crate::measure::name_of;
 /// What a followed value is held by while it is read.
 pub(super) type Held = Option<Arc<Object>>;
 
-const EVENTS: [(AnnotationEvent, &[u8]); 10] = [
+/// What happens at an annotation, but for that it is activated, and the key its actions are
+/// under in the `/AA` of the annotation (12.6.3 Table 194).
+pub(crate) const EVENTS: [(AnnotationEvent, &[u8]); 10] = [
     (AnnotationEvent::CursorEntered, b"E"),
     (AnnotationEvent::CursorLeft, b"X"),
     (AnnotationEvent::ButtonPressed, b"D"),

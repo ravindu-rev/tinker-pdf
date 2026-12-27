@@ -610,7 +610,7 @@ impl Resolver<'_> {
             self.doc.warn_once(Some(*action), WarningKind::ActionCycle);
         }
         if walked.is_cut() {
-            self.doc.warn_once(None, WarningKind::ActionsTruncated);
+            self.cut();
         }
         out
     }
@@ -1261,11 +1261,13 @@ mod tests {
             assert!(matches!(read, Some(Action::Uri(read)) if read.len() == uri.len()));
         }
         assert_eq!(told(&doc, WarningKind::ActionsTruncated), []);
+        assert!(!resolver.is_cut());
         for _ in 0..2 {
             let subtype = b"URI".to_vec();
             assert_eq!(resolver.action(action), Some(Action::Other { subtype }));
         }
         assert_eq!(told(&doc, WarningKind::ActionsTruncated), [None]);
+        assert!(resolver.is_cut());
         // What is read by itself has the room to itself.
         assert!(matches!(
             read(&doc, "<< /S /Named /N /Print >>"),

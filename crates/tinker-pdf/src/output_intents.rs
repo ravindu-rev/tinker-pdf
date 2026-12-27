@@ -17,7 +17,9 @@
 
 use std::sync::Arc;
 
-use tinker_pdf_cos::{limits, CosDocument, Dict, MixingHints, ObjRef, ProfileReference, Resolve};
+use tinker_pdf_cos::{
+    limits, CosDocument, Dict, MixingHints, ObjRef, Object, ProfileReference, Resolve,
+};
 
 use crate::copies::Copies;
 use crate::resources::PageResources;
@@ -25,6 +27,7 @@ use crate::{Document, Page};
 
 mod inks;
 
+pub(crate) use inks::scope;
 pub use inks::SpectralData;
 
 /// How many bytes one [`Document::output_intents`] or
@@ -146,7 +149,7 @@ fn all_of(doc: &Arc<CosDocument>, holder: &Dict) -> Vec<OutputIntent> {
     if !holder.contains_key(doc.intern(b"OutputIntents")) {
         return Vec::new();
     }
-    listed_in(doc, holder, Some(&inks::scope(doc)))
+    listed_in(doc, holder, Some(&scope(doc)))
 }
 
 /// The `/OutputIntents` array of `holder`, read, within
@@ -159,53 +162,57 @@ pub(crate) fn intents_in(doc: &CosDocument, holder: &Dict) -> Vec<OutputIntent> 
 /// The intents of `holder`, and with a `scope` to read functions in all that they say.
 fn listed_in(doc: &CosDocument, holder: &Dict, scope: Option<&PageResources>) -> Vec<OutputIntent> {
     let listed = doc.resolve_key(holder, doc.intern(b"OutputIntents"));
-    let Some(entries) = listed.as_array() else {
-        return Vec::new();
-    };
+    let entries = listed.as_array().unwrap_or_default();
     let mut copies = Copies::new(MAX_OUTPUT_INTENT_BYTES);
+    let entries = entries.iter().take(limits::MAX_ARRAY_LEN);
     entries
-        .iter()
-        .take(limits::MAX_ARRAY_LEN)
-        .filter_map(|entry| {
-            let refused = copies.refused();
-            let resolved = doc.resolve(entry);
-            let intent = resolved.as_dict()?;
-            let destination_profile = intent.get(doc.intern(b"DestOutputProfile"));
-            let destination_profile =
-                destination_profile.and_then(|profile| doc.object_named(profile));
-            let components = destination_profile.and_then(|profile| {
-                let stream = doc.get(profile).ok()?;
-                let dict = stream.as_dict()?;
-                let n = doc.resolve_key(dict, doc.intern(b"N")).as_int()?;
-                u32::try_from(n).ok()
-            });
-            let subtype = copies.name(doc, intent, b"S");
-            let output_condition_identifier =
-                copies.text(doc, intent, b"OutputConditionIdentifier");
-            let output_condition = copies.text(doc, intent, b"OutputCondition");
-            let registry_name = copies.text(doc, intent, b"RegistryName");
-            let info = copies.text(doc, intent, b"Info");
-            let mut read = OutputIntent {
-                subtype,
-                output_condition_identifier,
-                output_condition,
-                registry_name,
-                info,
-                destination_profile,
-                components,
-                profile_reference: None,
-                mixing_hints: None,
-                spectral_data: Vec::new(),
-                incomplete: copies.refused() > refused,
-            };
-            if let Some(scope) = scope {
-                let copies = &mut copies;
-                let mut inks = inks::Inks { doc, copies, scope };
-                inks.add(intent, &mut read);
-            }
-            Some(read)
-        })
+        .filter_map(|entry| intent_of(doc, entry, &mut copies, scope))
         .collect()
+}
+
+/// The output intent that `entry` of an `/OutputIntents` is, what it says charged to
+/// `copies`. `None` for one that is no dictionary. What it says of a profile elsewhere and
+/// of its inks is read with a `scope` ([`scope`]) to read functions in, and left out
+/// without one.
+pub(crate) fn intent_of(
+    doc: &CosDocument,
+    entry: &Object,
+    copies: &mut Copies,
+    scope: Option<&PageResources>,
+) -> Option<OutputIntent> {
+    let refused = copies.refused();
+    let resolved = doc.resolve(entry);
+    let intent = resolved.as_dict()?;
+    let destination_profile = intent.get(doc.intern(b"DestOutputProfile"));
+    let destination_profile = destination_profile.and_then(|profile| doc.object_named(profile));
+    let components = destination_profile.and_then(|profile| {
+        let stream = doc.get(profile).ok()?;
+        let dict = stream.as_dict()?;
+        let n = doc.resolve_key(dict, doc.intern(b"N")).as_int()?;
+        u32::try_from(n).ok()
+    });
+    let subtype = copies.name(doc, intent, b"S");
+    let output_condition_identifier = copies.text(doc, intent, b"OutputConditionIdentifier");
+    let output_condition = copies.text(doc, intent, b"OutputCondition");
+    let registry_name = copies.text(doc, intent, b"RegistryName");
+    let info = copies.text(doc, intent, b"Info");
+    let mut read = OutputIntent {
+        subtype,
+        output_condition_identifier,
+        output_condition,
+        registry_name,
+        info,
+        destination_profile,
+        components,
+        profile_reference: None,
+        mixing_hints: None,
+        spectral_data: Vec::new(),
+        incomplete: copies.refused() > refused,
+    };
+    if let Some(scope) = scope {
+        inks::Inks { doc, copies, scope }.add(intent, &mut read);
+    }
+    Some(read)
 }
 
 /// Which output intent proofs `page` for a workflow of `subtype`, or every

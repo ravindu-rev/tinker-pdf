@@ -74,6 +74,7 @@ pub mod export;
 mod external;
 mod fallback;
 pub mod fb2;
+pub mod feature_report;
 mod font_metrics;
 pub mod fontlist;
 pub mod fonts;

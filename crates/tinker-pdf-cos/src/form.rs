@@ -459,6 +459,19 @@ pub fn fields_in<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget) -> Vec
     read_fields(doc, budget, Room::default())
 }
 
+/// [`fields`], and whether that is not every field the form has
+/// ([`WarningKind::FieldTreeTruncated`]).
+///
+/// Plumbing, for a report that has to say so of itself.
+#[doc(hidden)]
+#[must_use]
+pub fn fields_and_cut(doc: &CosDocument) -> (Vec<Field>, bool) {
+    let mut budget = ScriptBudget::new();
+    let mut reading = Reading::new(&mut budget, Room::default());
+    read_form(doc, &mut reading);
+    (reading.fields, reading.walked.is_cut())
+}
+
 /// [`fields_in`], as far as there is `room` for what the fields say.
 fn read_fields<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget, room: Room) -> Vec<Field> {
     let mut reading = Reading::new(budget, room);
@@ -1823,6 +1836,7 @@ trailer\n<< /Size 12 /Root 1 0 R >>\n%%EOF\n";
             assert!(found.iter().any(|field| field.reference == own), "{own:?}");
         }
         assert_eq!((fields(&doc).len(), told(&doc)), (found.len(), 1));
+        assert!(fields_and_cut(&doc).1);
     }
 
     /// Fields whose `/Kids` are one array, each by a reference of its own to
@@ -1865,6 +1879,7 @@ trailer\n<< /Size 12 /Root 1 0 R >>\n%%EOF\n";
         for (levels, found, cuts) in [(deepest, 1, 0), (deepest + 1, 0, 1)] {
             let doc = chain(levels);
             assert_eq!((fields(&doc).len(), told(&doc)), (found, cuts), "{levels}");
+            assert_eq!(fields_and_cut(&doc).1, cuts > 0, "{levels}");
         }
     }
 

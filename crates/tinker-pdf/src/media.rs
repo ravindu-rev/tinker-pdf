@@ -109,6 +109,7 @@ mod sound;
 use tinker_pdf_cos::{limits, trees, Action, ObjRef, Object};
 
 use self::reader::Reader;
+pub(crate) use self::reader::EVENTS;
 use crate::copies::{followed, value};
 use crate::form_actions::NamedFile;
 use crate::{Document, Page};

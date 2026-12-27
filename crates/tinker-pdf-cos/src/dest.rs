@@ -20,6 +20,7 @@ use crate::store::MutexExt;
 use crate::transition::PageTransition;
 use crate::warn::WarningKind;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 mod actions;
@@ -263,6 +264,8 @@ pub struct Resolver<'d> {
     entries: OnceLock<BTreeMap<Vec<u8>, Object>>,
     /// What is left of the bytes that the answers may come to, and nothing once one was more.
     room: Mutex<Option<usize>>,
+    /// Whether something was left out, for that or for how often it is followed.
+    is_cut: AtomicBool,
     scripts: Mutex<(ScriptBudget, ScriptStreams)>,
 }
 
@@ -302,6 +305,7 @@ impl<'d> Resolver<'d> {
             dests: i(b"Dests"),
             entries: OnceLock::new(),
             room: Mutex::new(Some(room)),
+            is_cut: AtomicBool::new(false),
             scripts: Mutex::default(),
             doc,
         }
@@ -315,9 +319,25 @@ impl<'d> Resolver<'d> {
         let is_let = room.is_some();
         drop(room);
         if !is_let {
-            self.doc.warn_once(None, WarningKind::ActionsTruncated);
+            self.cut();
         }
         is_let
+    }
+
+    /// Leaves something out, and says so.
+    fn cut(&self) {
+        self.is_cut.store(true, Ordering::Relaxed);
+        self.doc.warn_once(None, WarningKind::ActionsTruncated);
+    }
+
+    /// Whether what it has read so far is not all that there is of it
+    /// ([`WarningKind::ActionsTruncated`]).
+    ///
+    /// Plumbing, for a report that has to say so of itself.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn is_cut(&self) -> bool {
+        self.is_cut.load(Ordering::Relaxed)
     }
 
     /// Whether there was no room for something.

@@ -11,6 +11,9 @@
 //! **A verdict that stopped says so.** What was not got to is an [`Unreached`] of the verdict,
 //! which names it, and a verdict that has one has not found nothing: that no rule was broken in
 //! what was read says nothing of the rest.
+//!
+//! A report of what a document has ([`crate::feature_report`]) goes through it in walks of the
+//! same bound, and names the categories that it did not get to the end of.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -51,7 +54,7 @@ pub const MAX_JUDGED_MULTIPLE: u64 = 256;
 const LEAST_LENGTH: u64 = 4 << 20;
 
 /// What a look at one thing counts, in bytes.
-const LOOK: usize = 256;
+pub(crate) const LOOK: usize = 256;
 
 /// The kind of what a validator did not get to ([`Unreached`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

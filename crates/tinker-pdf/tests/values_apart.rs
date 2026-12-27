@@ -295,6 +295,7 @@ fn readings(document: &Document) -> Readings {
     );
     say("associated files", told(&document.associated_files()));
     say("intents", told(&document.output_intents()));
+    say("features", told(&document.feature_report()));
     let configurations = 0..document.layer_configurations().len();
     for configuration in std::iter::once(None).chain(configurations.map(Some)) {
         say("layers", told(&document.layers_in(configuration)));

@@ -336,6 +336,10 @@ fn exercise(bytes: Vec<u8>) {
     // share, strings each entry copies within its listing's budget.
     let _ = doc.associated_files();
     let _ = doc.output_intents();
+    // What the document has, by category: every reader above, and each action,
+    // file and output intent of its catalog, outline, pages, annotations, fields
+    // and structure, under budgets that the whole of it shares.
+    let _ = doc.feature_report();
     // 14.7: `/K` is a graph with no promise of acyclicity and `/RoleMap` is a
     // rewriting system the file writes for itself, so the structure walk is
     // one of the few readers here whose *input shape* is chosen by the

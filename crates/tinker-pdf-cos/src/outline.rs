@@ -126,106 +126,127 @@ pub fn outline(doc: &CosDocument) -> Vec<OutlineItem> {
 /// document.
 #[must_use]
 pub fn outline_with_references(doc: &CosDocument) -> (Vec<OutlineItem>, Vec<ObjRef>) {
+    let (items, references, _) = outline_and_cut(doc);
+    (items, references)
+}
+
+/// [`outline_with_references`], and whether that is not all of the outline: it has more
+/// entries, longer titles or deeper ones than are read of one
+/// ([`WarningKind::OutlineTruncated`]), or goes to more names than there is room for.
+///
+/// Plumbing, for a report that has to say so of itself.
+#[doc(hidden)]
+#[must_use]
+pub fn outline_and_cut(doc: &CosDocument) -> (Vec<OutlineItem>, Vec<ObjRef>, bool) {
     outline_within(doc, limits::MAX_OUTLINE_BYTES)
 }
 
-/// [`outline_with_references`], whose titles come to no more than `room` bytes.
-fn outline_within(doc: &CosDocument, room: usize) -> (Vec<OutlineItem>, Vec<ObjRef>) {
-    let mut entries = Vec::new();
+/// [`outline_and_cut`], whose titles come to no more than `room` bytes.
+fn outline_within(doc: &CosDocument, room: usize) -> (Vec<OutlineItem>, Vec<ObjRef>, bool) {
     let Some(catalog) = doc.catalog() else {
-        return (Vec::new(), entries);
+        return (Vec::new(), Vec::new(), false);
     };
     // It is to be an object of its own (Table 28), and one written in the
     // catalog names its first item all the same.
     let root = doc.resolve_key(&catalog, doc.intern(b"Outlines"));
     let first = doc.intern(b"First");
-    let items = match root.as_dict().and_then(|root| root.get_ref(first)) {
-        Some(first) => {
-            let resolver = Resolver::new(doc);
-            let (mut visited, mut room) = (HashSet::new(), Some(room));
-            siblings(
-                doc,
-                &resolver,
-                first,
-                0,
-                &mut visited,
-                &mut entries,
-                &mut room,
-            )
-        }
-        None => Vec::new(),
+    let Some(first) = root.as_dict().and_then(|root| root.get_ref(first)) else {
+        return (Vec::new(), Vec::new(), false);
     };
-    (items, entries)
+    let mut reading = Reading {
+        doc,
+        resolver: Resolver::new(doc),
+        visited: HashSet::new(),
+        entries: Vec::new(),
+        room: Some(room),
+        is_cut: false,
+    };
+    let items = reading.siblings(first, 0);
+    let is_cut = reading.is_cut || reading.resolver.is_cut();
+    (items, reading.entries, is_cut)
 }
 
-/// Walks one chain of `/Next` siblings, recursing into each one's `/First`,
-/// and adds each entry's dictionary to `entries` before those under it. `room`
-/// is for how many bytes of titles there is room still, or `None` once there was
-/// none for a title: the outline ends before it.
-fn siblings(
-    doc: &CosDocument,
-    resolver: &Resolver,
-    start: ObjRef,
-    depth: u32,
-    visited: &mut HashSet<u32>,
-    entries: &mut Vec<ObjRef>,
-    room: &mut Option<usize>,
-) -> Vec<OutlineItem> {
-    let mut out = Vec::new();
-    if depth > limits::MAX_NEST_DEPTH {
-        doc.warn(WarningKind::OutlineTruncated);
-        return out;
+/// A walk of an outline, and what it has read.
+struct Reading<'d> {
+    doc: &'d CosDocument,
+    resolver: Resolver<'d>,
+    /// The entries it came to.
+    visited: HashSet<u32>,
+    /// The dictionary of each entry, before those under it.
+    entries: Vec<ObjRef>,
+    /// For how many bytes of titles there is room still, or `None` once there was none
+    /// for a title: the outline ends before it.
+    room: Option<usize>,
+    /// Whether it left something of the outline out.
+    is_cut: bool,
+}
+
+impl Reading<'_> {
+    /// Leaves the rest of a chain out, and says so.
+    fn cut(&mut self) {
+        self.is_cut = true;
+        self.doc.warn(WarningKind::OutlineTruncated);
     }
 
-    let title_key = doc.intern(b"Title");
-    let first = doc.intern(b"First");
-    let next = doc.intern(b"Next");
-    let count = Name::COUNT;
-
-    let mut current = Some(start);
-    while let Some(node) = current {
-        if out.len() >= limits::MAX_TREE_ENTRIES {
-            doc.warn(WarningKind::OutlineTruncated);
-            break;
-        }
-        // A /Next chain that loops back is a real corruption, not a rarity.
-        if !visited.insert(node.num) {
-            doc.warn(WarningKind::OutlineCycle);
-            break;
+    /// Walks one chain of `/Next` siblings, recursing into each one's `/First`.
+    fn siblings(&mut self, start: ObjRef, depth: u32) -> Vec<OutlineItem> {
+        let doc = self.doc;
+        let mut out = Vec::new();
+        if depth > limits::MAX_NEST_DEPTH {
+            self.cut();
+            return out;
         }
 
-        let Ok(object) = doc.get(node) else { break };
-        let Some(dict) = object.as_dict() else { break };
+        let title_key = doc.intern(b"Title");
+        let first = doc.intern(b"First");
+        let next = doc.intern(b"Next");
+        let count = Name::COUNT;
 
-        let title = Looked::key(doc, dict, title_key)
-            .as_string()
-            .map(|s| decode_text_string(&s.bytes))
-            .unwrap_or_default();
-        *room = room.and_then(|room| room.checked_sub(title.len()));
-        if room.is_none() {
-            doc.warn(WarningKind::OutlineTruncated);
-            break;
+        let mut current = Some(start);
+        while let Some(node) = current {
+            if out.len() >= limits::MAX_TREE_ENTRIES {
+                self.cut();
+                break;
+            }
+            // A /Next chain that loops back is a real corruption, not a rarity.
+            if !self.visited.insert(node.num) {
+                doc.warn(WarningKind::OutlineCycle);
+                break;
+            }
+
+            let Ok(object) = doc.get(node) else { break };
+            let Some(dict) = object.as_dict() else { break };
+
+            let title = Looked::key(doc, dict, title_key)
+                .as_string()
+                .map(|s| decode_text_string(&s.bytes))
+                .unwrap_or_default();
+            self.room = self.room.and_then(|room| room.checked_sub(title.len()));
+            if self.room.is_none() {
+                self.cut();
+                break;
+            }
+
+            self.entries.push(node);
+            let children = match dict.get_ref(first) {
+                Some(child) => self.siblings(child, depth + 1),
+                None => Vec::new(),
+            };
+
+            out.push(OutlineItem {
+                title,
+                destination: self.resolver.entry_target(dict),
+                style: OutlineStyle::read(doc, dict),
+                // 12.3.3: a positive /Count means the entry was open when saved.
+                open: doc.resolve_key(dict, count).as_int().is_some_and(|c| c > 0),
+                children,
+            });
+
+            current = dict.get_ref(next).filter(|_| self.room.is_some());
         }
 
-        entries.push(node);
-        let children = match dict.get_ref(first) {
-            Some(child) => siblings(doc, resolver, child, depth + 1, visited, entries, room),
-            None => Vec::new(),
-        };
-
-        out.push(OutlineItem {
-            title,
-            destination: resolver.entry_target(dict),
-            style: OutlineStyle::read(doc, dict),
-            // 12.3.3: a positive /Count means the entry was open when saved.
-            open: doc.resolve_key(dict, count).as_int().is_some_and(|c| c > 0),
-            children,
-        });
-
-        current = dict.get_ref(next).filter(|_| room.is_some());
+        out
     }
-
-    out
 }
 
 /// The `/Info` dictionary (14.3.3), decoded.
@@ -319,6 +340,16 @@ impl Metadata {
 /// appearing blank.
 #[must_use]
 pub fn metadata(doc: &CosDocument) -> Metadata {
+    let info = information_dictionary(doc);
+    let info = info.as_ref().and_then(|info| info.as_dict());
+    info.map_or_else(Metadata::default, |info| information(doc, info))
+}
+
+/// The dictionary that [`metadata`] reads, for whoever wants what a producer put into it
+/// beside the entries of the standard: `None` where the document has none.
+#[doc(hidden)]
+#[must_use]
+pub fn information_dictionary(doc: &CosDocument) -> Option<Arc<Object>> {
     let from_trailer = doc
         .trailer()
         .get_ref(Name::INFO)
@@ -330,13 +361,8 @@ pub fn metadata(doc: &CosDocument) -> Metadata {
         value.as_dict().is_some().then_some(value)
     });
 
-    let Some(object) = from_trailer.or(from_catalog) else {
-        return Metadata::default();
-    };
-    match object.as_dict() {
-        Some(dict) => information(doc, dict),
-        None => Metadata::default(),
-    }
+    let object = from_trailer.or(from_catalog)?;
+    object.as_dict().is_some().then_some(object)
 }
 
 /// What the information dictionary `dict` says (14.3.3): the document's, or an
@@ -548,12 +574,18 @@ impl LabelRun {
 #[doc(hidden)]
 #[must_use]
 pub fn label_runs<R: Resolve + ?Sized>(view: &R, pages: u32) -> Vec<LabelRun> {
+    label_runs_and_cut(view, pages).0
+}
+
+/// [`label_runs`], and whether the tree has more labels than are read of one.
+fn label_runs_and_cut<R: Resolve + ?Sized>(view: &R, pages: u32) -> (Vec<LabelRun>, bool) {
     let catalog = view.catalog().unwrap_or_default();
     let Some(tree) = catalog.get(view.intern(b"PageLabels")) else {
-        return Vec::new();
+        return (Vec::new(), false);
     };
     let mut runs: Vec<LabelRun> = Vec::new();
-    for (key, label) in trees::number_tree_of(view, tree) {
+    let (labels, is_cut) = trees::number_tree_and_cut(view, tree);
+    for (key, label) in labels {
         if runs.is_empty() {
             // The pages before the first range have no label at all.
             runs.push(LabelRun {
@@ -574,7 +606,7 @@ pub fn label_runs<R: Resolve + ?Sized>(view: &R, pages: u32) -> Vec<LabelRun> {
             None => runs.push(run),
         }
     }
-    runs
+    (runs, is_cut)
 }
 
 /// The ranges a document of `pages` pages labels them by, in the order of the
@@ -628,9 +660,18 @@ fn label_prefix<R: Resolve + ?Sized>(view: &R, label: &Dict) -> Option<String> {
 /// the [`limits::MAX_LABEL_BYTES`] of the labels before it has an empty one.
 #[must_use]
 pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
-    let runs = label_runs(doc, page_count);
+    page_labels_and_cut(doc, page_count).0
+}
+
+/// [`page_labels`], and whether some of them are empty, or another's, for want of room.
+///
+/// Plumbing, for a report that has to say so of itself.
+#[doc(hidden)]
+#[must_use]
+pub fn page_labels_and_cut(doc: &CosDocument, page_count: u32) -> (Vec<String>, bool) {
+    let (runs, is_cut) = label_runs_and_cut(doc, page_count);
     if runs.is_empty() {
-        return Vec::new();
+        return (Vec::new(), is_cut);
     }
 
     let mut out = Vec::with_capacity(page_count as usize);
@@ -655,14 +696,14 @@ pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
             let Some(left) = left else {
                 doc.warn(WarningKind::PageLabelsTruncated);
                 out.resize(page_count as usize, String::new());
-                return out;
+                return (out, true);
             };
             room = left;
             out.push(format!("{prefix}{number}"));
         }
     }
 
-    out
+    (out, is_cut)
 }
 
 /// `n` as 12.4.2 writes it in `style`.
@@ -945,15 +986,19 @@ trailer\n<< /Size 9 /Root 1 0 R >>\n%%EOF\n"
                     .to_vec(),
             )
             .expect("it opens");
-            let (items, references) = outline_within(&doc, room);
+            let (items, references, was_cut) = outline_within(&doc, room);
             let read = OutlineItem::flatten(&items);
             assert!(read.iter().all(|(_, item)| item.title == "Same"));
             let read: Vec<u32> = read.into_iter().map(|(depth, _)| depth).collect();
             assert_eq!(read, depths, "{room} bytes");
             let read: Vec<u32> = references.iter().map(|entry| entry.num).collect();
             assert_eq!(read, numbers, "{room} bytes");
-            let is_cut = usize::from(numbers.len() < 4);
-            assert_eq!(told(&doc, &WarningKind::OutlineTruncated), is_cut);
+            let is_cut = numbers.len() < 4;
+            assert_eq!(was_cut, is_cut, "{room} bytes");
+            assert_eq!(
+                told(&doc, &WarningKind::OutlineTruncated),
+                usize::from(is_cut)
+            );
         }
     }
 

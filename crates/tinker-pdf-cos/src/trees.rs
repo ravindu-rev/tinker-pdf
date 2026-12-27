@@ -296,7 +296,18 @@ pub fn number_tree_in<R: Resolve + ?Sized>(doc: &R, root: ObjRef) -> Vec<(i64, O
 /// to its root, or the root itself.
 #[must_use]
 pub fn number_tree_of<R: Resolve + ?Sized>(doc: &R, tree: &Object) -> Vec<(i64, Object)> {
-    let mut entries: Vec<(i64, Object)> = Walk::over(doc, tree, Key::Nums)
+    number_tree_and_cut(doc, tree).0
+}
+
+/// [`number_tree_of`], and whether that is not all that is there, in a tree longer or
+/// deeper than a walk goes.
+pub(crate) fn number_tree_and_cut<R: Resolve + ?Sized>(
+    doc: &R,
+    tree: &Object,
+) -> (Vec<(i64, Object)>, bool) {
+    let walk = Walk::over(doc, tree, Key::Nums);
+    let is_cut = !walk.whole;
+    let mut entries: Vec<(i64, Object)> = walk
         .out
         .into_iter()
         .filter_map(|(k, v)| match k {
@@ -307,7 +318,7 @@ pub fn number_tree_of<R: Resolve + ?Sized>(doc: &R, tree: &Object) -> Vec<(i64, 
     // 7.9.7: the keys ascend. Sorting here means a producer that emits them
     // out of order still gets correct lookups.
     crate::sort::by_key(&mut entries, |(n, _)| *n);
-    entries
+    (entries, is_cut)
 }
 
 #[derive(Clone, Copy)]
