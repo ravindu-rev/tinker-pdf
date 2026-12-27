@@ -7277,33 +7277,6 @@ fn every_cap_says_whether_a_caller_may_set_it() {
     let mut said: Vec<(String, String)> = named
         .map(|cap| (cap.file.to_owned(), cap.name.to_owned()))
         .collect();
-    let mut there = declared();
-    let decided = [
-        "tinker-pdf-cos/src/limits.rs",
-        "tinker-pdf-filters/",
-        "tinker-pdf-zip/",
-        "tinker-pdf-archive/",
-        "tinker-pdf-xml/",
-        "tinker-pdf-css/",
-        "tinker-pdf-layout/",
-        "tinker-pdf-font/src/container.rs",
-        "tinker-pdf/src/cbz",
-        "tinker-pdf/src/xps.rs",
-        "tinker-pdf/src/book.rs",
-        "tinker-pdf/src/epub.rs",
-        "tinker-pdf/src/epub/nav.rs",
-        "tinker-pdf/src/paths.rs",
-        "tinker-pdf/src/gunzip.rs",
-        "tinker-pdf/src/standalone.rs",
-        "tinker-pdf/src/plain_text.rs",
-        "tinker-pdf/src/markdown.rs",
-        "tinker-pdf/src/mail/",
-        "tinker-pdf-color/",
-        "tinker-pdf-content/",
-        "tinker-pdf-raster/",
-        "tinker-pdf-render/",
-    ];
-    there.retain(|(file, _)| decided.iter().any(|of| file.starts_with(of)));
     let there = declared();
     let undecided: Vec<_> = there.iter().filter(|cap| !said.contains(cap)).collect();
     assert!(
