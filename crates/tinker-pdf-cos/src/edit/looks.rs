@@ -989,7 +989,9 @@ pub(super) mod tests {
     use crate::appearance::tests::{form_doc, parsed};
     use crate::doc::CosDocument;
     use crate::pages::Rect;
-    use crate::write::{StreamData, WriteMode, WriteOptions};
+    use crate::write::WriteOptions;
+    #[cfg(feature = "cmap-predefined")]
+    use crate::write::{StreamData, WriteMode};
     use crate::written_support::authored;
 
     /// A page with nothing on it, and `objects` from the fourth on.
@@ -1048,6 +1050,7 @@ pub(super) mod tests {
 
     /// A look takes the place of the one before it, however many objects either is, and
     /// nothing is left in the file of any but the last.
+    #[cfg(feature = "cmap-predefined")]
     #[test]
     fn a_look_is_written_over_the_one_before() {
         let (_, mut editor) = editor(&[]);
@@ -1225,6 +1228,7 @@ pub(super) mod tests {
 
     /// What somebody else refers to, or has written, is not this editor's to write over,
     /// nor what that is drawn with; nor is the look an annotation's caller has given it.
+    #[cfg(feature = "cmap-predefined")]
     #[test]
     fn a_look_that_somebody_has_is_left_to_them() {
         let (_, mut editor) = editor(&[THEIRS]);

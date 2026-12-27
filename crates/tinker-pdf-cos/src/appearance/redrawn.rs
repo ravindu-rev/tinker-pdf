@@ -577,7 +577,9 @@ mod tests {
         ("Projection", ""),
     ];
 
-    /// The looks that set an ideograph, whose font its language says.
+    /// The looks that set an ideograph, whose font its language says: one that is read
+    /// through the predefined CMaps.
+    #[cfg(feature = "cmap-predefined")]
     const SPEAKING: [(&str, &str); 6] = [
         ("Line", "/L [30 30 150 60] /Cap true /Contents <FEFF4E2D>"),
         (
@@ -592,6 +594,8 @@ mod tests {
         ("Watermark", "/Contents <FEFF4E2D>"),
         ("Redact", "/OverlayText <FEFF4E2D> /DA (/Helv 9 Tf 1 g)"),
     ];
+    #[cfg(not(feature = "cmap-predefined"))]
+    const SPEAKING: [(&str, &str); 0] = [];
 
     /// An entry each of these looks is drawn from, as something else.
     const OTHERWISE: [(&str, &str); 42] = [
@@ -754,8 +758,10 @@ mod tests {
             for key in entries.chain(captioned) {
                 let key = std::str::from_utf8(key).expect("a key");
                 // A colour bar and an artwork's cube have their own colours; and a
-                // printer's mark, being no more than ink, has none.
-                let silent = matches!((subtype, key), ("PrinterMark" | "3D", "C"));
+                // printer's mark, being no more than ink, has none. A language is shown
+                // by the font of an ideograph.
+                let silent = matches!((subtype, key), ("PrinterMark" | "3D", "C"))
+                    || (key == "Lang" && cfg!(not(feature = "cmap-predefined")));
                 let shown = shows.contains(&(subtype, key));
                 assert_ne!(shown, silent, "/{key} of a {subtype}");
             }

@@ -7,14 +7,17 @@
 
 mod written_support;
 
+#[cfg(feature = "cmap-predefined")]
 use std::sync::Arc;
 
+#[cfg(feature = "cmap-predefined")]
 use tinker_pdf_cos::font::CharacterCollection;
 use tinker_pdf_cos::{
-    pages, ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, CjkFont,
-    ContentTextError, ContentTextProblem, CosDocument, DeviceSpace, Dict, DocumentBuilder,
-    FormXObject, ImageData, ObjRef, Object,
+    pages, ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, ContentTextError,
+    ContentTextProblem, CosDocument, DeviceSpace, Dict, DocumentBuilder, FormXObject, Object,
 };
+#[cfg(feature = "cmap-predefined")]
+use tinker_pdf_cos::{CjkFont, ImageData, ObjRef};
 
 /// The files the texts here name.
 fn files(name: &str) -> Result<Vec<u8>, String> {
@@ -128,6 +131,7 @@ fn page_box(document: &CosDocument, page: usize) -> ([f64; 4], u16) {
 }
 
 /// How many objects of `document` have the name `value` under `key`.
+#[cfg(feature = "cmap-predefined")]
 fn count(document: &CosDocument, key: &str, value: &str) -> usize {
     let objects = (1..=document.max_object_number()).filter_map(|number| {
         let object = document.get(ObjRef::new(number, 0)).ok()?;
@@ -140,6 +144,7 @@ fn count(document: &CosDocument, key: &str, value: &str) -> usize {
 
 /// The file a text makes is the one the same content makes through the
 /// builder, byte for byte.
+#[cfg(feature = "cmap-predefined")]
 #[test]
 fn a_text_makes_the_file_its_twin_does() {
     let content = "\
@@ -289,6 +294,7 @@ q 9 0 0 9 0 0 cm BI /W 4 /H 1 %@rotate 90
 /// A document has each font and each image once, whatever names it goes by and
 /// however many pages show it, and none that no page shows; a text asks for a
 /// file once for each way it is used.
+#[cfg(feature = "cmap-predefined")]
 #[test]
 fn a_file_is_in_the_document_once() {
     let text = "\
@@ -696,6 +702,7 @@ BT /F 9 Tf (a) Tj /G 9 Tf (b) Tj ET /I Do
     let space = DeviceSpace::Rgb;
     for (line, refusal) in [
         ("%@font /F /Courier", unembedded(b"F")),
+        #[cfg(feature = "cmap-predefined")]
         ("%@cjk /K /Song /GB1 0", unembedded(b"K")),
         (
             "%@image /I (plan.gif)",

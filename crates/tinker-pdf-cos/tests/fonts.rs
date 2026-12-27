@@ -1164,6 +1164,7 @@ fn a_composite_fonts_code_its_to_unicode_leaves_out_reads_as_nothing() {
 /// says nothing, and a `/ToUnicode` that is a CMap is the producer's own word
 /// and is read before it, for a code it leaves out too. What the collection
 /// says is the document's own statement of the text.
+#[cfg(feature = "cmap-predefined")]
 #[test]
 fn a_composite_font_reads_through_its_character_collection() {
     let type0 = |encoding: &str, descendant: u32, more: &str| {

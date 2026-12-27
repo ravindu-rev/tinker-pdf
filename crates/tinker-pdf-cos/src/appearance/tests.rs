@@ -1928,10 +1928,13 @@ fn a_free_text_breaks_between_units_and_where_uax14_allows() {
             "{unit:?}"
         );
     }
-    let syllables = free_text_lines(&form, &UNITS[4].repeat(3), 7.0).expect("syllables");
-    let korean = &syllables[0][0].0;
-    assert_eq!(syllables, vec![in_font(korean, b"\xAC\x01"); 3]);
-    assert_ne!(korean, "Mk");
+    #[cfg(feature = "cmap-predefined")]
+    {
+        let syllables = free_text_lines(&form, &UNITS[4].repeat(3), 7.0).expect("syllables");
+        let korean = &syllables[0][0].0;
+        assert_eq!(syllables, vec![in_font(korean, b"\xAC\x01"); 3]);
+        assert_ne!(korean, "Mk");
+    }
     for (text, inside, want) in [
         ("abcdefgh", 15.0, vec!["abc", "def", "gh"]),
         ("well-known", 25.0, vec!["well-", "known"]),

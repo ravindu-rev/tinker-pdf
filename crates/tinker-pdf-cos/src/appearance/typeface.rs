@@ -1270,6 +1270,7 @@ mod tests {
     /// first that does: the standard Latin set's names WinAnsiEncoding has no code for,
     /// Symbol, ZapfDingbats, and a font of a registered collection, whose objects the look
     /// brings with it under numbers its document does not use.
+    #[cfg(feature = "cmap-predefined")]
     #[test]
     fn what_a_font_lacks_is_in_the_next_that_has_it() {
         let doc = helvetica_form();
@@ -1325,6 +1326,7 @@ mod tests {
     /// An ideograph is in the font of the collection the text's language says it is
     /// written in, the annotation's or else the document's, or that its other characters
     /// do.
+    #[cfg(feature = "cmap-predefined")]
     #[test]
     fn a_texts_language_says_which_region_an_ideograph_is_of() {
         let plain = helvetica_form();
