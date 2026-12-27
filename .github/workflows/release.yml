@@ -483,6 +483,13 @@ jobs:
           node verify.mjs ../../../testdata/simple-text.pdf \
             /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf 2>&1 | tee demo.log
           grep -q 'DEMO-RENDER: RAN' demo.log
+      # The examples of the package's calls, over the same two builds.
+      - name: Run every example of the playground in the same browser
+        working-directory: bindings/js/demo
+        run: |
+          set -o pipefail
+          node verify-playground.mjs 2>&1 | tee playground.log
+          grep -q 'PLAYGROUND: RAN' playground.log
 
   # Plan 26 milestone 6: **one release produces all four artefacts.**
   #

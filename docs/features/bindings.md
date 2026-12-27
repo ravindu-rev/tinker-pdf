@@ -1064,8 +1064,8 @@ the version releases nothing. For an untagged version it packages the crates
 and verifies them against each other; builds an abi3 wheel per platform
 (Linux, Windows, macOS), the npm package, held to its 5 MiB gzipped gate
 and installed and rendered in Node, and the NuGet package with its three
-native libraries (linux-x64, win-x64, osx-arm64); runs the browser demo's
-check; and a final job counts the three abi3 wheels, the npm package's two
+native libraries (linux-x64, win-x64, osx-arm64); runs the checks of the browser
+demo and of the playground beside it; and a final job counts the three abi3 wheels, the npm package's two
 `.wasm` builds and the `.nupkg` and fails unless all are there. Each of those builds
 remaps the paths a panic message would carry, the checkout's, cargo's home
 and the toolchain's sources, with the flags `cargo xtask remap-paths` prints
@@ -2152,5 +2152,8 @@ cargo xtask bindings-coverage
 - `bindings/js/demo/verify.mjs` drives the browser demo in headless
   Chromium and checks the ink's bounding box is the shape of a line of
   text rather than a smear or a stray pixel.
+- `bindings/js/demo/verify-playground.mjs` runs every example of the
+  playground, `playground.html`, in the same browser, and holds the page's
+  text, pixels and files to what the package gives in Node.
 - The release workflow asserts the `abi3` wheel tag and greps the `.nupkg`
   for all three RIDs ([verification](../verification.md)).

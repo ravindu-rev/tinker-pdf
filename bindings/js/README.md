@@ -157,6 +157,13 @@ back off the canvas with `getImageData` rather than trusting the status line,
 and checks the ink's *bounding box* is the shape of a line of text rather than
 a full-page smear or one stray pixel.
 
+Beside it, `demo/playground.html` is a page of examples to edit and run: a document
+read, drawn, made, rearranged and locked, a form made and filled, a file opened by
+its ranges, and a damaged one looked at. Each is a program that a project of one's
+own could begin with. `demo/verify-playground.mjs` runs them all in the same browser
+and holds what the page shows to what the package gives in Node
+([the demo's README](demo/README.md)).
+
 Playwright is build tooling (rule 1's documented exception) and is installed on
 demand; `demo/package.json` is `"private": true` and is never published.
 

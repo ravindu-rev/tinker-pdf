@@ -1233,12 +1233,12 @@ released, and a merge that does not change the version releases nothing. If
 it has not, every artefact is built and checked — the crates packaged and
 verified against each other, an abi3 wheel for Linux, Windows and macOS, the
 npm package under its size gate, the NuGet package with three native
-libraries, the browser demo — and counted, and then published: the crates to
-crates.io in dependency order (`cargo xtask release --execute --only
-crates`), the wheels to PyPI, the package to npm and to NuGet, each skipping
-what the registry already has, and last the tag and a GitHub release, so a
-version is tagged only once every registry holds it and a run that fails part
-way is finished by the next.
+libraries, the browser demo and its playground — and counted, and then
+published: the crates to crates.io in dependency order (`cargo xtask release
+--execute --only crates`), the wheels to PyPI, the package to npm and to
+NuGet, each skipping what the registry already has, and last the tag and a
+GitHub release, so a version is tagged only once every registry holds it and
+a run that fails part way is finished by the next.
 `cargo run -p xtask -- release --local-registry` makes the crates stage
 provable: `cargo publish --dry-run` resolves a crate's workspace dependencies
 against the live index, so each crate is verified instead against the unpacked
