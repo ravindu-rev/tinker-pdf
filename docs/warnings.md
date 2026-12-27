@@ -939,7 +939,7 @@ What a joined document has not, or not as it was.
 
 Something building a page's model could not do exactly.
 
-**Remedy.** Read the paths by themselves with `Page::vector_data`. The text is whole. Remedy: raise `reading.max_vector_blocks`, of `OpenOptions::limits`, or read the paths by themselves with `Page::vector_data`. The text is whole.
+**Remedy.** Raise `reading.max_vector_blocks`, of `OpenOptions::limits`, or read the paths by themselves with `Page::vector_data`. The text is whole.
 
 | Variant | What it means |
 | --- | --- |
@@ -1641,7 +1641,7 @@ Why a check did not produce an answer.
 
 The kind of what a validator did not get to (`Unreached`).
 
-**Remedy.** Judge the parts of the document by themselves, since nobody can say that all of this one conforms. A document so large may be made to exhaust its reader.
+**Remedy.** Raise `reading.max_judged_multiple`, of `OpenOptions::limits`, for a document that is known, or judge the parts of this one by themselves, since nobody can say that all of it conforms. A document so large may be made to exhaust its reader.
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
@@ -2881,7 +2881,7 @@ Why a named page of an FDF file is not where the file has it (`UnplacedPage`).
 
 Why a page, or part of one, was not read for fields (ruling 10).
 
-**Remedy.** None in the engine, which reads no more lines of a page. Add the fields by hand with `DocumentEditor::add_field`.
+**Remedy.** Raise `reading.max_table_rules`, of `OpenOptions::limits`, or add the fields by hand with `DocumentEditor::add_field`.
 
 | Variant | What it means |
 | --- | --- |
