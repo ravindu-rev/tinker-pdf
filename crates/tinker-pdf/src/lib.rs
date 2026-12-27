@@ -128,6 +128,7 @@ pub mod page_ranges;
 pub mod pagination;
 mod parallel;
 mod patch;
+pub mod patterns;
 pub mod pdfa;
 pub mod pdfua;
 pub mod pdfx;

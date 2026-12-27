@@ -4398,6 +4398,90 @@ left the glyph in an untouched duplicate stream; an ink check alone would
 pass the black-rectangle non-redaction this module exists to refuse. Neither
 half is the property.
 
+**Finding what says who somebody is.** `Document::patterns(&options)` and
+`Page::patterns(&options)` find the numbers of cards and bank accounts, the numbers a
+state gives a person, telephone numbers, e-mail addresses, days and the addresses of
+machines in the text of the pages (`crates/tinker-pdf/src/patterns.rs`). Each is a
+`PagePattern`: what it is (`PatternKind`), its page, a quad for each line that has some
+of it, its text as the page has it, and its value by itself, so that one that is written
+in two ways is found to be one. `patterns::find(text, &options)` does the same in a
+string, for the value of a field, a note or a title. Nothing is looked up anywhere: what
+is found has the shape and the check digits of a number that somebody may have.
+
+*What is read.* A page's text in the order it is read in, block by block and line by
+line. A value may go on over the end of a line, which is one more space, and not over the
+end of a block. Every space there is is one space, and every dash one dash; digits,
+letters and signs in full width are those of ASCII, and a ligature its letters; a soft
+hyphen and what else is not seen is passed over. Two spaces, a tab, or a gap wider than
+the letters are high part two columns, and no value goes over one.
+
+*What keeps chance matches out.* A character is of one value at most, that of the kind
+with the stronger rule: accounts, cards, the numbers of a state, addresses, days,
+telephone numbers. A number stands by itself: beside a letter, a digit, or a sign with a
+digit behind it, it is part of something longer, and so is one that is written in groups
+beside one more group. Then each kind has its own rule.
+
+| Kind | How it is written | What it is held to | Rule from |
+| --- | --- | --- | --- |
+| `CardNumber` | 13 to 19 digits in one piece, in fours, or 4-6-4, 4-6-5, 6 and the rest, or 8 and the rest; one space or one dash between two groups, the same throughout | the first digits and the length of a scheme's numbers, below; the check digit of Luhn's formula | ISO/IEC 7812-1 and the schemes |
+| `Iban` | in one piece, in fours, or, of an account that is all digits, in any groups | a country that has one, its length and its make-up of digits and letters; the check digits, by 97 | ISO 13616-1 and the registry of 13616-2; ISO/IEC 7064 |
+| `NationalId` | the forms below | the rule below | below |
+| `Email` | a name of letters, digits and `._%+-&=~'`, an `@` and a domain of two parts or more | at most 64 characters and 255; a last part of letters. A line may end after the `@`, a stop or a dash of the domain, as long as what stands before it is no address by itself; one that is broken before its `@` is found from the start of the line on | RFC 5321, 1035 |
+| `IpAddress` | four numbers up to 255 with stops, or eight groups of hexadecimal digits with colons, fewer around `::` | no nought before a number. A clause of a standard is four numbers too, so one of them is 0 or more than 30, or a port, the length of a network or the word IP says what it is. Around `::` three groups, or two with a digit | RFC 791, 4291 |
+| `Date` | `2024-03-12`, `12.03.2024`, `3/12/24`, `2024年3月12日`; or with the name of the month in English, German, French, Spanish, Italian, Portuguese, Dutch, Swedish, Danish, Norwegian, Polish, Czech or Finnish | a day that the calendar has, from the year 1000 to 2999. Its `value` is `2024-03-12` where one number alone can be the month | — |
+| `PhoneNumber` | `+` or `00`, a country's code and groups, with a nought in brackets or without | a code that is assigned; the length and the first digits of its plan, or 10 to 15 digits where the plan is not here | ITU-T E.123, E.164 |
+| `PhoneNumber` of `phone_regions` | as the region writes it, below | the length, the first digits and the groups of its plan | the region's plan |
+
+*The numbers of cards* begin with 4 (13, 16 or 19 digits); 2221 to 2720 or 51 to 55 (16);
+34 or 37 (15); 300 to 305, 3095, 36, 38 or 39 (14 to 19); and 2200 to 2204, 3528 to 3589,
+50, 56 to 69, 81 or 82 (16 to 19).
+
+*The numbers of states.* A rule that lets more than one number in a hundred of its length
+through does not tell one from any other number: such a number has to have its name before
+it, at most forty characters away in the same block, on the line, above it or in the
+column beside. In the forms of the third column the rule is enough.
+
+| `NationalId` | Name it needs | Written, `9` a digit, `A` a letter, `*` either | The rule | Published by |
+| --- | --- | --- | --- | --- |
+| `AustrianSvnr` | — | `9999 999999`, or in one piece | the fourth digit is the sum of the others by 11, with the weights 3 7 9 5 8 4 2 1 6; the last six are the day of birth | Dachverband der Sozialversicherungsträger |
+| `BalticPersonalCode` | — | `99999999999` | the day of birth; the last digit is the sum by 11 with the weights 1 to 9 and 1, or where that is ten with 3 to 9 and 1 to 3 | Estonia, EVS 585; Lithuania, Gyventojų registras |
+| `BelgianRegisterNumber` | — | `99.99.99-999.99`, `99.99.99-999 99`, `999999-999 99`, or in one piece | the day of birth; the last two are 97 less the nine before them by 97, with a 2 before those from 2000 on | royal decree of 3 April 1984 |
+| `BrazilianCpf` | CPF, but for the first form | `999.999.999-99`; `999999999-99`, or in one piece | two digits, each from the sum by 11 of those before it with weights down to 2; not one digit eleven times | Receita Federal |
+| `BritishNhsNumber` | NHS | `999 999 9999`, with dashes, or in one piece | 11 less the sum by 11 with the weights 10 to 2 | NHS Data Model and Dictionary |
+| `BulgarianEgn` | ЕГН, EGN | `9999999999` | the day of birth; the sum by 11 with the weights 2 4 8 5 10 9 7 3 6 | Закон за гражданската регистрация |
+| `CanadianSin` | SIN, NAS, social insurance, assurance sociale | `999 999 999`, with dashes, or in one piece | Luhn's formula; does not begin with 8 | Employment and Social Development Canada |
+| `ChineseResidentId` | — | `99999999999999999*` | the day of birth; the check character of ISO/IEC 7064 MOD 11-2 | GB 11643 |
+| `CroatianOib` | OIB | `99999999999` | the check digit of ISO/IEC 7064 MOD 11,10 | Zakon o osobnom identifikacijskom broju |
+| `CzechBirthNumber` | rodné číslo, r. č., but for the first form | `999999/9999`; in one piece | the day of birth; the ten digits are a multiple of 11 | Czechia, 133/2000 Sb.; Slovakia, 301/1995 Z. z. |
+| `DutchBsn` | BSN, burgerservicenummer, sofinummer | `999999999`, `9999.99.999`, `999 999 999` | the sum with the weights 9 to 2, less the last digit, is a multiple of 11 | Logisch ontwerp BSN |
+| `FinnishHetu` | — | `999999-999*`, with `+` or a letter for the dash | the day of birth; the character for the nine digits by 31 | Digi- ja väestötietovirasto |
+| `FrenchNir` | — | `9 99 99 9* 999 999 99`, or in one piece | the sex, the month; the last two are 97 less the thirteen before them by 97, with 2A as 19 and 2B as 18 | Insee, décret 82-103 |
+| `GermanTaxId` | — | `99 999 999 999`, or in one piece | does not begin with 0; of the first ten digits one is there twice or three times and no other more than once; MOD 11,10 | Bundeszentralamt für Steuern |
+| `IndianAadhaar` | Aadhaar, UID, आधार | `9999 9999 9999`, with dashes, or in one piece | begins with 2 to 9; Verhoeff's check digit | UIDAI |
+| `IrishPpsNumber` | — | `9999999A`, `9999999AA` | the letter for the sum by 23 with the weights 8 to 2, and 9 for the second letter | Department of Social Protection |
+| `ItalianCodiceFiscale` | — | `AAAAAA**A**A***A`, or in its groups | the month and the day of birth; the letter for the sum by 26 of the values of its characters | decreto ministeriale 23 dicembre 1976 |
+| `JapaneseMyNumber` | 個人番号, マイナンバー, My Number | `9999 9999 9999`, with dashes, or in one piece | 11 less the sum by 11 with the weights 6 to 2 and 7 to 2 | 平成26年総務省令第85号 |
+| `MexicanCurp` | — | `AAAA999999AAAAAA*9` | the day of birth, the sex, the state; the sum by ten with the weights 18 to 2 | Renapo |
+| `NorwegianIdentityNumber` | — | `999999 99999`, or in one piece | the day of birth, with 40 more in a D number; two digits, each from the sum by 11 | Skatteetaten |
+| `PolishPesel` | PESEL | `99999999999` | the day of birth, with the century in the month; the sum by ten with the weights 1 3 7 9 | Ministerstwo Cyfryzacji |
+| `RomanianCnp` | — | `9999999999999` | the day of birth, the county; the sum by 11 with the weights 2 7 9 1 4 6 3 5 8 2 7 9 | Direcția Generală pentru Evidența Persoanelor |
+| `SouthAfricanId` | — | `999999 9999 999`, or in one piece | the day of birth; the digit for a citizen; Luhn's formula | Department of Home Affairs |
+| `SpanishDni` | — | `99999999A`, `99.999.999-A`, and for a foreigner `A9999999A` | the letter for the number by 23, with X, Y and Z as 0, 1 and 2 | Ministerio del Interior |
+| `SwedishPersonnummer` | — | `999999-9999`, with the century, with `+`, or in one piece | the day of birth, with 60 more in a co-ordination number; Luhn's formula | Skatteverket, SKV 704 |
+| `SwissAhv` | — | `756.9999.9999.99`, or in one piece | the check digit of an article's number, EAN-13 | Zentrale Ausgleichsstelle |
+| `TurkishKimlik` | — | `99999999999` | does not begin with 0; seven times the digits at the odd places less those at the even ones by ten, and the sum of all by ten | Nüfus ve Vatandaşlık İşleri Genel Müdürlüğü |
+| `UnitedStatesSsn` | SSN, social security, but for the first form | `999-99-9999`; `999 99 9999`, or in one piece | **has no check digit**: none that is impossible, with 000, 666 or 900 and more first, 00 in the middle or 0000 last | Social Security Administration, POMS RM 10201.035 |
+
+*Telephone numbers of a region* are found where `phone_regions` names it, since what is
+one in Denmark is any row of pairs elsewhere, and none is named by default. Twenty have a
+plan: Australia, Austria, Belgium, Brazil, Denmark, France, Germany, India, Ireland,
+Italy, Japan, the Netherlands, the North American plan, Norway, Poland, Portugal, Spain,
+Sweden, Switzerland and the United Kingdom. Between two groups stands a space, a dash, a
+stop or a slash, and the first may be in brackets. A number in one piece is found where it
+begins with the nought of a call within the country and is as long as the longest of its
+plan, but for Austria, Germany and Sweden, where it has to be in groups. The `value` of
+either way to write one has `+` and the code: `020 7946 0958` is `+442079460958`.
+
 **Font subsetting on rewrite** (9.6.4, 9.9). `subset::apply(&mut editor)`
 cuts each embedded font program down to the glyphs the document draws. A
 program written through whole costs two things:
@@ -4553,6 +4637,16 @@ let report = tinker_pdf::redact::apply(
 // lost anything, report.warnings: runs left whole because they could not be measured
 
 let bytes = editor.save(&tinker_pdf::WriteOptions::default());
+```
+
+```rust
+use tinker_pdf::patterns::{PatternOptions, PhoneRegion};
+
+let mut options = PatternOptions::default(); // every kind, and no region's telephone numbers
+options.phone_regions = vec![PhoneRegion::UnitedKingdom];
+for found in doc.patterns(&options) {
+    println!("page {}: {:?} {}", found.page + 1, found.kind, found.text);
+}
 ```
 
 `DocumentEditor` (facade re-export of `tinker_pdf_cos::DocumentEditor`):
@@ -5252,6 +5346,8 @@ no file is written (`what_cannot_be_told_is_refused`).
 
 | What | How it shows | Why | See |
 | --- | --- | --- | --- |
+| Finding a number of a state whose rule lets more than one in a hundred through, where its name is not beside it | none — not found (`a_number_with_a_weak_rule_needs_its_name`) | nothing tells it from any other number of its length | — |
+| Finding a value that goes on in another block, or over the gap between two columns | none — not found (`a_number_is_one_however_its_signs_are_written`) | what stands last in one cell and first in the next is not one value, and of any few numbers side by side some would pass for one | — |
 | Mending a `/ParentTree` that does not have what the structure tree has | `StructureWarning::ParentTreeDisagreement` says so, and `structure::repair` leaves it as it is | which of the two is right is told by the content of the page, which a repair of the tree does not read. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.7.4.4 |
 | Repairing an encrypted document that no password has opened, or one whose source cannot supply all of it | `RepairError::Locked`, `SourceUnavailable` | what its object streams have is found by reading them, and a repair that left them out would lose it | [opening](opening.md) |
 | Redacting a run whose `Tf` named a font the resources in scope do not have | left whole, `UnknownFont` (`a_run_whose_font_is_not_in_scope_is_left_uncut_and_reported`) | no metrics at all, so no glyph can be placed. Permanent | — |
@@ -6166,6 +6262,13 @@ no file is written (`what_cannot_be_told_is_refused`).
   viewer shows and extracts; each place left by its own switch; words that another page shows
   yet; a tagged page held to the rules it passed; and a rewrite and an incremental save held to
   what each has of the file that was.
+- The detectors of `patterns` are held in `src/patterns/tests.rs` to the examples that the
+  publishers of each rule give, or to numbers made by it apart from the code: one card of
+  each scheme, the account that the registry has as the example of each country, one number
+  of each state in each of its forms; and to those that one digit, one sign or one day that
+  there is not makes none. `crates/tinker-pdf/tests/pattern_redaction.rs` plants one of each
+  on a page and in columns, holds each to the quads that the page's own search has for it,
+  and finds nothing on the committed documents but the day that five books were made on.
 - What marks say and do is in `crates/tinker-pdf/tests/redact_marks.rs`: each entry of one
   written and read again, over the editor and from the file; an applied one held to its
   rectangles redacted and its overlay drawn by hand, in the operators of the page and in every

@@ -2263,6 +2263,22 @@ carry "All rights reserved", and neither is in this repository.
 
 The first is what the model of a packet is written from, by its clauses.
 
+### What tells a number from another
+
+The tables in `crates/tinker-pdf/src/patterns/` are facts: which codes and
+lengths numbers have, and by which weights their check digits are reckoned.
+Nothing of a document's text is here, and none of the documents is in this
+repository. [docs/features/editing.md](docs/features/editing.md) names the
+publisher of each national identifier's rule beside the rule.
+
+| table | what it has | from |
+| --- | --- | --- |
+| `CODES`, `LONG_CODES` in `phones.rs` | the country codes that are assigned | ITU, *List of Recommendation ITU-T E.164 assigned country codes*, 2016, fetched from `https://www.itu.int/dms_pub/itu-t/opb/sp/T-SP-E.164D-2016-PDF-E.pdf`: 497 873 bytes, SHA-256 `c52a37282b51777656f18b5200de3433b8af5985384037d4c5dd963424955ce2` |
+| `PLANS` in `phones.rs` | the lengths and the first digits of twenty plans' numbers, and how they are grouped | the plan of each region |
+| `ACCOUNTS` in `numbers.rs` | the length and the make-up of each country's account number | the IBAN registry of ISO 13616-2, which SWIFT publishes; the example that it has for each country is in `tests.rs`, and each row is held to its own |
+| `SCHEMES` in `numbers.rs` | the first digits and the lengths of the card schemes' numbers | the schemes |
+| `american` in `national.rs` | the numbers that are impossible | Social Security Administration, POMS RM 10201.035, `https://secure.ssa.gov/poms.nsf/lnx/0110201035` |
+
 ### The word-box formats' published definitions
 
 Transcribed into [docs/design/word-boxes.md](docs/design/word-boxes.md), which

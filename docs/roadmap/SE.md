@@ -110,8 +110,7 @@ reconstruction — each a typed report before it is a removal.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SE-10.1 | build | Detectors over extracted text with their quads: card numbers with the Luhn check, IBANs with their checksum, the national identifiers the feature doc lists with their check digits, phone numbers by locale, e-mail, dates and IP addresses. | `crates/tinker-pdf/src/patterns.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/pattern_redaction.rs` (new), `docs/features/editing.md` | `pattern_redaction.rs` (new): planted values are found, and none is found on the committed fixtures that plant none. | FT-20.4, FT-20.5 |
-| SE-10.2 | build | Mark, review and apply through ED-36d's marks, and `tpdf redact --pattern`. | `crates/tinker-pdf/src/patterns.rs` (new), `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/pattern_redaction.rs` (new) | Applied patterns leave none of the values by text search; `tpdf redact --pattern` runs over `testdata/` fixtures. | SE-10.1, ED-36d |
+| SE-10.2 | build | Mark, review and apply through ED-36d's marks, and `tpdf redact --pattern`. | `crates/tinker-pdf/src/patterns.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/pattern_redaction.rs` | Applied patterns leave none of the values by text search; `tpdf redact --pattern` runs over `testdata/` fixtures. | SE-10.1, ED-36d |
 
 ## SE-11 — An active-content risk report
 
