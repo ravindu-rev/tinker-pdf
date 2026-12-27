@@ -239,6 +239,14 @@ pub struct Conversion {
 ///
 /// Remedy: get the profile again from where it came, or use another of the same
 /// colours: this one is damaged or breaks a rule of ICC.1.
+/// ```
+/// use tinker_pdf_color::icc::{IccError, Profile, SRGB_PROFILE};
+///
+/// assert!(Profile::parse(SRGB_PROFILE).is_ok());
+/// // The first two hundred bytes of it, and two hundred that are no profile.
+/// assert_eq!(Profile::parse(&SRGB_PROFILE[..200]), Err(IccError::SizeMismatch));
+/// assert_eq!(Profile::parse(&[0; 200]), Err(IccError::NotAProfile));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IccError {
     /// Shorter than the 128-byte header plus a tag count.

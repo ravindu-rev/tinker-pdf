@@ -236,10 +236,6 @@ tinker_pdf_barcode
 tinker_pdf_barcode::postal
 tinker_pdf_barcode::reed_solomon
 tinker_pdf_barcode::symbol
-tinker_pdf_color::icc
-tinker_pdf_color::icc::calc
-tinker_pdf_color::icc::proof
-tinker_pdf_color::icc::spectral
 tinker_pdf_cos::appearance::face
 tinker_pdf_cos::appearance::field
 tinker_pdf_cos::appearance::own

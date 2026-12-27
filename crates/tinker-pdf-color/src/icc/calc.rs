@@ -177,6 +177,27 @@ pub const MAX_CALC_TEMPORARIES: usize = 1024;
 pub const MAX_CALC_WORK: usize = 1 << 26;
 
 /// Which of a calculator's caps a program passes (`IccError::CalculatorLimit`).
+///
+/// ```
+/// # let profile = |operations: u32| {
+/// #     let mut out = vec![0; 128];
+/// #     out[8] = 5;
+/// #     out[12..24].copy_from_slice(b"mntrRGB XYZ ");
+/// #     out[36..40].copy_from_slice(b"acsp");
+/// #     let [a2b0, mpet, calc, func] = [b"A2B0", b"mpet", b"calc", b"func"].map(|n| u32::from_be_bytes(*n));
+/// #     let table = [1, a2b0, 144, 60, mpet, 0, 0x0003_0003, 1, 24, 36];
+/// #     let element = [calc, 0, 0x0003_0003, 0, 24, 12, func, 0, operations];
+/// #     out.extend(table.iter().chain(&element).flat_map(|n| n.to_be_bytes()));
+/// #     let size = out.len() as u32;
+/// #     out[..4].copy_from_slice(&size.to_be_bytes());
+/// #     out
+/// # };
+/// use tinker_pdf_color::icc::{CalculatorLimit, IccError, Profile, MAX_CALC_OPERATIONS};
+///
+/// // `profile` writes one that converts by a calculator of so many operations.
+/// let refused = Profile::parse(&profile(MAX_CALC_OPERATIONS as u32 + 1));
+/// assert_eq!(refused, Err(IccError::CalculatorLimit(CalculatorLimit::Operations)));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CalculatorLimit {
     /// [`MAX_CALC_OPERATIONS`], or a stricter `clmt`'s count.

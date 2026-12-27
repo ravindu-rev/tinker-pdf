@@ -60,6 +60,24 @@ use crate::{ColorSpace, SRGB_TO_XYZ_D50, XYZ_D50_TO_SRGB};
 
 /// What a proof's display leg shows the proof device's paper as
 /// (`docs/design/icc.md`, "Intents and the paper").
+///
+/// ```
+/// # let mut press = tinker_pdf_color::icc::SRGB_PROFILE.to_vec();
+/// # let tag = press.windows(4).position(|name| name == b"wtpt").unwrap_or(0);
+/// # let at = usize::from(press[tag + 6]) * 256 + usize::from(press[tag + 7]);
+/// # for (axis, value) in [0.80, 0.84, 0.55].into_iter().enumerate() {
+/// #     let value = ((value * 65_536.0) as u32).to_be_bytes();
+/// #     press[at + 8 + 4 * axis..][..4].copy_from_slice(&value);
+/// # }
+/// use tinker_pdf_color::icc::{Intent, Proof, ProofDisplay};
+///
+/// // What white is on the paper of `press`, which its profile says is yellowish.
+/// let white = |display: ProofDisplay| {
+///     Proof::new(&press, display).map(|proof| proof.apply([255; 3], Intent::Perceptual))
+/// };
+/// assert_eq!(white(ProofDisplay::Relative), Ok((255, 255, 255)));
+/// assert_eq!(white(ProofDisplay::Paper), Ok((241, 237, 209)));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ProofDisplay {
     /// Media-relative colorimetric: the paper shows as the display's white.
@@ -83,6 +101,18 @@ impl ProofDisplay {
 /// Why profile bytes make no proof (`docs/design/icc.md`, "Refused by
 /// name"): refused when the proof is built, so a caller hears it once rather
 /// than every page rendering unproofed (ruling 2).
+///
+/// ```
+/// use tinker_pdf_color::icc::{IccError, Proof, ProofDisplay, ProofError, SRGB_PROFILE};
+///
+/// let why = |profile: &[u8]| Proof::new(profile, ProofDisplay::Relative).err();
+/// assert_eq!(why(SRGB_PROFILE), None);
+/// assert_eq!(why(b"no profile"), Some(ProofError::Profile(IccError::TooShort)));
+/// // The same profile as one from colours to colours, which is of no device.
+/// let mut between = SRGB_PROFILE.to_vec();
+/// between[12..16].copy_from_slice(b"abst");
+/// assert_eq!(why(&between), Some(ProofError::Class(*b"abst")));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProofError {
     /// [`Profile::parse`] refuses the bytes, for its reason.
@@ -742,6 +772,21 @@ impl Proof {
 /// Why profile bytes make no destination ([`Destination::new`];
 /// `docs/design/output-pixel-models.md`, "A destination"): refused when the
 /// destination is built, so a caller hears it once (ruling 2).
+///
+/// ```
+/// # let mut profile = tinker_pdf_color::icc::SRGB_PROFILE.to_vec();
+/// # let tag = |name: &[u8]| profile.windows(4).position(|four| four == name).unwrap_or(0);
+/// # let (red, green) = (tag(b"rXYZ"), tag(b"gXYZ"));
+/// # profile.copy_within(red + 4..red + 12, green + 4);
+/// use tinker_pdf_color::icc::{Destination, DestinationError, Intent, SRGB_PROFILE};
+///
+/// let screen = Destination::new(SRGB_PROFILE, Intent::Perceptual)?;
+/// assert_eq!(screen.apply([255, 0, 0]).channels(), [255, 0, 0]);
+/// // By this one full red and full green are one colour, and nothing leads back from it.
+/// let refused = Destination::new(&profile, Intent::Perceptual).err();
+/// assert_eq!(refused, Some(DestinationError::NoOutputDirection));
+/// # Ok::<(), DestinationError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DestinationError {
     /// [`Profile::parse`] refuses the bytes, for its reason.

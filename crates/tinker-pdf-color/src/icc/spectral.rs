@@ -56,6 +56,29 @@ pub const MAX_SPECTRAL_STEPS: usize = 1024;
 /// Why a profile's spectral connection space is not reduced, or its viewing
 /// conditions not connected to the standard ones, by name
 /// (`IccError::Spectral`).
+///
+/// ```
+/// # let profile = |kind: &[u8; 2]| {
+/// #     let mut out = vec![0; 132];
+/// #     out[3] = 132;
+/// #     out[8] = 5;
+/// #     out[12..20].copy_from_slice(b"mntrGRAY");
+/// #     out[36..40].copy_from_slice(b"acsp");
+/// #     out[100..102].copy_from_slice(kind);
+/// #     out[102..110].copy_from_slice(&[0, 4, 0x5E, 0x40, 0x61, 0x78, 0, 4]);
+/// #     out
+/// # };
+/// use tinker_pdf_color::icc::{IccError, Profile, SpectralRefusal};
+///
+/// // `profile` writes one whose colours are spectra of a kind and nothing else.
+/// let why = |kind| match Profile::parse(&profile(kind)) {
+///     Err(IccError::Spectral(refusal)) => Some(refusal),
+///     _ => None,
+/// };
+/// // The spectra of lights, and of surfaces in a light that the profile does not state.
+/// assert_eq!(why(b"es"), Some(SpectralRefusal::Spectra(*b"es")));
+/// assert_eq!(why(b"rs"), Some(SpectralRefusal::NoViewingConditions));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpectralRefusal {
     /// Emission (`es`), bi-spectral (`bs`) or sparse-matrix (`sm`) spectra,
