@@ -117,9 +117,10 @@ pub(crate) fn local_headers(
         });
 
         // Past this entry's data, so the next header is found rather than
-        // re-found inside these bytes.
+        // re-found inside these bytes: where there is none, a directory's or an
+        // empty file's, it begins at once.
         at = match le::offset(compressed, bytes.len().saturating_sub(data_at)) {
-            Some(len) => data_at.saturating_add(len).max(data_at + 1),
+            Some(len) => data_at.saturating_add(len),
             None => data_at + 1,
         };
     }

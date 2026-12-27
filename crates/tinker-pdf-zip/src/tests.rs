@@ -351,6 +351,32 @@ fn an_archive_with_no_directory_is_recovered_from_local_headers() {
     assert!(a.warnings().contains(&Warning::RecoveredFromLocalHeaders));
 }
 
+/// **An entry without data does not hide the one after it**, whose header begins where
+/// its own ends: a directory's record, which archivers write before what is in it, and an
+/// empty file's.
+#[test]
+fn the_entry_after_an_empty_one_is_recovered() {
+    let zip = archive(
+        &[
+            File::stored(b"pages/", b""),
+            File::stored(b"pages/01.jpg", b"first page"),
+            File::stored(b"pages/empty.txt", b""),
+            File::deflated(b"pages/02.jpg", &b"second page ".repeat(8)),
+        ],
+        Damage::NoDirectory,
+    );
+    let mut a = open(&zip).unwrap();
+
+    assert_eq!(a.route(), Route::LocalHeaderScan);
+    let names: Vec<&str> = a.entries().iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["pages/", "pages/01.jpg", "pages/empty.txt", "pages/02.jpg"]
+    );
+    assert_eq!(&*a.read(1).unwrap(), b"first page");
+    assert_eq!(&*a.read(3).unwrap(), &b"second page ".repeat(8)[..]);
+}
+
 #[test]
 fn the_two_ways_a_directory_can_be_missing_are_reported_apart() {
     // A writer that stopped before the directory, and a file whose directory
