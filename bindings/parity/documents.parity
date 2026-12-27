@@ -41,9 +41,10 @@ show PageBoundary::from_key(b"TrimBox")
 every OutlineItem OutlineStyle Destination Target DestKind
 
 # What a document does wrong.
-every Defect DefectKind Tier LadderLevel
+every Defect DefectKind DefectCategory Tier LadderLevel
 let defects = every(Defect)
 show kind_counts(defects)
+show category_counts(defects)
 show tier_counts(defects)
 
 # An editor's pages and its document information.

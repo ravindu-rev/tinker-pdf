@@ -467,6 +467,7 @@ impl PdfVerdict {
                     Weakness::CoversOnlyARevision => "covers-only-a-revision",
                     Weakness::CoverageSuspicious => "coverage-suspicious",
                     Weakness::OutsideValidity { .. } => "outside-validity",
+                    Weakness::ShortDsaKey { .. } => "short-dsa-key",
                 }
                 .to_string()
             })
@@ -474,7 +475,7 @@ impl PdfVerdict {
     }
 
     /// Each weakness's payload, beside `weaknesses`: the bits of a
-    /// `"short-rsa-key"`, the subject of an `"outside-validity"`, `""`
+    /// `"short-rsa-key"` or a `"short-dsa-key"`, the subject of an `"outside-validity"`, `""`
     /// otherwise.
     #[wasm_bindgen(getter, js_name = weaknessDetails)]
     pub fn weakness_details(&self) -> Vec<String> {
@@ -482,7 +483,7 @@ impl PdfVerdict {
             .weaknesses
             .iter()
             .map(|weakness| match weakness {
-                Weakness::ShortRsaKey { bits } => bits.to_string(),
+                Weakness::ShortRsaKey { bits } | Weakness::ShortDsaKey { bits } => bits.to_string(),
                 Weakness::OutsideValidity { subject } => subject.clone(),
                 _ => String::new(),
             })

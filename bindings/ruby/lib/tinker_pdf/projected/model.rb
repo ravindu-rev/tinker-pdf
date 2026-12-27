@@ -177,7 +177,7 @@ module TinkerPdf
   # oe:: `/OE` (revision 6).
   # ue:: `/UE` (revision 6).
   # perms:: `/Perms` (revision 6).
-  # encrypt_metadata:: `/EncryptMetadata`, whose default is true.
+  # encrypt_metadata:: `/EncryptMetadata`, whose default is true: the `/Encrypt` dictionary's, or, for a public-key handler, that of the crypt filter `/StmF` names (7.6.5 Table 27) where the filter has one.
   # stm_f:: `/StmF`, the crypt filter for streams.
   # str_f:: `/StrF`, the crypt filter for strings.
   # eff:: `/EFF`, the crypt filter for embedded file streams.

@@ -30,8 +30,17 @@ final class NativeDocuments {
     static final Native.Function tpdf_date_value_unix_seconds =
             Native.lazy("tpdf_date_value_unix_seconds", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_defect_category_all =
+            Native.lazy("tpdf_defect_category_all", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_defect_category_as_str =
+            Native.lazy("tpdf_defect_category_as_str", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_defect_kind_as_str =
             Native.lazy("tpdf_defect_kind_as_str", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_defect_kind_category =
+            Native.lazy("tpdf_defect_kind_category", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_defect_kind_tier =
             Native.lazy("tpdf_defect_kind_tier", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -152,6 +161,9 @@ final class NativeDocuments {
 
     static final Native.Function tpdf_trigger_name =
             Native.lazy("tpdf_trigger_name", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_category_counts =
+            Native.lazy("tpdf_category_counts", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_kind_counts =
             Native.lazy("tpdf_kind_counts", Native.INT, Native.ADDRESS, Native.ADDRESS);

@@ -17,6 +17,16 @@ pub struct PyGraftMap {
 
 tinker_pdf_values::holds!(PyGraftMap, tinker_pdf::GraftMap);
 
+/// The way to each object of a document from its trailer: of all there are, one that passes the
+/// fewest references, and of two that pass as many the one that is met first, in the order that
+/// dictionaries and arrays list what is in them.
+#[pyclass(name = "Labels", module = "tinker_pdf")]
+pub struct PyLabels {
+    held: Held<tinker_pdf::inspect::Labels>,
+}
+
+tinker_pdf_values::holds!(PyLabels, tinker_pdf::inspect::Labels);
+
 /// A map for copying this document's objects and pages into another's
 /// editor, so that what they share there they share here:
 #[pyfunction]
@@ -777,9 +787,115 @@ fn object_path_trailer(py: Python<'_>) -> PyResult<Py<PyAny>> {
     crossing::give(py, tinker_pdf::ObjectPath::trailer(), "#78;", &cx)
 }
 
+/// Every object that the trailer leads to, by their numbers.
+#[pyfunction]
+#[pyo3(name = "objects", signature = (this))]
+fn labels_objects(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::object_edits::PyLabels>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "labels")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::inspect::Labels::objects(this)),
+        "[#31;",
+        &cx,
+    )
+}
+
+/// The ways to every object that the trailer of `document` leads to, as it was opened. Each of
+/// them is read for it, once.
+#[pyfunction]
+#[pyo3(name = "of", signature = (document))]
+fn labels_of(
+    py: Python<'_>,
+    document: &Bound<'_, crate::objects::PyDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let document = document.try_borrow()?;
+    let document = crossing::lent(&*document, "document")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::inspect::Labels::of(document)),
+        "#1371;",
+        &cx,
+    )
+}
+
+/// The way to `object`, which is told by its number. `None` where the trailer does not lead to
+/// it: nothing uses it, or it is what other objects are stored in (7.5.7, 7.5.8).
+#[pyfunction]
+#[pyo3(name = "path", signature = (this, object))]
+fn labels_path(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::object_edits::PyLabels>,
+    object: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "labels")?;
+    let object = crossing::node(object, "#31;", "object")?;
+    let object: tinker_pdf::ObjRef = crossing::made(&object, "object", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::inspect::Labels::path(this, object)),
+        "?#78;",
+        &cx,
+    )
+}
+
+/// What stands at each place in `document`, as it was opened, that `path` leads to.
+#[pyfunction]
+#[pyo3(name = "find", signature = (document, path))]
+fn inspect_find(
+    py: Python<'_>,
+    document: &Bound<'_, crate::objects::PyDocument>,
+    path: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let document = document.try_borrow()?;
+    let document = crossing::lent(&*document, "document")?;
+    cx.names_of(&document);
+    let path = crossing::node(path, "t", "path")?;
+    let path: &str = crossing::made(&path, "path", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::inspect::find(document, path))
+            .map_err(|error| crossing::refused(py, error, "#79;", &cx))?,
+        "#1369;",
+        &cx,
+    )
+}
+
+/// `value`, of `document`, in the characters of ASCII and on one line, as an object of a file
+/// says it: nothing of it is lost. A stream is its dictionary.
+#[pyfunction]
+#[pyo3(name = "spelled", signature = (document, value))]
+fn inspect_spelled(
+    py: Python<'_>,
+    document: &Bound<'_, crate::objects::PyDocument>,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let document = document.try_borrow()?;
+    let document = crossing::lent(&*document, "document")?;
+    cx.names_of(&document);
+    let value = crossing::node(value, "#75;", "value")?;
+    let value: tinker_pdf::Object = crossing::made(&value, "value", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::inspect::spelled(document, &value)),
+        "t",
+        &cx,
+    )
+}
+
 /// Puts what the area has in the module.
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyGraftMap>()?;
+    module.add_class::<PyLabels>()?;
     method(
         module,
         "Document",
@@ -995,6 +1111,36 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "ObjectPath",
         "trailer",
         wrap_pyfunction!(object_path_trailer, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Labels",
+        "objects",
+        wrap_pyfunction!(labels_objects, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Labels",
+        "of",
+        wrap_pyfunction!(labels_of, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Labels",
+        "path",
+        wrap_pyfunction!(labels_path, module)?.into_any(),
+    )?;
+    add(
+        module,
+        "inspect",
+        "find",
+        wrap_pyfunction!(inspect_find, module)?.into_any(),
+    )?;
+    add(
+        module,
+        "inspect",
+        "spelled",
+        wrap_pyfunction!(inspect_spelled, module)?.into_any(),
     )?;
     Ok(())
 }

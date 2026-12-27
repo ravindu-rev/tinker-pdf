@@ -119,7 +119,7 @@ module TinkerPdf
   # What this crate could not honour, said out loud.
   #
   # FLOAT_BROKEN_ACROSS_PAGES:: A float whose box did not fit the page it began on and was broken across the boundary. Milestone 10.
-  # POSITIONED_IN_LINE:: An absolutely positioned or fixed box written inside a line, placed at the top left of its inline formatting context where an inset pair leaves it at its static position.
+  # POSITIONED_IN_LINE:: An absolutely positioned or fixed box written inside a line and placed at the top left of its inline formatting context. Nothing says this: one stands on the line that it is written in, or under it (CSS 2.2 §10.3.7 and §10.6.4).
   # LINE_OVERFLOWED:: A line whose content does not fit and had nowhere to break — the word is longer than the line and `overflow-wrap` is `normal`, which is what the specification says to do and is still worth reporting.
   # BREAK_FORCED_PAST_THE_RULES:: A block taller than a whole page, which had to be broken somewhere no rule permits. CSS 2.2 §13.3.3's own escape: *"if the above does not provide enough break points, rules B and D are dropped"*, and then A and C.
   # CONTENT_OVERFLOWED_PAGE:: Content that did not fit the width and was drawn outside the page box.
@@ -132,7 +132,7 @@ module TinkerPdf
   # MAX_HEIGHT_AS_AUTO:: A `max-height` shorter than the content (CSS 2.2 §10.7). Nothing says this: such a box is as high as its `max-height`, and its content goes on past it.
   # COLUMN_TALLER_THAN_PAGE:: The same of a column of a multi-column container, which nothing says either.
   # COLUMN_SPAN_AS_NONE:: `column-span: all` on a box in a multi-column container that did not span the columns. Nothing says this: one that is in the formatting context of the columns spans them wherever it is (`css-multicol-1` §6.1), and on another it asks for nothing.
-  # COLUMN_BOX_NOT_PAINTED:: A `table-column` or `table-column-group` with a background **image**, which is not painted. Its background colour is §17.5.1's layer and is painted under each cell that originates in it; its borders are resolved with the cells' in the collapsing model and ignored in the separated one, which is §17.6.1's own rule. The image would be positioned against the column's whole box while painted only over its cells, which is a second geometry this build does not carry.
+  # COLUMN_BOX_NOT_PAINTED:: A `table-column` or `table-column-group` with a background **image** that is not painted. Nothing says this: the image is positioned in the column's whole box and painted under each cell that originates in it (`BackgroundLayer::area`).
   # TABLE_HEADER_NOT_REPEATED:: A page that a table goes on to without its header, or one that it goes on from without its footer, though `break-inside: avoid` on that row group asks for it on each page (`css-tables-3` §6.2): it is higher than a quarter of the page, or a row of the table holds a box too high to stand beside the two. Counted per page that such a table goes on to.
   # BREAK_ACROSS_A_ROWSPAN:: A page break asked for between two rows of a table that a cell spans, which was not made: the page would cut the cell. Counted per place.
   BoxLayoutWarning = Values.constants(
@@ -704,14 +704,19 @@ module TinkerPdf
   #
   # NOT_UTF8:: Markdown bytes that are not UTF-8, each malformed sequence read as U+FFFD.
   # RAW_HTML_AS_TEXT:: Raw HTML in Markdown, set as the text it is rather than passed through: a tag that is not well-formed XML would stop the reader and lose the rest of the document. Counted per tag, or per block, or per piece of one that a formula divides; a `math` element is a formula and no raw HTML.
-  # NESTING_TOO_DEEP:: A Markdown block quote or list item that would have opened past `crate::markdown::MAX_MARKDOWN_NESTING`, read as text instead; or an emphasis, strong emphasis or link that would have nested its element past the 202 elements that cap bounds a document to, set without the element and with its text, or a formula that would have, set as its source, so that the XML reader is never stopped by depth and nothing after the nest is lost.
+  # NESTING_TOO_DEEP:: A Markdown block quote or list item that would have opened past `crate::markdown::MAX_MARKDOWN_NESTING`, read as text instead; or an emphasis, strong emphasis or link that would have nested its element past the 202 elements that cap bounds a document to, set without the element and with its text, or a formula that would have, set as its source, so that the XML reader is never stopped by depth and nothing after the nest is lost. Of a mail, a part that has parts or is a message past `crate::MAX_MAIL_NESTING`, attached as the file it is.
   # REFERENCE_BUDGET_SPENT:: A Markdown reference link read as the text it is written as, because the document's references had already copied `crate::markdown::MAX_MARKDOWN_REFERENCE_BYTES` — or the document's own length, if larger — out of their definitions.
   # UNKNOWN_ELEMENT:: An FB2 element FictionBook 2.1's schema does not define, or one in another namespace, read as its content: its text reaches the page and its structure does not.
   # BINARY_UNREADABLE:: An FB2 `<binary>` whose base64 would not decode, so the picture that names it is not drawn.
-  # UNMAPPED_BYTE:: Bytes of an FB2 the single-byte encoding its declaration names leaves unmapped, each read as U+FFFD — the Encoding Standard's own *replacement* error mode. Counted per byte.
-  # MALFORMED_TEXT:: Bytes of a plain text that are no character of the encoding it is in, by its byte-order mark or by all the rest of it: each such sequence read as U+FFFD.
-  # ENCODING_GUESSED:: A plain text that neither has a byte-order mark nor is UTF-8, read as windows-1252, which has a character for each byte: a guess. Counted per byte past ASCII, any of which may be another character in the encoding the text was written in.
+  # UNMAPPED_BYTE:: Bytes of an FB2, or of a mail's text, that the single-byte encoding it names leaves unmapped, each read as U+FFFD — the Encoding Standard's own *replacement* error mode. Counted per byte.
+  # MALFORMED_TEXT:: Bytes of a plain text, or of a mail's, that are no character of the encoding it is in, by its byte-order mark, by what the mail says or by all the rest of it: each such sequence read as U+FFFD.
+  # ENCODING_GUESSED:: A plain text, or a mail's that names no encoding, that neither has a byte-order mark nor is UTF-8, read as windows-1252, which has a character for each byte: a guess. Counted per byte past ASCII, any of which may be another character in the encoding the text was written in.
   # CONTROL_DROPPED:: Control characters of a plain text that do nothing on a page, NUL among them, and code points that are no character: left out. A terminal's control sequence is counted once.
+  # TRANSFER_CODING_UNKNOWN:: Parts of a mail whose *Content-Transfer-Encoding* is none that RFC 2045 has: each taken as the bytes it came in.
+  # TRANSFER_CODING_DAMAGED:: What of a mail's base64 or quoted-printable is neither: a character that is not in the alphabet, which is passed over, and an escape that is none, which stands as it is written.
+  # CHARSET_NOT_DECODED:: Texts of a mail in an encoding that is not read here, or that has no such name: each read as UTF-8 where it is that, and else as windows-1252.
+  # PARTS_NOT_FOUND:: Parts of a mail that are said to have parts and have none that a boundary tells: each read by the boundary that its lines show, or else as a text.
+  # PARTS_LEFT_OUT:: Parts of a mail past `crate::MAX_MAIL_PARTS`, left out.
   TranslationDefect = Values.constants(
     NOT_UTF8: 0,
     RAW_HTML_AS_TEXT: 1,
@@ -722,7 +727,12 @@ module TinkerPdf
     UNMAPPED_BYTE: 6,
     MALFORMED_TEXT: 7,
     ENCODING_GUESSED: 8,
-    CONTROL_DROPPED: 9
+    CONTROL_DROPPED: 9,
+    TRANSFER_CODING_UNKNOWN: 10,
+    TRANSFER_CODING_DAMAGED: 11,
+    CHARSET_NOT_DECODED: 12,
+    PARTS_NOT_FOUND: 13,
+    PARTS_LEFT_OUT: 14
   )
 
   class ArchiveReport

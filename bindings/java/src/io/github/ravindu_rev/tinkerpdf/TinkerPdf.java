@@ -1173,6 +1173,16 @@ public final class TinkerPdf {
         EXTEND_ERROR_REFUSED,
         /** <code>OpenError::Gzip</code>: The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error. */
         OPEN_ERROR_GZIP,
+        /** <code>ArchivalRefusal::Encrypted</code>: A save that is to encrypt the file, which no part has (<code>tinker_pdf::write::save_archival</code>). The builder encrypts nothing. */
+        ARCHIVAL_REFUSAL_ENCRYPTED,
+        /** <code>ArchivalRefusal::LaterVersion</code>: A document that is there already and says that it is of a later version of PDF than a file of the part may be of: of 2.0, under parts 1 to 3. What the version brought is in it still, and saying an earlier one would not take it out. */
+        ARCHIVAL_REFUSAL_LATER_VERSION,
+        /** <code>ArchivalRefusal::UnreadableMetadata</code>: A document that is there already, whose metadata cannot be read, so that what it says cannot be kept beside what the file says under the profile. */
+        ARCHIVAL_REFUSAL_UNREADABLE_METADATA,
+        /** <code>write::NotArchival</code>: Why <code>save_archival</code> wrote no file: every reason there is, each with its clause. */
+        NOT_ARCHIVAL,
+        /** <code>ArchiveRefusal::NotAMail</code>: Bytes opened as a mail that are none: what they begin with is no field of a message's header (RFC 5322 2.2), a name and a colon. */
+        ARCHIVE_REFUSAL_NOT_A_MAIL,
         // </projected statuses>
     }
 
@@ -1199,7 +1209,8 @@ public final class TinkerPdf {
 
     /** {@code TpdfWeakness}. */
     public enum Weakness {
-        SHA1_DIGEST, SHA1_SIGNATURE, SHORT_RSA_KEY, COVERS_ONLY_A_REVISION, COVERAGE_SUSPICIOUS, OUTSIDE_VALIDITY
+        SHA1_DIGEST, SHA1_SIGNATURE, SHORT_RSA_KEY, COVERS_ONLY_A_REVISION, COVERAGE_SUSPICIOUS, OUTSIDE_VALIDITY,
+        SHORT_DSA_KEY
     }
 
     /** {@code TpdfWriteMode}. */

@@ -404,6 +404,40 @@ pub unsafe extern "C" fn tpdf_document_handled_by(
     })
 }
 
+/// `Document::open_mail`.
+///
+/// Opens a **mail** by name, an Internet Message (RFC 5322, an `.eml` file) with the
+/// parts that MIME gives it, laid out into `options`' page.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_open_mail(
+    bytes: *const u8,
+    bytes_len: usize,
+    options: *const TpdfOpenOptions,
+    out: *mut *mut TpdfDocument,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let bytes: std::sync::Arc<[u8]> =
+            crossing::there(crossing::bytes(bytes, bytes_len), "bytes")?
+                .to_vec()
+                .into();
+        let options: tinker_pdf::OpenOptions =
+            crossing::made(crossing::given(options, "options")?, "options", cx)?;
+        crossing::hand_object(
+            out,
+            Some(
+                tinker_pdf::Document::open_mail(bytes, &options)
+                    .map_err(|error| crossing::refused(error, cx))?,
+            ),
+        );
+        Ok(())
+    })
+}
+
 /// `Document::open_markdown`.
 ///
 /// Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
@@ -2279,10 +2313,37 @@ pub unsafe extern "C" fn tpdf_max_gzip_nesting() -> u64 {
     tinker_pdf::MAX_GZIP_NESTING as u64
 }
 
+/// `MAX_MAIL_NESTING`.
+///
+/// How deep the parts of a mail are followed: a message in a message is a level, and so
+/// are the parts of a part that has some.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_max_mail_nesting() -> u64 {
+    tinker_pdf::MAX_MAIL_NESTING as u64
+}
+
+/// `MAX_MAIL_PARTS`.
+///
+/// How many parts of one mail are read, of every depth, those that have parts of their
+/// own among them.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_max_mail_parts() -> u64 {
+    tinker_pdf::MAX_MAIL_PARTS as u64
+}
+
 /// `MAX_TEXT_CHARACTERS`.
 ///
 /// The most characters of one text that are set, the end of each line one of them
-/// and a tab as many as it is wide.
+/// and a tab as many as it is wide; and of one mail, all its texts together and what
+/// stands at the head of its messages.
 ///
 /// # Safety
 ///

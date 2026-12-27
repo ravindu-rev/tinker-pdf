@@ -219,6 +219,105 @@ func DefaultStreamData() (answer StreamData, err error) {
 	return takeValue(out, readStreamData)
 }
 
+// Findings: What `find` found.
+type Findings struct {
+	// Found: Every place, in the order of the document: of the pages, of the entries of a dictionary as
+	// it lists them, and of the positions of an array.
+	Found []Found
+	// IsCut: Whether there are more than are here: a path is followed to sixty-five thousand places,
+	// past a million entries and to four million values at the most.
+	IsCut bool
+}
+
+func (v Findings) write(w *blockWriter) {
+	w.record(1369, 0, 2)
+	writeList(w, v.Found, func(w *blockWriter, v Found) { v.write(w) })
+	w.bool(v.IsCut)
+}
+
+func readFindings(r *blockReader) Findings {
+	more := r.record(1369, 2)
+	v := Findings{Found: readList(r, readFound), IsCut: r.bool()}
+	r.skip(more)
+	return v
+}
+
+// DefaultFindings is the facade's default Findings, to set the fields of.
+func DefaultFindings() (answer Findings, err error) {
+	var out *C.TpdfFindings
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_findings_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readFindings)
+}
+
+// Found: What stands at one of the places that a path leads to.
+type Found struct {
+	// Label: The path that was asked for, with what stands there for each `*` of it:
+	// `pages/1/Resources/Font/F1`.
+	Label string
+	// Path: The same place as the editor's calls take one
+	// (`DocumentEditor::set_entry`). What a page has is from
+	// the page's own object on, or from the node of the page tree that it has it from.
+	Path ObjectPath
+	// Object: The object that stands there, where it is one of its own and not a part of another.
+	Object *ObjRef
+	// Value: The value, a reference followed to what it names. A stream is its dictionary, and where
+	// its data is.
+	Value PdfObject
+}
+
+func (v Found) write(w *blockWriter) {
+	w.record(1370, 0, 4)
+	w.text(v.Label)
+	v.Path.write(w)
+	writeOption(w, v.Object, func(w *blockWriter, v ObjRef) { v.write(w) })
+	w.value(v.Value)
+}
+
+func readFound(r *blockReader) Found {
+	more := r.record(1370, 4)
+	v := Found{Label: r.text(), Path: readObjectPath(r), Object: readOption(r, readObjRef), Value: readPdfObject(r)}
+	r.skip(more)
+	return v
+}
+
+// Labels: The way to each object of a document from its trailer: of all there are, one that passes the
+// fewest references, and of two that pass as many the one that is met first, in the order that
+// dictionaries and arrays list what is in them.
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type Labels struct {
+	ptr *C.TpdfLabels
+}
+
+// Close releases it. A second call does nothing.
+func (v *Labels) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_labels_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownLabels(ptr *C.TpdfLabels) *Labels {
+	if ptr == nil {
+		return nil
+	}
+	v := &Labels{ptr: ptr}
+	runtime.SetFinalizer(v, (*Labels).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *Labels) lent() *C.TpdfLabels {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
 // GraftMap: A map for copying this document's objects and pages into another's
 // editor, so that what they share there they share here:
 func (v *Document) GraftMap() (answer *GraftMap, err error) {
@@ -682,4 +781,67 @@ func ObjectPathTrailer() (answer ObjectPath, err error) {
 		return
 	}
 	return takeValue(out, readObjectPath)
+}
+
+// Objects: Every object that the trailer leads to, by their numbers.
+func (v *Labels) Objects() (answer []ObjRef, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_labels_objects(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []ObjRef { return readList(r, readObjRef) })
+}
+
+// LabelsOf: The ways to every object that the trailer of `document` leads to, as it was opened. Each of
+// them is read for it, once.
+func LabelsOf(document *Document) (answer *Labels, err error) {
+	defer runtime.KeepAlive(document)
+	var out *C.TpdfLabels
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_labels_of(document.lent(), &out) }); err != nil {
+		return
+	}
+	return ownLabels(out), nil
+}
+
+// Path: The way to `object`, which is told by its number. `None` where the trailer does not lead to
+// it: nothing uses it, or it is what other objects are stored in (7.5.7, 7.5.8).
+func (v *Labels) Path(object ObjRef) (answer *ObjectPath, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_object := c.value(func(w *blockWriter) { object.write(w) })
+	var out *C.TpdfObjectPath
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_labels_path(v.lent(), c_object, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) *ObjectPath { return readOption(r, readObjectPath) })
+}
+
+// InspectFind: What stands at each place in `document`, as it was opened, that `path` leads to.
+func InspectFind(document *Document, path string) (answer Findings, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(document)
+	c_path := c.text("path", path)
+	var out *C.TpdfFindings
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_inspect_find(document.lent(), c_path, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readFindings)
+}
+
+// InspectSpelled: `value`, of `document`, in the characters of ASCII and on one line, as an object of a file
+// says it: nothing of it is lost. A stream is its dictionary.
+func InspectSpelled(document *Document, value PdfObject) (answer string, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(document)
+	c_value := c.value(func(w *blockWriter) { w.value(value) })
+	var out *C.char
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_inspect_spelled(document.lent(), c_value, &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
 }

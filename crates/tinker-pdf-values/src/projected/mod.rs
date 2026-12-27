@@ -306,6 +306,8 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1356 => <tinker_pdf::redact::RedactionReport>::default().take(cx),
         1358 => <tinker_pdf::redact::Residue>::default().take(cx),
         1359 => <tinker_pdf::redact::Scrubbed>::default().take(cx),
+        1368 => <tinker_pdf::write::NotArchival>::default().take(cx),
+        1369 => <tinker_pdf::inspect::Findings>::default().take(cx),
         _ => return None,
     })
 }

@@ -115,7 +115,7 @@ final class Projected {
             shown.line(Shown.arm(10, one_));
             shown.line(Shown.text(one_.asStr()));
         }
-        for (HandlerNote one_ : java.util.List.of(HandlerNote.DEPRECATED_REVISION5, HandlerNote.REVISION_INFERRED, HandlerNote.SHORT_PASSWORD_ENTRY, HandlerNote.PASSWORD_TRUNCATED, HandlerNote.PERMS_MISMATCH)) {
+        for (HandlerNote one_ : java.util.List.of(HandlerNote.DEPRECATED_REVISION5, HandlerNote.REVISION_INFERRED, HandlerNote.SHORT_PASSWORD_ENTRY, HandlerNote.PASSWORD_TRUNCATED, HandlerNote.PERMS_MISMATCH, HandlerNote.FILES_NOT_OPENED)) {
             shown.line(Shown.arm(26, one_));
         }
         for (CMapSection one_ : java.util.List.of(CMapSection.CODESPACE_RANGE, CMapSection.BF_CHAR, CMapSection.BF_RANGE, CMapSection.CID_CHAR, CMapSection.CID_RANGE)) {
@@ -282,8 +282,14 @@ final class Projected {
         for (DefectKind one_ : java.util.List.of(new DefectKind.OpenedLenient(LadderLevel.TRUST), new DefectKind.Repaired(new WarningKind.PageTreeCycle()), new DefectKind.RepairedWhileReading(new WarningKind.PageTreeTruncated()), new DefectKind.HeaderMissing(), new DefectKind.HeaderVersionUnreadable(), new DefectKind.BinaryCommentMissing(), new DefectKind.EofMissing(), new DefectKind.BytesAfterEof(4L), new DefectKind.StartxrefMissing(), new DefectKind.StartxrefNotASection(), new DefectKind.SectionUnreadable(), new DefectKind.PrevCycle(), new DefectKind.SubsectionMalformed(), new DefectKind.EntryNotTwentyBytes(), new DefectKind.TableTrailerMissing(), new DefectKind.XrefStreamWidthsBad(), new DefectKind.XrefStreamIndexBad(), new DefectKind.XrefStreamRowsWrong(5L, 6L), new DefectKind.XrefStreamTypeUnknown(7L), new DefectKind.TrailerRootMissing(), new DefectKind.TrailerSizeMissing(), new DefectKind.RootNotACatalog(), new DefectKind.EncryptWithoutId(), new DefectKind.IdMalformed(), new DefectKind.SizeTooSmall(-8L, 9L), new DefectKind.FreeHeadMissing(), new DefectKind.FreeHeadGeneration(10), new DefectKind.FreeNextNotFree(11L), new DefectKind.EntryPastSize(-12L), new DefectKind.ObjectHeaderAbsent(), new DefectKind.ObjectHeaderMismatch(new ObjRef(14L, 15)), new DefectKind.ReferenceGenerationWrong(new ObjRef(17L, 18), 19), new DefectKind.ObjectRepaired(new WarningKind.ArrayCapHit()), new DefectKind.ObjStmNotAStream(21L), new DefectKind.ObjStmHeaderMissing(22L), new DefectKind.ObjStmIndexOutOfRange(23L, 24L), new DefectKind.ObjStmNumberMismatch(25L, 26L), new DefectKind.ObjStmOffsetOutOfRange(27L), new DefectKind.PageNodeUntyped(), new DefectKind.PageParentWrong(null), new DefectKind.PageCountWrong(-29L, 30L), new DefectKind.KidsMalformed(), new DefectKind.PageTreeCycle(), new DefectKind.MediaBoxAbsent(), new DefectKind.MediaBoxDegenerate(), new DefectKind.OutlineParentWrong(), new DefectKind.OutlinePrevWrong(), new DefectKind.OutlineNextWrong(), new DefectKind.OutlineEndsWrong(), new DefectKind.OutlineCountWrong(-31L, -32L), new DefectKind.OutlineTitleMissing(), new DefectKind.ResourceUnresolved(), new DefectKind.ExtGStateMalformed("t33\u00e9"), new DefectKind.GroupMalformed("t34\u00e9"), new DefectKind.ShadingMalformed("t35\u00e9"), new DefectKind.FunctionMalformed("t36\u00e9"), new DefectKind.PatternMalformed("t37\u00e9"), new DefectKind.FontMalformed("t38\u00e9"), new DefectKind.XObjectMalformed("t39\u00e9"), new DefectKind.AnnotSubtypeMissing(), new DefectKind.AnnotRectMalformed(), new DefectKind.AnnotRectUnordered(), new DefectKind.LinkWithoutTarget(), new DefectKind.LinearizedParameterWrong("t40\u00e9"), new DefectKind.HintStreamUnreadable(), new DefectKind.HintValueWrong("t41\u00e9"), new DefectKind.StreamLengthUnresolved(), new DefectKind.StreamLengthNotExact(42L, null), new DefectKind.StreamDoesNotDecode())) {
             shown.line(one_.show());
             shown.line(Shown.text(one_.asStr()));
+            shown.line(Shown.arm(1367, one_.category()));
             shown.line(Shown.arm(49, one_.tier()));
         }
+        for (DefectCategory one_ : java.util.List.of(DefectCategory.CROSS_REFERENCE, DefectCategory.STREAM_LENGTHS, DefectCategory.ENCRYPTION, DefectCategory.LINEARIZATION, DefectCategory.OBJECT_STREAMS, DefectCategory.PAGE_TREE, DefectCategory.FILE_FRAME, DefectCategory.OBJECTS, DefectCategory.STREAM_DATA, DefectCategory.DOCUMENT)) {
+            shown.line(Shown.arm(1367, one_));
+            shown.line(Shown.text(one_.asStr()));
+        }
+        shown.line(Shown.list(DefectCategory.all(), v0 -> Shown.arm(1367, v0)));
         for (Tier one_ : java.util.List.of(Tier.STRUCTURE, Tier.SEMANTICS)) {
             shown.line(Shown.arm(49, one_));
             shown.line(Shown.text(one_.asStr()));
@@ -293,6 +299,7 @@ final class Projected {
         }
         java.util.List<Defect> defects_ = java.util.List.of(new Defect(new ObjRef(3L, 4), 6L, new DefectKind.OpenedLenient(LadderLevel.TRUST)), new Defect(null, null, new DefectKind.Repaired(new WarningKind.PageTreeCycle())));
         shown.line(Shown.list(Facade.kindCounts(defects_), v0 -> Shown.parts(Shown.text(v0.v0()), Shown.unsigned(v0.v1()))));
+        shown.line(Shown.list(Facade.categoryCounts(defects_), v0 -> Shown.parts(Shown.arm(1367, v0.v0()), Shown.unsigned(v0.v1()))));
         shown.line(Shown.list(Facade.tierCounts(defects_), v0 -> Shown.parts(Shown.arm(49, v0.v0()), Shown.unsigned(v0.v1()))));
         Editor editor_ = Shown.givenEdit(doc_);
         shown.line(Shown.option(editor_.pageBox(0L), v0 -> v0.show()));
@@ -643,6 +650,15 @@ final class Projected {
         for (StreamData one_ : java.util.List.of(new StreamData(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {4, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {7, 0, -1}, new PdfObject.Null()))), new byte[] {9, 0, -1}), new StreamData(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {13, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {16, 0, -1}, new PdfObject.Null()))), new byte[] {18, 0, -1}))) {
             shown.line(one_.show());
         }
+        Document looked_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        Findings fonts_ = Inspect.find(looked_, "pages/*/Resources/Font/*/BaseFont");
+        shown.line(fonts_.show());
+        shown.line(Shown.text(Inspect.spelled(looked_, fonts_.found().get(0).value())));
+        shown.fails(() -> Inspect.find(looked_, "Root/Nothing"), e -> ((ObjectPathError) e).show());
+        shown.fails(() -> Inspect.find(looked_, "Root//"), e -> ((ObjectPathError) e).show());
+        Labels labels_ = Labels.of(looked_);
+        shown.line(Shown.list(labels_.objects(), v0 -> v0.show()));
+        shown.line(Shown.option(labels_.path(labels_.objects().get(0)), v0 -> v0.show()));
     }
 
     private static void sourcesScript(Shown shown) {
@@ -698,7 +714,7 @@ final class Projected {
         for (OpenError one_ : java.util.List.of(new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.ENCRYPTED), new OpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(4L, 5L))), new OpenError.NeedsRepair(new Warning(7L, new ObjRef(10L, 11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()))) {
             shown.line(one_.show());
         }
-        for (ArchiveRefusal one_ : java.util.List.of(ArchiveRefusal.NOT_A_ZIP, ArchiveRefusal.DAMAGED, ArchiveRefusal.ENCRYPTED, ArchiveRefusal.MULTI_DISK, ArchiveRefusal.ZIP64_OUT_OF_BOUNDS, ArchiveRefusal.NO_IMAGES, ArchiveRefusal.TOO_LARGE, ArchiveRefusal.UNREADABLE_PACKAGE, ArchiveRefusal.INTERLEAVED, ArchiveRefusal.INVALID_PART_NAME, ArchiveRefusal.AMBIGUOUS_PART_NAMES, ArchiveRefusal.NO_FIXED_PAGES, ArchiveRefusal.UNREADABLE_CONTAINER, ArchiveRefusal.ROOTFILE_MISSING, ArchiveRefusal.ENCRYPTED_RESOURCES, ArchiveRefusal.UNPAGINATED_BOOK, ArchiveRefusal.UNREADABLE_PACKAGE_DOCUMENT, ArchiveRefusal.UNSUPPORTED_PACKAGE_VERSION, ArchiveRefusal.EMPTY_SPINE)) {
+        for (ArchiveRefusal one_ : java.util.List.of(ArchiveRefusal.NOT_A_ZIP, ArchiveRefusal.DAMAGED, ArchiveRefusal.ENCRYPTED, ArchiveRefusal.MULTI_DISK, ArchiveRefusal.ZIP64_OUT_OF_BOUNDS, ArchiveRefusal.NO_IMAGES, ArchiveRefusal.TOO_LARGE, ArchiveRefusal.UNREADABLE_PACKAGE, ArchiveRefusal.INTERLEAVED, ArchiveRefusal.INVALID_PART_NAME, ArchiveRefusal.AMBIGUOUS_PART_NAMES, ArchiveRefusal.NO_FIXED_PAGES, ArchiveRefusal.UNREADABLE_CONTAINER, ArchiveRefusal.ROOTFILE_MISSING, ArchiveRefusal.ENCRYPTED_RESOURCES, ArchiveRefusal.UNPAGINATED_BOOK, ArchiveRefusal.UNREADABLE_PACKAGE_DOCUMENT, ArchiveRefusal.UNSUPPORTED_PACKAGE_VERSION, ArchiveRefusal.EMPTY_SPINE, ArchiveRefusal.NOT_A_MAIL)) {
             shown.line(Shown.arm(55, one_));
         }
     }
@@ -3229,6 +3245,13 @@ final class Projected {
         shown.line(Shown.bytes(Shown.givenEdit(source_).saveCounted(WriteOptions.normalised(), Work.new_())));
         shown.line(Shown.bytes(Shown.givenEdit(source_).saveCounted(WriteOptions.defaults().withIdentifier(FileIdentifier.STATIC).withKeepObjectStreams(true).withNewlineBeforeEndstream(false), Work.new_())));
         shown.line(Shown.bytes(Shown.givenEdit(source_).saveCounted(WriteOptions.defaults().withSyntax(ObjectSyntax.LINE).withOriginalNumbers(true), Work.new_())));
+        ArchivalProfile archive_ = new ArchivalProfile(ArchivalPart.TWO, ArchivalLevel.B, Facade.SRGB_PROFILE, TinkerPdf.DeviceSpace.RGB, "sRGB", null);
+        Builder page_ = Shown.givenBuild();
+        Shown.givenPush(page_, Shown.givenBegin(page_, 100.0, 100.0));
+        Document blank_ = Shown.givenOpen(Shown.givenFinish(page_));
+        shown.line(Shown.bytes(Write.saveArchival(Shown.givenEdit(blank_), SaveOptions.defaults(), archive_).bytes()));
+        shown.fails(() -> Write.saveArchival(Shown.givenEdit(source_), SaveOptions.defaults(), archive_), e -> ((NotArchival) e).show());
+        shown.fails(() -> Write.saveArchival(Shown.givenEdit(blank_), SaveOptions.defaults(), archive_.withPart(ArchivalPart.FOUR).withLevel(ArchivalLevel.A)), e -> ((NotArchival) e).show());
         appended_.document();
         shown.line(Shown.object(17));
         shown.line(Shown.option(appended_.fullOpen(), v0 -> Shown.arm(73, v0)));
@@ -3348,6 +3371,10 @@ final class Projected {
         shown.line(Shown.list(text_.pages(), v0 -> Shown.object(34)));
         shown.line(Shown.option(text_.archive(), v0 -> Shown.object(337)));
         shown.line(Shown.option(Document.openText(new byte[] {99, 97, 102, -23, 32, 0, 10}, OpenOptions.defaults()).archive(), v0 -> Shown.object(337)));
+        Document mail_ = Document.openMail(new byte[] {70, 114, 111, 109, 58, 32, 65, 100, 97, 32, 60, 97, 100, 97, 64, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 62, 13, 10, 83, 117, 98, 106, 101, 99, 116, 58, 32, 84, 119, 111, 32, 112, 97, 103, 101, 115, 13, 10, 77, 73, 77, 69, 45, 86, 101, 114, 115, 105, 111, 110, 58, 32, 49, 46, 48, 13, 10, 67, 111, 110, 116, 101, 110, 116, 45, 84, 121, 112, 101, 58, 32, 109, 117, 108, 116, 105, 112, 97, 114, 116, 47, 109, 105, 120, 101, 100, 59, 32, 98, 111, 117, 110, 100, 97, 114, 121, 61, 120, 13, 10, 13, 10, 45, 45, 120, 13, 10, 13, 10, 84, 104, 101, 32, 112, 97, 103, 101, 115, 46, 13, 10, 45, 45, 120, 13, 10, 67, 111, 110, 116, 101, 110, 116, 45, 84, 121, 112, 101, 58, 32, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 112, 100, 102, 59, 32, 110, 97, 109, 101, 61, 97, 46, 112, 100, 102, 13, 10, 67, 111, 110, 116, 101, 110, 116, 45, 68, 105, 115, 112, 111, 115, 105, 116, 105, 111, 110, 58, 32, 97, 116, 116, 97, 99, 104, 109, 101, 110, 116, 59, 32, 102, 105, 108, 101, 110, 97, 109, 101, 61, 97, 46, 112, 100, 102, 13, 10, 67, 111, 110, 116, 101, 110, 116, 45, 84, 114, 97, 110, 115, 102, 101, 114, 45, 69, 110, 99, 111, 100, 105, 110, 103, 58, 32, 98, 97, 115, 101, 54, 52, 13, 10, 13, 10, 74, 86, 66, 69, 82, 105, 48, 120, 76, 106, 99, 75, 13, 10, 45, 45, 120, 45, 45, 13, 10}, OpenOptions.atPage(300.0, 200.0));
+        shown.line(Shown.list(mail_.pages(), v0 -> Shown.object(34)));
+        shown.line(Shown.option(mail_.archive(), v0 -> Shown.object(337)));
+        shown.fails(() -> Document.openMail(new byte[] {110, 111, 32, 109, 97, 105, 108}, OpenOptions.defaults()), e -> ((OpenError) e).show());
         laid_.report();
         shown.line(Shown.object(889));
         shown.line(report_.cost().show());
@@ -3366,6 +3393,8 @@ final class Projected {
         shown.line(Shown.object(890));
         shown.line(Shown.unsigned(Facade.MAX_GUNZIPPED_BYTES));
         shown.line(Shown.unsigned(Facade.MAX_GZIP_NESTING));
+        shown.line(Shown.unsigned(Facade.MAX_MAIL_NESTING));
+        shown.line(Shown.unsigned(Facade.MAX_MAIL_PARTS));
         shown.line(Shown.unsigned(Facade.MAX_TEXT_CHARACTERS));
         shown.line(Shown.text(Fb2.FB2_NAMESPACE));
         shown.line(Shown.text(Fb2.STYLESHEET));
@@ -4137,7 +4166,7 @@ final class Projected {
             shown.line(Shown.arm(1208, one_));
             shown.line(Shown.text(one_.letter()));
         }
-        for (ArchivalRefusal one_ : java.util.List.of(new ArchivalRefusal.UnembeddedFont(new byte[] {1, 0, -1}), new ArchivalRefusal.Transparency("t2\u00e9"), new ArchivalRefusal.DeviceColour(TinkerPdf.DeviceSpace.CMYK), new ArchivalRefusal.InfoEntry(new byte[] {4, 0, -1}), new ArchivalRefusal.LevelNotInPart(), new ArchivalRefusal.LevelMissing(), new ArchivalRefusal.UntaggedPage(5L), new ArchivalRefusal.LanguageMissing(), new ArchivalRefusal.DestinationProfileMissing(), new ArchivalRefusal.OptionalContent(), new ArchivalRefusal.LayerConfigurationName("t6\u00e9"), new ArchivalRefusal.LayerOrder(null), new ArchivalRefusal.UndescribedColorant(new byte[] {8, 0, -1}), new ArchivalRefusal.InconsistentSeparation(new byte[] {9, 0, -1}), new ArchivalRefusal.AssociatedFile(), new ArchivalRefusal.SampleDepth(10), new ArchivalRefusal.ImageColour())) {
+        for (ArchivalRefusal one_ : java.util.List.of(new ArchivalRefusal.UnembeddedFont(new byte[] {1, 0, -1}), new ArchivalRefusal.Transparency("t2\u00e9"), new ArchivalRefusal.DeviceColour(TinkerPdf.DeviceSpace.CMYK), new ArchivalRefusal.InfoEntry(new byte[] {4, 0, -1}), new ArchivalRefusal.LevelNotInPart(), new ArchivalRefusal.LevelMissing(), new ArchivalRefusal.UntaggedPage(5L), new ArchivalRefusal.LanguageMissing(), new ArchivalRefusal.DestinationProfileMissing(), new ArchivalRefusal.OptionalContent(), new ArchivalRefusal.LayerConfigurationName("t6\u00e9"), new ArchivalRefusal.LayerOrder(null), new ArchivalRefusal.UndescribedColorant(new byte[] {8, 0, -1}), new ArchivalRefusal.InconsistentSeparation(new byte[] {9, 0, -1}), new ArchivalRefusal.AssociatedFile(), new ArchivalRefusal.SampleDepth(10), new ArchivalRefusal.ImageColour(), new ArchivalRefusal.Encrypted(), new ArchivalRefusal.LaterVersion(new Tuple2<>(12, 13)), new ArchivalRefusal.UnreadableMetadata())) {
             shown.line(one_.show());
             shown.line(Shown.text(one_.clause()));
         }

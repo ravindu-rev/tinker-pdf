@@ -1815,6 +1815,21 @@ pub enum TpdfStatus {
     /// than one open takes out of it. What a whole one wraps is opened as any other
     /// bytes are, and refused by that one's error.
     OpenErrorGzip = 585,
+    /// `ArchivalRefusal::Encrypted`: A save that is to encrypt the file, which no part has
+    /// (`tinker_pdf::write::save_archival`). The builder encrypts nothing.
+    ArchivalRefusalEncrypted = 586,
+    /// `ArchivalRefusal::LaterVersion`: A document that is there already and says that it is of a later version of PDF
+    /// than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
+    /// brought is in it still, and saying an earlier one would not take it out.
+    ArchivalRefusalLaterVersion = 587,
+    /// `ArchivalRefusal::UnreadableMetadata`: A document that is there already, whose metadata cannot be read, so that what it
+    /// says cannot be kept beside what the file says under the profile.
+    ArchivalRefusalUnreadableMetadata = 588,
+    /// `write::NotArchival`: Why `save_archival` wrote no file: every reason there is, each with its clause.
+    NotArchival = 589,
+    /// `ArchiveRefusal::NotAMail`: Bytes opened as a mail that are none: what they begin with is no field of a
+    /// message's header (RFC 5322 2.2), a name and a colon.
+    ArchiveRefusalNotAMail = 590,
     // </projected statuses>
 }
 
@@ -2142,6 +2157,9 @@ pub enum TpdfWeakness {
     /// A certificate's validity window does not contain the instant the caller
     /// asked about. Whose certificate does not cross.
     OutsideValidity = 5,
+    /// The signer's DSA key is short: a prime under 2 048 bits, or a subgroup
+    /// under 224. How far under does not cross.
+    ShortDsaKey = 6,
 }
 
 impl TpdfWeakness {
@@ -2154,6 +2172,7 @@ impl TpdfWeakness {
             Weakness::CoversOnlyARevision => TpdfWeakness::CoversOnlyARevision,
             Weakness::CoverageSuspicious => TpdfWeakness::CoverageSuspicious,
             Weakness::OutsideValidity { .. } => TpdfWeakness::OutsideValidity,
+            Weakness::ShortDsaKey { .. } => TpdfWeakness::ShortDsaKey,
         }
     }
 }
@@ -7048,6 +7067,7 @@ endobj
         assert_eq!(TpdfWeakness::CoversOnlyARevision as i32, 3);
         assert_eq!(TpdfWeakness::CoverageSuspicious as i32, 4);
         assert_eq!(TpdfWeakness::OutsideValidity as i32, 5);
+        assert_eq!(TpdfWeakness::ShortDsaKey as i32, 6);
     }
 
     /// Most documents have no signatures, and "none" must be an answer rather
@@ -7507,6 +7527,7 @@ endobj
                     Weakness::CoversOnlyARevision => TpdfWeakness::CoversOnlyARevision,
                     Weakness::CoverageSuspicious => TpdfWeakness::CoverageSuspicious,
                     Weakness::OutsideValidity { .. } => TpdfWeakness::OutsideValidity,
+                    Weakness::ShortDsaKey { .. } => TpdfWeakness::ShortDsaKey,
                 };
                 let mut through_c = TpdfWeakness::Sha1Digest;
                 assert_eq!(

@@ -86,4 +86,10 @@ let text = Document::open_text(b"one\ttwo\r\n\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x9
 show text.pages()
 show text.archive()
 show Document::open_text(b"caf\xe9 \x00\n", OpenOptions::default()).archive()
+
+# A mail, whose text is a page and whose file is an attachment.
+let mail = Document::open_mail(b"From: Ada <ada@example.com>\r\nSubject: Two pages\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\r\nThe pages.\r\n--x\r\nContent-Type: application/pdf; name=a.pdf\r\nContent-Disposition: attachment; filename=a.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjcK\r\n--x--\r\n", OpenOptions::at_page(300, 200))
+show mail.pages()
+show mail.archive()
+fails Document::open_mail(b"no mail", OpenOptions::default())
 rest

@@ -415,7 +415,7 @@ public final class WriteParity {
     static final String[] CHAIN = {"anchored-to", "self-signed", "incomplete", "broken", "no-anchors",
         "no-signer-certificate"};
     static final String[] WEAKNESS = {"sha1-digest", "sha1-signature", "short-rsa-key", "covers-only-a-revision",
-        "coverage-suspicious", "outside-validity"};
+        "coverage-suspicious", "outside-validity", "short-dsa-key"};
 
     static byte[] altered(byte[] data) {
         byte[] needle = utf8("verdict path");

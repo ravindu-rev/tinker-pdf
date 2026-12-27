@@ -195,6 +195,13 @@ pub type TpdfTreeWriteError = TpdfValue;
 /// run of this interpreter from another.
 pub type TpdfTrigger = TpdfValue;
 
+/// `DefectCategory`.
+///
+/// The part of a file that a rule is about, so that a verdict answers one question of a file by
+/// itself: whether its cross-reference leads to its objects, whether its streams are as long as
+/// they say. Every rule is about one of them (`DefectKind::category`).
+pub type TpdfDefectCategory = TpdfValue;
+
 /// The facade's default of `Date`, to set the fields of.
 ///
 /// # Safety
@@ -275,6 +282,49 @@ pub unsafe extern "C" fn tpdf_date_value_unix_seconds(
     })
 }
 
+/// `DefectCategory::ALL`.
+///
+/// Every category, in their order.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_defect_category_all(out: *mut *mut TpdfValue) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::DefectCategory::ALL, cx);
+        Ok(())
+    })
+}
+
+/// `DefectCategory::as_str`.
+///
+/// A short stable identifier for a report.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_defect_category_as_str(
+    defect_category: c_int,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let defect_category = crossing::arm(1367, defect_category);
+        let defect_category: tinker_pdf::DefectCategory =
+            crossing::made(&defect_category, "defect_category", cx)?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(tinker_pdf::DefectCategory::as_str(defect_category).to_string()),
+        );
+        Ok(())
+    })
+}
+
 /// `DefectKind::as_str`.
 ///
 /// A short stable identifier, for a report's per-kind counts.
@@ -300,6 +350,31 @@ pub unsafe extern "C" fn tpdf_defect_kind_as_str(
             out_len,
             Some(tinker_pdf::DefectKind::as_str(defect_kind).to_string()),
         );
+        Ok(())
+    })
+}
+
+/// `DefectKind::category`.
+///
+/// The part of the file that this rule is about. Each has one, and the match has no arm for
+/// the rest, so that a rule that comes is given its own.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_defect_kind_category(
+    defect_kind: *const TpdfDefectKind,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let defect_kind: tinker_pdf::DefectKind = crossing::made(
+            crossing::given(defect_kind, "defect_kind")?,
+            "defect_kind",
+            cx,
+        )?;
+        *out = crossing::arm_of(tinker_pdf::DefectKind::category(defect_kind), cx);
         Ok(())
     })
 }
@@ -1214,6 +1289,27 @@ pub unsafe extern "C" fn tpdf_trigger_name(
             out_len,
             Some(tinker_pdf::Trigger::name(trigger).to_string()),
         );
+        Ok(())
+    })
+}
+
+/// `category_counts`.
+///
+/// How many defects of each category a verdict holds, those with none among them.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_category_counts(
+    defects: *const TpdfValue,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let defects: Vec<tinker_pdf::Defect> =
+            crossing::made(crossing::given(defects, "defects")?, "defects", cx)?;
+        crossing::hand(out, tinker_pdf::category_counts(&defects), cx);
         Ok(())
     })
 }

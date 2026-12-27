@@ -48,7 +48,7 @@ def warning_kinds_script(shown):
         pass
         shown.line(tinker_pdf.show_value(the_one, "#10;"))
         shown.line(tinker_pdf.show_value(tinker_pdf.CalculatorToken.as_str(the_one), "t"))
-    for the_one in ["deprecated_revision5", "revision_inferred", "short_password_entry", "password_truncated", "perms_mismatch"]:
+    for the_one in ["deprecated_revision5", "revision_inferred", "short_password_entry", "password_truncated", "perms_mismatch", "files_not_opened"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#26;"))
     for the_one in ["codespace_range", "bf_char", "bf_range", "cid_char", "cid_range"]:
@@ -204,7 +204,13 @@ def documents_script(shown):
         pass
         shown.line(tinker_pdf.show_value(the_one, "#13;"))
         shown.line(tinker_pdf.show_value(the_one.as_str(), "t"))
+        shown.line(tinker_pdf.show_value(the_one.category(), "#1367;"))
         shown.line(tinker_pdf.show_value(the_one.tier(), "#49;"))
+    for the_one in ["cross_reference", "stream_lengths", "encryption", "linearization", "object_streams", "page_tree", "file_frame", "objects", "stream_data", "document"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1367;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.DefectCategory.as_str(the_one), "t"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.DefectCategory.all(), "[#1367;"))
     for the_one in ["structure", "semantics"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#49;"))
@@ -214,6 +220,7 @@ def documents_script(shown):
         shown.line(tinker_pdf.show_value(the_one, "#27;"))
     the_defects = [tinker_pdf.Defect(object=tinker_pdf.ObjRef(num=3, gen=4), offset=6, kind=tinker_pdf.DefectKind("opened_lenient", value="trust")), tinker_pdf.Defect(object=None, offset=None, kind=tinker_pdf.DefectKind("repaired", value=tinker_pdf.WarningKind("page_tree_cycle")))]
     shown.line(tinker_pdf.show_value(tinker_pdf.kind_counts(the_defects), "[(tz)"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.category_counts(the_defects), "[(#1367;z)"))
     shown.line(tinker_pdf.show_value(tinker_pdf.tier_counts(the_defects), "[(#49;z)"))
     the_editor = shown.given_edit(the_doc)
     shown.line(tinker_pdf.show_value(the_editor.page_box(0), "?#3;"))
@@ -552,6 +559,15 @@ def object_edits_script(shown):
     for the_one in [tinker_pdf.StreamData(dict=tinker_pdf.Dict.from_entries([(b"\x04\x00\xff", tinker_pdf.PdfObject("null")), (b"\x07\x00\xff", tinker_pdf.PdfObject("null"))]), data=b"\x09\x00\xff"), tinker_pdf.StreamData(dict=tinker_pdf.Dict.from_entries([(b"\x0d\x00\xff", tinker_pdf.PdfObject("null")), (b"\x10\x00\xff", tinker_pdf.PdfObject("null"))]), data=b"\x12\x00\xff")]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#94;"))
+    the_looked = shown.given_open(shown.file("testdata/simple-text.pdf"))
+    the_fonts = tinker_pdf.inspect.find(the_looked, "pages/*/Resources/Font/*/BaseFont")
+    shown.line(tinker_pdf.show_value(the_fonts, "#1369;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.inspect.spelled(the_looked, the_fonts.found[0].value), "t"))
+    shown.fails(lambda: tinker_pdf.inspect.find(the_looked, "Root/Nothing"), "#79;")
+    shown.fails(lambda: tinker_pdf.inspect.find(the_looked, "Root//"), "#79;")
+    the_labels = tinker_pdf.Labels.of(the_looked)
+    shown.line(tinker_pdf.show_value(the_labels.objects(), "[#31;"))
+    shown.line(tinker_pdf.show_value(the_labels.path(the_labels.objects()[0]), "?#78;"))
 
 
 def sources_script(shown):
@@ -603,7 +619,7 @@ def sources_script(shown):
     for the_one in [tinker_pdf.OpenError("not_a_pdf"), tinker_pdf.OpenError("empty"), tinker_pdf.OpenError("unsupported_archive", value="encrypted"), tinker_pdf.OpenError("source_unavailable", value=tinker_pdf.SourceMiss(needed=(4, 5))), tinker_pdf.OpenError("needs_repair", value=tinker_pdf.WarningValue(offset=7, object=tinker_pdf.ObjRef(num=10, gen=11), kind=tinker_pdf.WarningKind("page_count_mismatch"))), tinker_pdf.OpenError("gzip", value=tinker_pdf.GzipRefusal("too_large"))]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#80;"))
-    for the_one in ["not_a_zip", "damaged", "encrypted", "multi_disk", "zip64_out_of_bounds", "no_images", "too_large", "unreadable_package", "interleaved", "invalid_part_name", "ambiguous_part_names", "no_fixed_pages", "unreadable_container", "rootfile_missing", "encrypted_resources", "unpaginated_book", "unreadable_package_document", "unsupported_package_version", "empty_spine"]:
+    for the_one in ["not_a_zip", "damaged", "encrypted", "multi_disk", "zip64_out_of_bounds", "no_images", "too_large", "unreadable_package", "interleaved", "invalid_part_name", "ambiguous_part_names", "no_fixed_pages", "unreadable_container", "rootfile_missing", "encrypted_resources", "unpaginated_book", "unreadable_package_document", "unsupported_package_version", "empty_spine", "not_a_mail"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#55;"))
 
@@ -3029,6 +3045,13 @@ def save_options_script(shown):
     shown.line(tinker_pdf.show_value(shown.given_edit(the_source).save_counted(tinker_pdf.WriteOptions.normalised(), tinker_pdf.Work.new()), "y"))
     shown.line(tinker_pdf.show_value(shown.given_edit(the_source).save_counted(tinker_pdf.WriteOptions(identifier="static", keep_object_streams=True, newline_before_endstream=False), tinker_pdf.Work.new()), "y"))
     shown.line(tinker_pdf.show_value(shown.given_edit(the_source).save_counted(tinker_pdf.WriteOptions(syntax="line", original_numbers=True), tinker_pdf.Work.new()), "y"))
+    the_archive = tinker_pdf.ArchivalProfile(part="two", level="b", destination_profile=tinker_pdf.SRGB_PROFILE, destination_space="rgb", output_condition="sRGB", language=None)
+    the_page = shown.given_build()
+    shown.given_push(the_page, shown.given_begin(the_page, 100.0, 100.0))
+    the_blank = shown.given_open(shown.given_finish(the_page))
+    shown.line(tinker_pdf.show_value(tinker_pdf.write.save_archival(shown.given_edit(the_blank), tinker_pdf.SaveOptions(), the_archive).bytes, "y"))
+    shown.fails(lambda: tinker_pdf.write.save_archival(shown.given_edit(the_source), tinker_pdf.SaveOptions(), the_archive), "#1368;")
+    shown.fails(lambda: tinker_pdf.write.save_archival(shown.given_edit(the_blank), tinker_pdf.SaveOptions(), the_archive._replace(part="four", level="a")), "#1368;")
     the_appended.document()
     shown.line("object 17")
     shown.line(tinker_pdf.show_value(the_appended.full_open(), "?#73;"))
@@ -3132,6 +3155,10 @@ def openers_script(shown):
     shown.line(tinker_pdf.show_value(the_text.pages(), "[#34;"))
     shown.line("none" if the_text.archive() is None else "object 337")
     shown.line("none" if tinker_pdf.Document.open_text(b"\x63\x61\x66\xe9\x20\x00\x0a", tinker_pdf.OpenOptions()).archive() is None else "object 337")
+    the_mail = tinker_pdf.Document.open_mail(b"\x46\x72\x6f\x6d\x3a\x20\x41\x64\x61\x20\x3c\x61\x64\x61\x40\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x3e\x0d\x0a\x53\x75\x62\x6a\x65\x63\x74\x3a\x20\x54\x77\x6f\x20\x70\x61\x67\x65\x73\x0d\x0a\x4d\x49\x4d\x45\x2d\x56\x65\x72\x73\x69\x6f\x6e\x3a\x20\x31\x2e\x30\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x54\x79\x70\x65\x3a\x20\x6d\x75\x6c\x74\x69\x70\x61\x72\x74\x2f\x6d\x69\x78\x65\x64\x3b\x20\x62\x6f\x75\x6e\x64\x61\x72\x79\x3d\x78\x0d\x0a\x0d\x0a\x2d\x2d\x78\x0d\x0a\x0d\x0a\x54\x68\x65\x20\x70\x61\x67\x65\x73\x2e\x0d\x0a\x2d\x2d\x78\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x54\x79\x70\x65\x3a\x20\x61\x70\x70\x6c\x69\x63\x61\x74\x69\x6f\x6e\x2f\x70\x64\x66\x3b\x20\x6e\x61\x6d\x65\x3d\x61\x2e\x70\x64\x66\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x44\x69\x73\x70\x6f\x73\x69\x74\x69\x6f\x6e\x3a\x20\x61\x74\x74\x61\x63\x68\x6d\x65\x6e\x74\x3b\x20\x66\x69\x6c\x65\x6e\x61\x6d\x65\x3d\x61\x2e\x70\x64\x66\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x54\x72\x61\x6e\x73\x66\x65\x72\x2d\x45\x6e\x63\x6f\x64\x69\x6e\x67\x3a\x20\x62\x61\x73\x65\x36\x34\x0d\x0a\x0d\x0a\x4a\x56\x42\x45\x52\x69\x30\x78\x4c\x6a\x63\x4b\x0d\x0a\x2d\x2d\x78\x2d\x2d\x0d\x0a", tinker_pdf.OpenOptions.at_page(300.0, 200.0))
+    shown.line(tinker_pdf.show_value(the_mail.pages(), "[#34;"))
+    shown.line("none" if the_mail.archive() is None else "object 337")
+    shown.fails(lambda: tinker_pdf.Document.open_mail(b"\x6e\x6f\x20\x6d\x61\x69\x6c", tinker_pdf.OpenOptions()), "#80;")
     the_laid.report()
     shown.line("object 889")
     shown.line(tinker_pdf.show_value(the_report.cost(), "#397;"))
@@ -3150,6 +3177,8 @@ def openers_script(shown):
     shown.line("object 890")
     shown.line(tinker_pdf.show_value(tinker_pdf.MAX_GUNZIPPED_BYTES, "z"))
     shown.line(tinker_pdf.show_value(tinker_pdf.MAX_GZIP_NESTING, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_MAIL_NESTING, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_MAIL_PARTS, "z"))
     shown.line(tinker_pdf.show_value(tinker_pdf.MAX_TEXT_CHARACTERS, "z"))
     shown.line(tinker_pdf.show_value(tinker_pdf.fb2.FB2_NAMESPACE, "t"))
     shown.line(tinker_pdf.show_value(tinker_pdf.fb2.STYLESHEET, "t"))
@@ -3897,7 +3926,7 @@ def finishing_script(shown):
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1208;"))
         shown.line(tinker_pdf.show_value(tinker_pdf.ArchivalLevel.letter(the_one), "t"))
-    for the_one in [tinker_pdf.ArchivalRefusal("unembedded_font", resource=b"\x01\x00\xff"), tinker_pdf.ArchivalRefusal("transparency", feature="t2\u00e9"), tinker_pdf.ArchivalRefusal("device_colour", space="cmyk"), tinker_pdf.ArchivalRefusal("info_entry", key=b"\x04\x00\xff"), tinker_pdf.ArchivalRefusal("level_not_in_part"), tinker_pdf.ArchivalRefusal("level_missing"), tinker_pdf.ArchivalRefusal("untagged_page", page=5), tinker_pdf.ArchivalRefusal("language_missing"), tinker_pdf.ArchivalRefusal("destination_profile_missing"), tinker_pdf.ArchivalRefusal("optional_content"), tinker_pdf.ArchivalRefusal("layer_configuration_name", name="t6\u00e9"), tinker_pdf.ArchivalRefusal("layer_order", configuration=None), tinker_pdf.ArchivalRefusal("undescribed_colorant", colorant=b"\x08\x00\xff"), tinker_pdf.ArchivalRefusal("inconsistent_separation", colorant=b"\x09\x00\xff"), tinker_pdf.ArchivalRefusal("associated_file"), tinker_pdf.ArchivalRefusal("sample_depth", bits=10), tinker_pdf.ArchivalRefusal("image_colour")]:
+    for the_one in [tinker_pdf.ArchivalRefusal("unembedded_font", resource=b"\x01\x00\xff"), tinker_pdf.ArchivalRefusal("transparency", feature="t2\u00e9"), tinker_pdf.ArchivalRefusal("device_colour", space="cmyk"), tinker_pdf.ArchivalRefusal("info_entry", key=b"\x04\x00\xff"), tinker_pdf.ArchivalRefusal("level_not_in_part"), tinker_pdf.ArchivalRefusal("level_missing"), tinker_pdf.ArchivalRefusal("untagged_page", page=5), tinker_pdf.ArchivalRefusal("language_missing"), tinker_pdf.ArchivalRefusal("destination_profile_missing"), tinker_pdf.ArchivalRefusal("optional_content"), tinker_pdf.ArchivalRefusal("layer_configuration_name", name="t6\u00e9"), tinker_pdf.ArchivalRefusal("layer_order", configuration=None), tinker_pdf.ArchivalRefusal("undescribed_colorant", colorant=b"\x08\x00\xff"), tinker_pdf.ArchivalRefusal("inconsistent_separation", colorant=b"\x09\x00\xff"), tinker_pdf.ArchivalRefusal("associated_file"), tinker_pdf.ArchivalRefusal("sample_depth", bits=10), tinker_pdf.ArchivalRefusal("image_colour"), tinker_pdf.ArchivalRefusal("encrypted"), tinker_pdf.ArchivalRefusal("later_version", version=(12, 13)), tinker_pdf.ArchivalRefusal("unreadable_metadata")]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#99;"))
         shown.line(tinker_pdf.show_value(the_one.clause(), "t"))

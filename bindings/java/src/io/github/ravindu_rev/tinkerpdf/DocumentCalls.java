@@ -876,6 +876,18 @@ abstract class DocumentCalls extends Held {
     }
 
     /**
+     * Opens a **mail** by name, an Internet Message (RFC 5322, an <code>.eml</code> file) with the
+     * parts that MIME gives it, laid out into <code>options</code>' page.
+     */
+    public static Document openMail(byte[] bytes, OpenOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_document_open_mail, call.bytes(bytes), Crossing.length(bytes), call.value(options::write), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
      * Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
      * formats row), laid out as a loose XHTML file is.
      */

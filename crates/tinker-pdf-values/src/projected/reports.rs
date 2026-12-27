@@ -1928,6 +1928,11 @@ impl Take for tinker_pdf::standalone::TranslationDefect {
             tinker_pdf::standalone::TranslationDefect::MalformedText => 7,
             tinker_pdf::standalone::TranslationDefect::EncodingGuessed => 8,
             tinker_pdf::standalone::TranslationDefect::ControlDropped => 9,
+            tinker_pdf::standalone::TranslationDefect::TransferCodingUnknown => 10,
+            tinker_pdf::standalone::TranslationDefect::TransferCodingDamaged => 11,
+            tinker_pdf::standalone::TranslationDefect::CharsetNotDecoded => 12,
+            tinker_pdf::standalone::TranslationDefect::PartsNotFound => 13,
+            tinker_pdf::standalone::TranslationDefect::PartsLeftOut => 14,
             _ => return Node::Nothing,
         };
         Node::Arm { of: 433, arm }
@@ -1947,6 +1952,11 @@ impl<'a> Make<'a> for tinker_pdf::standalone::TranslationDefect {
             7 => tinker_pdf::standalone::TranslationDefect::MalformedText,
             8 => tinker_pdf::standalone::TranslationDefect::EncodingGuessed,
             9 => tinker_pdf::standalone::TranslationDefect::ControlDropped,
+            10 => tinker_pdf::standalone::TranslationDefect::TransferCodingUnknown,
+            11 => tinker_pdf::standalone::TranslationDefect::TransferCodingDamaged,
+            12 => tinker_pdf::standalone::TranslationDefect::CharsetNotDecoded,
+            13 => tinker_pdf::standalone::TranslationDefect::PartsNotFound,
+            14 => tinker_pdf::standalone::TranslationDefect::PartsLeftOut,
             other => return Err(no_arm(other, "a TranslationDefect")),
         })
     }

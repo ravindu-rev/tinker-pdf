@@ -158,6 +158,9 @@ public enum Weakness
 
     /// <summary>A certificate's validity window does not contain the instant asked about.</summary>
     OutsideValidity = 5,
+
+    /// <summary>The signer's DSA key is short: a prime under 2 048 bits, or a subgroup under 224. How far under does not cross.</summary>
+    ShortDsaKey = 6,
 }
 
 /// <summary>How a call went. These numbers are the ABI.</summary>
@@ -2986,6 +2989,31 @@ public enum Status
     /// bytes are, and refused by that one's error.
     /// </summary>
     OpenErrorGzip = 585,
+    /// <summary>
+    /// <c>ArchivalRefusal::Encrypted</c>: A save that is to encrypt the file, which no part has
+    /// (<c>tinker_pdf::write::save_archival</c>). The builder encrypts nothing.
+    /// </summary>
+    ArchivalRefusalEncrypted = 586,
+    /// <summary>
+    /// <c>ArchivalRefusal::LaterVersion</c>: A document that is there already and says that it is of a later version of PDF
+    /// than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
+    /// brought is in it still, and saying an earlier one would not take it out.
+    /// </summary>
+    ArchivalRefusalLaterVersion = 587,
+    /// <summary>
+    /// <c>ArchivalRefusal::UnreadableMetadata</c>: A document that is there already, whose metadata cannot be read, so that what it
+    /// says cannot be kept beside what the file says under the profile.
+    /// </summary>
+    ArchivalRefusalUnreadableMetadata = 588,
+    /// <summary>
+    /// <c>write::NotArchival</c>: Why <c>save_archival</c> wrote no file: every reason there is, each with its clause.
+    /// </summary>
+    NotArchival = 589,
+    /// <summary>
+    /// <c>ArchiveRefusal::NotAMail</c>: Bytes opened as a mail that are none: what they begin with is no field of a
+    /// message's header (RFC 5322 2.2), a name and a colon.
+    /// </summary>
+    ArchiveRefusalNotAMail = 590,
     // </projected statuses>
 }
 

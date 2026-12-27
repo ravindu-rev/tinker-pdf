@@ -313,6 +313,7 @@ pub static TYPES: &[Type] = &[
             a(2, "ShortPasswordEntry"),
             a(3, "PasswordTruncated"),
             a(4, "PermsMismatch"),
+            a(5, "FilesNotOpened"),
         ]),
     ),
     Type::new(
@@ -735,6 +736,7 @@ pub static TYPES: &[Type] = &[
             a(16, "UnreadablePackageDocument"),
             a(17, "UnsupportedPackageVersion"),
             a(18, "EmptySpine"),
+            a(19, "NotAMail"),
         ]),
     ),
     Type::new(56, "ByteSource", Shape::Object),
@@ -1067,6 +1069,9 @@ pub static TYPES: &[Type] = &[
             (a(14, "AssociatedFile"), &[]),
             (a(15, "SampleDepth"), &[f("bits", "u8")]),
             (a(16, "ImageColour"), &[]),
+            (a(17, "Encrypted"), &[]),
+            (a(18, "LaterVersion"), &[f("version", "(u8u8)")]),
+            (a(19, "UnreadableMetadata"), &[]),
         ]),
     ),
     Type::new(
@@ -4503,6 +4508,11 @@ pub static TYPES: &[Type] = &[
             a(7, "MalformedText"),
             a(8, "EncodingGuessed"),
             a(9, "ControlDropped"),
+            a(10, "TransferCodingUnknown"),
+            a(11, "TransferCodingDamaged"),
+            a(12, "CharsetNotDecoded"),
+            a(13, "PartsNotFound"),
+            a(14, "PartsLeftOut"),
         ]),
     ),
     Type::new(
@@ -12944,6 +12954,7 @@ pub static TYPES: &[Type] = &[
             (a(3, "CoversOnlyARevision"), &[]),
             (a(4, "CoverageSuspicious"), &[]),
             (a(5, "OutsideValidity"), &[f("subject", "t")]),
+            (a(6, "ShortDsaKey"), &[f("bits", "z")]),
         ]),
     ),
     Type::new(
@@ -13264,4 +13275,41 @@ pub static TYPES: &[Type] = &[
             (a(2, "TooLarge"), &[]),
         ]),
     ),
+    Type::new(
+        1367,
+        "DefectCategory",
+        Shape::Plain(&[
+            a(0, "CrossReference"),
+            a(1, "StreamLengths"),
+            a(2, "Encryption"),
+            a(3, "Linearization"),
+            a(4, "ObjectStreams"),
+            a(5, "PageTree"),
+            a(6, "FileFrame"),
+            a(7, "Objects"),
+            a(8, "StreamData"),
+            a(9, "Document"),
+        ]),
+    ),
+    Type::new(
+        1368,
+        "NotArchival",
+        Shape::Struct(&[f("refusals", "[#99;"), f("findings", "[#1220;")]),
+    ),
+    Type::new(
+        1369,
+        "Findings",
+        Shape::Struct(&[f("found", "[#1370;"), f("is_cut", "b")]),
+    ),
+    Type::new(
+        1370,
+        "Found",
+        Shape::Struct(&[
+            f("label", "t"),
+            f("path", "#78;"),
+            f("object", "?#31;"),
+            f("value", "#75;"),
+        ]),
+    ),
+    Type::new(1371, "Labels", Shape::Object),
 ];

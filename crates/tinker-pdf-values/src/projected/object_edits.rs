@@ -117,3 +117,64 @@ impl<'a> Make<'a> for tinker_pdf::StreamData {
         Ok(own)
     }
 }
+
+impl Take for tinker_pdf::inspect::Findings {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1369,
+            arm: 0,
+            fields: vec![Take::take(self.found, cx), Take::take(self.is_cut, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::inspect::Findings {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1369, "a Findings")?;
+        over(fields, 2)?;
+        let mut own = <tinker_pdf::inspect::Findings>::default();
+        set(fields, 0, "found", cx, &mut own.found)?;
+        set(fields, 1, "is_cut", cx, &mut own.is_cut)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::inspect::Found {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1370,
+            arm: 0,
+            fields: vec![
+                Take::take(self.label, cx),
+                Take::take(self.path, cx),
+                Take::take(self.object, cx),
+                Take::take(self.value, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::inspect::Found {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1370, "a Found")?;
+        over(fields, 4)?;
+        Ok(tinker_pdf::inspect::Found {
+            label: field(fields, 0, "label", cx, None)?,
+            path: field(fields, 1, "path", cx, None)?,
+            object: field(fields, 2, "object", cx, None)?,
+            value: field(fields, 3, "value", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::inspect::Labels {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1371, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::inspect::Labels {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1371, "a Labels")
+    }
+}

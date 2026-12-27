@@ -90,12 +90,14 @@ module TinkerPdf
   # SHORT_PASSWORD_ENTRY:: `/U` or `/O` was shorter than the specification requires.
   # PASSWORD_TRUNCATED:: A revision-6 password exceeded 127 bytes and was truncated (7.6.4.3.3).
   # PERMS_MISMATCH:: `/Perms` did not decrypt to the expected sentinel: the permissions in the document may have been tampered with (7.6.4.3.3 step f).
+  # FILES_NOT_OPENED:: The document's embedded files are encrypted for recipients of their own (7.6.5, Table 27), and what opened the rest does not open them: they are read as they are stored.
   HandlerNote = Values.constants(
     DEPRECATED_REVISION5: 0,
     REVISION_INFERRED: 1,
     SHORT_PASSWORD_ENTRY: 2,
     PASSWORD_TRUNCATED: 3,
-    PERMS_MISMATCH: 4
+    PERMS_MISMATCH: 4,
+    FILES_NOT_OPENED: 5
   )
 
   # Which instance of an embedded multiple-master program a font was drawn

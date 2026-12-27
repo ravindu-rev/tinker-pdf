@@ -42,3 +42,14 @@ show path.key(b"A B").index(3).text()
 show ObjectPath::object(own).text()
 fails ObjectPath::parse("nowhere/A")
 every ObjectPath ObjectPathError StreamData
+
+# What stands at a path of a document, and the way to an object.
+let looked = open(@testdata/simple-text.pdf)
+let fonts = inspect::find(looked, "pages/*/Resources/Font/*/BaseFont")
+show fonts
+show inspect::spelled(looked, fonts.found[0].value)
+fails inspect::find(looked, "Root/Nothing")
+fails inspect::find(looked, "Root//")
+let labels = inspect::Labels::of(looked)
+show labels.objects()
+show labels.path(labels.objects()[0])

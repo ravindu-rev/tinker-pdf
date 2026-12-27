@@ -214,6 +214,8 @@ func readError(r *blockReader) any {
 		return readFlattenError(r)
 	case 1361:
 		return readExtendError(r)
+	case 1368:
+		return readNotArchival(r)
 	}
 	return nil
 }

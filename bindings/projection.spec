@@ -54,7 +54,7 @@ cross Page::index Page::rotation Page::user_unit
 cross Page::media_box Page::crop_box Page::bleed_box Page::trim_box Page::art_box
 cross Permissions::* PageBoundary::* Metadata::* Date::* Trapped::* MetadataSync::*
 cross OutlineItem::* Destination Target DestKind AttachError AuthError AuthLevel DocumentError PageLabelError
-cross Defect::* DefectKind::* Tier::* kind_counts tier_counts
+cross Defect::* DefectCategory::* DefectKind::* Tier::* category_counts kind_counts tier_counts
 cross DocumentEditor::page_box DocumentEditor::page_rotation DocumentEditor::set_info DocumentEditor::validate
 # What those say with.
 cross TreeWriteError::* LadderLevel::* OutlineStyle::*
@@ -100,6 +100,7 @@ cross DocumentEditor::catalog DocumentEditor::set_catalog DocumentEditor::set_tr
 cross DocumentEditor::add_name_tree DocumentEditor::add_number_tree DocumentEditor::page_ref
 cross DocumentEditor::page_refs DocumentEditor::stream_bytes DocumentEditor::changed_numbers
 cross DocumentEditor::has_changed
+cross inspect::*
 leave GraftMap::source refused
 script object-edits
 
@@ -639,6 +640,7 @@ leave standalone::TranslationDefect SU-12.42
 cross PlacedElement
 cross DocumentHandler GzipRefusal GzipError MAX_GUNZIPPED_BYTES MAX_GZIP_NESTING Document::gzip_layers
 cross Document::handled_by standalone::MAX_PROLOG_BYTES Document::open_text MAX_TEXT_CHARACTERS
+cross Document::open_mail MAX_MAIL_NESTING MAX_MAIL_PARTS
 script openers
 area page_marks
 step SU-12.56

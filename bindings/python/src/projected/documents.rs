@@ -30,6 +30,24 @@ fn date_unix_seconds(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyA
     crossing::give(py, tinker_pdf::Date::unix_seconds(&this), "i64", &cx)
 }
 
+/// Every category, in their order.
+#[pyfunction]
+#[pyo3(name = "all", signature = ())]
+fn defect_category_all(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::DefectCategory::ALL, "[#1367;", &cx)
+}
+
+/// A short stable identifier for a report.
+#[pyfunction]
+#[pyo3(name = "as_str", signature = (this))]
+fn defect_category_as_str(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1367;", "defect_category")?;
+    let this: tinker_pdf::DefectCategory = crossing::made(&this, "defect_category", &cx)?;
+    crossing::give(py, tinker_pdf::DefectCategory::as_str(this), "t", &cx)
+}
+
 /// A short stable identifier, for a report's per-kind counts.
 #[pyfunction]
 #[pyo3(name = "as_str", signature = (this))]
@@ -38,6 +56,17 @@ fn defect_kind_as_str(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<Py
     let this = crossing::node(this, "#13;", "defect_kind")?;
     let this: tinker_pdf::DefectKind = crossing::made(&this, "defect_kind", &cx)?;
     crossing::give(py, tinker_pdf::DefectKind::as_str(this), "t", &cx)
+}
+
+/// The part of the file that this rule is about. Each has one, and the match has no arm for
+/// the rest, so that a rule that comes is given its own.
+#[pyfunction]
+#[pyo3(name = "category", signature = (this))]
+fn defect_kind_category(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#13;", "defect_kind")?;
+    let this: tinker_pdf::DefectKind = crossing::made(&this, "defect_kind", &cx)?;
+    crossing::give(py, tinker_pdf::DefectKind::category(this), "#1367;", &cx)
 }
 
 /// Which half of the verdict this rule belongs to.
@@ -606,6 +635,21 @@ fn trigger_name(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> 
     crossing::give(py, tinker_pdf::Trigger::name(this), "t", &cx)
 }
 
+/// How many defects of each category a verdict holds, those with none among them.
+#[pyfunction]
+#[pyo3(name = "category_counts", signature = (defects))]
+fn call_category_counts(py: Python<'_>, defects: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let defects = crossing::node(defects, "[#12;", "defects")?;
+    let defects: Vec<tinker_pdf::Defect> = crossing::made(&defects, "defects", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::category_counts(&defects)),
+        "[(#1367;z)",
+        &cx,
+    )
+}
+
 /// How many defects of each kind a verdict holds, by label.
 #[pyfunction]
 #[pyo3(name = "kind_counts", signature = (defects))]
@@ -645,11 +689,29 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "unix_seconds",
         wrap_pyfunction!(date_unix_seconds, module)?.into_any(),
     )?;
+    static_method(
+        module,
+        "DefectCategory",
+        "all",
+        wrap_pyfunction!(defect_category_all, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "DefectCategory",
+        "as_str",
+        wrap_pyfunction!(defect_category_as_str, module)?.into_any(),
+    )?;
     method(
         module,
         "DefectKind",
         "as_str",
         wrap_pyfunction!(defect_kind_as_str, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "DefectKind",
+        "category",
+        wrap_pyfunction!(defect_kind_category, module)?.into_any(),
     )?;
     method(
         module,
@@ -890,6 +952,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Trigger",
         "name",
         wrap_pyfunction!(trigger_name, module)?.into_any(),
+    )?;
+    add(
+        module,
+        "",
+        "category_counts",
+        wrap_pyfunction!(call_category_counts, module)?.into_any(),
     )?;
     add(
         module,

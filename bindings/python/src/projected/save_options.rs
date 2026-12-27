@@ -532,6 +532,33 @@ fn write_save(
     )
 }
 
+/// Saves the document as one of ISO 19005's (PDF/A), of the part and the level that `profile`
+/// states, or says why it is none.
+#[pyfunction]
+#[pyo3(name = "save_archival", signature = (editor, options, profile))]
+fn write_save_archival(
+    py: Python<'_>,
+    editor: &Bound<'_, crate::objects::PyEditor>,
+    options: &Bound<'_, PyAny>,
+    profile: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut editor = editor.try_borrow_mut()?;
+    let editor = crossing::changed(&mut *editor, "editor")?;
+    cx.names_of(&editor);
+    let options = crossing::node(options, "#547;", "options")?;
+    let options: tinker_pdf::SaveOptions = crossing::made(&options, "options", &cx)?;
+    let profile = crossing::node(profile, "#1210;", "profile")?;
+    let profile: tinker_pdf::ArchivalProfile = crossing::made(&profile, "profile", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::write::save_archival(editor, &options, &profile))
+            .map_err(|error| crossing::refused(py, error, "#1368;", &cx))?,
+        "#548;",
+        &cx,
+    )
+}
+
 /// Writes what `save` would write of the document as it stands, and leaves the editor as
 /// it was: for saving in the middle of a session.
 #[pyfunction]
@@ -742,6 +769,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "write",
         "save",
         wrap_pyfunction!(write_save, module)?.into_any(),
+    )?;
+    add(
+        module,
+        "write",
+        "save_archival",
+        wrap_pyfunction!(write_save_archival, module)?.into_any(),
     )?;
     add(
         module,

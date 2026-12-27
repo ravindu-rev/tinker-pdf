@@ -631,7 +631,7 @@ public enum DifferenceKind
 /// <param name="Oe"><c>/OE</c> (revision 6).</param>
 /// <param name="Ue"><c>/UE</c> (revision 6).</param>
 /// <param name="Perms"><c>/Perms</c> (revision 6).</param>
-/// <param name="EncryptMetadata"><c>/EncryptMetadata</c>, whose default is true.</param>
+/// <param name="EncryptMetadata"><c>/EncryptMetadata</c>, whose default is true: the <c>/Encrypt</c> dictionary's, or, for a public-key handler, that of the crypt filter <c>/StmF</c> names (7.6.5 Table 27) where the filter has one.</param>
 /// <param name="StmF"><c>/StmF</c>, the crypt filter for streams.</param>
 /// <param name="StrF"><c>/StrF</c>, the crypt filter for strings.</param>
 /// <param name="Eff"><c>/EFF</c>, the crypt filter for embedded file streams.</param>

@@ -563,7 +563,15 @@ export type Weakness =
    * A certificate's validity window does not contain the instant the
    * caller asked about.
    */
-  | { kind: "outside_validity"; subject: string };
+  | { kind: "outside_validity"; subject: string }
+  /**
+   * The signer's DSA key is short: its prime `p` is under 2 048 bits, or `q`,
+   * the order of the group it is in, under 224. NIST SP 800-131A gives this
+   * line and `Weakness::ShortRsaKey`'s in one table (revision 2, Table 2):
+   * on the other side of it are keys to verify old signatures with, and not
+   * to make new ones.
+   */
+  | { kind: "short_dsa_key"; bits: number };
 "##;
 
 /// The certification `/P` names, or `None` for a value 12.8.2.2 does not

@@ -123,7 +123,7 @@ internal static class Projected
             shown.Line(Shown.Arm(10, (int)@one));
             shown.Line(Shown.Text(@one.AsStr()));
         }
-        foreach (var @one in new HandlerNote[] { HandlerNote.DeprecatedRevision5, HandlerNote.RevisionInferred, HandlerNote.ShortPasswordEntry, HandlerNote.PasswordTruncated, HandlerNote.PermsMismatch })
+        foreach (var @one in new HandlerNote[] { HandlerNote.DeprecatedRevision5, HandlerNote.RevisionInferred, HandlerNote.ShortPasswordEntry, HandlerNote.PasswordTruncated, HandlerNote.PermsMismatch, HandlerNote.FilesNotOpened })
         {
             shown.Line(Shown.Arm(26, (int)@one));
         }
@@ -322,8 +322,15 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
             shown.Line(Shown.Text(@one.AsStr()));
+            shown.Line(Shown.Arm(1367, (int)@one.Category()));
             shown.Line(Shown.Arm(49, (int)@one.Tier()));
         }
+        foreach (var @one in new DefectCategory[] { DefectCategory.CrossReference, DefectCategory.StreamLengths, DefectCategory.Encryption, DefectCategory.Linearization, DefectCategory.ObjectStreams, DefectCategory.PageTree, DefectCategory.FileFrame, DefectCategory.Objects, DefectCategory.StreamData, DefectCategory.Document })
+        {
+            shown.Line(Shown.Arm(1367, (int)@one));
+            shown.Line(Shown.Text(@one.AsStr()));
+        }
+        shown.Line(Shown.List(DefectCategoryCalls.All(), v => Shown.Arm(1367, (int)v)));
         foreach (var @one in new Tier[] { Tier.Structure, Tier.Semantics })
         {
             shown.Line(Shown.Arm(49, (int)@one));
@@ -335,6 +342,7 @@ internal static class Projected
         }
         var @defects = new Defect[] { new Defect(new ObjRef(3u, (ushort)4), 6UL, new DefectKind.OpenedLenient(LadderLevel.Trust)), new Defect((ObjRef?)null, (ulong?)null, new DefectKind.Repaired(new WarningKind.PageTreeCycle())) };
         shown.Line(Shown.List(Facade.KindCounts(@defects), v => Shown.Parts(Shown.Text(v.Item1), Shown.Uint(v.Item2))));
+        shown.Line(Shown.List(Facade.CategoryCounts(@defects), v => Shown.Parts(Shown.Arm(1367, (int)v.Item1), Shown.Uint(v.Item2))));
         shown.Line(Shown.List(Facade.TierCounts(@defects), v => Shown.Parts(Shown.Arm(49, (int)v.Item1), Shown.Uint(v.Item2))));
         using var @editor = Shown.GivenEdit(@doc);
         shown.Line(Shown.Option(@editor.PageBox(0u), v => Value.Show(v)));
@@ -726,6 +734,15 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
+        using var @looked = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        var @fonts = Inspect.Find(@looked, "pages/*/Resources/Font/*/BaseFont");
+        shown.Line(Value.Show(@fonts));
+        shown.Line(Shown.Text(Inspect.Spelled(@looked, @fonts.Found[0].Value)));
+        shown.Fails(() => { _ = Inspect.Find(@looked, "Root/Nothing"); }, e => Value.Show(((ObjectPathError)e)));
+        shown.Fails(() => { _ = Inspect.Find(@looked, "Root//"); }, e => Value.Show(((ObjectPathError)e)));
+        using var @labels = Labels.Of(@looked);
+        shown.Line(Shown.List(@labels.Objects(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@labels.Path(@labels.Objects()[0]), v => Value.Show(v)));
     }
 
     private static void RunSourcesScript(Shown shown)
@@ -785,7 +802,7 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
-        foreach (var @one in new ArchiveRefusal[] { ArchiveRefusal.NotAZip, ArchiveRefusal.Damaged, ArchiveRefusal.Encrypted, ArchiveRefusal.MultiDisk, ArchiveRefusal.Zip64OutOfBounds, ArchiveRefusal.NoImages, ArchiveRefusal.TooLarge, ArchiveRefusal.UnreadablePackage, ArchiveRefusal.Interleaved, ArchiveRefusal.InvalidPartName, ArchiveRefusal.AmbiguousPartNames, ArchiveRefusal.NoFixedPages, ArchiveRefusal.UnreadableContainer, ArchiveRefusal.RootfileMissing, ArchiveRefusal.EncryptedResources, ArchiveRefusal.UnpaginatedBook, ArchiveRefusal.UnreadablePackageDocument, ArchiveRefusal.UnsupportedPackageVersion, ArchiveRefusal.EmptySpine })
+        foreach (var @one in new ArchiveRefusal[] { ArchiveRefusal.NotAZip, ArchiveRefusal.Damaged, ArchiveRefusal.Encrypted, ArchiveRefusal.MultiDisk, ArchiveRefusal.Zip64OutOfBounds, ArchiveRefusal.NoImages, ArchiveRefusal.TooLarge, ArchiveRefusal.UnreadablePackage, ArchiveRefusal.Interleaved, ArchiveRefusal.InvalidPartName, ArchiveRefusal.AmbiguousPartNames, ArchiveRefusal.NoFixedPages, ArchiveRefusal.UnreadableContainer, ArchiveRefusal.RootfileMissing, ArchiveRefusal.EncryptedResources, ArchiveRefusal.UnpaginatedBook, ArchiveRefusal.UnreadablePackageDocument, ArchiveRefusal.UnsupportedPackageVersion, ArchiveRefusal.EmptySpine, ArchiveRefusal.NotAMail })
         {
             shown.Line(Shown.Arm(55, (int)@one));
         }
@@ -3544,6 +3561,13 @@ internal static class Projected
         shown.Line(Shown.Bytes(Shown.GivenEdit(@source).SaveCounted(WriteOptionsValue.Normalised(), Work.New())));
         shown.Line(Shown.Bytes(Shown.GivenEdit(@source).SaveCounted((WriteOptionsValue.Default with { Identifier = FileIdentifier.Static, KeepObjectStreams = true, NewlineBeforeEndstream = false }), Work.New())));
         shown.Line(Shown.Bytes(Shown.GivenEdit(@source).SaveCounted((WriteOptionsValue.Default with { Syntax = ObjectSyntax.Line, OriginalNumbers = true }), Work.New())));
+        var @archive = new ArchivalProfile(ArchivalPart.Two, ArchivalLevel.B, Facade.SrgbProfile, DeviceSpace.Rgb, "sRGB", (string?)null);
+        using var @page = Shown.GivenBuild();
+        Shown.GivenPush(@page, Shown.GivenBegin(@page, 100.0, 100.0));
+        using var @blank = Shown.GivenOpen(Shown.GivenFinish(@page));
+        shown.Line(Shown.Bytes(Write.SaveArchival(Shown.GivenEdit(@blank), SaveOptions.Default, @archive).Bytes));
+        shown.Fails(() => { _ = Write.SaveArchival(Shown.GivenEdit(@source), SaveOptions.Default, @archive); }, e => Value.Show(((NotArchival)e)));
+        shown.Fails(() => { _ = Write.SaveArchival(Shown.GivenEdit(@blank), SaveOptions.Default, (@archive with { Part = ArchivalPart.Four, Level = ArchivalLevel.A })); }, e => Value.Show(((NotArchival)e)));
         _ = @appended.Document();
         shown.Line(Shown.Object(17));
         shown.Line(Shown.OptionValue(@appended.FullOpen(), v => Shown.Arm(73, (int)v)));
@@ -3668,6 +3692,10 @@ internal static class Projected
         shown.Line(Shown.List(@text.Pages(), v => Shown.Object(34)));
         shown.Line(Shown.Option(@text.Archive(), v => Shown.Object(337)));
         shown.Line(Shown.Option(Document.OpenText(new byte[] { 99, 97, 102, 233, 32, 0, 10 }, OpenOptions.Default).Archive(), v => Shown.Object(337)));
+        using var @mail = Document.OpenMail(new byte[] { 70, 114, 111, 109, 58, 32, 65, 100, 97, 32, 60, 97, 100, 97, 64, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 62, 13, 10, 83, 117, 98, 106, 101, 99, 116, 58, 32, 84, 119, 111, 32, 112, 97, 103, 101, 115, 13, 10, 77, 73, 77, 69, 45, 86, 101, 114, 115, 105, 111, 110, 58, 32, 49, 46, 48, 13, 10, 67, 111, 110, 116, 101, 110, 116, 45, 84, 121, 112, 101, 58, 32, 109, 117, 108, 116, 105, 112, 97, 114, 116, 47, 109, 105, 120, 101, 100, 59, 32, 98, 111, 117, 110, 100, 97, 114, 121, 61, 120, 13, 10, 13, 10, 45, 45, 120, 13, 10, 13, 10, 84, 104, 101, 32, 112, 97, 103, 101, 115, 46, 13, 10, 45, 45, 120, 13, 10, 67, 111, 110, 116, 101, 110, 116, 45, 84, 121, 112, 101, 58, 32, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 112, 100, 102, 59, 32, 110, 97, 109, 101, 61, 97, 46, 112, 100, 102, 13, 10, 67, 111, 110, 116, 101, 110, 116, 45, 68, 105, 115, 112, 111, 115, 105, 116, 105, 111, 110, 58, 32, 97, 116, 116, 97, 99, 104, 109, 101, 110, 116, 59, 32, 102, 105, 108, 101, 110, 97, 109, 101, 61, 97, 46, 112, 100, 102, 13, 10, 67, 111, 110, 116, 101, 110, 116, 45, 84, 114, 97, 110, 115, 102, 101, 114, 45, 69, 110, 99, 111, 100, 105, 110, 103, 58, 32, 98, 97, 115, 101, 54, 52, 13, 10, 13, 10, 74, 86, 66, 69, 82, 105, 48, 120, 76, 106, 99, 75, 13, 10, 45, 45, 120, 45, 45, 13, 10 }, OpenOptions.AtPage(300.0, 200.0));
+        shown.Line(Shown.List(@mail.Pages(), v => Shown.Object(34)));
+        shown.Line(Shown.Option(@mail.Archive(), v => Shown.Object(337)));
+        shown.Fails(() => { _ = Document.OpenMail(new byte[] { 110, 111, 32, 109, 97, 105, 108 }, OpenOptions.Default); }, e => Value.Show(((OpenError)e)));
         _ = @laid.Report();
         shown.Line(Shown.Object(889));
         shown.Line(Value.Show(@report.Cost()));
@@ -3688,6 +3716,8 @@ internal static class Projected
         shown.Line(Shown.Object(890));
         shown.Line(Shown.Uint(Facade.MaxGunzippedBytes));
         shown.Line(Shown.Uint(Facade.MaxGzipNesting));
+        shown.Line(Shown.Uint(Facade.MaxMailNesting));
+        shown.Line(Shown.Uint(Facade.MaxMailParts));
         shown.Line(Shown.Uint(Facade.MaxTextCharacters));
         shown.Line(Shown.Text(Fb2.Fb2Namespace));
         shown.Line(Shown.Text(Fb2.Stylesheet));
@@ -4492,7 +4522,7 @@ internal static class Projected
             shown.Line(Shown.Arm(1208, (int)@one));
             shown.Line(Shown.Text(@one.Letter()));
         }
-        foreach (var @one in new ArchivalRefusal[] { new ArchivalRefusal.UnembeddedFont(new byte[] { 1, 0, 255 }), new ArchivalRefusal.Transparency("t2\u00e9"), new ArchivalRefusal.DeviceColour(DeviceSpace.Cmyk), new ArchivalRefusal.InfoEntry(new byte[] { 4, 0, 255 }), new ArchivalRefusal.LevelNotInPart(), new ArchivalRefusal.LevelMissing(), new ArchivalRefusal.UntaggedPage(5UL), new ArchivalRefusal.LanguageMissing(), new ArchivalRefusal.DestinationProfileMissing(), new ArchivalRefusal.OptionalContent(), new ArchivalRefusal.LayerConfigurationName("t6\u00e9"), new ArchivalRefusal.LayerOrder((ulong?)null), new ArchivalRefusal.UndescribedColorant(new byte[] { 8, 0, 255 }), new ArchivalRefusal.InconsistentSeparation(new byte[] { 9, 0, 255 }), new ArchivalRefusal.AssociatedFile(), new ArchivalRefusal.SampleDepth((byte)10), new ArchivalRefusal.ImageColour() })
+        foreach (var @one in new ArchivalRefusal[] { new ArchivalRefusal.UnembeddedFont(new byte[] { 1, 0, 255 }), new ArchivalRefusal.Transparency("t2\u00e9"), new ArchivalRefusal.DeviceColour(DeviceSpace.Cmyk), new ArchivalRefusal.InfoEntry(new byte[] { 4, 0, 255 }), new ArchivalRefusal.LevelNotInPart(), new ArchivalRefusal.LevelMissing(), new ArchivalRefusal.UntaggedPage(5UL), new ArchivalRefusal.LanguageMissing(), new ArchivalRefusal.DestinationProfileMissing(), new ArchivalRefusal.OptionalContent(), new ArchivalRefusal.LayerConfigurationName("t6\u00e9"), new ArchivalRefusal.LayerOrder((ulong?)null), new ArchivalRefusal.UndescribedColorant(new byte[] { 8, 0, 255 }), new ArchivalRefusal.InconsistentSeparation(new byte[] { 9, 0, 255 }), new ArchivalRefusal.AssociatedFile(), new ArchivalRefusal.SampleDepth((byte)10), new ArchivalRefusal.ImageColour(), new ArchivalRefusal.Encrypted(), new ArchivalRefusal.LaterVersion(((byte)12, (byte)13)), new ArchivalRefusal.UnreadableMetadata() })
         {
             shown.Line(Value.Show(@one));
             shown.Line(Shown.Text(@one.Clause()));

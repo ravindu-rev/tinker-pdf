@@ -417,9 +417,9 @@ public enum BoxLayoutWarning
     /// </summary>
     FloatBrokenAcrossPages = 0,
     /// <summary>
-    /// An absolutely positioned or fixed box written inside a line, placed
-    /// at the top left of its inline formatting context where an inset pair
-    /// leaves it at its static position.
+    /// An absolutely positioned or fixed box written inside a line and placed at the top left
+    /// of its inline formatting context. Nothing says this: one stands on the line that it is
+    /// written in, or under it (CSS 2.2 §10.3.7 and §10.6.4).
     /// </summary>
     PositionedInLine = 1,
     /// <summary>
@@ -483,13 +483,10 @@ public enum BoxLayoutWarning
     /// </summary>
     ColumnSpanAsNone = 13,
     /// <summary>
-    /// A <c>table-column</c> or <c>table-column-group</c> with a background **image**,
-    /// which is not painted. Its background colour is §17.5.1's layer and is
-    /// painted under each cell that originates in it; its borders are
-    /// resolved with the cells' in the collapsing model and ignored in the
-    /// separated one, which is §17.6.1's own rule. The image would be
-    /// positioned against the column's whole box while painted only over its
-    /// cells, which is a second geometry this build does not carry.
+    /// A <c>table-column</c> or <c>table-column-group</c> with a background **image**
+    /// that is not painted. Nothing says this: the image is positioned in the
+    /// column's whole box and painted under each cell that originates in it
+    /// (<c>BackgroundLayer::area</c>).
     /// </summary>
     ColumnBoxNotPainted = 14,
     /// <summary>
@@ -1833,7 +1830,8 @@ public enum TranslationDefect
     /// past the 202 elements that cap bounds a document to, set without the
     /// element and with its text, or a formula that would have, set as its
     /// source, so that the XML reader is never stopped by depth and nothing
-    /// after the nest is lost.
+    /// after the nest is lost. Of a mail, a part that has parts or is a message
+    /// past <c>crate::MAX_MAIL_NESTING</c>, attached as the file it is.
     /// </summary>
     NestingTooDeep = 2,
     /// <summary>
@@ -1855,21 +1853,22 @@ public enum TranslationDefect
     /// </summary>
     BinaryUnreadable = 5,
     /// <summary>
-    /// Bytes of an FB2 the single-byte encoding its declaration names leaves
-    /// unmapped, each read as U+FFFD — the Encoding Standard's own
+    /// Bytes of an FB2, or of a mail's text, that the single-byte encoding it
+    /// names leaves unmapped, each read as U+FFFD — the Encoding Standard's own
     /// *replacement* error mode. Counted per byte.
     /// </summary>
     UnmappedByte = 6,
     /// <summary>
-    /// Bytes of a plain text that are no character of the encoding it is in, by its
-    /// byte-order mark or by all the rest of it: each such sequence read as U+FFFD.
+    /// Bytes of a plain text, or of a mail's, that are no character of the encoding it
+    /// is in, by its byte-order mark, by what the mail says or by all the rest of it:
+    /// each such sequence read as U+FFFD.
     /// </summary>
     MalformedText = 7,
     /// <summary>
-    /// A plain text that neither has a byte-order mark nor is UTF-8, read as
-    /// windows-1252, which has a character for each byte: a guess. Counted per byte
-    /// past ASCII, any of which may be another character in the encoding the text was
-    /// written in.
+    /// A plain text, or a mail's that names no encoding, that neither has a byte-order
+    /// mark nor is UTF-8, read as windows-1252, which has a character for each byte: a
+    /// guess. Counted per byte past ASCII, any of which may be another character in the
+    /// encoding the text was written in.
     /// </summary>
     EncodingGuessed = 8,
     /// <summary>
@@ -1878,6 +1877,29 @@ public enum TranslationDefect
     /// is counted once.
     /// </summary>
     ControlDropped = 9,
+    /// <summary>
+    /// Parts of a mail whose *Content-Transfer-Encoding* is none that RFC 2045 has:
+    /// each taken as the bytes it came in.
+    /// </summary>
+    TransferCodingUnknown = 10,
+    /// <summary>
+    /// What of a mail's base64 or quoted-printable is neither: a character that is not
+    /// in the alphabet, which is passed over, and an escape that is none, which stands
+    /// as it is written.
+    /// </summary>
+    TransferCodingDamaged = 11,
+    /// <summary>
+    /// Texts of a mail in an encoding that is not read here, or that has no such name:
+    /// each read as UTF-8 where it is that, and else as windows-1252.
+    /// </summary>
+    CharsetNotDecoded = 12,
+    /// <summary>
+    /// Parts of a mail that are said to have parts and have none that a boundary tells:
+    /// each read by the boundary that its lines show, or else as a text.
+    /// </summary>
+    PartsNotFound = 13,
+    /// <summary>Parts of a mail past <c>crate::MAX_MAIL_PARTS</c>, left out.</summary>
+    PartsLeftOut = 14,
 }
 
 public sealed partial class Document

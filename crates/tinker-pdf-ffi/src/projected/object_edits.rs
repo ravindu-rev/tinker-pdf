@@ -49,6 +49,41 @@ pub type TpdfObjectPathError = TpdfValue;
 /// A stream ready to be written: a dictionary and its already-encoded bytes.
 pub type TpdfStreamData = TpdfValue;
 
+/// `inspect::Findings`.
+///
+/// What `find` found.
+pub type TpdfFindings = TpdfValue;
+
+/// `inspect::Found`.
+///
+/// What stands at one of the places that a path leads to.
+pub type TpdfFound = TpdfValue;
+
+/// `inspect::Labels`.
+///
+/// The way to each object of a document from its trailer: of all there are, one that passes the
+/// fewest references, and of two that pass as many the one that is met first, in the order that
+/// dictionaries and arrays list what is in them.
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_labels_free`].
+pub struct TpdfLabels {
+    held: Held<tinker_pdf::inspect::Labels>,
+}
+
+tinker_pdf_values::holds!(TpdfLabels, tinker_pdf::inspect::Labels);
+crossing::shared!(TpdfLabels);
+
+/// Releases a `inspect::Labels`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_labels_free(labels: *mut TpdfLabels) {
+    crossing::free(labels);
+}
+
 /// The facade's default of `StreamData`, to set the fields of.
 ///
 /// # Safety
@@ -59,6 +94,20 @@ pub unsafe extern "C" fn tpdf_stream_data_default(out: *mut *mut TpdfStreamData)
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::StreamData>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `inspect::Findings`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_findings_default(out: *mut *mut TpdfFindings) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::inspect::Findings>::default(), cx);
         Ok(())
     })
 }
@@ -993,6 +1042,129 @@ pub unsafe extern "C" fn tpdf_object_path_trailer(out: *mut *mut TpdfObjectPath)
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, tinker_pdf::ObjectPath::trailer(), cx);
+        Ok(())
+    })
+}
+
+/// `inspect::Labels::objects`.
+///
+/// Every object that the trailer leads to, by their numbers.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_labels_objects(
+    labels: *const TpdfLabels,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let labels = crossing::held(labels, "labels")?;
+        crossing::hand(out, tinker_pdf::inspect::Labels::objects(labels), cx);
+        Ok(())
+    })
+}
+
+/// `inspect::Labels::of`.
+///
+/// The ways to every object that the trailer of `document` leads to, as it was opened. Each of
+/// them is read for it, once.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_labels_of(
+    document: *const TpdfDocument,
+    out: *mut *mut TpdfLabels,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        crossing::hand_object(out, Some(tinker_pdf::inspect::Labels::of(document)));
+        Ok(())
+    })
+}
+
+/// `inspect::Labels::path`.
+///
+/// The way to `object`, which is told by its number. `None` where the trailer does not lead to
+/// it: nothing uses it, or it is what other objects are stored in (7.5.7, 7.5.8).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_labels_path(
+    labels: *const TpdfLabels,
+    object: *const TpdfObjRef,
+    out: *mut *mut TpdfObjectPath,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let labels = crossing::held(labels, "labels")?;
+        let object: tinker_pdf::ObjRef =
+            crossing::made(crossing::given(object, "object")?, "object", cx)?;
+        crossing::hand(out, tinker_pdf::inspect::Labels::path(labels, object), cx);
+        Ok(())
+    })
+}
+
+/// `inspect::find`.
+///
+/// What stands at each place in `document`, as it was opened, that `path` leads to.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_inspect_find(
+    document: *const TpdfDocument,
+    path: *const c_char,
+    out: *mut *mut TpdfFindings,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        cx.names_of(&document);
+        let path: &str = crossing::there(crossing::text(path, "path")?, "path")?.into();
+        crossing::hand(
+            out,
+            tinker_pdf::inspect::find(document, path)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `inspect::spelled`.
+///
+/// `value`, of `document`, in the characters of ASCII and on one line, as an object of a file
+/// says it: nothing of it is lost. A stream is its dictionary.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_inspect_spelled(
+    document: *const TpdfDocument,
+    value: *const TpdfPdfObject,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        cx.names_of(&document);
+        let value: tinker_pdf::Object =
+            crossing::made(crossing::given(value, "value")?, "value", cx)?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(tinker_pdf::inspect::spelled(document, &value).to_string()),
+        );
         Ok(())
     })
 }

@@ -11,7 +11,7 @@ import "runtime"
 
 // ArchivalRefusal: What the writer refused, and the clause it refused under.
 //
-// It is one of ArchivalRefusalUnembeddedFont, ArchivalRefusalTransparency, ArchivalRefusalDeviceColour, ArchivalRefusalInfoEntry, ArchivalRefusalLevelNotInPart, ArchivalRefusalLevelMissing, ArchivalRefusalUntaggedPage, ArchivalRefusalLanguageMissing, ArchivalRefusalDestinationProfileMissing, ArchivalRefusalOptionalContent, ArchivalRefusalLayerConfigurationName, ArchivalRefusalLayerOrder, ArchivalRefusalUndescribedColorant, ArchivalRefusalInconsistentSeparation, ArchivalRefusalAssociatedFile, ArchivalRefusalSampleDepth, ArchivalRefusalImageColour.
+// It is one of ArchivalRefusalUnembeddedFont, ArchivalRefusalTransparency, ArchivalRefusalDeviceColour, ArchivalRefusalInfoEntry, ArchivalRefusalLevelNotInPart, ArchivalRefusalLevelMissing, ArchivalRefusalUntaggedPage, ArchivalRefusalLanguageMissing, ArchivalRefusalDestinationProfileMissing, ArchivalRefusalOptionalContent, ArchivalRefusalLayerConfigurationName, ArchivalRefusalLayerOrder, ArchivalRefusalUndescribedColorant, ArchivalRefusalInconsistentSeparation, ArchivalRefusalAssociatedFile, ArchivalRefusalSampleDepth, ArchivalRefusalImageColour, ArchivalRefusalEncrypted, ArchivalRefusalLaterVersion, ArchivalRefusalUnreadableMetadata.
 type ArchivalRefusal interface {
 	Value
 	isArchivalRefusal()
@@ -233,6 +233,43 @@ func (v ArchivalRefusalImageColour) write(w *blockWriter) {
 	w.record(99, 16, 0)
 }
 
+// ArchivalRefusalEncrypted: A save that is to encrypt the file, which no part has
+// (`tinker_pdf::write::save_archival`). The builder encrypts nothing.
+type ArchivalRefusalEncrypted struct{}
+
+func (ArchivalRefusalEncrypted) isArchivalRefusal() {}
+
+func (v ArchivalRefusalEncrypted) write(w *blockWriter) {
+	w.record(99, 17, 0)
+}
+
+// ArchivalRefusalLaterVersion: A document that is there already and says that it is of a later version of PDF
+// than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
+// brought is in it still, and saying an earlier one would not take it out.
+type ArchivalRefusalLaterVersion struct {
+	// Version: The version, as its header and its catalog have it.
+	Version [2]uint8
+}
+
+func (ArchivalRefusalLaterVersion) isArchivalRefusal() {}
+
+func (v ArchivalRefusalLaterVersion) write(w *blockWriter) {
+	w.record(99, 18, 1)
+	w.parts(2)
+	w.uint(uint64(v.Version[0]))
+	w.uint(uint64(v.Version[1]))
+}
+
+// ArchivalRefusalUnreadableMetadata: A document that is there already, whose metadata cannot be read, so that what it
+// says cannot be kept beside what the file says under the profile.
+type ArchivalRefusalUnreadableMetadata struct{}
+
+func (ArchivalRefusalUnreadableMetadata) isArchivalRefusal() {}
+
+func (v ArchivalRefusalUnreadableMetadata) write(w *blockWriter) {
+	w.record(99, 19, 0)
+}
+
 func readArchivalRefusal(r *blockReader) ArchivalRefusal {
 	arm, fields := r.arms(99)
 	switch arm {
@@ -302,6 +339,18 @@ func readArchivalRefusal(r *blockReader) ArchivalRefusal {
 		return v
 	case 16:
 		v := ArchivalRefusalImageColour{}
+		r.skip(fields - 0)
+		return v
+	case 17:
+		v := ArchivalRefusalEncrypted{}
+		r.skip(fields - 0)
+		return v
+	case 18:
+		v := ArchivalRefusalLaterVersion{Version: (func(r *blockReader) [2]uint8 { r.parts(2); return [2]uint8{readUint[uint8](r), readUint[uint8](r)} })(r)}
+		r.skip(fields - 1)
+		return v
+	case 19:
+		v := ArchivalRefusalUnreadableMetadata{}
 		r.skip(fields - 0)
 		return v
 	}

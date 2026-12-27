@@ -269,6 +269,17 @@ export type Preset =
    * is in, since both may be what was proofed.
    */
   | "prepress";
+/** Why `save_archival` wrote no file: every reason there is, each with its clause. */
+export interface NotArchival {
+  /**
+   * What the builder refuses to write under the profile (`ArchivalRefusal`), and what it
+   * never meets that the save refuses, each reason once. Where the profile has something
+   * against itself, a level that its part does not define for one, that alone.
+   */
+  refusals: ArchivalRefusal[];
+  /** What else `Document::validate_pdfa` finds against the file that was to be written. */
+  findings: ConformanceFinding[];
+}
 "##;
 
 /// An editor's edits written as an incremental update, and the document
@@ -752,6 +763,30 @@ pub fn write_save(
     let options = crossing::node(options, "#547;", "options")?;
     let options: tinker_pdf::SaveOptions = crossing::made(&options, "options", &cx)?;
     crossing::give(tinker_pdf::write::save(editor, &options), "#548;", &cx)
+}
+
+/// Saves the document as one of ISO 19005's (PDF/A), of the part and the level that `profile`
+/// states, or says why it is none.
+#[wasm_bindgen(js_name = writeSaveArchival, unchecked_return_type = "Saved")]
+pub fn write_save_archival(
+    #[wasm_bindgen(js_name = editor)] editor: &mut crate::objects::PdfEditor,
+    #[wasm_bindgen(js_name = options, unchecked_param_type = "Partial<SaveOptions>")]
+    options: &JsValue,
+    #[wasm_bindgen(js_name = profile, unchecked_param_type = "ArchivalProfile")] profile: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let editor = crossing::changed(editor, "editor")?;
+    cx.names_of(&editor);
+    let options = crossing::node(options, "#547;", "options")?;
+    let options: tinker_pdf::SaveOptions = crossing::made(&options, "options", &cx)?;
+    let profile = crossing::node(profile, "#1210;", "profile")?;
+    let profile: tinker_pdf::ArchivalProfile = crossing::made(&profile, "profile", &cx)?;
+    crossing::give(
+        tinker_pdf::write::save_archival(editor, &options, &profile)
+            .map_err(|error| crossing::refused(error, "#1368;", &cx))?,
+        "#548;",
+        &cx,
+    )
 }
 
 /// Writes what `save` would write of the document as it stands, and leaves the editor as

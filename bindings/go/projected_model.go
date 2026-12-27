@@ -324,7 +324,9 @@ type EncryptParams struct {
 	Ue []byte
 	// Perms: `/Perms` (revision 6).
 	Perms []byte
-	// EncryptMetadata: `/EncryptMetadata`, whose default is true.
+	// EncryptMetadata: `/EncryptMetadata`, whose default is true: the `/Encrypt` dictionary's,
+	// or, for a public-key handler, that of the crypt filter `/StmF` names
+	// (7.6.5 Table 27) where the filter has one.
 	EncryptMetadata bool
 	// StmF: `/StmF`, the crypt filter for streams.
 	StmF []byte

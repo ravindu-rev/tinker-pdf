@@ -810,9 +810,9 @@ const (
 	// BoxLayoutWarningFloatBrokenAcrossPages: A float whose box did not fit the page it began on and was broken
 	// across the boundary. Milestone 10.
 	BoxLayoutWarningFloatBrokenAcrossPages BoxLayoutWarning = 0
-	// BoxLayoutWarningPositionedInLine: An absolutely positioned or fixed box written inside a line, placed
-	// at the top left of its inline formatting context where an inset pair
-	// leaves it at its static position.
+	// BoxLayoutWarningPositionedInLine: An absolutely positioned or fixed box written inside a line and placed at the top left
+	// of its inline formatting context. Nothing says this: one stands on the line that it is
+	// written in, or under it (CSS 2.2 §10.3.7 and §10.6.4).
 	BoxLayoutWarningPositionedInLine BoxLayoutWarning = 1
 	// BoxLayoutWarningLineOverflowed: A line whose content does not fit and had nowhere to break — the word
 	// is longer than the line and `overflow-wrap` is `normal`, which is what
@@ -856,13 +856,10 @@ const (
 	// spans them wherever it is (`css-multicol-1` §6.1), and on another it asks for
 	// nothing.
 	BoxLayoutWarningColumnSpanAsNone BoxLayoutWarning = 13
-	// BoxLayoutWarningColumnBoxNotPainted: A `table-column` or `table-column-group` with a background **image**,
-	// which is not painted. Its background colour is §17.5.1's layer and is
-	// painted under each cell that originates in it; its borders are
-	// resolved with the cells' in the collapsing model and ignored in the
-	// separated one, which is §17.6.1's own rule. The image would be
-	// positioned against the column's whole box while painted only over its
-	// cells, which is a second geometry this build does not carry.
+	// BoxLayoutWarningColumnBoxNotPainted: A `table-column` or `table-column-group` with a background **image**
+	// that is not painted. Nothing says this: the image is positioned in the
+	// column's whole box and painted under each cell that originates in it
+	// (`BackgroundLayer::area`).
 	BoxLayoutWarningColumnBoxNotPainted BoxLayoutWarning = 14
 	// BoxLayoutWarningTableHeaderNotRepeated: A page that a table goes on to without its header, or one that it goes on
 	// from without its footer, though `break-inside: avoid` on that row group
@@ -3594,7 +3591,8 @@ const (
 	// past the 202 elements that cap bounds a document to, set without the
 	// element and with its text, or a formula that would have, set as its
 	// source, so that the XML reader is never stopped by depth and nothing
-	// after the nest is lost.
+	// after the nest is lost. Of a mail, a part that has parts or is a message
+	// past `crate::MAX_MAIL_NESTING`, attached as the file it is.
 	TranslationDefectNestingTooDeep TranslationDefect = 2
 	// TranslationDefectReferenceBudgetSpent: A Markdown reference link read as the text it is written as, because
 	// the document's references had already copied
@@ -3608,22 +3606,38 @@ const (
 	// TranslationDefectBinaryUnreadable: An FB2 `<binary>` whose base64 would not decode, so the picture that
 	// names it is not drawn.
 	TranslationDefectBinaryUnreadable TranslationDefect = 5
-	// TranslationDefectUnmappedByte: Bytes of an FB2 the single-byte encoding its declaration names leaves
-	// unmapped, each read as U+FFFD — the Encoding Standard's own
+	// TranslationDefectUnmappedByte: Bytes of an FB2, or of a mail's text, that the single-byte encoding it
+	// names leaves unmapped, each read as U+FFFD — the Encoding Standard's own
 	// *replacement* error mode. Counted per byte.
 	TranslationDefectUnmappedByte TranslationDefect = 6
-	// TranslationDefectMalformedText: Bytes of a plain text that are no character of the encoding it is in, by its
-	// byte-order mark or by all the rest of it: each such sequence read as U+FFFD.
+	// TranslationDefectMalformedText: Bytes of a plain text, or of a mail's, that are no character of the encoding it
+	// is in, by its byte-order mark, by what the mail says or by all the rest of it:
+	// each such sequence read as U+FFFD.
 	TranslationDefectMalformedText TranslationDefect = 7
-	// TranslationDefectEncodingGuessed: A plain text that neither has a byte-order mark nor is UTF-8, read as
-	// windows-1252, which has a character for each byte: a guess. Counted per byte
-	// past ASCII, any of which may be another character in the encoding the text was
-	// written in.
+	// TranslationDefectEncodingGuessed: A plain text, or a mail's that names no encoding, that neither has a byte-order
+	// mark nor is UTF-8, read as windows-1252, which has a character for each byte: a
+	// guess. Counted per byte past ASCII, any of which may be another character in the
+	// encoding the text was written in.
 	TranslationDefectEncodingGuessed TranslationDefect = 8
 	// TranslationDefectControlDropped: Control characters of a plain text that do nothing on a page, NUL among them,
 	// and code points that are no character: left out. A terminal's control sequence
 	// is counted once.
 	TranslationDefectControlDropped TranslationDefect = 9
+	// TranslationDefectTransferCodingUnknown: Parts of a mail whose *Content-Transfer-Encoding* is none that RFC 2045 has:
+	// each taken as the bytes it came in.
+	TranslationDefectTransferCodingUnknown TranslationDefect = 10
+	// TranslationDefectTransferCodingDamaged: What of a mail's base64 or quoted-printable is neither: a character that is not
+	// in the alphabet, which is passed over, and an escape that is none, which stands
+	// as it is written.
+	TranslationDefectTransferCodingDamaged TranslationDefect = 11
+	// TranslationDefectCharsetNotDecoded: Texts of a mail in an encoding that is not read here, or that has no such name:
+	// each read as UTF-8 where it is that, and else as windows-1252.
+	TranslationDefectCharsetNotDecoded TranslationDefect = 12
+	// TranslationDefectPartsNotFound: Parts of a mail that are said to have parts and have none that a boundary tells:
+	// each read by the boundary that its lines show, or else as a text.
+	TranslationDefectPartsNotFound TranslationDefect = 13
+	// TranslationDefectPartsLeftOut: Parts of a mail past `crate::MAX_MAIL_PARTS`, left out.
+	TranslationDefectPartsLeftOut TranslationDefect = 14
 )
 
 // BookCost: What a **reflowable** book spent against the ten caps its reading path

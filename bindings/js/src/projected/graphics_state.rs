@@ -92,7 +92,23 @@ export type ArchivalRefusal =
    * says are luminance and colour differences (sYCC), say, and one of another
    * number of colours than one, three or four (ISO 19005-2 6.2.8.3).
    */
-  | { kind: "image_colour" };
+  | { kind: "image_colour" }
+  /**
+   * A save that is to encrypt the file, which no part has
+   * (`tinker_pdf::write::save_archival`). The builder encrypts nothing.
+   */
+  | { kind: "encrypted" }
+  /**
+   * A document that is there already and says that it is of a later version of PDF
+   * than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
+   * brought is in it still, and saying an earlier one would not take it out.
+   */
+  | { kind: "later_version"; version: [number, number] }
+  /**
+   * A document that is there already, whose metadata cannot be read, so that what it
+   * says cannot be kept beside what the file says under the profile.
+   */
+  | { kind: "unreadable_metadata" };
 /**
  * Why a content text makes no pages, and where in it
  * (`crate::DocumentBuilder::add_content_text`).

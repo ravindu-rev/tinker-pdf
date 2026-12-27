@@ -371,6 +371,7 @@ module TinkerPdf
   # CoversOnlyARevision:: The signature covers an earlier revision, so later ones are outside it.
   # CoverageSuspicious:: The `/ByteRange` did not hold up (see `Coverage::Suspicious`).
   # OutsideValidity:: A certificate's validity window does not contain the instant the caller asked about.
+  # ShortDsaKey:: The signer's DSA key is short: its prime `p` is under 2 048 bits, or `q`, the order of the group it is in, under 224. NIST SP 800-131A gives this line and `Weakness::ShortRsaKey`'s in one table (revision 2, Table 2): on the other side of it are keys to verify old signatures with, and not to make new ones.
   WeaknessValue = Values.arms(
     1335, 'WeaknessValue',
     Sha1Digest: [0, {}],
@@ -378,7 +379,8 @@ module TinkerPdf
     ShortRsaKey: [2, { bits: 'z' }],
     CoversOnlyARevision: [3, {}],
     CoverageSuspicious: [4, {}],
-    OutsideValidity: [5, { subject: 't' }]
+    OutsideValidity: [5, { subject: 't' }],
+    ShortDsaKey: [6, { bits: 'z' }]
   )
 
   module Certification

@@ -857,6 +857,18 @@ public sealed interface DefectKind extends Value {
         }
     }
 
+    /**
+     * The part of the file that this rule is about. Each has one, and the match has no arm for
+     * the rest, so that a rule that comes is given its own.
+     */
+    default DefectCategory category() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeDocuments.tpdf_defect_kind_category, call.value(this::write), out);
+            return DefectCategory.values()[out.get(Native.INT, 0)];
+        }
+    }
+
     /** Which half of the verdict this rule belongs to. */
     default Tier tier() {
         try (Crossing call = new Crossing()) {

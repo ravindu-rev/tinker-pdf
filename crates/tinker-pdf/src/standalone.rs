@@ -204,9 +204,9 @@ pub enum TranslationDefect {
     /// each such sequence read as U+FFFD.
     MalformedText,
     /// A plain text, or a mail's that names no encoding, that neither has a byte-order
-    /// mark nor is UTF-8, read as windows-1252, which has a character for each byte: a guess. Counted per byte
-    /// past ASCII, any of which may be another character in the encoding the text was
-    /// written in.
+    /// mark nor is UTF-8, read as windows-1252, which has a character for each byte: a
+    /// guess. Counted per byte past ASCII, any of which may be another character in the
+    /// encoding the text was written in.
     EncodingGuessed,
     /// Control characters of a plain text that do nothing on a page, NUL among them,
     /// and code points that are no character: left out. A terminal's control sequence

@@ -36,6 +36,11 @@ impl Take for tinker_pdf::ArchivalRefusal {
             tinker_pdf::ArchivalRefusal::AssociatedFile => (14, vec![]),
             tinker_pdf::ArchivalRefusal::SampleDepth { bits: a0 } => (15, vec![Take::take(a0, cx)]),
             tinker_pdf::ArchivalRefusal::ImageColour => (16, vec![]),
+            tinker_pdf::ArchivalRefusal::Encrypted => (17, vec![]),
+            tinker_pdf::ArchivalRefusal::LaterVersion { version: a0 } => {
+                (18, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::ArchivalRefusal::UnreadableMetadata => (19, vec![]),
         };
         Node::Record {
             of: 99,
@@ -136,6 +141,20 @@ impl<'a> Make<'a> for tinker_pdf::ArchivalRefusal {
             16 => {
                 over(fields, 0)?;
                 tinker_pdf::ArchivalRefusal::ImageColour
+            }
+            17 => {
+                over(fields, 0)?;
+                tinker_pdf::ArchivalRefusal::Encrypted
+            }
+            18 => {
+                over(fields, 1)?;
+                tinker_pdf::ArchivalRefusal::LaterVersion {
+                    version: field(fields, 0, "version", cx, None)?,
+                }
+            }
+            19 => {
+                over(fields, 0)?;
+                tinker_pdf::ArchivalRefusal::UnreadableMetadata
             }
             other => return Err(no_arm(other, "a ArchivalRefusal")),
         })

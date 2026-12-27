@@ -514,6 +514,7 @@ var weaknessNames = map[tp.Weakness]string{
 	tp.WeaknessSha1Digest: "sha1-digest", tp.WeaknessSha1Signature: "sha1-signature",
 	tp.WeaknessShortRsaKey: "short-rsa-key", tp.WeaknessCoversOnlyARevision: "covers-only-a-revision",
 	tp.WeaknessCoverageSuspicious: "coverage-suspicious", tp.WeaknessOutsideValidity: "outside-validity",
+	tp.WeaknessShortDsaKey: "short-dsa-key",
 }
 
 func signatures(support string) string {

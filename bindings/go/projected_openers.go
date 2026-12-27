@@ -976,6 +976,20 @@ func (v *Document) HandledBy() (answer *uint64, err error) {
 	return
 }
 
+// DocumentOpenMail: Opens a **mail** by name, an Internet Message (RFC 5322, an `.eml` file) with the
+// parts that MIME gives it, laid out into `options`' page.
+func DocumentOpenMail(bytes []byte, options OpenOptions) (answer *Document, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_bytes, c_bytes_len := bytesArg(bytes)
+	c_options := c.value(func(w *blockWriter) { options.write(w) })
+	var out *C.TpdfDocument
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_document_open_mail(c_bytes, c_bytes_len, c_options, &out) }); err != nil {
+		return
+	}
+	return ownDocument(out), nil
+}
+
 // DocumentOpenMarkdown: Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
 // formats row), laid out as a loose XHTML file is.
 func DocumentOpenMarkdown(bytes []byte, options OpenOptions) (answer *Document, err error) {
@@ -1895,8 +1909,17 @@ func MaxGunzippedBytes() uint64 { return uint64(C.tpdf_max_gunzipped_bytes()) }
 // MaxGzipNesting: How many gzip files, one inside the other, a document is taken out of.
 func MaxGzipNesting() uint64 { return uint64(C.tpdf_max_gzip_nesting()) }
 
+// MaxMailNesting: How deep the parts of a mail are followed: a message in a message is a level, and so
+// are the parts of a part that has some.
+func MaxMailNesting() uint64 { return uint64(C.tpdf_max_mail_nesting()) }
+
+// MaxMailParts: How many parts of one mail are read, of every depth, those that have parts of their
+// own among them.
+func MaxMailParts() uint64 { return uint64(C.tpdf_max_mail_parts()) }
+
 // MaxTextCharacters: The most characters of one text that are set, the end of each line one of them
-// and a tab as many as it is wide.
+// and a tab as many as it is wide; and of one mail, all its texts together and what
+// stands at the head of its messages.
 func MaxTextCharacters() uint64 { return uint64(C.tpdf_max_text_characters()) }
 
 // Fb2Fb2Namespace: FictionBook 2.0's namespace, which 2.1 kept.

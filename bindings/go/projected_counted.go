@@ -726,7 +726,8 @@ type WriteOptionsValue struct {
 	Mode WriteMode
 	// Linearize: Lay the file out for the first page to arrive first (Annex F).
 	Linearize bool
-	// Version: The PDF version to declare in the header, on a rewrite.
+	// Version: The PDF version to declare in the header, on a rewrite, where the document
+	// says that it is of none that is later.
 	Version [2]uint8
 	// ObjectStreams: Pack eligible objects into object streams (7.5.7).
 	ObjectStreams bool

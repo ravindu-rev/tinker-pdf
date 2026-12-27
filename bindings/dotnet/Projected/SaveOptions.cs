@@ -436,6 +436,24 @@ public static partial class PresetCalls
     }
 }
 
+/// <summary>Why <c>save_archival</c> wrote no file: every reason there is, each with its clause.</summary>
+/// <param name="Refusals">What the builder refuses to write under the profile (<c>ArchivalRefusal</c>), and what it never meets that the save refuses, each reason once. Where the profile has something against itself, a level that its part does not define for one, that alone.</param>
+/// <param name="Findings">What else <c>Document::validate_pdfa</c> finds against the file that was to be written.</param>
+public sealed partial record NotArchival(IReadOnlyList<ArchivalRefusal> Refusals, IReadOnlyList<ConformanceFinding> Findings) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static NotArchival Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_not_archival_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadNotArchival);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 public sealed partial class Document
 {
     /// <summary>How the document asks to be shown and printed (12.2, Table 147).</summary>
@@ -662,6 +680,17 @@ public static partial class Write
     }
 
     /// <summary>
+    /// Saves the document as one of ISO 19005's (PDF/A), of the part and the level that <c>profile</c>
+    /// states, or says why it is none.
+    /// </summary>
+    public static Saved SaveArchival(Editor editor, SaveOptions options, ArchivalProfile profile)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_write_save_archival(call.Lend(editor.Handle), call.Value(w => Codec.Write(w, options)), call.Value(w => Codec.Write(w, profile)), out var answer));
+        return Crossing.Take(answer, Codec.ReadSaved);
+    }
+
+    /// <summary>
     /// Writes what <c>save</c> would write of the document as it stands, and leaves the editor as
     /// it was: for saving in the middle of a session.
     /// </summary>
@@ -775,6 +804,16 @@ internal static partial class Codec
         w.OptionValue(v.NumCopies, (w, v) => w.Uint(v));
         w.List(v.Enforce, (w, v) => w.Arm(867, (int)v));
     }
+
+    internal static NotArchival ReadNotArchival(BlockReader r)
+        => r.Done(r.Record(1368) - 2, new NotArchival(r.List(Codec.ReadArchivalRefusal), r.List(Codec.ReadConformanceFinding)));
+
+    internal static void Write(BlockWriter w, NotArchival v)
+    {
+        w.Record(1368, 0, 2);
+        w.List(v.Refusals, Codec.Write);
+        w.List(v.Findings, Codec.Write);
+    }
 }
 
 internal static partial class Native
@@ -787,6 +826,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_viewer_preferences_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_not_archival_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_appended_update(IntPtr appended, out IntPtr @out);
@@ -880,6 +922,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_write_save(IntPtr editor, IntPtr options, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_write_save_archival(IntPtr editor, IntPtr options, IntPtr profile, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_write_snapshot(IntPtr editor, IntPtr options, out IntPtr @out);

@@ -351,6 +351,27 @@ impl PdfDocument {
         crossing::give(tinker_pdf::Document::handled_by(own), "?z", &cx)
     }
 
+    /// Opens a **mail** by name, an Internet Message (RFC 5322, an `.eml` file) with the
+    /// parts that MIME gives it, laid out into `options`' page.
+    #[wasm_bindgen(js_name = openMail, unchecked_return_type = "PdfDocument")]
+    pub fn open_mail(
+        #[wasm_bindgen(js_name = bytes, unchecked_param_type = "Uint8Array")] bytes: &JsValue,
+        #[wasm_bindgen(js_name = options, unchecked_param_type = "Partial<OpenOptions>")]
+        options: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let bytes = crossing::node(bytes, "y", "bytes")?;
+        let bytes: std::sync::Arc<[u8]> = crossing::made(&bytes, "bytes", &cx)?;
+        let options = crossing::node(options, "#899;", "options")?;
+        let options: tinker_pdf::OpenOptions = crossing::made(&options, "options", &cx)?;
+        crossing::give(
+            tinker_pdf::Document::open_mail(bytes, &options)
+                .map_err(|error| crossing::refused(error, "#80;", &cx))?,
+            "#17;",
+            &cx,
+        )
+    }
+
     /// Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
     /// formats row), laid out as a loose XHTML file is.
     #[wasm_bindgen(js_name = openMarkdown, unchecked_return_type = "PdfDocument")]
@@ -1513,8 +1534,23 @@ pub fn constant_max_gzip_nesting() -> Result<JsValue, JsValue> {
     crossing::give(tinker_pdf::MAX_GZIP_NESTING, "z", &Cx::new())
 }
 
+/// How deep the parts of a mail are followed: a message in a message is a level, and so
+/// are the parts of a part that has some.
+#[wasm_bindgen(js_name = maxMailNesting, unchecked_return_type = "number")]
+pub fn constant_max_mail_nesting() -> Result<JsValue, JsValue> {
+    crossing::give(tinker_pdf::MAX_MAIL_NESTING, "z", &Cx::new())
+}
+
+/// How many parts of one mail are read, of every depth, those that have parts of their
+/// own among them.
+#[wasm_bindgen(js_name = maxMailParts, unchecked_return_type = "number")]
+pub fn constant_max_mail_parts() -> Result<JsValue, JsValue> {
+    crossing::give(tinker_pdf::MAX_MAIL_PARTS, "z", &Cx::new())
+}
+
 /// The most characters of one text that are set, the end of each line one of them
-/// and a tab as many as it is wide.
+/// and a tab as many as it is wide; and of one mail, all its texts together and what
+/// stands at the head of its messages.
 #[wasm_bindgen(js_name = maxTextCharacters, unchecked_return_type = "number")]
 pub fn constant_max_text_characters() -> Result<JsValue, JsValue> {
     crossing::give(tinker_pdf::MAX_TEXT_CHARACTERS, "z", &Cx::new())

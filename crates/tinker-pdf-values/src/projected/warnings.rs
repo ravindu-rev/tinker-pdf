@@ -153,6 +153,7 @@ impl Take for tinker_pdf::HandlerNote {
             tinker_pdf::HandlerNote::ShortPasswordEntry => 2,
             tinker_pdf::HandlerNote::PasswordTruncated => 3,
             tinker_pdf::HandlerNote::PermsMismatch => 4,
+            tinker_pdf::HandlerNote::FilesNotOpened => 5,
         };
         Node::Arm { of: 26, arm }
     }
@@ -166,6 +167,7 @@ impl<'a> Make<'a> for tinker_pdf::HandlerNote {
             2 => tinker_pdf::HandlerNote::ShortPasswordEntry,
             3 => tinker_pdf::HandlerNote::PasswordTruncated,
             4 => tinker_pdf::HandlerNote::PermsMismatch,
+            5 => tinker_pdf::HandlerNote::FilesNotOpened,
             other => return Err(no_arm(other, "a HandlerNote")),
         })
     }

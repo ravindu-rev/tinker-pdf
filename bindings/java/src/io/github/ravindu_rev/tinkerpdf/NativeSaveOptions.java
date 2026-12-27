@@ -15,6 +15,9 @@ final class NativeSaveOptions {
     static final Native.Function tpdf_viewer_preferences_default =
             Native.lazy("tpdf_viewer_preferences_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_not_archival_default =
+            Native.lazy("tpdf_not_archival_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_appended_update =
             Native.lazy("tpdf_appended_update", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -107,6 +110,9 @@ final class NativeSaveOptions {
 
     static final Native.Function tpdf_write_save =
             Native.lazy("tpdf_write_save", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_write_save_archival =
+            Native.lazy("tpdf_write_save_archival", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_write_snapshot =
             Native.lazy("tpdf_write_snapshot", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);

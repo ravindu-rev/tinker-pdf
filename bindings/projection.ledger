@@ -255,6 +255,7 @@ type 26 HandlerNote
   arm ShortPasswordEntry
   arm PasswordTruncated
   arm PermsMismatch
+  arm FilesNotOpened
 type 27 LadderLevel
   arm Trust
   arm Patch
@@ -603,6 +604,7 @@ type 55 ArchiveRefusal
   arm UnreadablePackageDocument
   arm UnsupportedPackageVersion
   arm EmptySpine
+  arm NotAMail
 type 56 ByteSource
 type 57 Capability
   arm Jbig2
@@ -849,6 +851,10 @@ type 99 ArchivalRefusal
   arm SampleDepth
     field bits
   arm ImageColour
+  arm Encrypted
+  arm LaterVersion
+    field version
+  arm UnreadableMetadata
 type 100 Bilevel
   field width
   field height
@@ -3365,6 +3371,11 @@ type 433 standalone::TranslationDefect
   arm MalformedText
   arm EncodingGuessed
   arm ControlDropped
+  arm TransferCodingUnknown
+  arm TransferCodingDamaged
+  arm CharsetNotDecoded
+  arm PartsNotFound
+  arm PartsLeftOut
 type 434 xps::Limits
   field max_parts
   field max_pages
@@ -9246,6 +9257,8 @@ type 1335 Weakness
   arm CoverageSuspicious
   arm OutsideValidity
     field subject
+  arm ShortDsaKey
+    field bits
 type 1336 barcode::AustraliaPostFormat
   arm Standard
   arm Customer2
@@ -9467,6 +9480,29 @@ type 1366 GzipRefusal
     field value
   arm TooDeep
   arm TooLarge
+type 1367 DefectCategory
+  arm CrossReference
+  arm StreamLengths
+  arm Encryption
+  arm Linearization
+  arm ObjectStreams
+  arm PageTree
+  arm FileFrame
+  arm Objects
+  arm StreamData
+  arm Document
+type 1368 write::NotArchival
+  field refusals
+  field findings
+type 1369 inspect::Findings
+  field found
+  field is_cut
+type 1370 inspect::Found
+  field label
+  field path
+  field object
+  field value
+type 1371 inspect::Labels
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields
@@ -10035,3 +10071,8 @@ status 582 subset::ExtendError::NoProgram
 status 583 subset::ExtendError::Unreadable
 status 584 subset::ExtendError::Refused
 status 585 OpenError::Gzip
+status 586 ArchivalRefusal::Encrypted
+status 587 ArchivalRefusal::LaterVersion
+status 588 ArchivalRefusal::UnreadableMetadata
+status 589 write::NotArchival
+status 590 ArchiveRefusal::NotAMail

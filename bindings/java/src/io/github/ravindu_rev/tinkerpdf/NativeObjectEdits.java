@@ -12,6 +12,12 @@ final class NativeObjectEdits {
     static final Native.Function tpdf_stream_data_default =
             Native.lazy("tpdf_stream_data_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_findings_default =
+            Native.lazy("tpdf_findings_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_labels_free =
+            Native.lazy("tpdf_labels_free", Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_document_graft_map =
             Native.lazy("tpdf_document_graft_map", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -119,4 +125,19 @@ final class NativeObjectEdits {
 
     static final Native.Function tpdf_object_path_trailer =
             Native.lazy("tpdf_object_path_trailer", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_labels_objects =
+            Native.lazy("tpdf_labels_objects", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_labels_of =
+            Native.lazy("tpdf_labels_of", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_labels_path =
+            Native.lazy("tpdf_labels_path", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_inspect_find =
+            Native.lazy("tpdf_inspect_find", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_inspect_spelled =
+            Native.lazy("tpdf_inspect_spelled", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 }

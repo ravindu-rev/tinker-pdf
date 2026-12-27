@@ -113,6 +113,7 @@ final class FacadeErrors {
             case 1338 -> BarcodeError.read(r);
             case 1350 -> FlattenError.read(r);
             case 1361 -> ExtendError.read(r);
+            case 1368 -> NotArchival.read(r);
             default -> null;
         };
     }

@@ -448,7 +448,7 @@ impl PyVerdict {
     }
 
     /// What was accepted and is worth saying, as `(kind, detail)`: the bits
-    /// of a "short-rsa-key", the subject of an "outside-validity", `None`
+    /// of a "short-rsa-key" or a "short-dsa-key", the subject of an "outside-validity", `None`
     /// otherwise.
     #[getter]
     fn weaknesses(&self, py: Python<'_>) -> PyResult<Vec<(&'static str, Py<PyAny>)>> {
@@ -468,6 +468,9 @@ impl PyVerdict {
                         "outside-validity",
                         subject.into_pyobject(py)?.into_any().unbind(),
                     ),
+                    Weakness::ShortDsaKey { bits } => {
+                        ("short-dsa-key", bits.into_pyobject(py)?.into_any().unbind())
+                    }
                 })
             })
             .collect()

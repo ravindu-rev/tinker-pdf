@@ -338,6 +338,7 @@ fn warning_kinds_script(out: &mut Shown) {
         Node::Arm { of: 26, arm: 2 },
         Node::Arm { of: 26, arm: 3 },
         Node::Arm { of: 26, arm: 4 },
+        Node::Arm { of: 26, arm: 5 },
     ])) {
         out.show(the_one);
     }
@@ -1622,9 +1623,34 @@ fn documents_script(out: &mut Shown) {
         }));
         out.show(&answer(|cx| {
             let on: tinker_pdf::DefectKind = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::DefectKind::category(on), cx))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::DefectKind = made(the_one, cx);
             Ok(Take::take(tinker_pdf::DefectKind::tier(on), cx))
         }));
     }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 1367, arm: 0 },
+        Node::Arm { of: 1367, arm: 1 },
+        Node::Arm { of: 1367, arm: 2 },
+        Node::Arm { of: 1367, arm: 3 },
+        Node::Arm { of: 1367, arm: 4 },
+        Node::Arm { of: 1367, arm: 5 },
+        Node::Arm { of: 1367, arm: 6 },
+        Node::Arm { of: 1367, arm: 7 },
+        Node::Arm { of: 1367, arm: 8 },
+        Node::Arm { of: 1367, arm: 9 },
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::DefectCategory = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::DefectCategory::as_str(on), cx))
+        }));
+    }
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::DefectCategory::ALL, cx))
+    }));
     for the_one in entries(&Node::List(vec![
         Node::Arm { of: 49, arm: 0 },
         Node::Arm { of: 49, arm: 1 },
@@ -1665,6 +1691,10 @@ fn documents_script(out: &mut Shown) {
     out.show(&answer(|cx| {
         let a0: Vec<tinker_pdf::Defect> = made(the_defects, cx);
         Ok(Take::take(tinker_pdf::kind_counts(&a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0: Vec<tinker_pdf::Defect> = made(the_defects, cx);
+        Ok(Take::take(tinker_pdf::category_counts(&a0), cx))
     }));
     out.show(&answer(|cx| {
         let a0: Vec<tinker_pdf::Defect> = made(the_defects, cx);
@@ -4382,6 +4412,66 @@ fn object_edits_script(out: &mut Shown) {
     ])) {
         out.show(the_one);
     }
+    let the_looked = &answer(|cx| {
+        Ok(Take::take(
+            open(&Node::Bytes(file("testdata/simple-text.pdf"))),
+            cx,
+        ))
+    });
+    let the_fonts = &answer(|cx| {
+        let a0 = cloned::<tinker_pdf::Document>(the_looked);
+        cx.names_of(&a0);
+        let a1: &str = moved(
+            Node::Text("pages/*/Resources/Font/*/BaseFont".to_owned()),
+            cx,
+        );
+        Ok(Take::take(
+            tinker_pdf::inspect::find(&a0, a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(the_fonts);
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::Document>(the_looked);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::Object = made(field(field(field(the_fonts, 0), 0), 3), cx);
+        Ok(Take::take(tinker_pdf::inspect::spelled(&a0, &a1), cx))
+    }));
+    out.fails(|cx| {
+        let a0 = cloned::<tinker_pdf::Document>(the_looked);
+        cx.names_of(&a0);
+        let a1: &str = moved(Node::Text("Root/Nothing".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::inspect::find(&a0, a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.fails(|cx| {
+        let a0 = cloned::<tinker_pdf::Document>(the_looked);
+        cx.names_of(&a0);
+        let a1: &str = moved(Node::Text("Root//".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::inspect::find(&a0, a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    let the_labels = &answer(|cx| {
+        let a0 = cloned::<tinker_pdf::Document>(the_looked);
+        Ok(Take::take(tinker_pdf::inspect::Labels::of(&a0), cx))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::inspect::Labels>(the_labels);
+        Ok(Take::take(tinker_pdf::inspect::Labels::objects(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0_of = answer(|cx| {
+            let on = cloned::<tinker_pdf::inspect::Labels>(the_labels);
+            Ok(Take::take(tinker_pdf::inspect::Labels::objects(&on), cx))
+        });
+        let on = cloned::<tinker_pdf::inspect::Labels>(the_labels);
+        let a0: tinker_pdf::ObjRef = made(field(&a0_of, 0), cx);
+        Ok(Take::take(tinker_pdf::inspect::Labels::path(&on, a0), cx))
+    }));
 }
 
 fn sources_script(out: &mut Shown) {
@@ -4796,6 +4886,7 @@ fn sources_script(out: &mut Shown) {
         Node::Arm { of: 55, arm: 16 },
         Node::Arm { of: 55, arm: 17 },
         Node::Arm { of: 55, arm: 18 },
+        Node::Arm { of: 55, arm: 19 },
     ])) {
         out.show(the_one);
     }
@@ -32326,6 +32417,88 @@ fn save_options_script(out: &mut Shown) {
             cx,
         ))
     }));
+    let the_archive = &record(
+        1210,
+        0,
+        vec![
+            Node::Arm { of: 1209, arm: 1 },
+            Node::Arm { of: 1208, arm: 1 },
+            answer(|cx| Ok(Take::take(tinker_pdf::SRGB_PROFILE, cx))),
+            Node::Arm { of: 121, arm: 1 },
+            Node::Text("sRGB".to_owned()),
+            Node::Nothing,
+        ],
+    );
+    let the_page = &answer(|cx| Ok(Take::take(build(), cx)));
+    out.ran(answer(|cx| {
+        Ok(Take::take(
+            push(
+                the_page,
+                &answer(|cx| {
+                    Ok(Take::take(
+                        begin(the_page, &Node::Real(100.0), &Node::Real(100.0)),
+                        cx,
+                    ))
+                }),
+            ),
+            cx,
+        ))
+    }));
+    let the_blank = &answer(|cx| {
+        Ok(Take::take(
+            open(&answer(|cx| Ok(Take::take(finish(the_page), cx)))),
+            cx,
+        ))
+    });
+    out.show(field(
+        &answer(|cx| {
+            let a0_of = answer(|cx| Ok(Take::take(edit(the_blank), cx)));
+            let mut a0 = hold::<tinker_pdf::DocumentEditor>(&a0_of);
+            cx.names_of(&a0);
+            let a1: tinker_pdf::SaveOptions =
+                moved(defaulted::<tinker_pdf::SaveOptions>(vec![]), cx);
+            let a2: tinker_pdf::ArchivalProfile = made(the_archive, cx);
+            Ok(Take::take(
+                tinker_pdf::write::save_archival(&mut a0, &a1, &a2)
+                    .map_err(|error| refused(error, cx))?,
+                cx,
+            ))
+        }),
+        0,
+    ));
+    out.fails(|cx| {
+        let a0_of = answer(|cx| Ok(Take::take(edit(the_source), cx)));
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(&a0_of);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::SaveOptions = moved(defaulted::<tinker_pdf::SaveOptions>(vec![]), cx);
+        let a2: tinker_pdf::ArchivalProfile = made(the_archive, cx);
+        Ok(Take::take(
+            tinker_pdf::write::save_archival(&mut a0, &a1, &a2)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.fails(|cx| {
+        let a0_of = answer(|cx| Ok(Take::take(edit(the_blank), cx)));
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(&a0_of);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::SaveOptions = moved(defaulted::<tinker_pdf::SaveOptions>(vec![]), cx);
+        let a2: tinker_pdf::ArchivalProfile = moved(
+            changed(
+                copy(the_archive),
+                vec![
+                    (0, Node::Arm { of: 1209, arm: 3 }),
+                    (1, Node::Arm { of: 1208, arm: 0 }),
+                ],
+            ),
+            cx,
+        );
+        Ok(Take::take(
+            tinker_pdf::write::save_archival(&mut a0, &a1, &a2)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
     out.show(&answer(|cx| {
         let on = cloned::<tinker_pdf::Appended>(the_appended);
         Ok(Take::take(on.document.clone(), cx))
@@ -33220,6 +33393,56 @@ fn openers_script(out: &mut Shown) {
         let on = cloned::<tinker_pdf::Document>(&on_of);
         Ok(Take::take(tinker_pdf::Document::archive(&on).cloned(), cx))
     }));
+    let the_mail = &answer(|cx| {
+        let a1_of = answer(|cx| {
+            let a0: f64 = moved(Node::Real(300.0), cx);
+            let a1: f64 = moved(Node::Real(200.0), cx);
+            Ok(Take::take(tinker_pdf::OpenOptions::at_page(a0, a1), cx))
+        });
+        let a0: std::sync::Arc<[u8]> = moved(
+            Node::Bytes(vec![
+                70, 114, 111, 109, 58, 32, 65, 100, 97, 32, 60, 97, 100, 97, 64, 101, 120, 97, 109,
+                112, 108, 101, 46, 99, 111, 109, 62, 13, 10, 83, 117, 98, 106, 101, 99, 116, 58,
+                32, 84, 119, 111, 32, 112, 97, 103, 101, 115, 13, 10, 77, 73, 77, 69, 45, 86, 101,
+                114, 115, 105, 111, 110, 58, 32, 49, 46, 48, 13, 10, 67, 111, 110, 116, 101, 110,
+                116, 45, 84, 121, 112, 101, 58, 32, 109, 117, 108, 116, 105, 112, 97, 114, 116, 47,
+                109, 105, 120, 101, 100, 59, 32, 98, 111, 117, 110, 100, 97, 114, 121, 61, 120, 13,
+                10, 13, 10, 45, 45, 120, 13, 10, 13, 10, 84, 104, 101, 32, 112, 97, 103, 101, 115,
+                46, 13, 10, 45, 45, 120, 13, 10, 67, 111, 110, 116, 101, 110, 116, 45, 84, 121,
+                112, 101, 58, 32, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 112, 100,
+                102, 59, 32, 110, 97, 109, 101, 61, 97, 46, 112, 100, 102, 13, 10, 67, 111, 110,
+                116, 101, 110, 116, 45, 68, 105, 115, 112, 111, 115, 105, 116, 105, 111, 110, 58,
+                32, 97, 116, 116, 97, 99, 104, 109, 101, 110, 116, 59, 32, 102, 105, 108, 101, 110,
+                97, 109, 101, 61, 97, 46, 112, 100, 102, 13, 10, 67, 111, 110, 116, 101, 110, 116,
+                45, 84, 114, 97, 110, 115, 102, 101, 114, 45, 69, 110, 99, 111, 100, 105, 110, 103,
+                58, 32, 98, 97, 115, 101, 54, 52, 13, 10, 13, 10, 74, 86, 66, 69, 82, 105, 48, 120,
+                76, 106, 99, 75, 13, 10, 45, 45, 120, 45, 45, 13, 10,
+            ]),
+            cx,
+        );
+        let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_mail(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_mail);
+        Ok(Take::take(tinker_pdf::Document::pages(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_mail);
+        Ok(Take::take(tinker_pdf::Document::archive(&on).cloned(), cx))
+    }));
+    out.fails(|cx| {
+        let a0: std::sync::Arc<[u8]> =
+            moved(Node::Bytes(vec![110, 111, 32, 109, 97, 105, 108]), cx);
+        let a1: tinker_pdf::OpenOptions = moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_mail(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
     out.show(&answer(|cx| {
         let on = cloned::<tinker_pdf::LaidHtml>(the_laid);
         Ok(Take::take(tinker_pdf::LaidHtml::report(&on).clone(), cx))
@@ -33301,6 +33524,10 @@ fn openers_script(out: &mut Shown) {
     out.show(&answer(|cx| {
         Ok(Take::take(tinker_pdf::MAX_GZIP_NESTING, cx))
     }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::MAX_MAIL_NESTING, cx))
+    }));
+    out.show(&answer(|cx| Ok(Take::take(tinker_pdf::MAX_MAIL_PARTS, cx))));
     out.show(&answer(|cx| {
         Ok(Take::take(tinker_pdf::MAX_TEXT_CHARACTERS, cx))
     }));
@@ -40718,6 +40945,13 @@ fn finishing_script(out: &mut Shown) {
         record(99, 14, vec![]),
         record(99, 15, vec![Node::Uint(10)]),
         record(99, 16, vec![]),
+        record(99, 17, vec![]),
+        record(
+            99,
+            18,
+            vec![Node::List(vec![Node::Uint(12), Node::Uint(13)])],
+        ),
+        record(99, 19, vec![]),
     ])) {
         out.show(the_one);
         out.show(&answer(|cx| {

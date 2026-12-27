@@ -27,7 +27,8 @@ public enum TranslationDefect {
      * past the 202 elements that cap bounds a document to, set without the
      * element and with its text, or a formula that would have, set as its
      * source, so that the XML reader is never stopped by depth and nothing
-     * after the nest is lost.
+     * after the nest is lost. Of a mail, a part that has parts or is a message
+     * past <code>crate::MAX_MAIL_NESTING</code>, attached as the file it is.
      */
     NESTING_TOO_DEEP,
     /**
@@ -49,21 +50,22 @@ public enum TranslationDefect {
      */
     BINARY_UNREADABLE,
     /**
-     * Bytes of an FB2 the single-byte encoding its declaration names leaves
-     * unmapped, each read as U+FFFD — the Encoding Standard's own
+     * Bytes of an FB2, or of a mail's text, that the single-byte encoding it
+     * names leaves unmapped, each read as U+FFFD — the Encoding Standard's own
      * *replacement* error mode. Counted per byte.
      */
     UNMAPPED_BYTE,
     /**
-     * Bytes of a plain text that are no character of the encoding it is in, by its
-     * byte-order mark or by all the rest of it: each such sequence read as U+FFFD.
+     * Bytes of a plain text, or of a mail's, that are no character of the encoding it
+     * is in, by its byte-order mark, by what the mail says or by all the rest of it:
+     * each such sequence read as U+FFFD.
      */
     MALFORMED_TEXT,
     /**
-     * A plain text that neither has a byte-order mark nor is UTF-8, read as
-     * windows-1252, which has a character for each byte: a guess. Counted per byte
-     * past ASCII, any of which may be another character in the encoding the text was
-     * written in.
+     * A plain text, or a mail's that names no encoding, that neither has a byte-order
+     * mark nor is UTF-8, read as windows-1252, which has a character for each byte: a
+     * guess. Counted per byte past ASCII, any of which may be another character in the
+     * encoding the text was written in.
      */
     ENCODING_GUESSED,
     /**
@@ -71,5 +73,28 @@ public enum TranslationDefect {
      * and code points that are no character: left out. A terminal's control sequence
      * is counted once.
      */
-    CONTROL_DROPPED;
+    CONTROL_DROPPED,
+    /**
+     * Parts of a mail whose *Content-Transfer-Encoding* is none that RFC 2045 has:
+     * each taken as the bytes it came in.
+     */
+    TRANSFER_CODING_UNKNOWN,
+    /**
+     * What of a mail's base64 or quoted-printable is neither: a character that is not
+     * in the alphabet, which is passed over, and an escape that is none, which stands
+     * as it is written.
+     */
+    TRANSFER_CODING_DAMAGED,
+    /**
+     * Texts of a mail in an encoding that is not read here, or that has no such name:
+     * each read as UTF-8 where it is that, and else as windows-1252.
+     */
+    CHARSET_NOT_DECODED,
+    /**
+     * Parts of a mail that are said to have parts and have none that a boundary tells:
+     * each read by the boundary that its lines show, or else as a text.
+     */
+    PARTS_NOT_FOUND,
+    /** Parts of a mail past <code>crate::MAX_MAIL_PARTS</code>, left out. */
+    PARTS_LEFT_OUT;
 }

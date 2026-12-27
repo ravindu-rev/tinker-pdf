@@ -352,7 +352,7 @@ public sealed partial class Work : IDisposable
 /// <summary>Options for writing.</summary>
 /// <param name="Mode">Which shape of output.</param>
 /// <param name="Linearize">Lay the file out for the first page to arrive first (Annex F).</param>
-/// <param name="Version">The PDF version to declare in the header, on a rewrite.</param>
+/// <param name="Version">The PDF version to declare in the header, on a rewrite, where the document says that it is of none that is later.</param>
 /// <param name="ObjectStreams">Pack eligible objects into object streams (7.5.7).</param>
 /// <param name="Compress">Compress content streams the caller has not already encoded, and those <c>WriteOptions::undo_filters</c> has undone.</param>
 /// <param name="Coding">What a rewrite codes the streams it compresses with (<c>WriteOptions::compress</c>). <c>StreamCoding::Flate</c> by default, the one coding here that every reader decodes.</param>

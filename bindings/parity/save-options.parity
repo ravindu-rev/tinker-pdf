@@ -43,4 +43,12 @@ let source = open(@testdata/simple-text.pdf)
 show edit(source).save_counted(WriteOptions::normalised(), Work::new())
 show edit(source).save_counted(WriteOptions { keep_object_streams: true, newline_before_endstream: false, identifier: FileIdentifier::Static, .. }, Work::new())
 show edit(source).save_counted(WriteOptions { syntax: ObjectSyntax::Line, original_numbers: true, .. }, Work::new())
+# A document that is there, saved as an archive, and one that says why it is none.
+let archive = ArchivalProfile { part: ArchivalPart::Two, level: ArchivalLevel::B, destination_profile: SRGB_PROFILE, destination_space: DeviceSpace::Rgb, output_condition: "sRGB", language: none }
+let page = build()
+do push(page, begin(page, 100, 100))
+let blank = open(finish(page))
+show write::save_archival(edit(blank), SaveOptions::default(), archive).bytes
+fails write::save_archival(edit(source), SaveOptions::default(), archive)
+fails write::save_archival(edit(blank), SaveOptions::default(), ArchivalProfile { level: ArchivalLevel::A, part: ArchivalPart::Four, ..archive })
 rest

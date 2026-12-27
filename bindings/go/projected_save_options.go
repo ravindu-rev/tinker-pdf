@@ -449,6 +449,38 @@ const (
 	PresetPrepress Preset = 3
 )
 
+// NotArchival: Why `save_archival` wrote no file: every reason there is, each with its clause.
+type NotArchival struct {
+	// Refusals: What the builder refuses to write under the profile (`ArchivalRefusal`), and what it
+	// never meets that the save refuses, each reason once. Where the profile has something
+	// against itself, a level that its part does not define for one, that alone.
+	Refusals []ArchivalRefusal
+	// Findings: What else `Document::validate_pdfa` finds against the file that was to be written.
+	Findings []ConformanceFinding
+}
+
+func (v NotArchival) write(w *blockWriter) {
+	w.record(1368, 0, 2)
+	writeList(w, v.Refusals, func(w *blockWriter, v ArchivalRefusal) { w.value(v) })
+	writeList(w, v.Findings, func(w *blockWriter, v ConformanceFinding) { v.write(w) })
+}
+
+func readNotArchival(r *blockReader) NotArchival {
+	more := r.record(1368, 2)
+	v := NotArchival{Refusals: readList(r, readArchivalRefusal), Findings: readList(r, readConformanceFinding)}
+	r.skip(more)
+	return v
+}
+
+// DefaultNotArchival is the facade's default NotArchival, to set the fields of.
+func DefaultNotArchival() (answer NotArchival, err error) {
+	var out *C.TpdfNotArchival
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_not_archival_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readNotArchival)
+}
+
 // Update: The update section: the bytes an incremental save appends to the
 // document's own, its offsets counted from the document's start, so the
 // document's bytes followed by these are the save
@@ -846,6 +878,21 @@ func WriteSave(editor *Editor, options SaveOptions) (answer Saved, err error) {
 	c_options := c.value(func(w *blockWriter) { options.write(w) })
 	var out *C.TpdfSaved
 	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_write_save(editor.lent(), c_options, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readSaved)
+}
+
+// WriteSaveArchival: Saves the document as one of ISO 19005's (PDF/A), of the part and the level that `profile`
+// states, or says why it is none.
+func WriteSaveArchival(editor *Editor, options SaveOptions, profile ArchivalProfile) (answer Saved, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(editor)
+	c_options := c.value(func(w *blockWriter) { options.write(w) })
+	c_profile := c.value(func(w *blockWriter) { profile.write(w) })
+	var out *C.TpdfSaved
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_write_save_archival(editor.lent(), c_options, c_profile, &out) }); err != nil {
 		return
 	}
 	return takeValue(out, readSaved)

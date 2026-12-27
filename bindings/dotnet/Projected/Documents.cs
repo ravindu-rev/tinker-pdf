@@ -510,6 +510,17 @@ public abstract partial record DefectKind : IValue
         return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
+    /// <summary>
+    /// The part of the file that this rule is about. Each has one, and the match has no arm for
+    /// the rest, so that a rule that comes is given its own.
+    /// </summary>
+    public DefectCategory Category()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_defect_kind_category(call.Value(w => Codec.Write(w, this)), out var answer));
+        return (DefectCategory)answer;
+    }
+
     /// <summary>Which half of the verdict this rule belongs to.</summary>
     public Tier Tier()
     {
@@ -1221,6 +1232,62 @@ public static partial class TriggerCalls
     }
 }
 
+/// <summary>
+/// The part of a file that a rule is about, so that a verdict answers one question of a file by
+/// itself: whether its cross-reference leads to its objects, whether its streams are as long as
+/// they say. Every rule is about one of them (<c>DefectKind::category</c>).
+/// </summary>
+public enum DefectCategory
+{
+    /// <summary>
+    /// Where the objects are: <c>startxref</c>, the cross-reference tables and streams and the chain
+    /// of them, and each entry against the object it leads to (7.5.4, 7.5.6, 7.5.8).
+    /// </summary>
+    CrossReference = 0,
+    /// <summary>How long a stream is: its <c>/Length</c>, and the <c>endstream</c> it leads to (7.3.8).</summary>
+    StreamLengths = 1,
+    /// <summary>What the file says of how it is encrypted (7.6).</summary>
+    Encryption = 2,
+    /// <summary>Linearization: the parameter dictionary and the hint tables (Annex F).</summary>
+    Linearization = 3,
+    /// <summary>The object streams: their headers, and the objects in them (7.5.7).</summary>
+    ObjectStreams = 4,
+    /// <summary>
+    /// The page tree: its nodes, how many pages each has, and the box that a page has to have
+    /// (7.7.3).
+    /// </summary>
+    PageTree = 5,
+    /// <summary>The header, the end of the file, and the trailer (7.5.2, 7.5.5).</summary>
+    FileFrame = 6,
+    /// <summary>How an object is written, and that what it refers to is there (7.3).</summary>
+    Objects = 7,
+    /// <summary>What the filters of a stream make of its data (7.4).</summary>
+    StreamData = 8,
+    /// <summary>
+    /// What the document says: its catalog, its outline, its annotations and actions, its
+    /// attachments, and what its pages draw with.
+    /// </summary>
+    Document = 9,
+}
+
+/// <summary>The calls of <see cref="DefectCategory"/>.</summary>
+public static partial class DefectCategoryCalls
+{
+    /// <summary>Every category, in their order.</summary>
+    public static IReadOnlyList<DefectCategory> All()
+    {
+        Native.Check(Native.tpdf_defect_category_all(out var answer));
+        return Crossing.Take(answer, r => r.List(r => (DefectCategory)r.Arm(1367)));
+    }
+
+    /// <summary>A short stable identifier for a report.</summary>
+    public static string AsStr(this DefectCategory self)
+    {
+        Native.Check(Native.tpdf_defect_category_as_str((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+}
+
 public sealed partial class Document
 {
     /// <summary>How far the accepted password got.</summary>
@@ -1315,6 +1382,14 @@ public sealed partial class Editor
 /// <summary>What the facade has beside its types.</summary>
 public static partial class Facade
 {
+    /// <summary>How many defects of each category a verdict holds, those with none among them.</summary>
+    public static IReadOnlyList<(DefectCategory, ulong)> CategoryCounts(IReadOnlyList<Defect> defects)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_category_counts(call.Value(w => w.List(defects, Codec.Write)), out var answer));
+        return Crossing.Take(answer, r => r.List(r => r.Parts(2, r => ((DefectCategory)r.Arm(1367), r.Uint()))));
+    }
+
     /// <summary>How many defects of each kind a verdict holds, by label.</summary>
     public static IReadOnlyList<(string, ulong)> KindCounts(IReadOnlyList<Defect> defects)
     {
@@ -2121,7 +2196,16 @@ internal static partial class Native
     internal static extern int tpdf_date_value_unix_seconds(IntPtr dateValue, out long @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_defect_category_all(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_defect_category_as_str(int defectCategory, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
     internal static extern int tpdf_defect_kind_as_str(IntPtr defectKind, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_defect_kind_category(IntPtr defectKind, out int @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_defect_kind_tier(IntPtr defectKind, out int @out);
@@ -2242,6 +2326,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_trigger_name(int trigger, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_category_counts(IntPtr defects, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_kind_counts(IntPtr defects, out IntPtr @out);

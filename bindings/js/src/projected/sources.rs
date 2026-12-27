@@ -103,7 +103,12 @@ export type ArchiveRefusal =
    */
   | "unsupported_package_version"
   /** A package document whose spine holds no `itemref` (gap 31, milestone 4). */
-  | "empty_spine";
+  | "empty_spine"
+  /**
+   * Bytes opened as a mail that are none: what they begin with is no field of a
+   * message's header (RFC 5322 2.2), a name and a colon.
+   */
+  | "not_a_mail";
 /** Why a document could not be opened. */
 export type OpenError =
   /**

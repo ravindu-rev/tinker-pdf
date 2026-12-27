@@ -164,6 +164,12 @@ public enum HandlerNote
     /// the document may have been tampered with (7.6.4.3.3 step f).
     /// </summary>
     PermsMismatch = 4,
+    /// <summary>
+    /// The document's embedded files are encrypted for recipients of their own
+    /// (7.6.5, Table 27), and what opened the rest does not open them: they are
+    /// read as they are stored.
+    /// </summary>
+    FilesNotOpened = 5,
 }
 
 /// <summary>

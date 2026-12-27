@@ -6,6 +6,8 @@ module TinkerPdf
   module Native
     extern 'void tpdf_graft_map_free(void *graft_map)'
     extern 'int tpdf_stream_data_default(void **out)'
+    extern 'int tpdf_findings_default(void **out)'
+    extern 'void tpdf_labels_free(void *labels)'
     extern 'int tpdf_document_graft_map(void *document, void **out)'
     extern 'int tpdf_editor_add_name_tree(void *editor, void *entries, void **out)'
     extern 'int tpdf_editor_add_number_tree(void *editor, void *entries, void **out)'
@@ -42,6 +44,11 @@ module TinkerPdf
     extern 'int tpdf_object_path_parse(const char *text, void **out)'
     extern 'int tpdf_object_path_text(void *object_path, void **out, size_t *out_len)'
     extern 'int tpdf_object_path_trailer(void **out)'
+    extern 'int tpdf_labels_objects(void *labels, void **out)'
+    extern 'int tpdf_labels_of(void *document, void **out)'
+    extern 'int tpdf_labels_path(void *labels, void *object, void **out)'
+    extern 'int tpdf_inspect_find(void *document, const char *path, void **out)'
+    extern 'int tpdf_inspect_spelled(void *document, void *value, void **out, size_t *out_len)'
   end
 
   # What one document's objects have become in another's editor.
@@ -77,6 +84,25 @@ module TinkerPdf
   # dict:: The stream dictionary, without `/Length`, which is written for it.
   # data:: The encoded bytes.
   StreamData = Values.struct(94, 'StreamData', dict: '#64;', data: 'y')
+
+  # What `find` found.
+  #
+  # found:: Every place, in the order of the document: of the pages, of the entries of a dictionary as it lists them, and of the positions of an array.
+  # is_cut:: Whether there are more than are here: a path is followed to sixty-five thousand places, past a million entries and to four million values at the most.
+  Findings = Values.struct(1369, 'Findings', found: '[#1370;', is_cut: 'b')
+
+  # What stands at one of the places that a path leads to.
+  #
+  # label:: The path that was asked for, with what stands there for each `*` of it: `pages/1/Resources/Font/F1`.
+  # path:: The same place as the editor's calls take one (`DocumentEditor::set_entry`). What a page has is from the page's own object on, or from the node of the page tree that it has it from.
+  # object:: The object that stands there, where it is one of its own and not a part of another.
+  # value:: The value, a reference followed to what it names. A stream is its dictionary, and where its data is.
+  Found = Values.struct(1370, 'Found', label: 't', path: '#78;', object: '?#31;', value: '#75;')
+
+  # The way to each object of a document from its trailer: of all there are, one that passes the
+  # fewest references, and of two that pass as many the one that is met first, in the order that
+  # dictionaries and arrays list what is in them.
+  Labels = Values.object(1371, free: :tpdf_labels_free)
 
   class Document
     # A map for copying this document's objects and pages into another's
@@ -306,6 +332,13 @@ module TinkerPdf
     end
   end
 
+  class Findings
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1369;') { |out| Native.tpdf_findings_default(out) } }
+    end
+  end
+
   class GraftMap
     # A map for `source`, which has copied nothing.
     def self.new(source)
@@ -327,6 +360,48 @@ module TinkerPdf
     def shared_source
       Crossing.open do |call|
         call.answer('#59;') { |out| Native.tpdf_graft_map_shared_source(call.lend(self, 74, 'graft_map'), out) }
+      end
+    end
+  end
+
+  module Inspect
+    # What stands at each place in `document`, as it was opened, that `path` leads to.
+    def self.find(document, path)
+      Crossing.open do |call|
+        call.answer('#1369;') { |out| Native.tpdf_inspect_find(call.lend(document, 17, 'document'), call.text(path, 'path'), out) }
+      end
+    end
+
+    # `value`, of `document`, in the characters of ASCII and on one line, as an object of a file
+    # says it: nothing of it is lost. A stream is its dictionary.
+    def self.spelled(document, value)
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_inspect_spelled(call.lend(document, 17, 'document'), call.value(value, '#75;', 'value'), out, out_length) }
+      end
+    end
+  end
+
+  class Labels
+    # Every object that the trailer leads to, by their numbers.
+    def objects
+      Crossing.open do |call|
+        call.answer('[#31;') { |out| Native.tpdf_labels_objects(call.lend(self, 1371, 'labels'), out) }
+      end
+    end
+
+    # The ways to every object that the trailer of `document` leads to, as it was opened. Each of
+    # them is read for it, once.
+    def self.of(document)
+      Crossing.open do |call|
+        call.answer('#1371;') { |out| Native.tpdf_labels_of(call.lend(document, 17, 'document'), out) }
+      end
+    end
+
+    # The way to `object`, which is told by its number. `None` where the trailer does not lead to
+    # it: nothing uses it, or it is what other objects are stored in (7.5.7, 7.5.8).
+    def path(object)
+      Crossing.open do |call|
+        call.answer('?#78;') { |out| Native.tpdf_labels_path(call.lend(self, 1371, 'labels'), call.value(object, '#31;', 'object'), out) }
       end
     end
   end

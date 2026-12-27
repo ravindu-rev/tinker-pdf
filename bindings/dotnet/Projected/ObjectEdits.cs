@@ -175,6 +175,81 @@ public sealed partial record StreamData(Dict Dict, byte[] Data) : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+/// <summary>What <c>find</c> found.</summary>
+/// <param name="Found">Every place, in the order of the document: of the pages, of the entries of a dictionary as it lists them, and of the positions of an array.</param>
+/// <param name="IsCut">Whether there are more than are here: a path is followed to sixty-five thousand places, past a million entries and to four million values at the most.</param>
+public sealed partial record Findings(IReadOnlyList<Found> Found, bool IsCut) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static Findings Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_findings_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadFindings);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What stands at one of the places that a path leads to.</summary>
+/// <param name="Label">The path that was asked for, with what stands there for each <c>*</c> of it: <c>pages/1/Resources/Font/F1</c>.</param>
+/// <param name="Path">The same place as the editor's calls take one (<c>DocumentEditor::set_entry</c>). What a page has is from the page's own object on, or from the node of the page tree that it has it from.</param>
+/// <param name="Object">The object that stands there, where it is one of its own and not a part of another.</param>
+/// <param name="Value">The value, a reference followed to what it names. A stream is its dictionary, and where its data is.</param>
+public sealed partial record Found(string Label, ObjectPath Path, ObjRef? Object, PdfObject Value) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// The way to each object of a document from its trailer: of all there are, one that passes the
+/// fewest references, and of two that pass as many the one that is met first, in the order that
+/// dictionaries and arrays list what is in them.
+/// </summary>
+public sealed partial class Labels : IDisposable
+{
+    private Labels(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_labels_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static Labels Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>Every object that the trailer leads to, by their numbers.</summary>
+    public IReadOnlyList<ObjRef> Objects()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_labels_objects(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadObjRef));
+    }
+
+    /// <summary>
+    /// The ways to every object that the trailer of <c>document</c> leads to, as it was opened. Each of
+    /// them is read for it, once.
+    /// </summary>
+    public static Labels Of(Document document)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_labels_of(call.Lend(document.Handle), out var answer));
+        return global::TinkerPdf.Labels.Own(answer);
+    }
+
+    /// <summary>
+    /// The way to <c>object</c>, which is told by its number. <c>None</c> where the trailer does not lead to
+    /// it: nothing uses it, or it is what other objects are stored in (7.5.7, 7.5.8).
+    /// </summary>
+    public ObjectPath? Path(ObjRef @object)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_labels_path(call.Lend(Handle), call.Value(w => Codec.Write(w, @object)), out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadObjectPath);
+    }
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -463,6 +538,29 @@ public sealed partial class Editor
     }
 }
 
+/// <summary>The facade's <c>inspect</c>.</summary>
+public static partial class Inspect
+{
+    /// <summary>What stands at each place in <c>document</c>, as it was opened, that <c>path</c> leads to.</summary>
+    public static Findings Find(Document document, string path)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_inspect_find(call.Lend(document.Handle), Native.Text(path, nameof(path)), out var answer));
+        return Crossing.Take(answer, Codec.ReadFindings);
+    }
+
+    /// <summary>
+    /// <c>value</c>, of <c>document</c>, in the characters of ASCII and on one line, as an object of a file
+    /// says it: nothing of it is lost. A stream is its dictionary.
+    /// </summary>
+    public static string Spelled(Document document, PdfObject value)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_inspect_spelled(call.Lend(document.Handle), call.Value(w => Codec.Write(w, value)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+}
+
 internal static partial class Codec
 {
     internal static ObjectPath ReadObjectPath(BlockReader r)
@@ -529,6 +627,28 @@ internal static partial class Codec
         Codec.Write(w, v.Dict);
         w.Data(v.Data);
     }
+
+    internal static Findings ReadFindings(BlockReader r)
+        => r.Done(r.Record(1369) - 2, new Findings(r.List(Codec.ReadFound), r.Bool()));
+
+    internal static void Write(BlockWriter w, Findings v)
+    {
+        w.Record(1369, 0, 2);
+        w.List(v.Found, Codec.Write);
+        w.Bool(v.IsCut);
+    }
+
+    internal static Found ReadFound(BlockReader r)
+        => r.Done(r.Record(1370) - 4, new Found(r.Text(), Codec.ReadObjectPath(r), r.Option(Codec.ReadObjRef), Codec.ReadPdfObject(r)));
+
+    internal static void Write(BlockWriter w, Found v)
+    {
+        w.Record(1370, 0, 4);
+        w.Text(v.Label);
+        Codec.Write(w, v.Path);
+        w.Option(v.Object, Codec.Write);
+        Codec.Write(w, v.Value);
+    }
 }
 
 internal static partial class Native
@@ -538,6 +658,12 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_stream_data_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_findings_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern void tpdf_labels_free(IntPtr labels);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_graft_map(IntPtr document, out IntPtr @out);
@@ -646,4 +772,19 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_object_path_trailer(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_labels_objects(IntPtr labels, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_labels_of(IntPtr document, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_labels_path(IntPtr labels, IntPtr @object, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_inspect_find(IntPtr document, byte[]? path, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_inspect_spelled(IntPtr document, IntPtr value, out IntPtr @out, out nuint outLen);
 }

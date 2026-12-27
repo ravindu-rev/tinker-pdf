@@ -71,6 +71,23 @@ public sealed interface Weakness extends Value {
         }
     }
 
+    /**
+     * The signer's DSA key is short: its prime <code>p</code> is under 2 048 bits, or <code>q</code>,
+     * the order of the group it is in, under 224. NIST SP 800-131A gives this
+     * line and <code>Weakness::ShortRsaKey</code>'s in one table (revision 2, Table 2):
+     * on the other side of it are keys to verify old signatures with, and not
+     * to make new ones.
+     *
+     * @param bits How many bits <code>p</code> has. Where they are 2 048 or more it is <code>q</code> that is short.
+     */
+    record ShortDsaKey(long bits) implements Weakness {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(1335, 6, 1);
+            w.unsigned(bits);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static Weakness read(BlockReader r) {
         int arm = r.record(1335);
@@ -81,6 +98,7 @@ public sealed interface Weakness extends Value {
             case 3 -> r.done(r.more(0), new CoversOnlyARevision());
             case 4 -> r.done(r.more(0), new CoverageSuspicious());
             case 5 -> r.done(r.more(1), new OutsideValidity(r.text()));
+            case 6 -> r.done(r.more(1), new ShortDsaKey(r.unsigned()));
             default -> throw BlockReader.unknown("Weakness", arm);
         };
     }

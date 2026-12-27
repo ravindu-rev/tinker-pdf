@@ -659,6 +659,41 @@ export type Trigger =
   | "document"
   /** The catalog's `/AA` (12.6.3 table 200) — `WC`, `WS`, `DS`, `WP`, `DP`. */
   | "catalog";
+/**
+ * The part of a file that a rule is about, so that a verdict answers one question of a file by
+ * itself: whether its cross-reference leads to its objects, whether its streams are as long as
+ * they say. Every rule is about one of them (`DefectKind::category`).
+ */
+export type DefectCategory =
+  /**
+   * Where the objects are: `startxref`, the cross-reference tables and streams and the chain
+   * of them, and each entry against the object it leads to (7.5.4, 7.5.6, 7.5.8).
+   */
+  | "cross_reference"
+  /** How long a stream is: its `/Length`, and the `endstream` it leads to (7.3.8). */
+  | "stream_lengths"
+  /** What the file says of how it is encrypted (7.6). */
+  | "encryption"
+  /** Linearization: the parameter dictionary and the hint tables (Annex F). */
+  | "linearization"
+  /** The object streams: their headers, and the objects in them (7.5.7). */
+  | "object_streams"
+  /**
+   * The page tree: its nodes, how many pages each has, and the box that a page has to have
+   * (7.7.3).
+   */
+  | "page_tree"
+  /** The header, the end of the file, and the trailer (7.5.2, 7.5.5). */
+  | "file_frame"
+  /** How an object is written, and that what it refers to is there (7.3). */
+  | "objects"
+  /** What the filters of a stream make of its data (7.4). */
+  | "stream_data"
+  /**
+   * What the document says: its catalog, its outline, its annotations and actions, its
+   * attachments, and what its pages draw with.
+   */
+  | "document";
 "##;
 
 /// One page.
@@ -684,6 +719,30 @@ pub fn date_unix_seconds(
     crossing::give(tinker_pdf::Date::unix_seconds(&date_value), "i64", &cx)
 }
 
+/// Every category, in their order.
+#[wasm_bindgen(js_name = defectCategoryAll, unchecked_return_type = "DefectCategory[]")]
+pub fn defect_category_all() -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    crossing::give(tinker_pdf::DefectCategory::ALL, "[#1367;", &cx)
+}
+
+/// A short stable identifier for a report.
+#[wasm_bindgen(js_name = defectCategoryAsStr, unchecked_return_type = "string")]
+pub fn defect_category_as_str(
+    #[wasm_bindgen(js_name = defectCategory, unchecked_param_type = "DefectCategory")]
+    defect_category: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let defect_category = crossing::node(defect_category, "#1367;", "defectCategory")?;
+    let defect_category: tinker_pdf::DefectCategory =
+        crossing::made(&defect_category, "defectCategory", &cx)?;
+    crossing::give(
+        tinker_pdf::DefectCategory::as_str(defect_category),
+        "t",
+        &cx,
+    )
+}
+
 /// A short stable identifier, for a report's per-kind counts.
 #[wasm_bindgen(js_name = defectKindAsStr, unchecked_return_type = "string")]
 pub fn defect_kind_as_str(
@@ -694,6 +753,19 @@ pub fn defect_kind_as_str(
     let defect_kind = crossing::node(defect_kind, "#13;", "defectKind")?;
     let defect_kind: tinker_pdf::DefectKind = crossing::made(&defect_kind, "defectKind", &cx)?;
     crossing::give(tinker_pdf::DefectKind::as_str(defect_kind), "t", &cx)
+}
+
+/// The part of the file that this rule is about. Each has one, and the match has no arm for
+/// the rest, so that a rule that comes is given its own.
+#[wasm_bindgen(js_name = defectKindCategory, unchecked_return_type = "DefectCategory")]
+pub fn defect_kind_category(
+    #[wasm_bindgen(js_name = defectKind, unchecked_param_type = "DefectKind")]
+    defect_kind: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let defect_kind = crossing::node(defect_kind, "#13;", "defectKind")?;
+    let defect_kind: tinker_pdf::DefectKind = crossing::made(&defect_kind, "defectKind", &cx)?;
+    crossing::give(tinker_pdf::DefectKind::category(defect_kind), "#1367;", &cx)
 }
 
 /// Which half of the verdict this rule belongs to.
@@ -1190,6 +1262,17 @@ pub fn trigger_name(
     let trigger = crossing::node(trigger, "#52;", "trigger")?;
     let trigger: tinker_pdf::Trigger = crossing::made(&trigger, "trigger", &cx)?;
     crossing::give(tinker_pdf::Trigger::name(trigger), "t", &cx)
+}
+
+/// How many defects of each category a verdict holds, those with none among them.
+#[wasm_bindgen(js_name = categoryCounts, unchecked_return_type = "[DefectCategory, number][]")]
+pub fn call_category_counts(
+    #[wasm_bindgen(js_name = defects, unchecked_param_type = "Defect[]")] defects: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let defects = crossing::node(defects, "[#12;", "defects")?;
+    let defects: Vec<tinker_pdf::Defect> = crossing::made(&defects, "defects", &cx)?;
+    crossing::give(tinker_pdf::category_counts(&defects), "[(#1367;z)", &cx)
 }
 
 /// How many defects of each kind a verdict holds, by label.

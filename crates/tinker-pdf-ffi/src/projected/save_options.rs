@@ -108,6 +108,11 @@ pub type TpdfInternaliseError = TpdfValue;
 /// (`docs/design/optimisation.md`).
 pub type TpdfPreset = TpdfValue;
 
+/// `write::NotArchival`.
+///
+/// Why `save_archival` wrote no file: every reason there is, each with its clause.
+pub type TpdfNotArchival = TpdfValue;
+
 /// The facade's default of `AppendOptions`, to set the fields of.
 ///
 /// # Safety
@@ -136,6 +141,20 @@ pub unsafe extern "C" fn tpdf_viewer_preferences_default(
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::ViewerPreferences>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `write::NotArchival`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_not_archival_default(out: *mut *mut TpdfNotArchival) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::write::NotArchival>::default(), cx);
         Ok(())
     })
 }
@@ -900,6 +919,39 @@ pub unsafe extern "C" fn tpdf_write_save(
         let options: tinker_pdf::SaveOptions =
             crossing::made(crossing::given(options, "options")?, "options", cx)?;
         crossing::hand(out, tinker_pdf::write::save(editor, &options), cx);
+        Ok(())
+    })
+}
+
+/// `write::save_archival`.
+///
+/// Saves the document as one of ISO 19005's (PDF/A), of the part and the level that `profile`
+/// states, or says why it is none.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_write_save_archival(
+    editor: *mut TpdfEditor,
+    options: *const TpdfSaveOptions,
+    profile: *const TpdfArchivalProfile,
+    out: *mut *mut TpdfSaved,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let editor = crossing::changed(editor, "editor")?;
+        cx.names_of(&editor);
+        let options: tinker_pdf::SaveOptions =
+            crossing::made(crossing::given(options, "options")?, "options", cx)?;
+        let profile: tinker_pdf::ArchivalProfile =
+            crossing::made(crossing::given(profile, "profile")?, "profile", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::write::save_archival(editor, &options, &profile)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
         Ok(())
     })
 }

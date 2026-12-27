@@ -677,7 +677,10 @@ export interface WriteOptions {
   mode: WriteMode;
   /** Lay the file out for the first page to arrive first (Annex F). */
   linearize: boolean;
-  /** The PDF version to declare in the header, on a rewrite. */
+  /**
+   * The PDF version to declare in the header, on a rewrite, where the document
+   * says that it is of none that is later.
+   */
   version: [number, number];
   /** Pack eligible objects into object streams (7.5.7). */
   objectStreams: boolean;

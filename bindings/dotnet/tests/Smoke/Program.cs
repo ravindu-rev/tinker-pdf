@@ -1551,6 +1551,7 @@ static string WeaknessName(Weakness weakness) => weakness switch
     Weakness.ShortRsaKey => "short-rsa-key",
     Weakness.CoversOnlyARevision => "covers-only-a-revision",
     Weakness.CoverageSuspicious => "coverage-suspicious",
+    Weakness.ShortDsaKey => "short-dsa-key",
     _ => "outside-validity",
 };
 

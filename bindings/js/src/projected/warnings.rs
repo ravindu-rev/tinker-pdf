@@ -116,7 +116,13 @@ export type HandlerNote =
    * `/Perms` did not decrypt to the expected sentinel: the permissions in
    * the document may have been tampered with (7.6.4.3.3 step f).
    */
-  | "perms_mismatch";
+  | "perms_mismatch"
+  /**
+   * The document's embedded files are encrypted for recipients of their own
+   * (7.6.5, Table 27), and what opened the rest does not open them: they are
+   * read as they are stored.
+   */
+  | "files_not_opened";
 /**
  * Which instance of an embedded multiple-master program a font was drawn
  * at (`WarningKind::MultipleMasterInstance`).

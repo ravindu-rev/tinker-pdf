@@ -941,6 +941,7 @@ impl Take for tinker_pdf::Weakness {
             tinker_pdf::Weakness::CoversOnlyARevision => (3, vec![]),
             tinker_pdf::Weakness::CoverageSuspicious => (4, vec![]),
             tinker_pdf::Weakness::OutsideValidity { subject: a0 } => (5, vec![Take::take(a0, cx)]),
+            tinker_pdf::Weakness::ShortDsaKey { bits: a0 } => (6, vec![Take::take(a0, cx)]),
         };
         Node::Record {
             of: 1335,
@@ -980,6 +981,12 @@ impl<'a> Make<'a> for tinker_pdf::Weakness {
                 over(fields, 1)?;
                 tinker_pdf::Weakness::OutsideValidity {
                     subject: field(fields, 0, "subject", cx, None)?,
+                }
+            }
+            6 => {
+                over(fields, 1)?;
+                tinker_pdf::Weakness::ShortDsaKey {
+                    bits: field(fields, 0, "bits", cx, None)?,
                 }
             }
             other => return Err(no_arm(other, "a Weakness")),

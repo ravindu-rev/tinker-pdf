@@ -24,6 +24,7 @@ impl Take for tinker_pdf::ArchiveRefusal {
             tinker_pdf::ArchiveRefusal::UnreadablePackageDocument => 16,
             tinker_pdf::ArchiveRefusal::UnsupportedPackageVersion => 17,
             tinker_pdf::ArchiveRefusal::EmptySpine => 18,
+            tinker_pdf::ArchiveRefusal::NotAMail => 19,
             _ => return Node::Nothing,
         };
         Node::Arm { of: 55, arm }
@@ -52,6 +53,7 @@ impl<'a> Make<'a> for tinker_pdf::ArchiveRefusal {
             16 => tinker_pdf::ArchiveRefusal::UnreadablePackageDocument,
             17 => tinker_pdf::ArchiveRefusal::UnsupportedPackageVersion,
             18 => tinker_pdf::ArchiveRefusal::EmptySpine,
+            19 => tinker_pdf::ArchiveRefusal::NotAMail,
             other => return Err(no_arm(other, "a ArchiveRefusal")),
         })
     }

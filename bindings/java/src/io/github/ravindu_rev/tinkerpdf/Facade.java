@@ -126,8 +126,21 @@ public final class Facade {
     public static final long MAX_GZIP_NESTING = Native.callLong(NativeOpeners.tpdf_max_gzip_nesting);
 
     /**
+     * How deep the parts of a mail are followed: a message in a message is a level, and so
+     * are the parts of a part that has some.
+     */
+    public static final long MAX_MAIL_NESTING = Native.callLong(NativeOpeners.tpdf_max_mail_nesting);
+
+    /**
+     * How many parts of one mail are read, of every depth, those that have parts of their
+     * own among them.
+     */
+    public static final long MAX_MAIL_PARTS = Native.callLong(NativeOpeners.tpdf_max_mail_parts);
+
+    /**
      * The most characters of one text that are set, the end of each line one of them
-     * and a tab as many as it is wide.
+     * and a tab as many as it is wide; and of one mail, all its texts together and what
+     * stands at the head of its messages.
      */
     public static final long MAX_TEXT_CHARACTERS = Native.callLong(NativeOpeners.tpdf_max_text_characters);
 
@@ -290,6 +303,15 @@ public final class Facade {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeBasics.tpdf_build_info, out);
             return call.take(out, BuildInfo::read);
+        }
+    }
+
+    /** How many defects of each category a verdict holds, those with none among them. */
+    public static java.util.List<Tuple2<DefectCategory, Long>> categoryCounts(java.util.List<Defect> defects) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeDocuments.tpdf_category_counts, call.value(w -> { w.list(defects, (x0, v0) -> w.value(v0)); }), out);
+            return call.take(out, r -> r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(r.arm(1367, DefectCategory.values()), r.unsigned()))));
         }
     }
 

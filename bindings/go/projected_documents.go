@@ -2426,6 +2426,38 @@ const (
 	TriggerCatalog Trigger = 5
 )
 
+// DefectCategory: The part of a file that a rule is about, so that a verdict answers one question of a file by
+// itself: whether its cross-reference leads to its objects, whether its streams are as long as
+// they say. Every rule is about one of them (`DefectKind::category`).
+type DefectCategory int
+
+// The arms of DefectCategory.
+const (
+	// DefectCategoryCrossReference: Where the objects are: `startxref`, the cross-reference tables and streams and the chain
+	// of them, and each entry against the object it leads to (7.5.4, 7.5.6, 7.5.8).
+	DefectCategoryCrossReference DefectCategory = 0
+	// DefectCategoryStreamLengths: How long a stream is: its `/Length`, and the `endstream` it leads to (7.3.8).
+	DefectCategoryStreamLengths DefectCategory = 1
+	// DefectCategoryEncryption: What the file says of how it is encrypted (7.6).
+	DefectCategoryEncryption DefectCategory = 2
+	// DefectCategoryLinearization: Linearization: the parameter dictionary and the hint tables (Annex F).
+	DefectCategoryLinearization DefectCategory = 3
+	// DefectCategoryObjectStreams: The object streams: their headers, and the objects in them (7.5.7).
+	DefectCategoryObjectStreams DefectCategory = 4
+	// DefectCategoryPageTree: The page tree: its nodes, how many pages each has, and the box that a page has to have
+	// (7.7.3).
+	DefectCategoryPageTree DefectCategory = 5
+	// DefectCategoryFileFrame: The header, the end of the file, and the trailer (7.5.2, 7.5.5).
+	DefectCategoryFileFrame DefectCategory = 6
+	// DefectCategoryObjects: How an object is written, and that what it refers to is there (7.3).
+	DefectCategoryObjects DefectCategory = 7
+	// DefectCategoryStreamData: What the filters of a stream make of its data (7.4).
+	DefectCategoryStreamData DefectCategory = 8
+	// DefectCategoryDocument: What the document says: its catalog, its outline, its annotations and actions, its
+	// attachments, and what its pages draw with.
+	DefectCategoryDocument DefectCategory = 9
+)
+
 // UnixSeconds: The moment this is, in seconds from the beginning of 1970 in Universal Time and
 // negative before that: of two dates the earlier has the smaller number, whatever zone
 // each is told in. A date that names no zone is taken to be told in Universal Time
@@ -2441,6 +2473,27 @@ func (v DateValue) UnixSeconds() (answer int64, err error) {
 	return int64(out), nil
 }
 
+// DefectCategoryAll: Every category, in their order.
+func DefectCategoryAll() (answer []DefectCategory, err error) {
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_defect_category_all(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []DefectCategory {
+		return readList(r, func(r *blockReader) DefectCategory { return readArm[DefectCategory](r, 1367) })
+	})
+}
+
+// AsStr: A short stable identifier for a report.
+func (v DefectCategory) AsStr() (answer string, err error) {
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_defect_category_as_str(C.int(v), &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
 // DefectKindAsStr: A short stable identifier, for a report's per-kind counts.
 func DefectKindAsStr(v DefectKind) (answer string, err error) {
 	c := new(crossing)
@@ -2452,6 +2505,19 @@ func DefectKindAsStr(v DefectKind) (answer string, err error) {
 		return
 	}
 	return *takeText(out, outLen), nil
+}
+
+// DefectKindCategory: The part of the file that this rule is about. Each has one, and the match has no arm for
+// the rest, so that a rule that comes is given its own.
+func DefectKindCategory(v DefectKind) (answer DefectCategory, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { w.value(v) })
+	var out C.int
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_defect_kind_category(c_v, &out) }); err != nil {
+		return
+	}
+	return DefectCategory(out), nil
 }
 
 // DefectKindTier: Which half of the verdict this rule belongs to.
@@ -2917,6 +2983,23 @@ func (v Trigger) Name() (answer string, err error) {
 		return
 	}
 	return *takeText(out, outLen), nil
+}
+
+// CategoryCounts: How many defects of each category a verdict holds, those with none among them.
+func CategoryCounts(defects []DefectValue) (answer []Tuple2[DefectCategory, uint64], err error) {
+	c := new(crossing)
+	defer c.free()
+	c_defects := c.value(func(w *blockWriter) { writeList(w, defects, func(w *blockWriter, v DefectValue) { v.write(w) }) })
+	var out *C.TpdfValue
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_category_counts(c_defects, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []Tuple2[DefectCategory, uint64] {
+		return readList(r, func(r *blockReader) Tuple2[DefectCategory, uint64] {
+			r.parts(2)
+			return Tuple2[DefectCategory, uint64]{readArm[DefectCategory](r, 1367), readUint[uint64](r)}
+		})
+	})
 }
 
 // KindCounts: How many defects of each kind a verdict holds, by label.

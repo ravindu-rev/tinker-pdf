@@ -1388,6 +1388,11 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_DOCUMENT_HANDLER = 1364,
   TPDF_TYPE_GZIP_ERROR = 1365,
   TPDF_TYPE_GZIP_REFUSAL = 1366,
+  TPDF_TYPE_DEFECT_CATEGORY = 1367,
+  TPDF_TYPE_NOT_ARCHIVAL = 1368,
+  TPDF_TYPE_FINDINGS = 1369,
+  TPDF_TYPE_FOUND = 1370,
+  TPDF_TYPE_LABELS = 1371,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -1850,6 +1855,7 @@ typedef TpdfValue TpdfFlattenedPage;
 typedef TpdfValue TpdfExtendError;
 typedef TpdfValue TpdfGzipError;
 typedef TpdfValue TpdfGzipRefusal;
+typedef TpdfValue TpdfFound;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -3200,6 +3206,8 @@ typedef enum TpdfHandlerNoteKind {
   TPDF_HANDLER_NOTE_PASSWORD_TRUNCATED = 3,
   /* `/Perms` did not decrypt to the expected sentinel: the permissions in the document may have been tampered with (7.6.4.3.3 step f). */
   TPDF_HANDLER_NOTE_PERMS_MISMATCH = 4,
+  /* The document's embedded files are encrypted for recipients of their own (7.6.5, Table 27), and what opened the rest does not open them: they are read as they are stored. */
+  TPDF_HANDLER_NOTE_FILES_NOT_OPENED = 5,
 } TpdfHandlerNoteKind;
 
 /* ---- LadderLevel.
@@ -4808,6 +4816,8 @@ typedef enum TpdfArchiveRefusalKind {
   TPDF_ARCHIVE_REFUSAL_UNSUPPORTED_PACKAGE_VERSION = 17,
   /* A package document whose spine holds no `itemref` (gap 31, milestone 4). */
   TPDF_ARCHIVE_REFUSAL_EMPTY_SPINE = 18,
+  /* Bytes opened as a mail that are none: what they begin with is no field of a message's header (RFC 5322 2.2), a name and a colon. */
+  TPDF_ARCHIVE_REFUSAL_NOT_A_MAIL = 19,
 } TpdfArchiveRefusalKind;
 
 /* ---- Capability.
@@ -5048,7 +5058,7 @@ static inline const uint8_t *tpdf_encrypt_params_ue(const TpdfEncryptParams *of,
 /* `/Perms` (revision 6). */
 static inline const uint8_t *tpdf_encrypt_params_perms(const TpdfEncryptParams *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 11), len); }
 
-/* `/EncryptMetadata`, whose default is true. */
+/* `/EncryptMetadata`, whose default is true: the `/Encrypt` dictionary's, or, for a public-key handler, that of the crypt filter `/StmF` names (7.6.5 Table 27) where the filter has one. */
 static inline int tpdf_encrypt_params_encrypt_metadata(const TpdfEncryptParams *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 12)); }
 
 /* `/StmF`, the crypt filter for streams. */
@@ -5990,6 +6000,12 @@ typedef enum TpdfArchivalRefusalKind {
   TPDF_ARCHIVAL_REFUSAL_SAMPLE_DEPTH = 15,
   /* A JPEG 2000 image whose colours its own file alone can state, where the part does not take the file: one that has to go in by its samples, which the file says are luminance and colour differences (sYCC), say, and one of another number of colours than one, three or four (ISO 19005-2 6.2.8.3). */
   TPDF_ARCHIVAL_REFUSAL_IMAGE_COLOUR = 16,
+  /* A save that is to encrypt the file, which no part has (`tinker_pdf::write::save_archival`). The builder encrypts nothing. */
+  TPDF_ARCHIVAL_REFUSAL_ENCRYPTED = 17,
+  /* A document that is there already and says that it is of a later version of PDF than a file of the part may be of: of 2.0, under parts 1 to 3. What the version brought is in it still, and saying an earlier one would not take it out. */
+  TPDF_ARCHIVAL_REFUSAL_LATER_VERSION = 18,
+  /* A document that is there already, whose metadata cannot be read, so that what it says cannot be kept beside what the file says under the profile. */
+  TPDF_ARCHIVAL_REFUSAL_UNREADABLE_METADATA = 19,
 } TpdfArchivalRefusalKind;
 
 static inline TpdfArchivalRefusalKind tpdf_archival_refusal_kind(const TpdfArchivalRefusal *of) { return (TpdfArchivalRefusalKind)tpdf_value_arm(of); }
@@ -6116,6 +6132,25 @@ static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_sample_depth(uint8_
 
 static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_image_colour(void) {
   TpdfArchivalRefusal *of = tpdf_value_new_record(99, 16);
+  return of;
+}
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_encrypted(void) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 17);
+  return of;
+}
+
+/* The version, as its header and its catalog have it. */
+static inline const TpdfValue *tpdf_archival_refusal_later_version_version(const TpdfArchivalRefusal *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_LATER_VERSION ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_later_version(TpdfValue *version) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 18);
+  tpdf_value_push(of, version);
+  return of;
+}
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_unreadable_metadata(void) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 19);
   return of;
 }
 
@@ -9873,7 +9908,7 @@ static inline int tpdf_write_options_value_mode(const TpdfWriteOptionsValue *of)
 /* Lay the file out for the first page to arrive first (Annex F). */
 static inline int tpdf_write_options_value_linearize(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
 
-/* The PDF version to declare in the header, on a rewrite. */
+/* The PDF version to declare in the header, on a rewrite, where the document says that it is of none that is later. */
 static inline const TpdfValue *tpdf_write_options_value_version(const TpdfWriteOptionsValue *of) { return tpdf_value_at(of, 2); }
 
 /* Pack eligible objects into object streams (7.5.7). */
@@ -14601,7 +14636,7 @@ static inline void tpdf_box_layout_limits_set_max_pages(TpdfBoxLayoutLimits *of,
 typedef enum TpdfBoxLayoutWarningKind {
   /* A float whose box did not fit the page it began on and was broken across the boundary. Milestone 10. */
   TPDF_BOX_LAYOUT_WARNING_FLOAT_BROKEN_ACROSS_PAGES = 0,
-  /* An absolutely positioned or fixed box written inside a line, placed at the top left of its inline formatting context where an inset pair leaves it at its static position. */
+  /* An absolutely positioned or fixed box written inside a line and placed at the top left of its inline formatting context. Nothing says this: one stands on the line that it is written in, or under it (CSS 2.2 §10.3.7 and §10.6.4). */
   TPDF_BOX_LAYOUT_WARNING_POSITIONED_IN_LINE = 1,
   /* A line whose content does not fit and had nowhere to break — the word is longer than the line and `overflow-wrap` is `normal`, which is what the specification says to do and is still worth reporting. */
   TPDF_BOX_LAYOUT_WARNING_LINE_OVERFLOWED = 2,
@@ -14627,7 +14662,7 @@ typedef enum TpdfBoxLayoutWarningKind {
   TPDF_BOX_LAYOUT_WARNING_COLUMN_TALLER_THAN_PAGE = 12,
   /* `column-span: all` on a box in a multi-column container that did not span the columns. Nothing says this: one that is in the formatting context of the columns spans them wherever it is (`css-multicol-1` §6.1), and on another it asks for nothing. */
   TPDF_BOX_LAYOUT_WARNING_COLUMN_SPAN_AS_NONE = 13,
-  /* A `table-column` or `table-column-group` with a background **image**, which is not painted. Its background colour is §17.5.1's layer and is painted under each cell that originates in it; its borders are resolved with the cells' in the collapsing model and ignored in the separated one, which is §17.6.1's own rule. The image would be positioned against the column's whole box while painted only over its cells, which is a second geometry this build does not carry. */
+  /* A `table-column` or `table-column-group` with a background **image** that is not painted. Nothing says this: the image is positioned in the column's whole box and painted under each cell that originates in it (`BackgroundLayer::area`). */
   TPDF_BOX_LAYOUT_WARNING_COLUMN_BOX_NOT_PAINTED = 14,
   /* A page that a table goes on to without its header, or one that it goes on from without its footer, though `break-inside: avoid` on that row group asks for it on each page (`css-tables-3` §6.2): it is higher than a quarter of the page, or a row of the table holds a box too high to stand beside the two. Counted per page that such a table goes on to. */
   TPDF_BOX_LAYOUT_WARNING_TABLE_HEADER_NOT_REPEATED = 15,
@@ -18247,7 +18282,7 @@ typedef enum TpdfTranslationDefectKind {
   TPDF_TRANSLATION_DEFECT_NOT_UTF8 = 0,
   /* Raw HTML in Markdown, set as the text it is rather than passed through: a tag that is not well-formed XML would stop the reader and lose the rest of the document. Counted per tag, or per block, or per piece of one that a formula divides; a `math` element is a formula and no raw HTML. */
   TPDF_TRANSLATION_DEFECT_RAW_HTML_AS_TEXT = 1,
-  /* A Markdown block quote or list item that would have opened past `crate::markdown::MAX_MARKDOWN_NESTING`, read as text instead; or an emphasis, strong emphasis or link that would have nested its element past the 202 elements that cap bounds a document to, set without the element and with its text, or a formula that would have, set as its source, so that the XML reader is never stopped by depth and nothing after the nest is lost. */
+  /* A Markdown block quote or list item that would have opened past `crate::markdown::MAX_MARKDOWN_NESTING`, read as text instead; or an emphasis, strong emphasis or link that would have nested its element past the 202 elements that cap bounds a document to, set without the element and with its text, or a formula that would have, set as its source, so that the XML reader is never stopped by depth and nothing after the nest is lost. Of a mail, a part that has parts or is a message past `crate::MAX_MAIL_NESTING`, attached as the file it is. */
   TPDF_TRANSLATION_DEFECT_NESTING_TOO_DEEP = 2,
   /* A Markdown reference link read as the text it is written as, because the document's references had already copied `crate::markdown::MAX_MARKDOWN_REFERENCE_BYTES` — or the document's own length, if larger — out of their definitions. */
   TPDF_TRANSLATION_DEFECT_REFERENCE_BUDGET_SPENT = 3,
@@ -18255,14 +18290,24 @@ typedef enum TpdfTranslationDefectKind {
   TPDF_TRANSLATION_DEFECT_UNKNOWN_ELEMENT = 4,
   /* An FB2 `<binary>` whose base64 would not decode, so the picture that names it is not drawn. */
   TPDF_TRANSLATION_DEFECT_BINARY_UNREADABLE = 5,
-  /* Bytes of an FB2 the single-byte encoding its declaration names leaves unmapped, each read as U+FFFD — the Encoding Standard's own *replacement* error mode. Counted per byte. */
+  /* Bytes of an FB2, or of a mail's text, that the single-byte encoding it names leaves unmapped, each read as U+FFFD — the Encoding Standard's own *replacement* error mode. Counted per byte. */
   TPDF_TRANSLATION_DEFECT_UNMAPPED_BYTE = 6,
-  /* Bytes of a plain text that are no character of the encoding it is in, by its byte-order mark or by all the rest of it: each such sequence read as U+FFFD. */
+  /* Bytes of a plain text, or of a mail's, that are no character of the encoding it is in, by its byte-order mark, by what the mail says or by all the rest of it: each such sequence read as U+FFFD. */
   TPDF_TRANSLATION_DEFECT_MALFORMED_TEXT = 7,
-  /* A plain text that neither has a byte-order mark nor is UTF-8, read as windows-1252, which has a character for each byte: a guess. Counted per byte past ASCII, any of which may be another character in the encoding the text was written in. */
+  /* A plain text, or a mail's that names no encoding, that neither has a byte-order mark nor is UTF-8, read as windows-1252, which has a character for each byte: a guess. Counted per byte past ASCII, any of which may be another character in the encoding the text was written in. */
   TPDF_TRANSLATION_DEFECT_ENCODING_GUESSED = 8,
   /* Control characters of a plain text that do nothing on a page, NUL among them, and code points that are no character: left out. A terminal's control sequence is counted once. */
   TPDF_TRANSLATION_DEFECT_CONTROL_DROPPED = 9,
+  /* Parts of a mail whose *Content-Transfer-Encoding* is none that RFC 2045 has: each taken as the bytes it came in. */
+  TPDF_TRANSLATION_DEFECT_TRANSFER_CODING_UNKNOWN = 10,
+  /* What of a mail's base64 or quoted-printable is neither: a character that is not in the alphabet, which is passed over, and an escape that is none, which stands as it is written. */
+  TPDF_TRANSLATION_DEFECT_TRANSFER_CODING_DAMAGED = 11,
+  /* Texts of a mail in an encoding that is not read here, or that has no such name: each read as UTF-8 where it is that, and else as windows-1252. */
+  TPDF_TRANSLATION_DEFECT_CHARSET_NOT_DECODED = 12,
+  /* Parts of a mail that are said to have parts and have none that a boundary tells: each read by the boundary that its lines show, or else as a text. */
+  TPDF_TRANSLATION_DEFECT_PARTS_NOT_FOUND = 13,
+  /* Parts of a mail past `crate::MAX_MAIL_PARTS`, left out. */
+  TPDF_TRANSLATION_DEFECT_PARTS_LEFT_OUT = 14,
 } TpdfTranslationDefectKind;
 
 /* ---- xps::Limits.
@@ -45955,6 +46000,8 @@ typedef enum TpdfWeaknessValueKind {
   TPDF_WEAKNESS_VALUE_COVERAGE_SUSPICIOUS = 4,
   /* A certificate's validity window does not contain the instant the caller asked about. */
   TPDF_WEAKNESS_VALUE_OUTSIDE_VALIDITY = 5,
+  /* The signer's DSA key is short: its prime `p` is under 2 048 bits, or `q`, the order of the group it is in, under 224. NIST SP 800-131A gives this line and `Weakness::ShortRsaKey`'s in one table (revision 2, Table 2): on the other side of it are keys to verify old signatures with, and not to make new ones. */
+  TPDF_WEAKNESS_VALUE_SHORT_DSA_KEY = 6,
 } TpdfWeaknessValueKind;
 
 static inline TpdfWeaknessValueKind tpdf_weakness_value_kind(const TpdfWeaknessValue *of) { return (TpdfWeaknessValueKind)tpdf_value_arm(of); }
@@ -45994,6 +46041,15 @@ static inline const char *tpdf_weakness_value_outside_validity_subject(const Tpd
 static inline TpdfWeaknessValue *tpdf_weakness_value_new_outside_validity(const char *subject) {
   TpdfWeaknessValue *of = tpdf_value_new_record(1335, 5);
   tpdf_value_push(of, tpdf_value_new_text(subject, strlen(subject)));
+  return of;
+}
+
+/* How many bits `p` has. Where they are 2 048 or more it is `q` that is short. */
+static inline uint64_t tpdf_weakness_value_short_dsa_key_bits(const TpdfWeaknessValue *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_WEAKNESS_VALUE_SHORT_DSA_KEY ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfWeaknessValue *tpdf_weakness_value_new_short_dsa_key(uint64_t bits) {
+  TpdfWeaknessValue *of = tpdf_value_new_record(1335, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(bits));
   return of;
 }
 
@@ -47126,6 +47182,98 @@ static inline TpdfGzipRefusal *tpdf_gzip_refusal_new_too_large(void) {
   TpdfGzipRefusal *of = tpdf_value_new_record(1366, 2);
   return of;
 }
+
+/* ---- DefectCategory.
+ * The part of a file that a rule is about, so that a verdict answers one question of a file by
+ * itself: whether its cross-reference leads to its objects, whether its streams are as long as
+ * they say. Every rule is about one of them (`DefectKind::category`). */
+
+typedef enum TpdfDefectCategoryKind {
+  /* Where the objects are: `startxref`, the cross-reference tables and streams and the chain of them, and each entry against the object it leads to (7.5.4, 7.5.6, 7.5.8). */
+  TPDF_DEFECT_CATEGORY_CROSS_REFERENCE = 0,
+  /* How long a stream is: its `/Length`, and the `endstream` it leads to (7.3.8). */
+  TPDF_DEFECT_CATEGORY_STREAM_LENGTHS = 1,
+  /* What the file says of how it is encrypted (7.6). */
+  TPDF_DEFECT_CATEGORY_ENCRYPTION = 2,
+  /* Linearization: the parameter dictionary and the hint tables (Annex F). */
+  TPDF_DEFECT_CATEGORY_LINEARIZATION = 3,
+  /* The object streams: their headers, and the objects in them (7.5.7). */
+  TPDF_DEFECT_CATEGORY_OBJECT_STREAMS = 4,
+  /* The page tree: its nodes, how many pages each has, and the box that a page has to have (7.7.3). */
+  TPDF_DEFECT_CATEGORY_PAGE_TREE = 5,
+  /* The header, the end of the file, and the trailer (7.5.2, 7.5.5). */
+  TPDF_DEFECT_CATEGORY_FILE_FRAME = 6,
+  /* How an object is written, and that what it refers to is there (7.3). */
+  TPDF_DEFECT_CATEGORY_OBJECTS = 7,
+  /* What the filters of a stream make of its data (7.4). */
+  TPDF_DEFECT_CATEGORY_STREAM_DATA = 8,
+  /* What the document says: its catalog, its outline, its annotations and actions, its attachments, and what its pages draw with. */
+  TPDF_DEFECT_CATEGORY_DOCUMENT = 9,
+} TpdfDefectCategoryKind;
+
+/* ---- write::NotArchival.
+ * Why `save_archival` wrote no file: every reason there is, each with its clause. */
+
+/* What the builder refuses to write under the profile (`ArchivalRefusal`), and what it never meets that the save refuses, each reason once. Where the profile has something against itself, a level that its part does not define for one, that alone. */
+static inline const TpdfValue *tpdf_not_archival_refusals(const TpdfNotArchival *of) { return tpdf_value_at(of, 0); }
+
+/* What else `Document::validate_pdfa` finds against the file that was to be written. */
+static inline const TpdfValue *tpdf_not_archival_findings(const TpdfNotArchival *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfNotArchival *tpdf_not_archival_new(TpdfValue *refusals, TpdfValue *findings) {
+  TpdfNotArchival *of = tpdf_value_new_record(1368, 0);
+  tpdf_value_push(of, refusals);
+  tpdf_value_push(of, findings);
+  return of;
+}
+static inline void tpdf_not_archival_set_refusals(TpdfNotArchival *of, TpdfValue *refusals) { tpdf_value_set(of, 0, refusals); }
+static inline void tpdf_not_archival_set_findings(TpdfNotArchival *of, TpdfValue *findings) { tpdf_value_set(of, 1, findings); }
+
+/* ---- inspect::Findings.
+ * What `find` found. */
+
+/* Every place, in the order of the document: of the pages, of the entries of a dictionary as it lists them, and of the positions of an array. */
+static inline const TpdfValue *tpdf_findings_found(const TpdfFindings *of) { return tpdf_value_at(of, 0); }
+
+/* Whether there are more than are here: a path is followed to sixty-five thousand places, past a million entries and to four million values at the most. */
+static inline int tpdf_findings_is_cut(const TpdfFindings *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfFindings *tpdf_findings_new(TpdfValue *found, int is_cut) {
+  TpdfFindings *of = tpdf_value_new_record(1369, 0);
+  tpdf_value_push(of, found);
+  tpdf_value_push(of, tpdf_value_new_bool(is_cut));
+  return of;
+}
+static inline void tpdf_findings_set_found(TpdfFindings *of, TpdfValue *found) { tpdf_value_set(of, 0, found); }
+static inline void tpdf_findings_set_is_cut(TpdfFindings *of, int is_cut) { tpdf_value_set(of, 1, tpdf_value_new_bool(is_cut)); }
+
+/* ---- inspect::Found.
+ * What stands at one of the places that a path leads to. */
+
+/* The path that was asked for, with what stands there for each `*` of it: `pages/1/Resources/Font/F1`. */
+static inline const char *tpdf_found_label(const TpdfFound *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The same place as the editor's calls take one (`DocumentEditor::set_entry`). What a page has is from the page's own object on, or from the node of the page tree that it has it from. */
+static inline const TpdfObjectPath *tpdf_found_path(const TpdfFound *of) { return tpdf_value_at(of, 1); }
+
+/* The object that stands there, where it is one of its own and not a part of another. */
+static inline const TpdfObjRef *tpdf_found_object(const TpdfFound *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The value, a reference followed to what it names. A stream is its dictionary, and where its data is. */
+static inline const TpdfPdfObject *tpdf_found_value(const TpdfFound *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfFound *tpdf_found_new(const char *label, TpdfObjectPath *path, TpdfObjRef *object, TpdfPdfObject *value) {
+  TpdfFound *of = tpdf_value_new_record(1370, 0);
+  tpdf_value_push(of, tpdf_value_new_text(label, strlen(label)));
+  tpdf_value_push(of, path);
+  tpdf_value_push(of, object);
+  tpdf_value_push(of, value);
+  return of;
+}
+static inline void tpdf_found_set_label(TpdfFound *of, const char *label) { tpdf_value_set(of, 0, tpdf_value_new_text(label, strlen(label))); }
+static inline void tpdf_found_set_path(TpdfFound *of, TpdfObjectPath *path) { tpdf_value_set(of, 1, path); }
+static inline void tpdf_found_set_object(TpdfFound *of, TpdfObjRef *object) { tpdf_value_set(of, 2, object); }
+static inline void tpdf_found_set_value(TpdfFound *of, TpdfPdfObject *value) { tpdf_value_set(of, 3, value); }
 
 #ifdef __cplusplus
 }  /* extern "C" */

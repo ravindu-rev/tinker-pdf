@@ -7,6 +7,7 @@ module TinkerPdf
     extern 'int tpdf_append_options_default(void **out)'
     extern 'void tpdf_appended_free(void *appended)'
     extern 'int tpdf_viewer_preferences_default(void **out)'
+    extern 'int tpdf_not_archival_default(void **out)'
     extern 'int tpdf_appended_update(void *appended, void **out)'
     extern 'int tpdf_appended_document(void *appended, void **out)'
     extern 'int tpdf_appended_full_open(void *appended, int *has_out, int *out)'
@@ -38,6 +39,7 @@ module TinkerPdf
     extern 'int tpdf_standard14_outcome_report(void *standard14_outcome, void **out)'
     extern 'int tpdf_write_append(void *document, void *editor, void *options, void **out)'
     extern 'int tpdf_write_save(void *editor, void *options, void **out)'
+    extern 'int tpdf_write_save_archival(void *editor, void *options, void *profile, void **out)'
     extern 'int tpdf_write_snapshot(void *editor, void *options, void **out)'
   end
 
@@ -198,6 +200,12 @@ module TinkerPdf
     PRINT: 2,
     PREPRESS: 3
   )
+
+  # Why `save_archival` wrote no file: every reason there is, each with its clause.
+  #
+  # refusals:: What the builder refuses to write under the profile (`ArchivalRefusal`), and what it never meets that the save refuses, each reason once. Where the profile has something against itself, a level that its part does not define for one, that alone.
+  # findings:: What else `Document::validate_pdfa` finds against the file that was to be written.
+  NotArchival = Values.struct(1368, 'NotArchival', refusals: '[#99;', findings: '[#1220;')
 
   class AppendOptions
     # The facade's default, to set the fields of.
@@ -393,6 +401,13 @@ module TinkerPdf
     end
   end
 
+  class NotArchival
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1368;') { |out| Native.tpdf_not_archival_default(out) } }
+    end
+  end
+
   module Preset
     # Every preset, the lowest resolution first.
     def self.all
@@ -494,6 +509,14 @@ module TinkerPdf
     def self.save(editor, options)
       Crossing.open do |call|
         call.answer('#548;') { |out| Native.tpdf_write_save(call.lend(editor, 19, 'editor'), call.value(options, '#547;', 'options'), out) }
+      end
+    end
+
+    # Saves the document as one of ISO 19005's (PDF/A), of the part and the level that `profile`
+    # states, or says why it is none.
+    def self.save_archival(editor, options, profile)
+      Crossing.open do |call|
+        call.answer('#548;') { |out| Native.tpdf_write_save_archival(call.lend(editor, 19, 'editor'), call.value(options, '#547;', 'options'), call.value(profile, '#1210;', 'profile'), out) }
       end
     end
 

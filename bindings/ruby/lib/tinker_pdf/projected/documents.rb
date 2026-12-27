@@ -12,7 +12,10 @@ module TinkerPdf
     extern 'int tpdf_page_value(void *page, void **out)'
     extern 'int tpdf_permissions_default(void **out)'
     extern 'int tpdf_date_value_unix_seconds(void *date_value, int64_t *out)'
+    extern 'int tpdf_defect_category_all(void **out)'
+    extern 'int tpdf_defect_category_as_str(int defect_category, void **out, size_t *out_len)'
     extern 'int tpdf_defect_kind_as_str(void *defect_kind, void **out, size_t *out_len)'
+    extern 'int tpdf_defect_kind_category(void *defect_kind, int *out)'
     extern 'int tpdf_defect_kind_tier(void *defect_kind, int *out)'
     extern 'int tpdf_document_auth_level(void *document, int *out)'
     extern 'int tpdf_document_page(void *document, uint32_t index, void **out)'
@@ -53,6 +56,7 @@ module TinkerPdf
     extern 'int tpdf_permissions_raw(void *permissions, int *out)'
     extern 'int tpdf_tier_as_str(int tier, void **out, size_t *out_len)'
     extern 'int tpdf_trigger_name(int trigger, void **out, size_t *out_len)'
+    extern 'int tpdf_category_counts(void *defects, void **out)'
     extern 'int tpdf_kind_counts(void *defects, void **out)'
     extern 'int tpdf_tier_counts(void *defects, void **out)'
   end
@@ -519,6 +523,40 @@ module TinkerPdf
     CATALOG: 5
   )
 
+  # The part of a file that a rule is about, so that a verdict answers one question of a file by
+  # itself: whether its cross-reference leads to its objects, whether its streams are as long as
+  # they say. Every rule is about one of them (`DefectKind::category`).
+  #
+  # CROSS_REFERENCE:: Where the objects are: `startxref`, the cross-reference tables and streams and the chain of them, and each entry against the object it leads to (7.5.4, 7.5.6, 7.5.8).
+  # STREAM_LENGTHS:: How long a stream is: its `/Length`, and the `endstream` it leads to (7.3.8).
+  # ENCRYPTION:: What the file says of how it is encrypted (7.6).
+  # LINEARIZATION:: Linearization: the parameter dictionary and the hint tables (Annex F).
+  # OBJECT_STREAMS:: The object streams: their headers, and the objects in them (7.5.7).
+  # PAGE_TREE:: The page tree: its nodes, how many pages each has, and the box that a page has to have (7.7.3).
+  # FILE_FRAME:: The header, the end of the file, and the trailer (7.5.2, 7.5.5).
+  # OBJECTS:: How an object is written, and that what it refers to is there (7.3).
+  # STREAM_DATA:: What the filters of a stream make of its data (7.4).
+  # DOCUMENT:: What the document says: its catalog, its outline, its annotations and actions, its attachments, and what its pages draw with.
+  DefectCategory = Values.constants(
+    CROSS_REFERENCE: 0,
+    STREAM_LENGTHS: 1,
+    ENCRYPTION: 2,
+    LINEARIZATION: 3,
+    OBJECT_STREAMS: 4,
+    PAGE_TREE: 5,
+    FILE_FRAME: 6,
+    OBJECTS: 7,
+    STREAM_DATA: 8,
+    DOCUMENT: 9
+  )
+
+  # How many defects of each category a verdict holds, those with none among them.
+  def self.category_counts(defects)
+    Crossing.open do |call|
+      call.answer('[(#1367;z)') { |out| Native.tpdf_category_counts(call.value(defects, '[#12;', 'defects'), out) }
+    end
+  end
+
   # How many defects of each kind a verdict holds, by label.
   def self.kind_counts(defects)
     Crossing.open do |call|
@@ -550,11 +588,35 @@ module TinkerPdf
     end
   end
 
+  module DefectCategory
+    # Every category, in their order.
+    def self.all
+      Crossing.open do |call|
+        call.answer('[#1367;') { |out| Native.tpdf_defect_category_all(out) }
+      end
+    end
+
+    # A short stable identifier for a report.
+    def self.as_str(arm)
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_defect_category_as_str(call.integer(arm, 'i32', 'defect_category'), out, out_length) }
+      end
+    end
+  end
+
   module DefectKind
     # A short stable identifier, for a report's per-kind counts.
     def as_str
       Crossing.open do |call|
         call.answer('t') { |out, out_length| Native.tpdf_defect_kind_as_str(call.value(self, '#13;', 'defect_kind'), out, out_length) }
+      end
+    end
+
+    # The part of the file that this rule is about. Each has one, and the match has no arm for
+    # the rest, so that a rule that comes is given its own.
+    def category
+      Crossing.open do |call|
+        call.answer('#1367;') { |out| Native.tpdf_defect_kind_category(call.value(self, '#13;', 'defect_kind'), out) }
       end
     end
 

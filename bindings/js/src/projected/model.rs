@@ -138,7 +138,11 @@ export interface EncryptParams {
   ue?: Uint8Array;
   /** `/Perms` (revision 6). */
   perms?: Uint8Array;
-  /** `/EncryptMetadata`, whose default is true. */
+  /**
+   * `/EncryptMetadata`, whose default is true: the `/Encrypt` dictionary's,
+   * or, for a public-key handler, that of the crypt filter `/StmF` names
+   * (7.6.5 Table 27) where the filter has one.
+   */
   encryptMetadata: boolean;
   /** `/StmF`, the crypt filter for streams. */
   stmF?: Uint8Array;

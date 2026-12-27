@@ -218,6 +218,45 @@ public sealed interface ArchivalRefusal extends Value {
         }
     }
 
+    /**
+     * A save that is to encrypt the file, which no part has
+     * (<code>tinker_pdf::write::save_archival</code>). The builder encrypts nothing.
+     */
+    record Encrypted() implements ArchivalRefusal {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(99, 17, 0);
+        }
+    }
+
+    /**
+     * A document that is there already and says that it is of a later version of PDF
+     * than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
+     * brought is in it still, and saying an earlier one would not take it out.
+     *
+     * @param version The version, as its header and its catalog have it.
+     */
+    record LaterVersion(Tuple2<Integer, Integer> version) implements ArchivalRefusal {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(99, 18, 1);
+            w.parts(2);
+            w.small(version.v0());
+            w.small(version.v1());
+        }
+    }
+
+    /**
+     * A document that is there already, whose metadata cannot be read, so that what it
+     * says cannot be kept beside what the file says under the profile.
+     */
+    record UnreadableMetadata() implements ArchivalRefusal {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(99, 19, 0);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static ArchivalRefusal read(BlockReader r) {
         int arm = r.record(99);
@@ -239,6 +278,9 @@ public sealed interface ArchivalRefusal extends Value {
             case 14 -> r.done(r.more(0), new AssociatedFile());
             case 15 -> r.done(r.more(1), new SampleDepth(Math.toIntExact(r.unsigned())));
             case 16 -> r.done(r.more(0), new ImageColour());
+            case 17 -> r.done(r.more(0), new Encrypted());
+            case 18 -> r.done(r.more(1), new LaterVersion(r.parts(2, x0 -> new Tuple2<>(Math.toIntExact(r.unsigned()), Math.toIntExact(r.unsigned())))));
+            case 19 -> r.done(r.more(0), new UnreadableMetadata());
             default -> throw BlockReader.unknown("ArchivalRefusal", arm);
         };
     }

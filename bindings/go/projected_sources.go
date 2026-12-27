@@ -71,6 +71,9 @@ const (
 	ArchiveRefusalUnsupportedPackageVersion ArchiveRefusal = 17
 	// ArchiveRefusalEmptySpine: A package document whose spine holds no `itemref` (gap 31, milestone 4).
 	ArchiveRefusalEmptySpine ArchiveRefusal = 18
+	// ArchiveRefusalNotAMail: Bytes opened as a mail that are none: what they begin with is no field of a
+	// message's header (RFC 5322 2.2), a name and a colon.
+	ArchiveRefusalNotAMail ArchiveRefusal = 19
 )
 
 // ByteSource: A document's bytes, as ranges a host can answer.

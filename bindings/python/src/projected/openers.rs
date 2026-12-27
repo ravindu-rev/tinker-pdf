@@ -91,6 +91,29 @@ fn document_handled_by(
     )
 }
 
+/// Opens a **mail** by name, an Internet Message (RFC 5322, an `.eml` file) with the
+/// parts that MIME gives it, laid out into `options`' page.
+#[pyfunction]
+#[pyo3(name = "open_mail", signature = (bytes, options))]
+fn document_open_mail(
+    py: Python<'_>,
+    bytes: &Bound<'_, PyAny>,
+    options: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let bytes = crossing::node(bytes, "y", "bytes")?;
+    let bytes: std::sync::Arc<[u8]> = crossing::made(&bytes, "bytes", &cx)?;
+    let options = crossing::node(options, "#899;", "options")?;
+    let options: tinker_pdf::OpenOptions = crossing::made(&options, "options", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::Document::open_mail(bytes, &options))
+            .map_err(|error| crossing::refused(py, error, "#80;", &cx))?,
+        "#17;",
+        &cx,
+    )
+}
+
 /// Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
 /// formats row), laid out as a loose XHTML file is.
 #[pyfunction]
@@ -1590,6 +1613,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     static_method(
         module,
         "Document",
+        "open_mail",
+        wrap_pyfunction!(document_open_mail, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Document",
         "open_markdown",
         wrap_pyfunction!(document_open_markdown, module)?.into_any(),
     )?;
@@ -2012,6 +2041,20 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "",
         "MAX_GZIP_NESTING",
         crossing::give(module.py(), tinker_pdf::MAX_GZIP_NESTING, "z", &Cx::new())?
+            .into_bound(module.py()),
+    )?;
+    add(
+        module,
+        "",
+        "MAX_MAIL_NESTING",
+        crossing::give(module.py(), tinker_pdf::MAX_MAIL_NESTING, "z", &Cx::new())?
+            .into_bound(module.py()),
+    )?;
+    add(
+        module,
+        "",
+        "MAX_MAIL_PARTS",
+        crossing::give(module.py(), tinker_pdf::MAX_MAIL_PARTS, "z", &Cx::new())?
             .into_bound(module.py()),
     )?;
     add(

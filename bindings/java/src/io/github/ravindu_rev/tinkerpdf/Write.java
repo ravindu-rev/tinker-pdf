@@ -28,6 +28,18 @@ public final class Write {
     }
 
     /**
+     * Saves the document as one of ISO 19005's (PDF/A), of the part and the level that <code>profile</code>
+     * states, or says why it is none.
+     */
+    public static Saved saveArchival(Editor editor, SaveOptions options, ArchivalProfile profile) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSaveOptions.tpdf_write_save_archival, call.lend(editor), call.value(options::write), call.value(profile::write), out);
+            return call.take(out, Saved::read);
+        }
+    }
+
+    /**
      * Writes what <code>save</code> would write of the document as it stands, and leaves the editor as
      * it was: for saving in the middle of a session.
      */

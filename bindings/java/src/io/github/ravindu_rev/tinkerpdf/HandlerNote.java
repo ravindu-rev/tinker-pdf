@@ -22,5 +22,11 @@ public enum HandlerNote {
      * <code>/Perms</code> did not decrypt to the expected sentinel: the permissions in
      * the document may have been tampered with (7.6.4.3.3 step f).
      */
-    PERMS_MISMATCH;
+    PERMS_MISMATCH,
+    /**
+     * The document's embedded files are encrypted for recipients of their own
+     * (7.6.5, Table 27), and what opened the rest does not open them: they are
+     * read as they are stored.
+     */
+    FILES_NOT_OPENED;
 }

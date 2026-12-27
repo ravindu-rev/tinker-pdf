@@ -63,6 +63,7 @@ module TinkerPdf
   # UNREADABLE_PACKAGE_DOCUMENT:: A book whose package document will not read (gap 31, milestone 4).
   # UNSUPPORTED_PACKAGE_VERSION:: A package document declaring a version this build does not read (gap 31, milestone 4).
   # EMPTY_SPINE:: A package document whose spine holds no `itemref` (gap 31, milestone 4).
+  # NOT_A_MAIL:: Bytes opened as a mail that are none: what they begin with is no field of a message's header (RFC 5322 2.2), a name and a colon.
   ArchiveRefusal = Values.constants(
     NOT_A_ZIP: 0,
     DAMAGED: 1,
@@ -82,7 +83,8 @@ module TinkerPdf
     UNPAGINATED_BOOK: 15,
     UNREADABLE_PACKAGE_DOCUMENT: 16,
     UNSUPPORTED_PACKAGE_VERSION: 17,
-    EMPTY_SPINE: 18
+    EMPTY_SPINE: 18,
+    NOT_A_MAIL: 19
   )
 
   # A document's bytes, as ranges a host can answer.

@@ -1431,3 +1431,39 @@ impl<'a> Make<'a> for tinker_pdf::Trigger {
         })
     }
 }
+
+impl Take for tinker_pdf::DefectCategory {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::DefectCategory::CrossReference => 0,
+            tinker_pdf::DefectCategory::StreamLengths => 1,
+            tinker_pdf::DefectCategory::Encryption => 2,
+            tinker_pdf::DefectCategory::Linearization => 3,
+            tinker_pdf::DefectCategory::ObjectStreams => 4,
+            tinker_pdf::DefectCategory::PageTree => 5,
+            tinker_pdf::DefectCategory::FileFrame => 6,
+            tinker_pdf::DefectCategory::Objects => 7,
+            tinker_pdf::DefectCategory::StreamData => 8,
+            tinker_pdf::DefectCategory::Document => 9,
+        };
+        Node::Arm { of: 1367, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::DefectCategory {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1367, "a DefectCategory")? {
+            0 => tinker_pdf::DefectCategory::CrossReference,
+            1 => tinker_pdf::DefectCategory::StreamLengths,
+            2 => tinker_pdf::DefectCategory::Encryption,
+            3 => tinker_pdf::DefectCategory::Linearization,
+            4 => tinker_pdf::DefectCategory::ObjectStreams,
+            5 => tinker_pdf::DefectCategory::PageTree,
+            6 => tinker_pdf::DefectCategory::FileFrame,
+            7 => tinker_pdf::DefectCategory::Objects,
+            8 => tinker_pdf::DefectCategory::StreamData,
+            9 => tinker_pdf::DefectCategory::Document,
+            other => return Err(no_arm(other, "a DefectCategory")),
+        })
+    }
+}

@@ -57,6 +57,9 @@ module TinkerPdf
   # AssociatedFile:: An associated file (ISO 32000-2 14.13) under a part that admits no embedded file this writer can vouch for. Part 1 forbids embedded files outright; part 2, and part 4 without level F, require the embedded file itself to conform (veraPDF's published rules 6.8-5 and 6.9-3), which nothing here can check of a caller's bytes; and part 4 level F requires an `/EmbeddedFiles` name tree (6.9-5) this writer does not keep. Part 3 admits them, and they are written.
   # SampleDepth:: An image of more than eight bits a sample in a part 1 document: its `/BitsPerComponent` may be 1, 2, 4 or 8 (ISO 19005-1 6.2.4), PDF 1.4 having no other.
   # ImageColour:: A JPEG 2000 image whose colours its own file alone can state, where the part does not take the file: one that has to go in by its samples, which the file says are luminance and colour differences (sYCC), say, and one of another number of colours than one, three or four (ISO 19005-2 6.2.8.3).
+  # Encrypted:: A save that is to encrypt the file, which no part has (`tinker_pdf::write::save_archival`). The builder encrypts nothing.
+  # LaterVersion:: A document that is there already and says that it is of a later version of PDF than a file of the part may be of: of 2.0, under parts 1 to 3. What the version brought is in it still, and saying an earlier one would not take it out.
+  # UnreadableMetadata:: A document that is there already, whose metadata cannot be read, so that what it says cannot be kept beside what the file says under the profile.
   ArchivalRefusal = Values.arms(
     99, 'ArchivalRefusal',
     UnembeddedFont: [0, { resource: 'y' }],
@@ -75,7 +78,10 @@ module TinkerPdf
     InconsistentSeparation: [13, { colorant: 'y' }],
     AssociatedFile: [14, {}],
     SampleDepth: [15, { bits: 'u8' }],
-    ImageColour: [16, {}]
+    ImageColour: [16, {}],
+    Encrypted: [17, {}],
+    LaterVersion: [18, { version: '(u8u8)' }],
+    UnreadableMetadata: [19, {}]
   )
 
   # Why a content text makes no pages, and where in it

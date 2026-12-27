@@ -110,7 +110,7 @@ module Projected
       shown.line(TinkerPdf::Values.show(the_one, '#10;'))
       shown.line(TinkerPdf::Values.show(TinkerPdf::CalculatorToken.as_str(the_one), 't'))
     end
-    [TinkerPdf::HandlerNote::DEPRECATED_REVISION5, TinkerPdf::HandlerNote::REVISION_INFERRED, TinkerPdf::HandlerNote::SHORT_PASSWORD_ENTRY, TinkerPdf::HandlerNote::PASSWORD_TRUNCATED, TinkerPdf::HandlerNote::PERMS_MISMATCH].each do |the_one|
+    [TinkerPdf::HandlerNote::DEPRECATED_REVISION5, TinkerPdf::HandlerNote::REVISION_INFERRED, TinkerPdf::HandlerNote::SHORT_PASSWORD_ENTRY, TinkerPdf::HandlerNote::PASSWORD_TRUNCATED, TinkerPdf::HandlerNote::PERMS_MISMATCH, TinkerPdf::HandlerNote::FILES_NOT_OPENED].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#26;'))
     end
     [TinkerPdf::CMapSection::CODESPACE_RANGE, TinkerPdf::CMapSection::BF_CHAR, TinkerPdf::CMapSection::BF_RANGE, TinkerPdf::CMapSection::CID_CHAR, TinkerPdf::CMapSection::CID_RANGE].each do |the_one|
@@ -262,8 +262,14 @@ module Projected
     [TinkerPdf::DefectKind::OpenedLenient.new(value: TinkerPdf::LadderLevel::TRUST), TinkerPdf::DefectKind::Repaired.new(value: TinkerPdf::WarningKind::PageTreeCycle.new), TinkerPdf::DefectKind::RepairedWhileReading.new(value: TinkerPdf::WarningKind::PageTreeTruncated.new), TinkerPdf::DefectKind::HeaderMissing.new, TinkerPdf::DefectKind::HeaderVersionUnreadable.new, TinkerPdf::DefectKind::BinaryCommentMissing.new, TinkerPdf::DefectKind::EofMissing.new, TinkerPdf::DefectKind::BytesAfterEof.new(count: 4), TinkerPdf::DefectKind::StartxrefMissing.new, TinkerPdf::DefectKind::StartxrefNotASection.new, TinkerPdf::DefectKind::SectionUnreadable.new, TinkerPdf::DefectKind::PrevCycle.new, TinkerPdf::DefectKind::SubsectionMalformed.new, TinkerPdf::DefectKind::EntryNotTwentyBytes.new, TinkerPdf::DefectKind::TableTrailerMissing.new, TinkerPdf::DefectKind::XrefStreamWidthsBad.new, TinkerPdf::DefectKind::XrefStreamIndexBad.new, TinkerPdf::DefectKind::XrefStreamRowsWrong.new(declared: 5, actual: 6), TinkerPdf::DefectKind::XrefStreamTypeUnknown.new(kind: 7), TinkerPdf::DefectKind::TrailerRootMissing.new, TinkerPdf::DefectKind::TrailerSizeMissing.new, TinkerPdf::DefectKind::RootNotACatalog.new, TinkerPdf::DefectKind::EncryptWithoutId.new, TinkerPdf::DefectKind::IdMalformed.new, TinkerPdf::DefectKind::SizeTooSmall.new(declared: -8, highest: 9), TinkerPdf::DefectKind::FreeHeadMissing.new, TinkerPdf::DefectKind::FreeHeadGeneration.new(gen: 10), TinkerPdf::DefectKind::FreeNextNotFree.new(next: 11), TinkerPdf::DefectKind::EntryPastSize.new(declared: -12), TinkerPdf::DefectKind::ObjectHeaderAbsent.new, TinkerPdf::DefectKind::ObjectHeaderMismatch.new(found: TinkerPdf::ObjRef.new(num: 14, gen: 15)), TinkerPdf::DefectKind::ReferenceGenerationWrong.new(to: TinkerPdf::ObjRef.new(num: 17, gen: 18), held: 19), TinkerPdf::DefectKind::ObjectRepaired.new(value: TinkerPdf::WarningKind::ArrayCapHit.new), TinkerPdf::DefectKind::ObjStmNotAStream.new(container: 21), TinkerPdf::DefectKind::ObjStmHeaderMissing.new(container: 22), TinkerPdf::DefectKind::ObjStmIndexOutOfRange.new(container: 23, index: 24), TinkerPdf::DefectKind::ObjStmNumberMismatch.new(container: 25, found: 26), TinkerPdf::DefectKind::ObjStmOffsetOutOfRange.new(container: 27), TinkerPdf::DefectKind::PageNodeUntyped.new, TinkerPdf::DefectKind::PageParentWrong.new(found: nil), TinkerPdf::DefectKind::PageCountWrong.new(declared: -29, actual: 30), TinkerPdf::DefectKind::KidsMalformed.new, TinkerPdf::DefectKind::PageTreeCycle.new, TinkerPdf::DefectKind::MediaBoxAbsent.new, TinkerPdf::DefectKind::MediaBoxDegenerate.new, TinkerPdf::DefectKind::OutlineParentWrong.new, TinkerPdf::DefectKind::OutlinePrevWrong.new, TinkerPdf::DefectKind::OutlineNextWrong.new, TinkerPdf::DefectKind::OutlineEndsWrong.new, TinkerPdf::DefectKind::OutlineCountWrong.new(declared: -31, actual: -32), TinkerPdf::DefectKind::OutlineTitleMissing.new, TinkerPdf::DefectKind::ResourceUnresolved.new, TinkerPdf::DefectKind::ExtGStateMalformed.new(entry: "t33\u{e9}"), TinkerPdf::DefectKind::GroupMalformed.new(entry: "t34\u{e9}"), TinkerPdf::DefectKind::ShadingMalformed.new(entry: "t35\u{e9}"), TinkerPdf::DefectKind::FunctionMalformed.new(entry: "t36\u{e9}"), TinkerPdf::DefectKind::PatternMalformed.new(entry: "t37\u{e9}"), TinkerPdf::DefectKind::FontMalformed.new(entry: "t38\u{e9}"), TinkerPdf::DefectKind::XObjectMalformed.new(entry: "t39\u{e9}"), TinkerPdf::DefectKind::AnnotSubtypeMissing.new, TinkerPdf::DefectKind::AnnotRectMalformed.new, TinkerPdf::DefectKind::AnnotRectUnordered.new, TinkerPdf::DefectKind::LinkWithoutTarget.new, TinkerPdf::DefectKind::LinearizedParameterWrong.new(entry: "t40\u{e9}"), TinkerPdf::DefectKind::HintStreamUnreadable.new, TinkerPdf::DefectKind::HintValueWrong.new(entry: "t41\u{e9}"), TinkerPdf::DefectKind::StreamLengthUnresolved.new, TinkerPdf::DefectKind::StreamLengthNotExact.new(declared: 42, actual: nil), TinkerPdf::DefectKind::StreamDoesNotDecode.new].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#13;'))
       shown.line(TinkerPdf::Values.show(the_one.as_str, 't'))
+      shown.line(TinkerPdf::Values.show(the_one.category, '#1367;'))
       shown.line(TinkerPdf::Values.show(the_one.tier, '#49;'))
     end
+    [TinkerPdf::DefectCategory::CROSS_REFERENCE, TinkerPdf::DefectCategory::STREAM_LENGTHS, TinkerPdf::DefectCategory::ENCRYPTION, TinkerPdf::DefectCategory::LINEARIZATION, TinkerPdf::DefectCategory::OBJECT_STREAMS, TinkerPdf::DefectCategory::PAGE_TREE, TinkerPdf::DefectCategory::FILE_FRAME, TinkerPdf::DefectCategory::OBJECTS, TinkerPdf::DefectCategory::STREAM_DATA, TinkerPdf::DefectCategory::DOCUMENT].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1367;'))
+      shown.line(TinkerPdf::Values.show(TinkerPdf::DefectCategory.as_str(the_one), 't'))
+    end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::DefectCategory.all, '[#1367;'))
     [TinkerPdf::Tier::STRUCTURE, TinkerPdf::Tier::SEMANTICS].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#49;'))
       shown.line(TinkerPdf::Values.show(TinkerPdf::Tier.as_str(the_one), 't'))
@@ -273,6 +279,7 @@ module Projected
     end
     the_defects = [TinkerPdf::DefectValue.new(object: TinkerPdf::ObjRef.new(num: 3, gen: 4), offset: 6, kind: TinkerPdf::DefectKind::OpenedLenient.new(value: TinkerPdf::LadderLevel::TRUST)), TinkerPdf::DefectValue.new(object: nil, offset: nil, kind: TinkerPdf::DefectKind::Repaired.new(value: TinkerPdf::WarningKind::PageTreeCycle.new))]
     shown.line(TinkerPdf::Values.show(TinkerPdf.kind_counts(the_defects), '[(tz)'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf.category_counts(the_defects), '[(#1367;z)'))
     shown.line(TinkerPdf::Values.show(TinkerPdf.tier_counts(the_defects), '[(#49;z)'))
     the_editor = Shown.given_edit(the_doc)
     shown.line(TinkerPdf::Values.show(the_editor.page_box(0), '?#3;'))
@@ -609,6 +616,15 @@ module Projected
     [TinkerPdf::StreamData.new(dict: TinkerPdf::Dict.from_entries([["\x04\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x07\x00\xff".b, TinkerPdf::PdfObject::Null.new]]), data: "\x09\x00\xff".b), TinkerPdf::StreamData.new(dict: TinkerPdf::Dict.from_entries([["\x0d\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x10\x00\xff".b, TinkerPdf::PdfObject::Null.new]]), data: "\x12\x00\xff".b)].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#94;'))
     end
+    the_looked = Shown.given_open(Shown.file('testdata/simple-text.pdf'))
+    the_fonts = TinkerPdf::Inspect.find(the_looked, "pages/*/Resources/Font/*/BaseFont")
+    shown.line(TinkerPdf::Values.show(the_fonts, '#1369;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Inspect.spelled(the_looked, the_fonts.found[0].value), 't'))
+    shown.fails('#79;') { TinkerPdf::Inspect.find(the_looked, "Root/Nothing") }
+    shown.fails('#79;') { TinkerPdf::Inspect.find(the_looked, "Root//") }
+    the_labels = TinkerPdf::Labels.of(the_looked)
+    shown.line(TinkerPdf::Values.show(the_labels.objects, '[#31;'))
+    shown.line(TinkerPdf::Values.show(the_labels.path(the_labels.objects[0]), '?#78;'))
   end
 
   def self.sources_script(shown)
@@ -660,7 +676,7 @@ module Projected
     [TinkerPdf::OpenError::NotAPdf.new, TinkerPdf::OpenError::Empty.new, TinkerPdf::OpenError::UnsupportedArchive.new(value: TinkerPdf::ArchiveRefusal::ENCRYPTED), TinkerPdf::OpenError::SourceUnavailable.new(value: TinkerPdf::SourceMiss.new(needed: [4, 5])), TinkerPdf::OpenError::NeedsRepair.new(value: TinkerPdf::WarningValue.new(offset: 7, object: TinkerPdf::ObjRef.new(num: 10, gen: 11), kind: TinkerPdf::WarningKind::PageCountMismatch.new)), TinkerPdf::OpenError::Gzip.new(value: TinkerPdf::GzipRefusal::TooLarge.new)].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#80;'))
     end
-    [TinkerPdf::ArchiveRefusal::NOT_A_ZIP, TinkerPdf::ArchiveRefusal::DAMAGED, TinkerPdf::ArchiveRefusal::ENCRYPTED, TinkerPdf::ArchiveRefusal::MULTI_DISK, TinkerPdf::ArchiveRefusal::ZIP64_OUT_OF_BOUNDS, TinkerPdf::ArchiveRefusal::NO_IMAGES, TinkerPdf::ArchiveRefusal::TOO_LARGE, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE, TinkerPdf::ArchiveRefusal::INTERLEAVED, TinkerPdf::ArchiveRefusal::INVALID_PART_NAME, TinkerPdf::ArchiveRefusal::AMBIGUOUS_PART_NAMES, TinkerPdf::ArchiveRefusal::NO_FIXED_PAGES, TinkerPdf::ArchiveRefusal::UNREADABLE_CONTAINER, TinkerPdf::ArchiveRefusal::ROOTFILE_MISSING, TinkerPdf::ArchiveRefusal::ENCRYPTED_RESOURCES, TinkerPdf::ArchiveRefusal::UNPAGINATED_BOOK, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE_DOCUMENT, TinkerPdf::ArchiveRefusal::UNSUPPORTED_PACKAGE_VERSION, TinkerPdf::ArchiveRefusal::EMPTY_SPINE].each do |the_one|
+    [TinkerPdf::ArchiveRefusal::NOT_A_ZIP, TinkerPdf::ArchiveRefusal::DAMAGED, TinkerPdf::ArchiveRefusal::ENCRYPTED, TinkerPdf::ArchiveRefusal::MULTI_DISK, TinkerPdf::ArchiveRefusal::ZIP64_OUT_OF_BOUNDS, TinkerPdf::ArchiveRefusal::NO_IMAGES, TinkerPdf::ArchiveRefusal::TOO_LARGE, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE, TinkerPdf::ArchiveRefusal::INTERLEAVED, TinkerPdf::ArchiveRefusal::INVALID_PART_NAME, TinkerPdf::ArchiveRefusal::AMBIGUOUS_PART_NAMES, TinkerPdf::ArchiveRefusal::NO_FIXED_PAGES, TinkerPdf::ArchiveRefusal::UNREADABLE_CONTAINER, TinkerPdf::ArchiveRefusal::ROOTFILE_MISSING, TinkerPdf::ArchiveRefusal::ENCRYPTED_RESOURCES, TinkerPdf::ArchiveRefusal::UNPAGINATED_BOOK, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE_DOCUMENT, TinkerPdf::ArchiveRefusal::UNSUPPORTED_PACKAGE_VERSION, TinkerPdf::ArchiveRefusal::EMPTY_SPINE, TinkerPdf::ArchiveRefusal::NOT_A_MAIL].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#55;'))
     end
   end
@@ -3078,6 +3094,13 @@ module Projected
     shown.line(TinkerPdf::Values.show(Shown.given_edit(the_source).save_counted(TinkerPdf::WriteOptionsValue.normalised, TinkerPdf::Work.new), 'y'))
     shown.line(TinkerPdf::Values.show(Shown.given_edit(the_source).save_counted(TinkerPdf::WriteOptionsValue.default.tap { |v| v.identifier = TinkerPdf::FileIdentifier::STATIC; v.keep_object_streams = true; v.newline_before_endstream = false }, TinkerPdf::Work.new), 'y'))
     shown.line(TinkerPdf::Values.show(Shown.given_edit(the_source).save_counted(TinkerPdf::WriteOptionsValue.default.tap { |v| v.syntax = TinkerPdf::ObjectSyntax::LINE; v.original_numbers = true }, TinkerPdf::Work.new), 'y'))
+    the_archive = TinkerPdf::ArchivalProfile.new(part: TinkerPdf::ArchivalPart::TWO, level: TinkerPdf::ArchivalLevel::B, destination_profile: TinkerPdf::SRGB_PROFILE, destination_space: TinkerPdf::DeviceSpace::RGB, output_condition: "sRGB", language: nil)
+    the_page = Shown.given_build
+    Shown.given_push(the_page, Shown.given_begin(the_page, 100.0, 100.0))
+    the_blank = Shown.given_open(Shown.given_finish(the_page))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Write.save_archival(Shown.given_edit(the_blank), TinkerPdf::SaveOptions.default, the_archive).bytes, 'y'))
+    shown.fails('#1368;') { TinkerPdf::Write.save_archival(Shown.given_edit(the_source), TinkerPdf::SaveOptions.default, the_archive) }
+    shown.fails('#1368;') { TinkerPdf::Write.save_archival(Shown.given_edit(the_blank), TinkerPdf::SaveOptions.default, the_archive.dup.tap { |v| v.part = TinkerPdf::ArchivalPart::FOUR; v.level = TinkerPdf::ArchivalLevel::A }) }
     the_appended.document
     shown.line('object 17')
     shown.line(TinkerPdf::Values.show(the_appended.full_open, '?#73;'))
@@ -3181,6 +3204,10 @@ module Projected
     shown.line(TinkerPdf::Values.show(the_text.pages, '[#34;'))
     shown.line(the_text.archive.nil? ? 'none' : 'object 337')
     shown.line(TinkerPdf::Document.open_text("\x63\x61\x66\xe9\x20\x00\x0a".b, TinkerPdf::OpenOptions.default).archive.nil? ? 'none' : 'object 337')
+    the_mail = TinkerPdf::Document.open_mail("\x46\x72\x6f\x6d\x3a\x20\x41\x64\x61\x20\x3c\x61\x64\x61\x40\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x3e\x0d\x0a\x53\x75\x62\x6a\x65\x63\x74\x3a\x20\x54\x77\x6f\x20\x70\x61\x67\x65\x73\x0d\x0a\x4d\x49\x4d\x45\x2d\x56\x65\x72\x73\x69\x6f\x6e\x3a\x20\x31\x2e\x30\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x54\x79\x70\x65\x3a\x20\x6d\x75\x6c\x74\x69\x70\x61\x72\x74\x2f\x6d\x69\x78\x65\x64\x3b\x20\x62\x6f\x75\x6e\x64\x61\x72\x79\x3d\x78\x0d\x0a\x0d\x0a\x2d\x2d\x78\x0d\x0a\x0d\x0a\x54\x68\x65\x20\x70\x61\x67\x65\x73\x2e\x0d\x0a\x2d\x2d\x78\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x54\x79\x70\x65\x3a\x20\x61\x70\x70\x6c\x69\x63\x61\x74\x69\x6f\x6e\x2f\x70\x64\x66\x3b\x20\x6e\x61\x6d\x65\x3d\x61\x2e\x70\x64\x66\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x44\x69\x73\x70\x6f\x73\x69\x74\x69\x6f\x6e\x3a\x20\x61\x74\x74\x61\x63\x68\x6d\x65\x6e\x74\x3b\x20\x66\x69\x6c\x65\x6e\x61\x6d\x65\x3d\x61\x2e\x70\x64\x66\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x54\x72\x61\x6e\x73\x66\x65\x72\x2d\x45\x6e\x63\x6f\x64\x69\x6e\x67\x3a\x20\x62\x61\x73\x65\x36\x34\x0d\x0a\x0d\x0a\x4a\x56\x42\x45\x52\x69\x30\x78\x4c\x6a\x63\x4b\x0d\x0a\x2d\x2d\x78\x2d\x2d\x0d\x0a".b, TinkerPdf::OpenOptions.at_page(300.0, 200.0))
+    shown.line(TinkerPdf::Values.show(the_mail.pages, '[#34;'))
+    shown.line(the_mail.archive.nil? ? 'none' : 'object 337')
+    shown.fails('#80;') { TinkerPdf::Document.open_mail("\x6e\x6f\x20\x6d\x61\x69\x6c".b, TinkerPdf::OpenOptions.default) }
     the_laid.report
     shown.line('object 889')
     shown.line(TinkerPdf::Values.show(the_report.cost, '#397;'))
@@ -3199,6 +3226,8 @@ module Projected
     shown.line('object 890')
     shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_GUNZIPPED_BYTES, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_GZIP_NESTING, 'z'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_MAIL_NESTING, 'z'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_MAIL_PARTS, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_TEXT_CHARACTERS, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Fb2::FB2_NAMESPACE, 't'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Fb2::STYLESHEET, 't'))
@@ -3946,7 +3975,7 @@ module Projected
       shown.line(TinkerPdf::Values.show(the_one, '#1208;'))
       shown.line(TinkerPdf::Values.show(TinkerPdf::ArchivalLevel.letter(the_one), 't'))
     end
-    [TinkerPdf::ArchivalRefusal::UnembeddedFont.new(resource: "\x01\x00\xff".b), TinkerPdf::ArchivalRefusal::Transparency.new(feature: "t2\u{e9}"), TinkerPdf::ArchivalRefusal::DeviceColour.new(space: TinkerPdf::DeviceSpace::CMYK), TinkerPdf::ArchivalRefusal::InfoEntry.new(key: "\x04\x00\xff".b), TinkerPdf::ArchivalRefusal::LevelNotInPart.new, TinkerPdf::ArchivalRefusal::LevelMissing.new, TinkerPdf::ArchivalRefusal::UntaggedPage.new(page: 5), TinkerPdf::ArchivalRefusal::LanguageMissing.new, TinkerPdf::ArchivalRefusal::DestinationProfileMissing.new, TinkerPdf::ArchivalRefusal::OptionalContent.new, TinkerPdf::ArchivalRefusal::LayerConfigurationName.new(name: "t6\u{e9}"), TinkerPdf::ArchivalRefusal::LayerOrder.new(configuration: nil), TinkerPdf::ArchivalRefusal::UndescribedColorant.new(colorant: "\x08\x00\xff".b), TinkerPdf::ArchivalRefusal::InconsistentSeparation.new(colorant: "\x09\x00\xff".b), TinkerPdf::ArchivalRefusal::AssociatedFile.new, TinkerPdf::ArchivalRefusal::SampleDepth.new(bits: 10), TinkerPdf::ArchivalRefusal::ImageColour.new].each do |the_one|
+    [TinkerPdf::ArchivalRefusal::UnembeddedFont.new(resource: "\x01\x00\xff".b), TinkerPdf::ArchivalRefusal::Transparency.new(feature: "t2\u{e9}"), TinkerPdf::ArchivalRefusal::DeviceColour.new(space: TinkerPdf::DeviceSpace::CMYK), TinkerPdf::ArchivalRefusal::InfoEntry.new(key: "\x04\x00\xff".b), TinkerPdf::ArchivalRefusal::LevelNotInPart.new, TinkerPdf::ArchivalRefusal::LevelMissing.new, TinkerPdf::ArchivalRefusal::UntaggedPage.new(page: 5), TinkerPdf::ArchivalRefusal::LanguageMissing.new, TinkerPdf::ArchivalRefusal::DestinationProfileMissing.new, TinkerPdf::ArchivalRefusal::OptionalContent.new, TinkerPdf::ArchivalRefusal::LayerConfigurationName.new(name: "t6\u{e9}"), TinkerPdf::ArchivalRefusal::LayerOrder.new(configuration: nil), TinkerPdf::ArchivalRefusal::UndescribedColorant.new(colorant: "\x08\x00\xff".b), TinkerPdf::ArchivalRefusal::InconsistentSeparation.new(colorant: "\x09\x00\xff".b), TinkerPdf::ArchivalRefusal::AssociatedFile.new, TinkerPdf::ArchivalRefusal::SampleDepth.new(bits: 10), TinkerPdf::ArchivalRefusal::ImageColour.new, TinkerPdf::ArchivalRefusal::Encrypted.new, TinkerPdf::ArchivalRefusal::LaterVersion.new(version: [12, 13]), TinkerPdf::ArchivalRefusal::UnreadableMetadata.new].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#99;'))
       shown.line(TinkerPdf::Values.show(the_one.clause, 't'))
     end

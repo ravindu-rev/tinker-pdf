@@ -54,6 +54,9 @@ final class NativeOpeners {
     static final Native.Function tpdf_document_handled_by =
             Native.lazy("tpdf_document_handled_by", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_document_open_mail =
+            Native.lazy("tpdf_document_open_mail", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_document_open_markdown =
             Native.lazy("tpdf_document_open_markdown", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
 
@@ -263,6 +266,12 @@ final class NativeOpeners {
 
     static final Native.Function tpdf_max_gzip_nesting =
             Native.lazy("tpdf_max_gzip_nesting", Native.LONG);
+
+    static final Native.Function tpdf_max_mail_nesting =
+            Native.lazy("tpdf_max_mail_nesting", Native.LONG);
+
+    static final Native.Function tpdf_max_mail_parts =
+            Native.lazy("tpdf_max_mail_parts", Native.LONG);
 
     static final Native.Function tpdf_max_text_characters =
             Native.lazy("tpdf_max_text_characters", Native.LONG);

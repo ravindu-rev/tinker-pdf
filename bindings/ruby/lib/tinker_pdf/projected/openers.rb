@@ -20,6 +20,7 @@ module TinkerPdf
     extern 'int tpdf_document_handler_value(void *document_handler, void **out)'
     extern 'int tpdf_document_gzip_layers(void *document, uint64_t *out)'
     extern 'int tpdf_document_handled_by(void *document, int *has_out, uint64_t *out)'
+    extern 'int tpdf_document_open_mail(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
     extern 'int tpdf_document_open_markdown(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
     extern 'int tpdf_document_open_streaming_with(void *source, void *options, void **out)'
     extern 'int tpdf_document_open_text(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
@@ -90,6 +91,8 @@ module TinkerPdf
     extern 'int tpdf_standalone_sniff(const uint8_t *bytes, size_t bytes_len, void **out)'
     extern 'uint64_t tpdf_max_gunzipped_bytes(void)'
     extern 'uint64_t tpdf_max_gzip_nesting(void)'
+    extern 'uint64_t tpdf_max_mail_nesting(void)'
+    extern 'uint64_t tpdf_max_mail_parts(void)'
     extern 'uint64_t tpdf_max_text_characters(void)'
     extern 'void *tpdf_fb2_fb2_namespace(size_t *len)'
     extern 'void *tpdf_fb2_stylesheet(size_t *len)'
@@ -271,8 +274,17 @@ module TinkerPdf
   # How many gzip files, one inside the other, a document is taken out of.
   MAX_GZIP_NESTING = Native.tpdf_max_gzip_nesting
 
+  # How deep the parts of a mail are followed: a message in a message is a level, and so
+  # are the parts of a part that has some.
+  MAX_MAIL_NESTING = Native.tpdf_max_mail_nesting
+
+  # How many parts of one mail are read, of every depth, those that have parts of their
+  # own among them.
+  MAX_MAIL_PARTS = Native.tpdf_max_mail_parts
+
   # The most characters of one text that are set, the end of each line one of them
-  # and a tab as many as it is wide.
+  # and a tab as many as it is wide; and of one mail, all its texts together and what
+  # stands at the head of its messages.
   MAX_TEXT_CHARACTERS = Native.tpdf_max_text_characters
 
   class Builder
@@ -347,6 +359,14 @@ module TinkerPdf
     def handled_by
       Crossing.open do |call|
         call.answer('?z') { |has, out| Native.tpdf_document_handled_by(call.lend(self, 17, 'document'), has, out) }
+      end
+    end
+
+    # Opens a **mail** by name, an Internet Message (RFC 5322, an `.eml` file) with the
+    # parts that MIME gives it, laid out into `options`' page.
+    def self.open_mail(bytes, options)
+      Crossing.open do |call|
+        call.answer('#17;') { |out| Native.tpdf_document_open_mail(call.bytes(bytes, 'bytes'), bytes.bytesize, call.value(options, '#899;', 'options'), out) }
       end
     end
 

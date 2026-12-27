@@ -18,7 +18,7 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param oe <code>/OE</code> (revision 6).
  * @param ue <code>/UE</code> (revision 6).
  * @param perms <code>/Perms</code> (revision 6).
- * @param encryptMetadata <code>/EncryptMetadata</code>, whose default is true.
+ * @param encryptMetadata <code>/EncryptMetadata</code>, whose default is true: the <code>/Encrypt</code> dictionary's, or, for a public-key handler, that of the crypt filter <code>/StmF</code> names (7.6.5 Table 27) where the filter has one.
  * @param stmF <code>/StmF</code>, the crypt filter for streams.
  * @param strF <code>/StrF</code>, the crypt filter for strings.
  * @param eff <code>/EFF</code>, the crypt filter for embedded file streams.

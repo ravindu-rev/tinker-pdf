@@ -71,6 +71,40 @@ export interface StreamData {
   /** The encoded bytes. */
   data: Uint8Array;
 }
+/** What `find` found. */
+export interface Findings {
+  /**
+   * Every place, in the order of the document: of the pages, of the entries of a dictionary as
+   * it lists them, and of the positions of an array.
+   */
+  found: Found[];
+  /**
+   * Whether there are more than are here: a path is followed to sixty-five thousand places,
+   * past a million entries and to four million values at the most.
+   */
+  isCut: boolean;
+}
+/** What stands at one of the places that a path leads to. */
+export interface Found {
+  /**
+   * The path that was asked for, with what stands there for each `*` of it:
+   * `pages/1/Resources/Font/F1`.
+   */
+  label: string;
+  /**
+   * The same place as the editor's calls take one
+   * (`DocumentEditor::set_entry`). What a page has is from
+   * the page's own object on, or from the node of the page tree that it has it from.
+   */
+  path: ObjectPath;
+  /** The object that stands there, where it is one of its own and not a part of another. */
+  object?: ObjRef;
+  /**
+   * The value, a reference followed to what it names. A stream is its dictionary, and where
+   * its data is.
+   */
+  value: PdfObject;
+}
 "##;
 
 /// What one document's objects have become in another's editor.
@@ -80,6 +114,16 @@ pub struct PdfGraftMap {
 }
 
 tinker_pdf_values::holds!(PdfGraftMap, tinker_pdf::GraftMap);
+
+/// The way to each object of a document from its trailer: of all there are, one that passes the
+/// fewest references, and of two that pass as many the one that is met first, in the order that
+/// dictionaries and arrays list what is in them.
+#[wasm_bindgen]
+pub struct PdfLabels {
+    held: Held<tinker_pdf::inspect::Labels>,
+}
+
+tinker_pdf_values::holds!(PdfLabels, tinker_pdf::inspect::Labels);
 
 use crate::objects::PdfDocument;
 
@@ -682,4 +726,74 @@ pub fn object_path_text(
 pub fn object_path_trailer() -> Result<JsValue, JsValue> {
     let cx = Cx::new();
     crossing::give(tinker_pdf::ObjectPath::trailer(), "#78;", &cx)
+}
+
+#[wasm_bindgen]
+impl PdfLabels {
+    /// Every object that the trailer leads to, by their numbers.
+    #[wasm_bindgen(js_name = objects, unchecked_return_type = "ObjRef[]")]
+    pub fn objects(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "labels")?;
+        crossing::give(tinker_pdf::inspect::Labels::objects(own), "[#31;", &cx)
+    }
+
+    /// The ways to every object that the trailer of `document` leads to, as it was opened. Each of
+    /// them is read for it, once.
+    #[wasm_bindgen(js_name = of, unchecked_return_type = "PdfLabels")]
+    pub fn of(
+        #[wasm_bindgen(js_name = document)] document: &crate::objects::PdfDocument,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let document = crossing::lent(document, "document")?;
+        crossing::give(tinker_pdf::inspect::Labels::of(document), "#1371;", &cx)
+    }
+
+    /// The way to `object`, which is told by its number. `None` where the trailer does not lead to
+    /// it: nothing uses it, or it is what other objects are stored in (7.5.7, 7.5.8).
+    #[wasm_bindgen(js_name = path, unchecked_return_type = "ObjectPath | undefined")]
+    pub fn path(
+        &self,
+        #[wasm_bindgen(js_name = object, unchecked_param_type = "ObjRef")] object: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "labels")?;
+        let object = crossing::node(object, "#31;", "object")?;
+        let object: tinker_pdf::ObjRef = crossing::made(&object, "object", &cx)?;
+        crossing::give(tinker_pdf::inspect::Labels::path(own, object), "?#78;", &cx)
+    }
+}
+
+/// What stands at each place in `document`, as it was opened, that `path` leads to.
+#[wasm_bindgen(js_name = inspectFind, unchecked_return_type = "Findings")]
+pub fn inspect_find(
+    #[wasm_bindgen(js_name = document)] document: &crate::objects::PdfDocument,
+    #[wasm_bindgen(js_name = path, unchecked_param_type = "string")] path: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let document = crossing::lent(document, "document")?;
+    cx.names_of(&document);
+    let path = crossing::node(path, "t", "path")?;
+    let path: &str = crossing::made(&path, "path", &cx)?;
+    crossing::give(
+        tinker_pdf::inspect::find(document, path)
+            .map_err(|error| crossing::refused(error, "#79;", &cx))?,
+        "#1369;",
+        &cx,
+    )
+}
+
+/// `value`, of `document`, in the characters of ASCII and on one line, as an object of a file
+/// says it: nothing of it is lost. A stream is its dictionary.
+#[wasm_bindgen(js_name = inspectSpelled, unchecked_return_type = "string")]
+pub fn inspect_spelled(
+    #[wasm_bindgen(js_name = document)] document: &crate::objects::PdfDocument,
+    #[wasm_bindgen(js_name = value, unchecked_param_type = "PdfObject")] value: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let document = crossing::lent(document, "document")?;
+    cx.names_of(&document);
+    let value = crossing::node(value, "#75;", "value")?;
+    let value: tinker_pdf::Object = crossing::made(&value, "value", &cx)?;
+    crossing::give(tinker_pdf::inspect::spelled(document, &value), "t", &cx)
 }

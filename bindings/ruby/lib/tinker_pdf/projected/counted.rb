@@ -207,7 +207,7 @@ module TinkerPdf
   #
   # mode:: Which shape of output.
   # linearize:: Lay the file out for the first page to arrive first (Annex F).
-  # version:: The PDF version to declare in the header, on a rewrite.
+  # version:: The PDF version to declare in the header, on a rewrite, where the document says that it is of none that is later.
   # object_streams:: Pack eligible objects into object streams (7.5.7).
   # compress:: Compress content streams the caller has not already encoded, and those `WriteOptions::undo_filters` has undone.
   # coding:: What a rewrite codes the streams it compresses with (`WriteOptions::compress`). `StreamCoding::Flate` by default, the one coding here that every reader decodes.

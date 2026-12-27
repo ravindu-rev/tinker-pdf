@@ -782,6 +782,16 @@ public abstract partial record WeaknessValue : IValue
     /// <param name="Subject">The certificate's subject.</param>
     public sealed record OutsideValidity(string Subject) : WeaknessValue;
 
+    /// <summary>
+    /// The signer's DSA key is short: its prime <c>p</c> is under 2 048 bits, or <c>q</c>,
+    /// the order of the group it is in, under 224. NIST SP 800-131A gives this
+    /// line and <c>Weakness::ShortRsaKey</c>'s in one table (revision 2, Table 2):
+    /// on the other side of it are keys to verify old signatures with, and not
+    /// to make new ones.
+    /// </summary>
+    /// <param name="Bits">How many bits <c>p</c> has. Where they are 2 048 or more it is <c>q</c> that is short.</param>
+    public sealed record ShortDsaKey(ulong Bits) : WeaknessValue;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -1372,6 +1382,7 @@ internal static partial class Codec
             3 => r.Done<WeaknessValue>(fields - 0, new WeaknessValue.CoversOnlyARevision()),
             4 => r.Done<WeaknessValue>(fields - 0, new WeaknessValue.CoverageSuspicious()),
             5 => r.Done<WeaknessValue>(fields - 1, new WeaknessValue.OutsideValidity(r.Text())),
+            6 => r.Done<WeaknessValue>(fields - 1, new WeaknessValue.ShortDsaKey(r.Uint())),
             _ => throw r.Unknown("WeaknessValue", arm),
         };
     }
@@ -1399,6 +1410,10 @@ internal static partial class Codec
             case WeaknessValue.OutsideValidity arm:
                 w.Record(1335, 5, 1);
                 w.Text(arm.Subject);
+                break;
+            case WeaknessValue.ShortDsaKey arm:
+                w.Record(1335, 6, 1);
+                w.Uint(arm.Bits);
                 break;
         }
     }

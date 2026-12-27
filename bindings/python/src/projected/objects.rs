@@ -159,6 +159,7 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         1323 => crossing::holding::<crate::projected::search::PyTextIndex>(py, object),
         1326 => crossing::holding::<crate::objects::PyTrustAnchors>(py, object),
         1364 => crossing::holding::<crate::projected::openers::PyDocumentHandler>(py, object),
+        1371 => crossing::holding::<crate::projected::object_edits::PyLabels>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())

@@ -10,9 +10,9 @@ public enum BoxLayoutWarning {
      */
     FLOAT_BROKEN_ACROSS_PAGES,
     /**
-     * An absolutely positioned or fixed box written inside a line, placed
-     * at the top left of its inline formatting context where an inset pair
-     * leaves it at its static position.
+     * An absolutely positioned or fixed box written inside a line and placed at the top left
+     * of its inline formatting context. Nothing says this: one stands on the line that it is
+     * written in, or under it (CSS 2.2 §10.3.7 and §10.6.4).
      */
     POSITIONED_IN_LINE,
     /**
@@ -76,13 +76,10 @@ public enum BoxLayoutWarning {
      */
     COLUMN_SPAN_AS_NONE,
     /**
-     * A <code>table-column</code> or <code>table-column-group</code> with a background **image**,
-     * which is not painted. Its background colour is §17.5.1's layer and is
-     * painted under each cell that originates in it; its borders are
-     * resolved with the cells' in the collapsing model and ignored in the
-     * separated one, which is §17.6.1's own rule. The image would be
-     * positioned against the column's whole box while painted only over its
-     * cells, which is a second geometry this build does not carry.
+     * A <code>table-column</code> or <code>table-column-group</code> with a background **image**
+     * that is not painted. Nothing says this: the image is positioned in the
+     * column's whole box and painted under each cell that originates in it
+     * (<code>BackgroundLayer::area</code>).
      */
     COLUMN_BOX_NOT_PAINTED,
     /**

@@ -88,5 +88,10 @@ public enum ArchiveRefusal {
      */
     UNSUPPORTED_PACKAGE_VERSION,
     /** A package document whose spine holds no <code>itemref</code> (gap 31, milestone 4). */
-    EMPTY_SPINE;
+    EMPTY_SPINE,
+    /**
+     * Bytes opened as a mail that are none: what they begin with is no field of a
+     * message's header (RFC 5322 2.2), a name and a colon.
+     */
+    NOT_A_MAIL;
 }

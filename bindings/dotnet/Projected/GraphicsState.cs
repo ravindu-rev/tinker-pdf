@@ -112,6 +112,26 @@ public abstract partial record ArchivalRefusal : IValue
     /// </summary>
     public sealed record ImageColour() : ArchivalRefusal;
 
+    /// <summary>
+    /// A save that is to encrypt the file, which no part has
+    /// (<c>tinker_pdf::write::save_archival</c>). The builder encrypts nothing.
+    /// </summary>
+    public sealed record Encrypted() : ArchivalRefusal;
+
+    /// <summary>
+    /// A document that is there already and says that it is of a later version of PDF
+    /// than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
+    /// brought is in it still, and saying an earlier one would not take it out.
+    /// </summary>
+    /// <param name="Version">The version, as its header and its catalog have it.</param>
+    public sealed record LaterVersion((byte, byte) Version) : ArchivalRefusal;
+
+    /// <summary>
+    /// A document that is there already, whose metadata cannot be read, so that what it
+    /// says cannot be kept beside what the file says under the profile.
+    /// </summary>
+    public sealed record UnreadableMetadata() : ArchivalRefusal;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -679,6 +699,9 @@ internal static partial class Codec
             14 => r.Done<ArchivalRefusal>(fields - 0, new ArchivalRefusal.AssociatedFile()),
             15 => r.Done<ArchivalRefusal>(fields - 1, new ArchivalRefusal.SampleDepth(checked((byte)r.Uint()))),
             16 => r.Done<ArchivalRefusal>(fields - 0, new ArchivalRefusal.ImageColour()),
+            17 => r.Done<ArchivalRefusal>(fields - 0, new ArchivalRefusal.Encrypted()),
+            18 => r.Done<ArchivalRefusal>(fields - 1, new ArchivalRefusal.LaterVersion(r.Parts(2, r => (checked((byte)r.Uint()), checked((byte)r.Uint()))))),
+            19 => r.Done<ArchivalRefusal>(fields - 0, new ArchivalRefusal.UnreadableMetadata()),
             _ => throw r.Unknown("ArchivalRefusal", arm),
         };
     }
@@ -747,6 +770,16 @@ internal static partial class Codec
                 break;
             case ArchivalRefusal.ImageColour arm:
                 w.Record(99, 16, 0);
+                break;
+            case ArchivalRefusal.Encrypted arm:
+                w.Record(99, 17, 0);
+                break;
+            case ArchivalRefusal.LaterVersion arm:
+                w.Record(99, 18, 1);
+                w.Parts(2); w.Uint(arm.Version.Item1); w.Uint(arm.Version.Item2);
+                break;
+            case ArchivalRefusal.UnreadableMetadata arm:
+                w.Record(99, 19, 0);
                 break;
         }
     }

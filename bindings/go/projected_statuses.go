@@ -1592,4 +1592,19 @@ const (
 	// than one open takes out of it. What a whole one wraps is opened as any other
 	// bytes are, and refused by that one's error.
 	StatusOpenErrorGzip Status = C.TPDF_STATUS_OPEN_ERROR_GZIP
+	// StatusArchivalRefusalEncrypted: `ArchivalRefusal::Encrypted`: A save that is to encrypt the file, which no part has
+	// (`tinker_pdf::write::save_archival`). The builder encrypts nothing.
+	StatusArchivalRefusalEncrypted Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_ENCRYPTED
+	// StatusArchivalRefusalLaterVersion: `ArchivalRefusal::LaterVersion`: A document that is there already and says that it is of a later version of PDF
+	// than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
+	// brought is in it still, and saying an earlier one would not take it out.
+	StatusArchivalRefusalLaterVersion Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_LATER_VERSION
+	// StatusArchivalRefusalUnreadableMetadata: `ArchivalRefusal::UnreadableMetadata`: A document that is there already, whose metadata cannot be read, so that what it
+	// says cannot be kept beside what the file says under the profile.
+	StatusArchivalRefusalUnreadableMetadata Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_UNREADABLE_METADATA
+	// StatusNotArchival: `write::NotArchival`: Why `save_archival` wrote no file: every reason there is, each with its clause.
+	StatusNotArchival Status = C.TPDF_STATUS_NOT_ARCHIVAL
+	// StatusArchiveRefusalNotAMail: `ArchiveRefusal::NotAMail`: Bytes opened as a mail that are none: what they begin with is no field of a
+	// message's header (RFC 5322 2.2), a name and a colon.
+	StatusArchiveRefusalNotAMail Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_NOT_A_MAIL
 )

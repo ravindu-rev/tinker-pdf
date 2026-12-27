@@ -7,7 +7,7 @@ package io.github.ravindu_rev.tinkerpdf;
  *
  * @param mode Which shape of output.
  * @param linearize Lay the file out for the first page to arrive first (Annex F).
- * @param version The PDF version to declare in the header, on a rewrite.
+ * @param version The PDF version to declare in the header, on a rewrite, where the document says that it is of none that is later.
  * @param objectStreams Pack eligible objects into object streams (7.5.7).
  * @param compress Compress content streams the caller has not already encoded, and those <code>WriteOptions::undo_filters</code> has undone.
  * @param coding What a rewrite codes the streams it compresses with (<code>WriteOptions::compress</code>). <code>StreamCoding::Flate</code> by default, the one coding here that every reader decodes.

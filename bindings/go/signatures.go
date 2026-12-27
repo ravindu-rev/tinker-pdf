@@ -70,6 +70,7 @@ const (
 	WeaknessCoversOnlyARevision Weakness = C.TPDF_WEAKNESS_COVERS_ONLY_A_REVISION
 	WeaknessCoverageSuspicious  Weakness = C.TPDF_WEAKNESS_COVERAGE_SUSPICIOUS
 	WeaknessOutsideValidity     Weakness = C.TPDF_WEAKNESS_OUTSIDE_VALIDITY
+	WeaknessShortDsaKey         Weakness = C.TPDF_WEAKNESS_SHORT_DSA_KEY
 )
 
 // Span is one /ByteRange span.

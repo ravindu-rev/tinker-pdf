@@ -1647,6 +1647,21 @@ module TinkerPdf
     # than one open takes out of it. What a whole one wraps is opened as any other
     # bytes are, and refused by that one's error.
     OPEN_ERROR_GZIP = 585
+    # `ArchivalRefusal::Encrypted`: A save that is to encrypt the file, which no part has
+    # (`tinker_pdf::write::save_archival`). The builder encrypts nothing.
+    ARCHIVAL_REFUSAL_ENCRYPTED = 586
+    # `ArchivalRefusal::LaterVersion`: A document that is there already and says that it is of a later version of PDF
+    # than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
+    # brought is in it still, and saying an earlier one would not take it out.
+    ARCHIVAL_REFUSAL_LATER_VERSION = 587
+    # `ArchivalRefusal::UnreadableMetadata`: A document that is there already, whose metadata cannot be read, so that what it
+    # says cannot be kept beside what the file says under the profile.
+    ARCHIVAL_REFUSAL_UNREADABLE_METADATA = 588
+    # `write::NotArchival`: Why `save_archival` wrote no file: every reason there is, each with its clause.
+    NOT_ARCHIVAL = 589
+    # `ArchiveRefusal::NotAMail`: Bytes opened as a mail that are none: what they begin with is no field of a
+    # message's header (RFC 5322 2.2), a name and a colon.
+    ARCHIVE_REFUSAL_NOT_A_MAIL = 590
     # </projected statuses>
   end
 
@@ -2145,6 +2160,7 @@ module TinkerPdf
     COVERS_ONLY_A_REVISION = 3
     COVERAGE_SUSPICIOUS = 4
     OUTSIDE_VALIDITY = 5
+    SHORT_DSA_KEY = 6
   end
 
   module WidgetDefect

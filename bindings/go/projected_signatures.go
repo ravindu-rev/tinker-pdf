@@ -1448,7 +1448,7 @@ func readVerdictValue(r *blockReader) VerdictValue {
 
 // WeaknessValue: Something accepted that a caller should be told about.
 //
-// It is one of WeaknessValueSha1Digest, WeaknessValueSha1Signature, WeaknessValueShortRsaKey, WeaknessValueCoversOnlyARevision, WeaknessValueCoverageSuspicious, WeaknessValueOutsideValidity.
+// It is one of WeaknessValueSha1Digest, WeaknessValueSha1Signature, WeaknessValueShortRsaKey, WeaknessValueCoversOnlyARevision, WeaknessValueCoverageSuspicious, WeaknessValueOutsideValidity, WeaknessValueShortDsaKey.
 type WeaknessValue interface {
 	Value
 	isWeaknessValue()
@@ -1521,6 +1521,24 @@ func (v WeaknessValueOutsideValidity) write(w *blockWriter) {
 	w.text(v.Subject)
 }
 
+// WeaknessValueShortDsaKey: The signer's DSA key is short: its prime `p` is under 2 048 bits, or `q`,
+// the order of the group it is in, under 224. NIST SP 800-131A gives this
+// line and `Weakness::ShortRsaKey`'s in one table (revision 2, Table 2):
+// on the other side of it are keys to verify old signatures with, and not
+// to make new ones.
+type WeaknessValueShortDsaKey struct {
+	// Bits: How many bits `p` has. Where they are 2 048 or more it is `q` that is
+	// short.
+	Bits uint64
+}
+
+func (WeaknessValueShortDsaKey) isWeaknessValue() {}
+
+func (v WeaknessValueShortDsaKey) write(w *blockWriter) {
+	w.record(1335, 6, 1)
+	w.uint(v.Bits)
+}
+
 func readWeaknessValue(r *blockReader) WeaknessValue {
 	arm, fields := r.arms(1335)
 	switch arm {
@@ -1546,6 +1564,10 @@ func readWeaknessValue(r *blockReader) WeaknessValue {
 		return v
 	case 5:
 		v := WeaknessValueOutsideValidity{Subject: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 6:
+		v := WeaknessValueShortDsaKey{Bits: readUint[uint64](r)}
 		r.skip(fields - 1)
 		return v
 	}

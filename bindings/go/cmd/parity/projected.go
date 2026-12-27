@@ -202,7 +202,7 @@ func warningKindsScript(out *shown) {
 			out.line(showText(v))
 		}
 	}
-	for _, one_ := range []HandlerNote{HandlerNoteDeprecatedRevision5, HandlerNoteRevisionInferred, HandlerNoteShortPasswordEntry, HandlerNotePasswordTruncated, HandlerNotePermsMismatch} {
+	for _, one_ := range []HandlerNote{HandlerNoteDeprecatedRevision5, HandlerNoteRevisionInferred, HandlerNoteShortPasswordEntry, HandlerNotePasswordTruncated, HandlerNotePermsMismatch, HandlerNoteFilesNotOpened} {
 		_ = one_
 		{
 			v := one_
@@ -645,9 +645,28 @@ func documentsScript(out *shown) {
 			out.line(showText(v))
 		}
 		{
+			v := got(DefectKindCategory(one_))
+			out.line(showArm(1367, int(v)))
+		}
+		{
 			v := got(DefectKindTier(one_))
 			out.line(showArm(49, int(v)))
 		}
+	}
+	for _, one_ := range []DefectCategory{DefectCategoryCrossReference, DefectCategoryStreamLengths, DefectCategoryEncryption, DefectCategoryLinearization, DefectCategoryObjectStreams, DefectCategoryPageTree, DefectCategoryFileFrame, DefectCategoryObjects, DefectCategoryStreamData, DefectCategoryDocument} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1367, int(v)))
+		}
+		{
+			v := got(one_.AsStr())
+			out.line(showText(v))
+		}
+	}
+	{
+		v := got(DefectCategoryAll())
+		out.line(showList(v, func(v DefectCategory) string { return showArm(1367, int(v)) }))
 	}
 	for _, one_ := range []Tier{TierStructure, TierSemantics} {
 		_ = one_
@@ -672,6 +691,12 @@ func documentsScript(out *shown) {
 	{
 		v := got(KindCounts(defects_))
 		out.line(showList(v, func(v Tuple2[string, uint64]) string { return showParts(showText(v.V0), showUint(v.V1)) }))
+	}
+	{
+		v := got(CategoryCounts(defects_))
+		out.line(showList(v, func(v Tuple2[DefectCategory, uint64]) string {
+			return showParts(showArm(1367, int(v.V0)), showUint(v.V1))
+		}))
 	}
 	{
 		v := got(TierCounts(defects_))
@@ -1879,6 +1904,32 @@ func objectEditsScript(out *shown) {
 			out.line(got(ShowValue(v)))
 		}
 	}
+	looked_ := givenOpen(file("testdata/simple-text.pdf"))
+	_ = looked_
+	defer looked_.Close()
+	fonts_ := got(InspectFind(looked_, "pages/*/Resources/Font/*/BaseFont"))
+	_ = fonts_
+	{
+		v := fonts_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(InspectSpelled(looked_, fonts_.Found[0].Value))
+		out.line(showText(v))
+	}
+	out.fails(func() error { _, err := InspectFind(looked_, "Root/Nothing"); return err }, func(v any) string { return got(ShowValue(v.(ObjectPathError))) })
+	out.fails(func() error { _, err := InspectFind(looked_, "Root//"); return err }, func(v any) string { return got(ShowValue(v.(ObjectPathError))) })
+	labels_ := got(LabelsOf(looked_))
+	_ = labels_
+	defer labels_.Close()
+	{
+		v := got(labels_.Objects())
+		out.line(showList(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(labels_.Path(got(labels_.Objects())[0]))
+		out.line(showOption(v, func(v ObjectPath) string { return got(ShowValue(v)) }))
+	}
 }
 
 func sourcesScript(out *shown) {
@@ -2043,7 +2094,7 @@ func sourcesScript(out *shown) {
 			out.line(got(ShowValue(v)))
 		}
 	}
-	for _, one_ := range []ArchiveRefusal{ArchiveRefusalNotAZip, ArchiveRefusalDamaged, ArchiveRefusalEncrypted, ArchiveRefusalMultiDisk, ArchiveRefusalZip64OutOfBounds, ArchiveRefusalNoImages, ArchiveRefusalTooLarge, ArchiveRefusalUnreadablePackage, ArchiveRefusalInterleaved, ArchiveRefusalInvalidPartName, ArchiveRefusalAmbiguousPartNames, ArchiveRefusalNoFixedPages, ArchiveRefusalUnreadableContainer, ArchiveRefusalRootfileMissing, ArchiveRefusalEncryptedResources, ArchiveRefusalUnpaginatedBook, ArchiveRefusalUnreadablePackageDocument, ArchiveRefusalUnsupportedPackageVersion, ArchiveRefusalEmptySpine} {
+	for _, one_ := range []ArchiveRefusal{ArchiveRefusalNotAZip, ArchiveRefusalDamaged, ArchiveRefusalEncrypted, ArchiveRefusalMultiDisk, ArchiveRefusalZip64OutOfBounds, ArchiveRefusalNoImages, ArchiveRefusalTooLarge, ArchiveRefusalUnreadablePackage, ArchiveRefusalInterleaved, ArchiveRefusalInvalidPartName, ArchiveRefusalAmbiguousPartNames, ArchiveRefusalNoFixedPages, ArchiveRefusalUnreadableContainer, ArchiveRefusalRootfileMissing, ArchiveRefusalEncryptedResources, ArchiveRefusalUnpaginatedBook, ArchiveRefusalUnreadablePackageDocument, ArchiveRefusalUnsupportedPackageVersion, ArchiveRefusalEmptySpine, ArchiveRefusalNotAMail} {
 		_ = one_
 		{
 			v := one_
@@ -9950,6 +10001,27 @@ func saveOptionsScript(out *shown) {
 		v := got(givenEdit(source_).SaveCounted(with(got(DefaultWriteOptionsValue()), func(v *WriteOptionsValue) { v.Syntax = ObjectSyntaxLine; v.OriginalNumbers = true }), got(WorkNew())))
 		out.line(showBytes(v))
 	}
+	archive_ := ArchivalProfile{Part: ArchivalPartTwo, Level: ptr(ArchivalLevelB), DestinationProfile: SrgbProfile(), DestinationSpace: DeviceSpace(1), OutputCondition: "sRGB", Language: nil}
+	_ = archive_
+	page_ := givenBuild()
+	_ = page_
+	defer page_.Close()
+	givenPush(page_, givenBegin(page_, float64(100.0), float64(100.0)))
+	blank_ := givenOpen(givenFinish(page_))
+	_ = blank_
+	defer blank_.Close()
+	{
+		v := got(WriteSaveArchival(givenEdit(blank_), got(DefaultSaveOptions()), archive_)).Bytes
+		out.line(showBytes(v))
+	}
+	out.fails(func() error {
+		_, err := WriteSaveArchival(givenEdit(source_), got(DefaultSaveOptions()), archive_)
+		return err
+	}, func(v any) string { return got(ShowValue(v.(NotArchival))) })
+	out.fails(func() error {
+		_, err := WriteSaveArchival(givenEdit(blank_), got(DefaultSaveOptions()), with(archive_, func(v *ArchivalProfile) { v.Part = ArchivalPartFour; v.Level = ptr(ArchivalLevelA) }))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(NotArchival))) })
 	_ = got(appended_.Document())
 	out.line(showObject(17))
 	{
@@ -10274,6 +10346,21 @@ func openersScript(out *shown) {
 		v := got(got(DocumentOpenText([]byte("\x63\x61\x66\xe9\x20\x00\x0a"), got(DefaultOpenOptions()))).Archive())
 		out.line(showNilable(v, v == nil, func(v *ArchiveReport) string { return showObject(337) }))
 	}
+	mail_ := got(DocumentOpenMail([]byte("\x46\x72\x6f\x6d\x3a\x20\x41\x64\x61\x20\x3c\x61\x64\x61\x40\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x3e\x0d\x0a\x53\x75\x62\x6a\x65\x63\x74\x3a\x20\x54\x77\x6f\x20\x70\x61\x67\x65\x73\x0d\x0a\x4d\x49\x4d\x45\x2d\x56\x65\x72\x73\x69\x6f\x6e\x3a\x20\x31\x2e\x30\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x54\x79\x70\x65\x3a\x20\x6d\x75\x6c\x74\x69\x70\x61\x72\x74\x2f\x6d\x69\x78\x65\x64\x3b\x20\x62\x6f\x75\x6e\x64\x61\x72\x79\x3d\x78\x0d\x0a\x0d\x0a\x2d\x2d\x78\x0d\x0a\x0d\x0a\x54\x68\x65\x20\x70\x61\x67\x65\x73\x2e\x0d\x0a\x2d\x2d\x78\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x54\x79\x70\x65\x3a\x20\x61\x70\x70\x6c\x69\x63\x61\x74\x69\x6f\x6e\x2f\x70\x64\x66\x3b\x20\x6e\x61\x6d\x65\x3d\x61\x2e\x70\x64\x66\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x44\x69\x73\x70\x6f\x73\x69\x74\x69\x6f\x6e\x3a\x20\x61\x74\x74\x61\x63\x68\x6d\x65\x6e\x74\x3b\x20\x66\x69\x6c\x65\x6e\x61\x6d\x65\x3d\x61\x2e\x70\x64\x66\x0d\x0a\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x54\x72\x61\x6e\x73\x66\x65\x72\x2d\x45\x6e\x63\x6f\x64\x69\x6e\x67\x3a\x20\x62\x61\x73\x65\x36\x34\x0d\x0a\x0d\x0a\x4a\x56\x42\x45\x52\x69\x30\x78\x4c\x6a\x63\x4b\x0d\x0a\x2d\x2d\x78\x2d\x2d\x0d\x0a"), got(OpenOptionsAtPage(float64(300.0), float64(200.0)))))
+	_ = mail_
+	defer mail_.Close()
+	{
+		v := got(mail_.Pages())
+		out.line(showList(v, func(v *Page) string { return showObject(34) }))
+	}
+	{
+		v := got(mail_.Archive())
+		out.line(showNilable(v, v == nil, func(v *ArchiveReport) string { return showObject(337) }))
+	}
+	out.fails(func() error {
+		_, err := DocumentOpenMail([]byte("\x6e\x6f\x20\x6d\x61\x69\x6c"), got(DefaultOpenOptions()))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(OpenError))) })
 	_ = got(laid_.Report())
 	out.line(showObject(889))
 	{
@@ -10322,6 +10409,14 @@ func openersScript(out *shown) {
 	}
 	{
 		v := MaxGzipNesting()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxMailNesting()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxMailParts()
 		out.line(showUint(v))
 	}
 	{
@@ -12196,7 +12291,7 @@ func finishingScript(out *shown) {
 			out.line(showText(v))
 		}
 	}
-	for _, one_ := range []ArchivalRefusal{ArchivalRefusalUnembeddedFont{Resource: []byte("\x01\x00\xff")}, ArchivalRefusalTransparency{Feature: "t2\u00e9"}, ArchivalRefusalDeviceColour{Space: DeviceSpace(2)}, ArchivalRefusalInfoEntry{Key: []byte("\x04\x00\xff")}, ArchivalRefusalLevelNotInPart{}, ArchivalRefusalLevelMissing{}, ArchivalRefusalUntaggedPage{Page: uint64(5)}, ArchivalRefusalLanguageMissing{}, ArchivalRefusalDestinationProfileMissing{}, ArchivalRefusalOptionalContent{}, ArchivalRefusalLayerConfigurationName{Name: "t6\u00e9"}, ArchivalRefusalLayerOrder{Configuration: nil}, ArchivalRefusalUndescribedColorant{Colorant: []byte("\x08\x00\xff")}, ArchivalRefusalInconsistentSeparation{Colorant: []byte("\x09\x00\xff")}, ArchivalRefusalAssociatedFile{}, ArchivalRefusalSampleDepth{Bits: uint8(10)}, ArchivalRefusalImageColour{}} {
+	for _, one_ := range []ArchivalRefusal{ArchivalRefusalUnembeddedFont{Resource: []byte("\x01\x00\xff")}, ArchivalRefusalTransparency{Feature: "t2\u00e9"}, ArchivalRefusalDeviceColour{Space: DeviceSpace(2)}, ArchivalRefusalInfoEntry{Key: []byte("\x04\x00\xff")}, ArchivalRefusalLevelNotInPart{}, ArchivalRefusalLevelMissing{}, ArchivalRefusalUntaggedPage{Page: uint64(5)}, ArchivalRefusalLanguageMissing{}, ArchivalRefusalDestinationProfileMissing{}, ArchivalRefusalOptionalContent{}, ArchivalRefusalLayerConfigurationName{Name: "t6\u00e9"}, ArchivalRefusalLayerOrder{Configuration: nil}, ArchivalRefusalUndescribedColorant{Colorant: []byte("\x08\x00\xff")}, ArchivalRefusalInconsistentSeparation{Colorant: []byte("\x09\x00\xff")}, ArchivalRefusalAssociatedFile{}, ArchivalRefusalSampleDepth{Bits: uint8(10)}, ArchivalRefusalImageColour{}, ArchivalRefusalEncrypted{}, ArchivalRefusalLaterVersion{Version: [2]uint8{uint8(12), uint8(13)}}, ArchivalRefusalUnreadableMetadata{}} {
 		_ = one_
 		{
 			v := one_

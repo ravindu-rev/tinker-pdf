@@ -1732,6 +1732,21 @@ typedef enum TpdfStatus {
   // than one open takes out of it. What a whole one wraps is opened as any other
   // bytes are, and refused by that one's error.
   TPDF_STATUS_OPEN_ERROR_GZIP = 585,
+  // `ArchivalRefusal::Encrypted`: A save that is to encrypt the file, which no part has
+  // (`tinker_pdf::write::save_archival`). The builder encrypts nothing.
+  TPDF_STATUS_ARCHIVAL_REFUSAL_ENCRYPTED = 586,
+  // `ArchivalRefusal::LaterVersion`: A document that is there already and says that it is of a later version of PDF
+  // than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
+  // brought is in it still, and saying an earlier one would not take it out.
+  TPDF_STATUS_ARCHIVAL_REFUSAL_LATER_VERSION = 587,
+  // `ArchivalRefusal::UnreadableMetadata`: A document that is there already, whose metadata cannot be read, so that what it
+  // says cannot be kept beside what the file says under the profile.
+  TPDF_STATUS_ARCHIVAL_REFUSAL_UNREADABLE_METADATA = 588,
+  // `write::NotArchival`: Why `save_archival` wrote no file: every reason there is, each with its clause.
+  TPDF_STATUS_NOT_ARCHIVAL = 589,
+  // `ArchiveRefusal::NotAMail`: Bytes opened as a mail that are none: what they begin with is no field of a
+  // message's header (RFC 5322 2.2), a name and a colon.
+  TPDF_STATUS_ARCHIVE_REFUSAL_NOT_A_MAIL = 590,
 } TpdfStatus;
 
 // How far a password got.
@@ -1845,6 +1860,9 @@ typedef enum TpdfWeakness {
   // A certificate's validity window does not contain the instant the caller
   // asked about. Whose certificate does not cross.
   TPDF_WEAKNESS_OUTSIDE_VALIDITY = 5,
+  // The signer's DSA key is short: a prime under 2 048 bits, or a subgroup
+  // under 224. How far under does not cross.
+  TPDF_WEAKNESS_SHORT_DSA_KEY = 6,
 } TpdfWeakness;
 
 // What is wrong with a widget an appearance could not be written for.
@@ -2845,6 +2863,16 @@ typedef struct TpdfInferredPages TpdfInferredPages;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_joined_copy_free`].
 typedef struct TpdfJoinedCopy TpdfJoinedCopy;
+
+// `inspect::Labels`.
+//
+// The way to each object of a document from its trailer: of all there are, one that passes the
+// fewest references, and of two that pass as many the one that is met first, in the order that
+// dictionaries and arrays list what is in them.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_labels_free`].
+typedef struct TpdfLabels TpdfLabels;
 
 // `LaidHtml`.
 //
@@ -5443,6 +5471,11 @@ typedef TpdfValue TpdfXrefEntry;
 // A stream ready to be written: a dictionary and its already-encoded bytes.
 typedef TpdfValue TpdfStreamData;
 
+// `inspect::Findings`.
+//
+// What `find` found.
+typedef TpdfValue TpdfFindings;
+
 // `ObjectPath`.
 //
 // A place in a document's object graph: where a path starts, and the keys and
@@ -6051,6 +6084,11 @@ typedef TpdfValue TpdfAppendOptions;
 // A document's viewer preferences (12.2, Table 147), as the catalog's
 // `/ViewerPreferences` states them.
 typedef TpdfValue TpdfViewerPreferences;
+
+// `write::NotArchival`.
+//
+// Why `save_archival` wrote no file: every reason there is, each with its clause.
+typedef TpdfValue TpdfNotArchival;
 
 // `Patch`.
 //
@@ -17102,6 +17140,24 @@ enum TpdfStatus tpdf_permissions_default(TpdfPermissions **out);
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_date_value_unix_seconds(const TpdfDateValue *date_value, int64_t *out);
 
+// `DefectCategory::ALL`.
+//
+// Every category, in their order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_defect_category_all(TpdfValue **out);
+
+// `DefectCategory::as_str`.
+//
+// A short stable identifier for a report.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_defect_category_as_str(int defect_category, char **out, size_t *out_len);
+
 // `DefectKind::as_str`.
 //
 // A short stable identifier, for a report's per-kind counts.
@@ -17112,6 +17168,16 @@ enum TpdfStatus tpdf_date_value_unix_seconds(const TpdfDateValue *date_value, in
 enum TpdfStatus tpdf_defect_kind_as_str(const TpdfDefectKind *defect_kind,
                                         char **out,
                                         size_t *out_len);
+
+// `DefectKind::category`.
+//
+// The part of the file that this rule is about. Each has one, and the match has no arm for
+// the rest, so that a rule that comes is given its own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_defect_kind_category(const TpdfDefectKind *defect_kind, int *out);
 
 // `DefectKind::tier`.
 //
@@ -17508,6 +17574,15 @@ enum TpdfStatus tpdf_tier_as_str(int tier, char **out, size_t *out_len);
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_trigger_name(int trigger, char **out, size_t *out_len);
+
+// `category_counts`.
+//
+// How many defects of each category a verdict holds, those with none among them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_category_counts(const TpdfValue *defects, TpdfValue **out);
 
 // `kind_counts`.
 //
@@ -26492,12 +26567,26 @@ enum TpdfStatus tpdf_xref_table_new(struct TpdfXrefTable **out);
 // As [`crate::projected`] says of every call in it.
 void tpdf_graft_map_free(struct TpdfGraftMap *graft_map);
 
+// Releases a `inspect::Labels`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_labels_free(struct TpdfLabels *labels);
+
 // The facade's default of `StreamData`, to set the fields of.
 //
 // # Safety
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_stream_data_default(TpdfStreamData **out);
+
+// The facade's default of `inspect::Findings`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_findings_default(TpdfFindings **out);
 
 // `Document::graft_map`.
 //
@@ -26916,6 +27005,61 @@ enum TpdfStatus tpdf_object_path_text(const TpdfObjectPath *object_path,
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_object_path_trailer(TpdfObjectPath **out);
 
+// `inspect::Labels::objects`.
+//
+// Every object that the trailer leads to, by their numbers.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_labels_objects(const struct TpdfLabels *labels, TpdfValue **out);
+
+// `inspect::Labels::of`.
+//
+// The ways to every object that the trailer of `document` leads to, as it was opened. Each of
+// them is read for it, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_labels_of(const struct TpdfDocument *document, struct TpdfLabels **out);
+
+// `inspect::Labels::path`.
+//
+// The way to `object`, which is told by its number. `None` where the trailer does not lead to
+// it: nothing uses it, or it is what other objects are stored in (7.5.7, 7.5.8).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_labels_path(const struct TpdfLabels *labels,
+                                 const TpdfObjRef *object,
+                                 TpdfObjectPath **out);
+
+// `inspect::find`.
+//
+// What stands at each place in `document`, as it was opened, that `path` leads to.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_inspect_find(const struct TpdfDocument *document,
+                                  const char *path,
+                                  TpdfFindings **out);
+
+// `inspect::spelled`.
+//
+// `value`, of `document`, in the characters of ASCII and on one line, as an object of a file
+// says it: nothing of it is lost. A stream is its dictionary.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_inspect_spelled(const struct TpdfDocument *document,
+                                     const TpdfPdfObject *value,
+                                     char **out,
+                                     size_t *out_len);
+
 // `ocr::Extent::height`.
 //
 // The rectangle's height.
@@ -27134,6 +27278,19 @@ enum TpdfStatus tpdf_document_gzip_layers(const struct TpdfDocument *document, u
 enum TpdfStatus tpdf_document_handled_by(const struct TpdfDocument *document,
                                          int *has_out,
                                          uint64_t *out);
+
+// `Document::open_mail`.
+//
+// Opens a **mail** by name, an Internet Message (RFC 5322, an `.eml` file) with the
+// parts that MIME gives it, laid out into `options`' page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_open_mail(const uint8_t *bytes,
+                                        size_t bytes_len,
+                                        const TpdfOpenOptions *options,
+                                        struct TpdfDocument **out);
 
 // `Document::open_markdown`.
 //
@@ -27960,10 +28117,31 @@ uint64_t tpdf_max_gunzipped_bytes(void);
 // As [`crate::projected`] says of every call in it.
 uint64_t tpdf_max_gzip_nesting(void);
 
+// `MAX_MAIL_NESTING`.
+//
+// How deep the parts of a mail are followed: a message in a message is a level, and so
+// are the parts of a part that has some.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_max_mail_nesting(void);
+
+// `MAX_MAIL_PARTS`.
+//
+// How many parts of one mail are read, of every depth, those that have parts of their
+// own among them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_max_mail_parts(void);
+
 // `MAX_TEXT_CHARACTERS`.
 //
 // The most characters of one text that are set, the end of each line one of them
-// and a tab as many as it is wide.
+// and a tab as many as it is wide; and of one mail, all its texts together and what
+// stands at the head of its messages.
 //
 // # Safety
 //
@@ -32628,6 +32806,13 @@ enum TpdfStatus tpdf_append_options_default(TpdfAppendOptions **out);
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_viewer_preferences_default(TpdfViewerPreferences **out);
 
+// The facade's default of `write::NotArchival`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_not_archival_default(TpdfNotArchival **out);
+
 // `Appended::update`.
 //
 // The update section: the bytes an incremental save appends to the
@@ -32986,6 +33171,19 @@ enum TpdfStatus tpdf_write_append(const struct TpdfDocument *document,
 enum TpdfStatus tpdf_write_save(struct TpdfEditor *editor,
                                 const TpdfSaveOptions *options,
                                 TpdfSaved **out);
+
+// `write::save_archival`.
+//
+// Saves the document as one of ISO 19005's (PDF/A), of the part and the level that `profile`
+// states, or says why it is none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_write_save_archival(struct TpdfEditor *editor,
+                                         const TpdfSaveOptions *options,
+                                         const TpdfArchivalProfile *profile,
+                                         TpdfSaved **out);
 
 // `write::snapshot`.
 //

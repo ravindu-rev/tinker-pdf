@@ -897,6 +897,17 @@ public sealed partial class Document
     }
 
     /// <summary>
+    /// Opens a **mail** by name, an Internet Message (RFC 5322, an <c>.eml</c> file) with the
+    /// parts that MIME gives it, laid out into <c>options</c>' page.
+    /// </summary>
+    public static Document OpenMail(byte[] bytes, OpenOptions options)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_document_open_mail(Native.Pinned(bytes), (nuint)bytes.Length, call.Value(w => Codec.Write(w, options)), out var answer));
+        return global::TinkerPdf.Document.Own(answer);
+    }
+
+    /// <summary>
     /// Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
     /// formats row), laid out as a loose XHTML file is.
     /// </summary>
@@ -1035,8 +1046,21 @@ public static partial class Facade
     public static ulong MaxGzipNesting => Native.tpdf_max_gzip_nesting();
 
     /// <summary>
+    /// How deep the parts of a mail are followed: a message in a message is a level, and so
+    /// are the parts of a part that has some.
+    /// </summary>
+    public static ulong MaxMailNesting => Native.tpdf_max_mail_nesting();
+
+    /// <summary>
+    /// How many parts of one mail are read, of every depth, those that have parts of their
+    /// own among them.
+    /// </summary>
+    public static ulong MaxMailParts => Native.tpdf_max_mail_parts();
+
+    /// <summary>
     /// The most characters of one text that are set, the end of each line one of them
-    /// and a tab as many as it is wide.
+    /// and a tab as many as it is wide; and of one mail, all its texts together and what
+    /// stands at the head of its messages.
     /// </summary>
     public static ulong MaxTextCharacters => Native.tpdf_max_text_characters();
 }
@@ -1451,6 +1475,9 @@ internal static partial class Native
     internal static extern int tpdf_document_handled_by(IntPtr document, out int hasOut, out ulong @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_document_open_mail(byte[]? bytes, nuint bytesLen, IntPtr options, out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_document_open_markdown(byte[]? bytes, nuint bytesLen, IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
@@ -1659,6 +1686,12 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern ulong tpdf_max_gzip_nesting();
+
+    [DllImport(Library)]
+    internal static extern ulong tpdf_max_mail_nesting();
+
+    [DllImport(Library)]
+    internal static extern ulong tpdf_max_mail_parts();
 
     [DllImport(Library)]
     internal static extern ulong tpdf_max_text_characters();
