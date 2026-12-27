@@ -10,10 +10,10 @@
 //! documentation states.
 
 use tinker_pdf::{
-    Bitmap, BitmapSpace, Document, IccDestination, Page, PixelFormat, PixelRegion, PwgColorSpace,
-    PwgEdge, PwgError, PwgImageBox, PwgMediaPosition, PwgOrientation, PwgPage, PwgQuality,
-    PwgRaster, PwgSheetBack, PwgSides, PwgSink, PwgType, PwgVendor, PwgWhen, RenderOptions,
-    Screening, SeparationOptions, Separations,
+    Bitmap, BitmapSpace, Document, IccDestination, Page, PixelFormat, PixelRegion, Plate,
+    PlateKind, PwgColorSpace, PwgEdge, PwgError, PwgImageBox, PwgMediaPosition, PwgOrientation,
+    PwgPage, PwgQuality, PwgRaster, PwgSheetBack, PwgSides, PwgSink, PwgType, PwgVendor, PwgWhen,
+    RenderOptions, Screening, SeparationOptions, Separations,
 };
 
 mod icc_support;
@@ -872,6 +872,18 @@ fn plates_are_the_colorants_of_a_device() {
     assert!(open.alpha.is_some());
     let written = write(&open, "device5_8").expect("five colorants");
     assert!(written.bitmap == interleaved(&open));
+
+    // Plates of a caller's own are written as a page's are, and one that has fewer
+    // tints than there are pixels is refused.
+    let own = |tints: &[u8]| {
+        let plate = Plate::new(b"Black".to_vec(), PlateKind::Process, tints.to_vec());
+        Separations::new(3, 2, vec![plate])
+    };
+    let tints = [0, 255, 128, 7, 7, 9];
+    let written = write(&own(&tints), "black_8").expect("a black plate");
+    assert!(written.bitmap == tints);
+    let refused = write(&own(&tints[..5]), "black_8").expect_err("a pixel has no tint");
+    assert_eq!(refused, PwgError::Picture);
 }
 
 /// Adobe RGB (1998)'s primaries as its specification has them in a profile

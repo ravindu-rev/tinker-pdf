@@ -166,7 +166,6 @@ impl UsageRight {
 /// It is a claim of whoever signed it. It counts where the signature holds
 /// ([`crate::Document::verify_signatures`]) and its signer is one who may grant it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct UsageRights {
     /// The rights, each once, in the order of [`UsageRight`].
     ///
@@ -193,7 +192,6 @@ pub struct UsageRights {
 /// What stands where the parameters of a usage-rights signature name a right, and is none
 /// ([`UsageRights::ignored`]).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-#[non_exhaustive]
 pub struct IgnoredRight {
     /// The entry it is in, such as `Form`.
     pub entry: String,

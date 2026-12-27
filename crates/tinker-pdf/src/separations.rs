@@ -352,6 +352,14 @@ pub struct Plate {
     pub tints: Vec<u8>,
 }
 
+impl Plate {
+    /// A plate of a caller's own, for what takes a page's plates.
+    #[must_use]
+    pub fn new(name: Vec<u8>, kind: PlateKind, tints: Vec<u8>) -> Plate {
+        Plate { name, kind, tints }
+    }
+}
+
 /// A page's separations, behind [`Page::separations`](crate::Page::separations).
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -374,6 +382,23 @@ pub struct Separations {
     /// What the render did, where `RenderOptions::stats` asked
     /// ([`crate::Bitmap::stats`]).
     pub stats: Option<Stats>,
+}
+
+impl Separations {
+    /// Separations of a caller's own, for what takes a page's: on paper, with
+    /// nothing met and nothing counted. A plate that has fewer tints than there
+    /// are pixels is refused by what takes it.
+    #[must_use]
+    pub fn new(width: u32, height: u32, plates: Vec<Plate>) -> Separations {
+        Separations {
+            width,
+            height,
+            plates,
+            alpha: None,
+            warnings: Vec::new(),
+            stats: None,
+        }
+    }
 }
 
 /// The plate plan a separations render draws by, and what its caps left:
