@@ -81,8 +81,9 @@ pub fn version() -> String {
 ///   try {
 ///     doc = PdfDocument.openStreaming(source);
 ///   } catch (e) {
-///     for (const [start, end] of source.takeNeeded()) {
-///       source.feed(start, await fetchRange(start, end));
+///     const needed = source.takeNeeded(); // [start, end, start, end, ...]
+///     for (let i = 0; i < needed.length; i += 2) {
+///       source.feed(needed[i], await fetchRange(needed[i], needed[i + 1]));
 ///     }
 ///   }
 /// }
@@ -99,8 +100,40 @@ pub struct PdfSource {
 /// What the host has fed, and what it was asked for and could not answer.
 struct HostBytes {
     len: u64,
+    /// The blocks by where they begin, none of them over another.
     fed: Mutex<BTreeMap<u64, Vec<u8>>>,
-    needed: Mutex<Vec<(u64, u64)>>,
+    /// What was asked for and is not here, by the range, each with how many were asked for
+    /// before it.
+    needed: Mutex<BTreeMap<(u64, u64), usize>>,
+}
+
+impl HostBytes {
+    /// Keeps what `bytes`, which are the document's from `offset` on, have of it that is not
+    /// here yet.
+    fn feed(&self, offset: u64, bytes: &[u8]) {
+        let mut fed = self.fed.lock().unwrap_or_else(|e| e.into_inner());
+        let end = offset.saturating_add(bytes.len() as u64);
+        let mut at = offset;
+        while at < end {
+            let before = fed.range(..=at).next_back();
+            let known_to = before.map_or(at, |(start, block)| start + block.len() as u64);
+            if known_to > at {
+                at = known_to;
+                continue;
+            }
+            let next = fed.range(at..end).next().map_or(end, |(start, _)| *start);
+            let new = bytes.get((at - offset) as usize..(next - offset) as usize);
+            fed.insert(at, new.unwrap_or_default().to_vec());
+            at = next;
+        }
+    }
+
+    /// Notes that the bytes from `start` to `end` were asked for and are not here.
+    fn miss(&self, start: u64, end: u64) {
+        let mut needed = self.needed.lock().unwrap_or_else(|e| e.into_inner());
+        let before = needed.len();
+        needed.entry((start, end)).or_insert(before);
+    }
 }
 
 impl tinker_pdf::ByteSource for HostBytes {
@@ -125,10 +158,7 @@ impl tinker_pdf::ByteSource for HostBytes {
             }
         }
         drop(fed);
-        self.needed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push((range.start, end));
+        self.miss(range.start, end);
         Err(tinker_pdf::SourceMiss::at(range.start..end))
     }
 }
@@ -143,22 +173,19 @@ impl PdfSource {
             inner: Arc::new(HostBytes {
                 len: length.max(0.0) as u64,
                 fed: Mutex::new(BTreeMap::new()),
-                needed: Mutex::new(Vec::new()),
+                needed: Mutex::new(BTreeMap::new()),
             }),
         }
     }
 
-    /// Supplies `bytes` as the document's content starting at `offset`.
+    /// Supplies `bytes` as the document's content starting at `offset`. What was supplied
+    /// before stays as it was.
     pub fn feed(&self, offset: f64, bytes: &[u8]) {
-        self.inner
-            .fed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(offset.max(0.0) as u64, bytes.to_vec());
+        self.inner.feed(offset.max(0.0) as u64, bytes);
     }
 
-    /// The ranges refused since this was last called, as `[start, end, ...]`,
-    /// and forgets them.
+    /// The ranges refused since this was last called, each once, as
+    /// `[start, end, ...]`, and forgets them.
     ///
     /// A flat array of pairs rather than objects: it crosses the boundary as
     /// one `Float64Array` and needs no allocation per range on either side.
@@ -166,13 +193,10 @@ impl PdfSource {
     #[must_use]
     pub fn take_needed(&self) -> Vec<f64> {
         let mut needed = self.inner.needed.lock().unwrap_or_else(|e| e.into_inner());
-        let taken = std::mem::take(&mut *needed);
-        let mut out = Vec::with_capacity(taken.len() * 2);
-        for (start, end) in taken {
-            out.push(start as f64);
-            out.push(end as f64);
-        }
-        out
+        let mut taken: Vec<_> = std::mem::take(&mut *needed).into_iter().collect();
+        taken.sort_by_key(|(_, before)| *before);
+        let ends = taken.iter().flat_map(|((start, end), _)| [start, end]);
+        ends.map(|end| *end as f64).collect()
     }
 
     /// How many bytes the host has fed so far.
@@ -232,6 +256,9 @@ impl PdfDocument {
     }
 
     /// Tries a password, returning "none", "user" or "owner".
+    ///
+    /// Throws where it opens nothing. The message is then the name of what is wrong,
+    /// `WrongPassword` for a password that is another's.
     #[wasm_bindgen]
     pub fn authenticate(&mut self, password: &str) -> Result<String, JsError> {
         match self.inner.authenticate(password) {

@@ -168,6 +168,34 @@ if (streamed.pageCount !== doc.pageCount) {
   throw new Error(`streamed pageCount ${streamed.pageCount}`);
 }
 
+// A range that several reads miss is asked for once, and bytes that lie over others that
+// are here already add what those lack and hide none of it.
+{
+  const pieces = new PdfSource(pdf.length);
+  const middle = Math.floor(pdf.length / 2);
+  pieces.feed(middle, pdf.subarray(middle, middle + 1));
+  pieces.feed(0, pdf);
+  pieces.feed(middle - 5, pdf.subarray(middle - 5, middle + 5));
+  if (pieces.bytesFed !== pdf.length) throw new Error(`${pieces.bytesFed} bytes were kept`);
+  const whole = PdfDocument.openStreaming(pieces);
+  if (whole.pageText(0) !== doc.pageText(0)) throw new Error('fed in pieces, it reads otherwise');
+  if (pieces.takeNeeded().length !== 0) throw new Error('all of it was there');
+  const missing = new PdfSource(pdf.length);
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      PdfDocument.openStreaming(missing);
+    } catch (e) {
+      // Nothing is fed: each open misses what the one before it missed.
+    }
+  }
+  const needed = missing.takeNeeded();
+  const ranges = new Set();
+  for (let i = 0; i < needed.length; i += 2) ranges.add(`${needed[i]}-${needed[i + 1]}`);
+  if (ranges.size === 0 || ranges.size !== needed.length / 2) {
+    throw new Error(`${needed.length / 2} ranges for ${ranges.size}`);
+  }
+}
+
 streamed.setFonts(face, undefined, undefined, undefined);
 const streamedPage = streamed.renderPage(0, 1.0);
 const streamedPixels = streamedPage.data();
