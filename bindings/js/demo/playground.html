@@ -1,0 +1,103 @@
+<!doctype html>
+<!--
+  The playground: examples of the JavaScript package that are run where they
+  are read, and edited before they are run again.
+
+  It is this file, the modules in playground/ and the examples in examples/,
+  each of which is a module as it would stand in a project of one's own. There
+  is no build step, and nothing comes from anywhere but the server that has this
+  page. Any server of files will do, over the root of the repository, since the
+  examples read documents of its testdata/. README.md beside this file says how
+  it is built, run and checked.
+
+  The import map is what lets an example say `from 'tinker-pdf-js'` and mean
+  the package that was built here.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tinker-pdf playground</title>
+<script type="importmap">
+{
+  "imports": {
+    "tinker-pdf-js": "../pkg/loader.mjs",
+    "playground": "./playground/stage.mjs"
+  }
+}
+</script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --edge: color-mix(in srgb, currentColor 25%, transparent);
+    --quiet: color-mix(in srgb, currentColor 65%, transparent);
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font: 15px/1.5 ui-sans-serif, system-ui, sans-serif;
+    margin: 0 auto; padding: 1.5rem; max-width: 100rem;
+  }
+  h1 { font-size: 1.3rem; margin: 0; }
+  h2 { font-size: .85rem; font-weight: 600; margin: 1.25rem 0 .4rem; color: var(--quiet); }
+  p { margin: .25rem 0 1rem; color: var(--quiet); max-width: 60rem; }
+  main { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  @media (max-width: 60rem) { main { grid-template-columns: minmax(0, 1fr); } }
+  .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .5rem; }
+  select, button { font: inherit; padding: .3rem .7rem; }
+  select { flex: 1 1 14rem; min-width: 0; }
+  button[aria-disabled="true"] { opacity: .5; }
+  textarea {
+    width: 100%; height: 34rem; resize: vertical; padding: .8rem;
+    font: 13px/1.5 var(--mono); tab-size: 2; white-space: pre; overflow: auto;
+    border: 1px solid var(--edge); border-radius: 6px;
+  }
+  #status { font: 13px/1.5 var(--mono); min-height: 1.5em; white-space: pre-wrap; }
+  body[data-state="failed"] #status { color: light-dark(#b3261e, #ffb4ab); }
+  #printed {
+    margin: 0; padding: .8rem; font: 13px/1.5 var(--mono); white-space: pre-wrap;
+    overflow-wrap: anywhere; border: 1px solid var(--edge); border-radius: 6px;
+  }
+  #drawn { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+  figure { margin: 0; max-width: 100%; }
+  figcaption { font-size: .8rem; color: var(--quiet); }
+  canvas { display: block; max-width: 100%; height: auto; border: 1px solid var(--edge); }
+  #saved { margin: 0; padding: 0; list-style: none; }
+  [data-empty="true"] { display: none; }
+  label.files { display: block; margin-top: .75rem; font-size: .85rem; color: var(--quiet); }
+</style>
+</head>
+<body data-state="loading">
+
+<h1>tinker-pdf playground</h1>
+<p>
+  Each example is a module of its own. Change it and run it again: it runs in this
+  tab, over WebAssembly, and what it opens and makes stays here.
+</p>
+
+<main>
+  <section aria-label="The example">
+    <div class="bar">
+      <select id="example" aria-label="Which example"></select>
+      <button id="run" title="Ctrl+Enter" aria-keyshortcuts="Control+Enter">Run</button>
+      <button id="reset">Reset</button>
+    </div>
+    <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off"
+      aria-label="Its source"></textarea>
+    <label class="files">
+      Files of your own, which <code>load</code> then finds by their names
+      <input type="file" id="own" multiple>
+    </label>
+  </section>
+
+  <section aria-label="What it gives" aria-live="polite">
+    <div id="status">Loading the engine…</div>
+    <div data-empty="true"><h2>Printed</h2><pre id="printed"></pre></div>
+    <div data-empty="true"><h2>Drawn</h2><div id="drawn"></div></div>
+    <div data-empty="true"><h2>Saved</h2><ul id="saved"></ul></div>
+  </section>
+</main>
+
+<script type="module" src="playground/page.mjs"></script>
+</body>
+</html>

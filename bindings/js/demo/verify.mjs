@@ -31,13 +31,13 @@
 // uploaded, must be inked. A test that only checked the second would pass on a
 // page that painted something arbitrary.
 
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
+
+import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const jsRoot = path.resolve(here, '..');
@@ -51,40 +51,8 @@ if (!FACE) {
   process.exit(2);
 }
 
-const TYPES = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  // The package's entry, `loader.mjs`: a module script must come as script.
-  '.mjs': 'text/javascript',
-  '.wasm': 'application/wasm',
-  '.ts': 'text/plain',
-};
-
-// A file: URL cannot be used: the module fetches its own .wasm and browsers
-// refuse cross-origin fetches from file:. So the demo is served, which is also
-// how anybody would actually run it.
-const server = createServer(async (request, response) => {
-  const url = new URL(request.url, 'http://localhost');
-  let file = path.join(jsRoot, decodeURIComponent(url.pathname));
-  if (url.pathname.endsWith('/')) file = path.join(file, 'index.html');
-  // No traversal outside the served root, which matters because this serves
-  // from inside a checkout.
-  if (!path.resolve(file).startsWith(jsRoot)) {
-    response.writeHead(403).end();
-    return;
-  }
-  try {
-    const body = await readFile(file);
-    response.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
-    response.end(body);
-  } catch {
-    response.writeHead(404).end();
-  }
-});
-
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const { port } = server.address();
-const url = `http://127.0.0.1:${port}/demo/`;
+const { server, address } = await serve({ '/': jsRoot });
+const url = `${address}/demo/`;
 console.log(`serving ${jsRoot} at ${url}`);
 
 const browser = await chromium.launch();
