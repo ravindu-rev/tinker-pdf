@@ -126,6 +126,7 @@ mod printer;
 mod redact;
 mod redrawn;
 mod rich;
+mod seal;
 mod shapes;
 mod stamp;
 mod text;
@@ -148,9 +149,10 @@ pub(crate) use rich::{default_style, RichText};
 pub use rich::{
     rich_text_of, RichTextAsked, RichTextFault, RichTextLine, RichTextLines, RichTextSet, RichTexts,
 };
+pub(crate) use seal::{blank, layers, signature, Picture, Seal};
 pub use turned::{turned, Turned};
 pub use typeface::nearest_standard;
-pub(crate) use widget::{button, signature, ButtonStyle};
+pub(crate) use widget::{button, ButtonStyle};
 
 pub(crate) use art::{Art, Frame};
 pub(crate) use entries::{blend_of, rect_of};

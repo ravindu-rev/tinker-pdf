@@ -269,10 +269,9 @@ appearance }` adds a signature field whose widget draws: a normal appearance
 built by `appearance::signature`, beside the synthesis every other annotation
 appearance comes from, showing who signed, when, why and where — taken from
 the request's own `name`, `signed_at`, `reason` and `location`, so the seal
-cannot say something the signature dictionary does not — and an optional
-`SignatureImage` (a JPEG placed as it is, or eight-bit grey or RGB samples) in
-the left two-fifths of the box, aspect kept. The date is written as a person
-reads it, in the zone `/M` states. The text is Helvetica in `WinAnsiEncoding`
+cannot say something the signature dictionary does not. The date is written as
+a person reads it, in the zone `/M` states. The text is Helvetica in
+`WinAnsiEncoding`
 carried in the appearance's own resources; a character above the single-byte
 range is drawn as `?` and named against the widget as
 `FieldCharacterUnrepresentable`, the rule a filled field's value follows. The
@@ -284,6 +283,24 @@ before anything is written (`SignError::NoSuchPage`, `RectUnusable`,
 date has no digits for (7.9.4), such as a thirteenth month, is
 `DateUnusable`. An invisible field has a zero `/Rect` and `/F 132`, which is
 Print and Locked.
+
+**How a seal is laid out** is for the caller to say, by the
+`SignatureAppearance` it passes. `lines` are what is written, a line for each
+and in that order: the four above unless it says otherwise, and the request's
+`contact` where it asks for that. With `labels` each says what it is, as in
+`Reason: I agree`. `image`, a `SignatureImage` (a JPEG placed as it is, or
+eight-bit grey or RGB samples), stands to the left of the text, or where
+`image_place` has it: to the right, above, below, or behind. With `large_name`
+and no image the signer's name stands there, as large as it fits. `logo` is a
+second image, behind all the rest unless `logo_place` has it at a side. The box
+is shared out from its sides: a quarter for the logo, then two fifths of the
+width or half of the height for the image, each drawn as large as its part
+holds it with its aspect ratio kept, and the rest for the text, which is set at
+the largest size up to twelve points that holds all of it. What nothing is
+written beside has the whole box. `layered` makes the look of the layers that
+viewers before Acrobat 6 look for, a form `FRM` that draws a blank `n0` and
+the look itself as `n2`: it is drawn the same, and no viewer needs it that
+draws what a page says.
 
 **Clearing a signature.** `signature::clear(&mut editor, field)` takes the
 signature out of a signature field, which is a place to sign again
@@ -346,9 +363,9 @@ naming where the signature goes, how much space to reserve, and what to
 certify. Where it goes is a `SigningTarget`: an existing empty field, a new
 invisible one, or a new visible one on a page and in a `Rect` with a
 `SignatureAppearance` (`new()` for text alone, `with_image(SignatureImage)`
-for a picture beside it). `SigningTarget` and `SignError` are
-`#[non_exhaustive]`, and `SigningTarget` is not `Eq`, since the rectangle is
-four `f64`s.
+for a picture beside it, and its fields for the rest). `SigningTarget`,
+`SignatureAppearance` and `SignError` are `#[non_exhaustive]`, and
+`SigningTarget` is not `Eq`, since the rectangle is four `f64`s.
 
 ```rust
 let mut request = SigningRequest::new(
@@ -549,7 +566,12 @@ visible field's seal — a picture and the request's name, date, reason and
 location — rendered with its widget and held byte for byte in both builds,
 its text drawn from the test's own face through the document's font
 provider, and listed unreviewed until a person reads it against 12.7.4.5 and
-12.5.5.
+12.5.5. Each other layout has a golden of its own in
+`tests/goldens/signatures/`, held in the same way by
+`tests/signature_appearances.rs`, which also finds what each draws by its
+colours, with the image at each of its five places and the logo at each of its
+own, and holds it to the shares above; reads what is written back; and draws
+every layout with its layers and without, to the same pixels.
 
 **A signature with no signed attributes** is held to one OpenSSL 3.0.13
 fixture (`tests/signature_support/no-signed-attributes.pdf`, `cms -sign

@@ -240,8 +240,8 @@ pub use security::{
 pub use settings::{MarkInfo, PageArrangement, PageMode};
 pub use sign::{
     digest_spans, Certification, DigestAlgorithm, FieldLock, SignError, SignRefused,
-    SignatureAppearance, SignatureImage, Signer, SigningRequest, SigningTarget, TimestampRequest,
-    Timestamper, ValidationData,
+    SignatureAppearance, SignatureImage, SignatureLine, SignaturePlace, Signer, SigningRequest,
+    SigningTarget, TimestampRequest, Timestamper, ValidationData,
 };
 pub use source::{ByteSource, CountingSource, ShreddedSource, SliceSource, SourceMiss, CHUNK_SIZE};
 #[doc(hidden)]

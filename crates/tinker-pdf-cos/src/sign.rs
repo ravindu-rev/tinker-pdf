@@ -490,8 +490,9 @@ pub enum SigningTarget {
     /// A new signature field that **draws**: a widget in `rect` on `page`
     /// whose normal appearance shows who signed, when, why and where — the
     /// request's own [`SigningRequest::name`], [`SigningRequest::signed_at`],
-    /// [`SigningRequest::reason`] and [`SigningRequest::location`] — and an
-    /// optional image beside them (12.7.4.5, 12.5.5).
+    /// [`SigningRequest::reason`] and [`SigningRequest::location`] — and
+    /// images beside them, as [`SignatureAppearance`] lays them out (12.7.4.5,
+    /// 12.5.5).
     ///
     /// The text is taken from the request rather than supplied separately so
     /// that the seal cannot say something the signature dictionary does not.
@@ -505,34 +506,121 @@ pub enum SigningTarget {
         page: u32,
         /// Where on that page, in default user space.
         rect: crate::pages::Rect,
-        /// What the appearance draws beyond the request's text.
+        /// What the appearance draws, and where in the rectangle.
         appearance: SignatureAppearance,
     },
 }
 
-/// What a visible signature's appearance draws beyond its text
+/// What a visible signature's appearance draws, and where in its rectangle
 /// ([`SigningTarget::NewVisibleField`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+///
+/// The rectangle is shared out from its sides. The logo takes a quarter of it,
+/// across or down as its place is; then the image, or the name that stands for
+/// one, two fifths of the width that is left or half of the height; and what
+/// is written has the rest, at the largest size up to twelve points that holds
+/// all of it. What nothing is written beside has the room to itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SignatureAppearance {
-    /// An image — a handwritten signature, a company seal — drawn in the left
-    /// part of the box, its aspect ratio kept, with the text to its right.
-    /// `None` gives the text the whole box.
+    /// An image — a handwritten signature, a portrait, a seal — drawn as large
+    /// as its part holds it, its aspect ratio kept.
     pub image: Option<SignatureImage>,
+    /// Where the image stands to what is written: [`SignaturePlace::Left`],
+    /// unless the caller says otherwise.
+    pub image_place: SignaturePlace,
+    /// Where there is no image, whether [`SigningRequest::name`] is drawn in
+    /// its place, as large as it fits there. A name does not stand behind the
+    /// text: there it stands to the left of it.
+    pub large_name: bool,
+    /// A second image, drawn as the first is: the emblem of a company, say.
+    pub logo: Option<SignatureImage>,
+    /// Where the logo stands to all the rest: [`SignaturePlace::Behind`],
+    /// unless the caller says otherwise.
+    pub logo_place: SignaturePlace,
+    /// What is written, in this order and a line for each: the name, the
+    /// date, the reason and the place, unless the caller says otherwise. What
+    /// the request does not state has no line.
+    pub lines: Vec<SignatureLine>,
+    /// Whether each line says what it is, as in `Reason: I agree`, and the
+    /// first what the whole is: `Digitally signed by Ada`. Without it a line is
+    /// what the request states and no more.
+    pub labels: bool,
+    /// Whether the appearance is made of the layers that viewers before
+    /// Acrobat 6 look for: a form called `FRM` with a blank `n0` in it, for
+    /// the ground, and an `n2` that is all that is drawn. It looks as it does
+    /// without them, and no viewer needs them that draws what a page says.
+    pub layered: bool,
 }
 
 impl SignatureAppearance {
     /// Text only.
     #[must_use]
     pub fn new() -> SignatureAppearance {
-        SignatureAppearance::default()
+        SignatureAppearance {
+            image: None,
+            image_place: SignaturePlace::Left,
+            large_name: false,
+            logo: None,
+            logo_place: SignaturePlace::Behind,
+            lines: vec![
+                SignatureLine::Name,
+                SignatureLine::Date,
+                SignatureLine::Reason,
+                SignatureLine::Location,
+            ],
+            labels: true,
+            layered: false,
+        }
     }
 
     /// Text with `image` beside it.
     #[must_use]
     pub fn with_image(image: SignatureImage) -> SignatureAppearance {
-        SignatureAppearance { image: Some(image) }
+        SignatureAppearance {
+            image: Some(image),
+            ..SignatureAppearance::new()
+        }
     }
+}
+
+impl Default for SignatureAppearance {
+    fn default() -> SignatureAppearance {
+        SignatureAppearance::new()
+    }
+}
+
+/// Where in a visible signature an image stands ([`SignatureAppearance`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignaturePlace {
+    /// To the left of the rest.
+    Left,
+    /// To its right.
+    Right,
+    /// Above it.
+    Above,
+    /// Below it.
+    Below,
+    /// Under it, over all of the room that the two have: the rest is drawn over
+    /// it.
+    Behind,
+}
+
+/// A line that a visible signature writes ([`SignatureAppearance::lines`]),
+/// each of which is an entry of the signature's own dictionary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SignatureLine {
+    /// [`SigningRequest::name`]. With labels it is there without a name too,
+    /// and says that this is a signature.
+    Name,
+    /// [`SigningRequest::signed_at`], in the zone it states.
+    Date,
+    /// [`SigningRequest::reason`].
+    Reason,
+    /// [`SigningRequest::location`].
+    Location,
+    /// [`SigningRequest::contact`].
+    Contact,
 }
 
 /// An image for a visible signature, as the caller has it.

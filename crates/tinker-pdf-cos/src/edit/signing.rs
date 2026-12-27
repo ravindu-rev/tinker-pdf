@@ -1,6 +1,7 @@
 //! Saving with a signature: the signature field, `/SigFlags`, certification.
 
 use super::DocumentEditor;
+use crate::appearance::{self, Picture, Seal};
 use crate::extensions::DeveloperExtension;
 use crate::name::Name;
 use crate::object::PdfString;
@@ -8,8 +9,8 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
 use crate::resolve::{integer_at, Resolve};
 use crate::sign::{
-    SignError, SignatureAppearance, SignatureImage, Signer, SigningRequest, SigningTarget,
-    TimestampRequest, ValidationData,
+    SignError, SignatureAppearance, SignatureImage, SignatureLine, SignaturePlace, Signer,
+    SigningRequest, SigningTarget, TimestampRequest, ValidationData,
 };
 use crate::text_string::encode_text_string;
 use crate::write::{self, WriteMode, WriteOptions};
@@ -63,11 +64,12 @@ impl DocumentEditor {
                 rect,
                 appearance,
             } => {
-                let seal = Seal {
+                let seal = Seen {
                     page: *page,
                     rect: *rect,
                     appearance,
-                    lines: seal_lines(request),
+                    lines: seal_lines(request, appearance),
+                    name: request.name.as_deref().map(one_line),
                 };
                 self.attach_to_new_visible_field(name, &seal, signature_ref)?;
             }
@@ -423,38 +425,58 @@ impl DocumentEditor {
     /// checked before anything is written. The appearance is built by
     /// [`crate::appearance::signature`], beside the synthesis every other
     /// annotation's appearance comes from, and it is an object of the same
-    /// update as the signature dictionary: the `/ByteRange` covers it.
+    /// update as the signature dictionary, with the layers round it where they
+    /// are asked for: the `/ByteRange` covers it.
     fn attach_to_new_visible_field(
         &mut self,
         name: &str,
-        seal: &Seal<'_>,
+        seal: &Seen<'_>,
         signature: ObjRef,
     ) -> Result<(), SignError> {
         let page = self
             .page_ref(seal.page)
             .ok_or(SignError::NoSuchPage(seal.page))?;
         let rect = super::forms::usable_rect(seal.rect).ok_or(SignError::RectUnusable)?;
-        let image = match &seal.appearance.image {
-            Some(image) => Some(self.signature_image(image)?),
-            None => None,
-        };
+        let look = seal.appearance;
+        let image = look.image.as_ref().map(|image| self.signature_image(image));
+        let logo = look.logo.as_ref().map(|logo| self.signature_image(logo));
+        let (image, logo) = (image.transpose()?, logo.transpose()?);
 
-        let image = image.map(|(stream, width, height)| {
-            let r = self.allocate();
-            self.put_stream(r, stream);
-            (r, width, height)
-        });
+        let mut placed = |made: Option<(write::StreamData, u32, u32)>, place| {
+            made.map(|(stream, width, height)| Picture {
+                object: self.put_new_stream(stream),
+                pixels: (width, height),
+                place,
+            })
+        };
+        let image = placed(image, look.image_place);
+        let logo = placed(logo, look.logo_place);
+        let beside = match look.image_place {
+            SignaturePlace::Behind => SignaturePlace::Left,
+            place => place,
+        };
+        let shown = seal.name.as_deref().filter(|_| look.large_name);
+        let size = (rect.x1 - rect.x0, rect.y1 - rect.y0);
         let mut unwritable = Vec::new();
-        let form = crate::appearance::signature(
+        let form = appearance::signature(
             &self.doc,
-            rect.x1 - rect.x0,
-            rect.y1 - rect.y0,
-            &seal.lines,
-            image,
+            &Seal {
+                size,
+                lines: &seal.lines,
+                image,
+                logo,
+                name: shown.map(|name| (name, beside)),
+            },
             &mut unwritable,
         );
-        let form_ref = self.allocate();
-        self.put_stream(form_ref, form);
+        let mut form_ref = self.put_new_stream(form);
+        if look.layered {
+            let blank = self.put_new_stream(appearance::blank(&self.doc));
+            let shown = [("n0", blank), ("n2", form_ref)];
+            let layers = self.put_new_stream(appearance::layers(&self.doc, size, &shown));
+            let whole = appearance::layers(&self.doc, size, &[("FRM", layers)]);
+            form_ref = self.put_new_stream(whole);
+        }
 
         let widget = self.allocate();
         let mut dict = self.signature_widget(
@@ -492,6 +514,13 @@ impl DocumentEditor {
         self.append_to_page_annots(page, widget);
         self.register_signature_field(Some(widget));
         Ok(())
+    }
+
+    /// `stream` as an object of its own.
+    fn put_new_stream(&mut self, stream: write::StreamData) -> ObjRef {
+        let object = self.allocate();
+        self.put_stream(object, stream);
+        object
     }
 
     /// An image XObject (8.9.5) for a seal, or the reason it is not one.
@@ -599,39 +628,43 @@ impl DocumentEditor {
     }
 }
 
-/// What a visible signature draws, and where.
-struct Seal<'a> {
+/// A visible signature: what it draws, and on which page and where on it.
+struct Seen<'a> {
     page: u32,
     rect: Rect,
     appearance: &'a SignatureAppearance,
     lines: Vec<String>,
+    name: Option<String>,
 }
 
 /// The seal's text, from the request's own entries — who, when, why, where —
 /// so that what the seal says and what the signature dictionary says are one
 /// statement rather than two that can drift.
-///
-/// A control character in a caller's string becomes a space: a line break
-/// inside a literal string is a byte a content stream draws as nothing, and
-/// silently dropping it would run two words together.
-fn seal_lines(request: &SigningRequest<'_>) -> Vec<String> {
-    let clean = |text: &str| -> String {
-        text.chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect()
+fn seal_lines(request: &SigningRequest<'_>, look: &SignatureAppearance) -> Vec<String> {
+    let line = |line: &SignatureLine| {
+        let date = request.signed_at.map(crate::sign::display_date);
+        let (label, stated) = match line {
+            SignatureLine::Name => ("Digitally signed by ", request.name.as_deref()),
+            SignatureLine::Date => ("Date: ", date.as_deref()),
+            SignatureLine::Reason => ("Reason: ", request.reason.as_deref()),
+            SignatureLine::Location => ("Location: ", request.location.as_deref()),
+            SignatureLine::Contact => ("Contact: ", request.contact.as_deref()),
+        };
+        match (stated, look.labels) {
+            (Some(stated), true) => Some(format!("{label}{}", one_line(stated))),
+            (Some(stated), false) => Some(one_line(stated)),
+            // That it is a signature is said of one that nobody has a name for.
+            (None, true) if *line == SignatureLine::Name => Some("Digitally signed".to_owned()),
+            (None, _) => None,
+        }
     };
-    let mut lines = vec![match &request.name {
-        Some(name) => format!("Digitally signed by {}", clean(name)),
-        None => "Digitally signed".to_string(),
-    }];
-    if let Some(date) = request.signed_at {
-        lines.push(format!("Date: {}", crate::sign::display_date(date)));
-    }
-    if let Some(reason) = &request.reason {
-        lines.push(format!("Reason: {}", clean(reason)));
-    }
-    if let Some(location) = &request.location {
-        lines.push(format!("Location: {}", clean(location)));
-    }
-    lines
+    look.lines.iter().filter_map(line).collect()
+}
+
+/// `text` on one line: a control character in a caller's string becomes a space,
+/// because a line break inside a literal string is a byte a content stream draws
+/// as nothing, and silently dropping it would run two words together.
+fn one_line(text: &str) -> String {
+    let shown = |c: char| if c.is_control() { ' ' } else { c };
+    text.chars().map(shown).collect()
 }

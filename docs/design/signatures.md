@@ -433,6 +433,21 @@ is not asked: what it does not grant is not forbidden, but ends what it does.
 report to it. Who asks is not known, which is why a certification, that everybody but its
 signer is held to, goes by a call of its own name rather than by a flag.
 
+**The seal's look** — `crates/tinker-pdf-cos/src/appearance/seal.rs`. One function draws every
+layout: the parts are cut from the box one after the other, the logo's, the image's and then
+the text's, so where each stands follows from the two places a caller gives and there is no
+table of layouts to keep. What stands behind is drawn first and cuts nothing.
+
+The layers are no part of the standard, which has a signature's appearance be a form like any
+other. They are what Acrobat's own programming interface describes of the appearances it makes
+(`DigSigAPCreateLayeredStream`): `n0`, the background; `n2`, the text and the look, the one that
+has to be there; and `n1`, `n3` and any above, which showed whether the signature was found
+valid and were changed in the page by the viewer that asked. Of those the engine writes the
+first two and no other, as Acrobat has since its version 6: an appearance says what was signed,
+and a page that says whether it is valid is one a reader cannot believe (ISO 32000-2 12.7.5.5).
+The two are drawn by a form called `FRM`, which the normal appearance draws, each under a matrix
+of its own that changes nothing. A viewer that knows of no layers draws the same page.
+
 **`/M` is a parameter.** Ruling 4 bans a clock from this engine's output, and here that is
 not only a determinism rule: a signing time the engine invented is a claim it is not entitled
 to make.

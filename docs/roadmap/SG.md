@@ -240,7 +240,7 @@ deterministic by default.
 
 ## SG-16 — Signature appearances, complete
 
-**Signature appearances, complete**: legacy layered `n0`/`n2` appearances, configurable layouts, a handwritten signature image with alpha, a vector logo, localised dates, signer names in any script through a CID font and shaping, and a preview before signing
+**Signature appearances, complete**: a handwritten signature image with alpha, a vector logo, localised dates, signer names in any script through a CID font and shaping, and a preview before signing
 
 **Exit criterion.** a reviewed golden family per layout (K-08, H-73); non-Latin names extract as written
 
@@ -248,10 +248,9 @@ deterministic by default.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SG-16.1 | build | Configurable layouts (name, reason, location, date, logo and image placement) and legacy layered `n0`/`n2` appearances. | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_appearances.rs` (new), `docs/features/signatures.md` | `signature_appearances.rs` (new): each layout is a K-08 golden family awaiting H-73. | K-08.2 |
-| SG-16.2 | build | A handwritten signature image with alpha, and a vector logo from an SVG or a page (ED-48). | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_appearances.rs` (new) | Each is a K-08 golden awaiting H-73; the alpha becomes a soft mask. | SG-16.1, ED-48 |
-| SG-16.3 | build | Localised dates and signer names in any script, through a CID font and shaping (ED-45). | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_appearances.rs` (new) | Non-Latin names extract as written in both builds; dates follow the stated locale's pattern. | SG-16.1, ED-45 |
-| SG-16.4 | build | A preview of the appearance before signing. | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_appearances.rs` (new) | The preview renders equal to the signed appearance. | SG-16.1 |
+| SG-16.2 | build | A handwritten signature image with alpha, and a vector logo from an SVG or a page (ED-48). | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_appearances.rs` | Each is a K-08 golden awaiting H-73; the alpha becomes a soft mask. | ED-48 |
+| SG-16.3 | build | Localised dates and signer names in any script, through a CID font and shaping (ED-45). | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_appearances.rs` | Non-Latin names extract as written in both builds; dates follow the stated locale's pattern. | ED-45 |
+| SG-16.4 | build | A preview of the appearance before signing. | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_appearances.rs` | The preview renders equal to the signed appearance. | — |
 | SG-16.6 | test | Close the row on its goldens: each appearance layout's golden family, reviewed by the owner (H-73), committed under K-08's rules; then SG-16 leaves the roadmap. *Note:* SG-16.5, the watch step that held this exit, left with the CI workflows. | `crates/tinker-pdf/tests/`, `docs/roadmap/SG.md` | Each layout's family is committed with the owner's review recorded here. | SG-16.4, H-73 |
 
 ## SG-18 — Revision analysis and attack detection, on by default

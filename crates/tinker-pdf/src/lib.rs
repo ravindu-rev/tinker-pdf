@@ -753,13 +753,14 @@ pub use tinker_pdf_cos::{
 /// object model's own rectangle rather than a second spelling of four
 /// numbers.
 ///
-/// [`SignatureAppearance`] and [`SignatureImage`] are the payload of
+/// [`SignatureAppearance`], with the [`SignatureImage`], [`SignaturePlace`] and
+/// [`SignatureLine`] it is made of, is the payload of
 /// [`SigningTarget::NewVisibleField`], the signature that draws a seal, and
-/// are here for the same reason: a variant whose payload cannot be named is a
+/// is here for the same reason: a variant whose payload cannot be named is a
 /// variant nobody outside this workspace can build.
 pub use tinker_pdf_cos::{
     AddFieldError, AddFieldRejection, ChoiceOption, NewField, NewFieldKind, RadioButton, Rect,
-    SignatureAppearance, SignatureImage,
+    SignatureAppearance, SignatureImage, SignatureLine, SignaturePlace,
 };
 /// The articles of a document (12.4.3): what [`Document::article_threads`] reads
 /// and [`DocumentEditor::set_article_threads`] takes, and why it may refuse them.
