@@ -226,10 +226,6 @@ tinker_pdf_3d::u3d
 tinker_pdf_cos::compare
 tinker_pdf_cos::decrypt
 tinker_pdf_cos::doc
-tinker_pdf_cos::edit::journal
-tinker_pdf_cos::edit::journal::file
-tinker_pdf_cos::edit::journal::listing
-tinker_pdf_cos::edit::sanitise
 tinker_pdf_cos::edit::save
 tinker_pdf_cos::edit::signing
 tinker_pdf_cos::host_security

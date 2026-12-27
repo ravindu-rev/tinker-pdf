@@ -62,6 +62,24 @@ const MARK: &[u8; 16] = b"tinker-journal\n\x01";
 const HEAD: usize = 16 + 1 + 8 + 32 + 8 + 8 + 32;
 
 /// Why a journal is not written or not read.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, JournalError, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let file = builder.finish();
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(file.clone())?));
+/// editor.keep_journal();
+/// editor.rotate_page(0, 90);
+/// assert!(editor.save_journal(&file).is_ok());
+/// // A rewrite holds nothing of what there was, so there is no going back from one.
+/// let rewritten = editor.save(&WriteOptions::default());
+/// assert_eq!(editor.save_journal(&rewritten), Err(JournalError::OtherBytes));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum JournalError {
@@ -988,6 +1006,31 @@ impl DocumentEditor {
     /// the document's own key, and is in the clear otherwise.
     ///
     /// The same journal beside the same bytes is the same file.
+    ///
+    /// A program that is closed and opened again goes on where it was:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, WriteMode, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// editor.keep_journal();
+    /// editor.delete_page(1);
+    /// let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// let file = editor.save(&options);
+    /// let journal = editor.save_journal(&file)?;
+    ///
+    /// let document = Arc::new(CosDocument::open(file)?);
+    /// let mut editor = DocumentEditor::resume(document, &journal)?;
+    /// assert_eq!(editor.page_count(), 1);
+    /// assert_eq!(editor.undo().as_deref(), Some("delete_page"));
+    /// assert_eq!(editor.page_count(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// [`JournalError::NotKept`] and [`JournalError::Unfinished`], where there is no journal

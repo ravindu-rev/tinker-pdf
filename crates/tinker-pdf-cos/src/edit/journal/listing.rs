@@ -13,6 +13,27 @@ use crate::pages;
 use crate::xref::XrefEntry;
 
 /// What is in the journal of an editor ([`DocumentEditor::journal`]).
+///
+/// What a program has in its menu, to undo and to do again:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Journal};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// editor.keep_journal();
+/// editor.rotate_page(0, 90);
+/// editor.delete_page(2);
+/// editor.undo();
+/// let journal: Journal = editor.journal().ok_or("none is kept")?;
+/// let undo = journal.done.last().map(|entry| entry.name.as_str());
+/// let redo = journal.undone.first().map(|entry| entry.name.as_str());
+/// assert_eq!((undo, redo), (Some("rotate_page"), Some("delete_page")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Journal {
@@ -34,6 +55,25 @@ pub struct Journal {
 /// An object is named by its number, with the generation zero, which is all that an editor
 /// tells objects by. One that was only given a number ([`DocumentEditor::allocate`]), or that
 /// was written and deleted again, is in none of these.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, JournalEntry};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// editor.keep_journal();
+/// let cover = editor.insert_page(0, 200.0, 100.0).ok_or("not inserted")?;
+/// editor.rotate_page(1, 90);
+/// let done: Vec<JournalEntry> = editor.journal().ok_or("none is kept")?.done;
+/// // The first made an object and changed which pages there are, the other neither.
+/// assert!(done[0].added.contains(&cover) && done[0].pages);
+/// assert!(done[1].added.is_empty() && !done[1].pages);
+/// assert_eq!(done[1].changed, [editor.page_refs()[1]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct JournalEntry {
@@ -153,6 +193,21 @@ impl DocumentEditor {
     /// **A save is no operation**: [`DocumentEditor::save`] writes the document as it stands
     /// and leaves the journal as it is, so whatever is saved on the way, undoing goes back
     /// to where the journal begins.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// assert!(editor.journal().is_none(), "none is kept yet");
+    /// editor.keep_journal();
+    /// editor.rotate_page(0, 90);
+    /// editor.rotate_page(0, 45); // which is no turn, and does nothing
+    /// let journal = editor.journal().ok_or("none is kept")?;
+    /// assert_eq!(journal.done.len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn journal(&self) -> Option<Journal> {
         let (kept, now) = self.journal.as_ref()?.as_settled(self.checkpoint());

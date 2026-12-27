@@ -79,6 +79,25 @@ use crate::write::StreamData;
 
 /// What [`DocumentEditor::sanitise`] takes out. Each is independent;
 /// [`Sanitise::ALL`] is all four.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Sanitise};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.set_info(b"Author", "A. Clerk");
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.set_document_script("hello", "app.alert(1);")?;
+/// // What a document runs goes, and what it says of itself stays.
+/// let scripts = Sanitise { javascript: true, ..Sanitise::default() };
+/// editor.sanitise(&scripts);
+/// assert!(editor.document_scripts().is_empty());
+/// assert!(editor.object_at("/Info/Author").is_ok());
+/// // And then all there is to take out.
+/// editor.sanitise(&Sanitise::ALL);
+/// assert!(editor.object_at("/Info/Author").is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Sanitise {
     /// Every JavaScript action (12.6.4.17) — a `/S /JavaScript`, a `/URI`
@@ -121,6 +140,23 @@ impl Sanitise {
 }
 
 /// Why something was removed.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Removal, Sanitise};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.set_info(b"Author", "A. Clerk");
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let words = [20.0, 60.0, 120.0, 60.0, 120.0, 72.0, 20.0, 72.0];
+/// # editor.add_uri_link(0, &[words], "https://example.com").ok_or("no page")?;
+/// let report = editor.sanitise(&Sanitise::ALL);
+/// // How many places the document led out of it from.
+/// let leads_out = |what: &Removal| matches!(what, Removal::Action(kind) if kind == b"URI");
+/// let links = report.removed.iter().filter(|entry| leads_out(&entry.what)).count();
+/// assert_eq!(links, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Removal {
     /// A JavaScript action, or a script that something else than an action
@@ -146,6 +182,26 @@ pub enum Removal {
 }
 
 /// One entry removed from an object that stays, or from the trailer.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, ObjectPath, RemovedEntry, Sanitise,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.set_info(b"Author", "A. Clerk");
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let metadata = Sanitise { metadata: true, ..Sanitise::default() };
+/// let removed: Vec<RemovedEntry> = editor.sanitise(&metadata).removed;
+/// // Where each was, as a path that a person can look up in the document there was.
+/// let places = removed.into_iter().map(|entry| {
+///     let steps = entry.path;
+///     ObjectPath { holder: entry.holder, steps }.text()
+/// });
+/// assert!(places.eq(["/Info"]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RemovedEntry {
     /// The object, still in the document, or the trailer, it was removed
@@ -160,6 +216,25 @@ pub struct RemovedEntry {
 }
 
 /// One object deleted, because only entries this pass removed reached it.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DeletedObject, DocumentBuilder, DocumentEditor, EmbeddedFile, Object,
+/// #     Sanitise,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let file = EmbeddedFile { name: "a.csv".to_string(), ..EmbeddedFile::default() };
+/// let stream = editor.attach_file(&file)?;
+/// let files = Sanitise { embedded_files: true, ..Sanitise::default() };
+/// let deleted: Vec<DeletedObject> = editor.sanitise(&files).deleted;
+/// // The bytes of the file are among what went with the list of them.
+/// assert!(deleted.iter().any(|gone| gone.object == stream));
+/// assert_eq!(editor.get(stream), Some(Object::Null));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DeletedObject {
     /// The object.
@@ -172,6 +247,22 @@ pub struct DeletedObject {
 ///
 /// Together the two lists account for every change the pass made: an object
 /// in neither is exactly as it was.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Sanitise, SanitiseReport};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.set_info(b"Author", "A. Clerk");
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let first: SanitiseReport = editor.sanitise(&Sanitise::ALL);
+/// assert!(!first.is_empty());
+/// assert_eq!((first.removed.len(), first.deleted.len()), (1, 1));
+/// // There is nothing left to take out.
+/// let second = editor.sanitise(&Sanitise::ALL);
+/// assert!(second.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SanitiseReport {
     /// Entries removed from objects that are still in the document, and from
@@ -749,6 +840,25 @@ impl DocumentEditor {
     /// are still in the file's prefix, and a reader that scans bytes rather
     /// than following the trailer finds every script there — the caveat
     /// redaction carries, for the same reason.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, Sanitise, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.set_info(b"Author", "A. Clerk");
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # editor.set_document_script("hello", "app.alert(1);")?;
+    /// let report = editor.sanitise(&Sanitise::ALL);
+    /// assert!(!report.is_empty());
+    /// let saved = editor.save(&WriteOptions::default());
+    /// for gone in [&b"A. Clerk"[..], b"app.alert"] {
+    ///     assert!(!saved.windows(gone.len()).any(|bytes| bytes == gone));
+    /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn sanitise(&mut self, what: &Sanitise) -> SanitiseReport {
         let _entry = self.enter("sanitise");
         let mut report = SanitiseReport::default();

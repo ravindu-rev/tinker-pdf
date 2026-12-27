@@ -89,6 +89,26 @@ impl Entry {
 pub struct Entered(Option<Arc<AtomicU32>>);
 
 /// An operation that [`DocumentEditor::begin_operation`] began, until it is ended or dropped.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, OpenOperation};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// editor.keep_journal();
+/// let turned: OpenOperation = editor.begin_operation("Turn every page");
+/// for page in 0..editor.page_count() {
+///     editor.rotate_page(page, 90);
+/// }
+/// turned.end();
+/// // Undone as the one thing it was to whoever asked for it.
+/// assert_eq!(editor.undo().as_deref(), Some("Turn every page"));
+/// assert_eq!(editor.page_rotation(2), Some(0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use = "the operation ends as this is dropped"]
 pub struct OpenOperation(Entered);
 
@@ -244,18 +264,74 @@ impl DocumentEditor {
     ///
     /// What a sanitised or redacted document held is in its journal like anything else that
     /// was replaced: [`DocumentEditor::end_journal`] lets go of it.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// editor.keep_journal();
+    /// editor.rotate_page(0, 90);
+    /// editor.delete_page(2);
+    /// assert_eq!(editor.undo().as_deref(), Some("delete_page"));
+    /// assert_eq!(editor.undo().as_deref(), Some("rotate_page"));
+    /// assert_eq!(editor.undo(), None);
+    ///
+    /// assert_eq!(editor.redo().as_deref(), Some("rotate_page"));
+    /// assert_eq!((editor.page_rotation(0), editor.page_count()), (Some(90), 3));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn keep_journal(&mut self) {
         self.journal.get_or_insert_with(|| Box::new(Kept::new()));
     }
 
     /// Ends the journal this editor keeps, and lets go of what is in it. The document stays
     /// as it stands.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Sanitise};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.set_info(b"Author", "A. Clerk");
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// editor.keep_journal();
+    /// editor.sanitise(&Sanitise::ALL);
+    /// // Nobody is to have back what was taken out.
+    /// editor.end_journal();
+    /// assert!(editor.journal().is_none());
+    /// assert_eq!(editor.undo(), None);
+    /// assert!(editor.object_at("/Info/Author").is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn end_journal(&mut self) {
         self.journal = None;
     }
 
     /// Has the journal this editor keeps hold `most` bytes at most, and lets go of what is
     /// more than that, the oldest first.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// editor.keep_journal();
+    /// editor.limit_journal(64 * 1024);
+    /// // The content of the page is written over and over, a little more each time.
+    /// for _ in 0..200 {
+    ///     editor.append_content(0, &b"0 0 m 100 50 l S\n".repeat(100));
+    /// }
+    /// let journal = editor.journal().ok_or("none is kept")?;
+    /// assert!(journal.bytes <= 64 * 1024);
+    /// assert!(journal.forgotten > 0 && !journal.done.is_empty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn limit_journal(&mut self, most: usize) {
         self.settled();
         if let Some(journal) = &mut self.journal {
@@ -311,6 +387,29 @@ impl DocumentEditor {
     ///
     /// Unlike [`DocumentEditor::transaction`] it takes nothing back: what `body` did stays
     /// done, whatever it returns. A name is kept to [`limits::MAX_OPERATION_NAME`] bytes.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..4 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// editor.keep_journal();
+    /// let count = editor.operation("Put the pages back to front", |editor| {
+    ///     let count = editor.page_count();
+    ///     for page in 0..count {
+    ///         editor.move_page(page, 0);
+    ///     }
+    ///     count
+    /// });
+    /// assert_eq!(count, 4);
+    /// let journal = editor.journal().ok_or("none is kept")?;
+    /// assert_eq!(journal.done.len(), 1);
+    /// assert_eq!(journal.done[0].name, "Put the pages back to front");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn operation<T>(&mut self, name: &str, body: impl FnOnce(&mut DocumentEditor) -> T) -> T {
         let _entry = self.begin(|| Cow::Owned(cut(name).to_owned()));
         body(self)
@@ -322,6 +421,23 @@ impl DocumentEditor {
     ///
     /// Until then nothing that is done is an entry of its own, and nothing is undone or done
     /// again.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// editor.keep_journal();
+    /// let edit = editor.begin_operation("Add a cover");
+    /// editor.insert_page(0, 200.0, 100.0).ok_or("not inserted")?;
+    /// editor.append_content(0, b"0.2 0.3 0.6 rg 0 60 200 20 re f");
+    /// assert_eq!(editor.undo(), None, "not while it is under way");
+    /// edit.end();
+    /// assert_eq!(editor.undo().as_deref(), Some("Add a cover"));
+    /// assert_eq!(editor.page_count(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn begin_operation(&mut self, name: &str) -> OpenOperation {
         OpenOperation(self.begin(|| Cow::Owned(cut(name).to_owned())))
     }
