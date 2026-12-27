@@ -798,7 +798,7 @@ fn every_book_level_refusal_is_returned_by_a_fixture_built_for_it() {
                 r#"<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">"#,
                 r#"<EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#">"#,
                 r#"<EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/>"#,
-                r#"<CipherData><CipherReference URI="EPUB/text/chapter1.xhtml"/></CipherData>"#,
+                r#"<CipherData><CipherReference URI="EPUB/ch1.xhtml"/></CipherData>"#,
                 r#"</EncryptedData></encryption>"#
             )
             .as_bytes(),
@@ -833,7 +833,7 @@ fn every_book_level_refusal_is_returned_by_a_fixture_built_for_it() {
             ArchiveRefusal::RootfileMissing,
         ),
         (
-            "resources encrypted rather than obfuscated",
+            "the one chapter encrypted rather than obfuscated",
             encrypted,
             ArchiveRefusal::EncryptedResources,
         ),

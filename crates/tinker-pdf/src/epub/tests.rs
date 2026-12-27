@@ -10,8 +10,9 @@ use tinker_pdf_xml::Limits as XmlLimits;
 use tinker_pdf_zip::{Entry, Method};
 
 use super::ocf::{
-    classify, parse_container, parse_encryption, resolve_reference, Item, Obfuscation, PathDefect,
-    Reserved, RootfileRef, ADOBE_OBFUSCATION, CONTAINER_ITEM, IDPF_OBFUSCATION, OCF_ROOT,
+    classify, parse_container, parse_encryption, resolve_reference, EncryptedResource, Item,
+    Obfuscation, PathDefect, Reserved, RootfileRef, ADOBE_OBFUSCATION, CONTAINER_ITEM,
+    IDPF_OBFUSCATION, OCF_ROOT,
 };
 use super::package::{
     parse as parse_package, CoreMediaType, FallbackDefect, Package, PackageDefect, PackageVersion,
@@ -551,41 +552,57 @@ fn the_two_obfuscations_are_read_and_the_resources_they_cover_are_named() {
     );
 }
 
-/// An algorithm that is not one of the two is refused **by name**.
+/// A resource under an algorithm that is neither is **encrypted**, and named with the
+/// algorithm.
 ///
 /// AES-256 here rather than a made-up URL, because a book encrypted with a key
-/// this engine does not have is the case the refusal exists for, and it is a
-/// real thing a real distributor produces.
+/// this engine does not have is the case it is told apart for, and it is a
+/// real thing a real distributor produces. What is obfuscated beside it is read.
 #[test]
-fn an_algorithm_that_is_not_an_obfuscation_is_refused_by_name() {
-    let bytes = encryption(&encrypted_data(
-        "http://www.w3.org/2001/04/xmlenc#aes256-cbc",
-        "EPUB/text/chapter1.xhtml",
+fn an_algorithm_that_is_not_an_obfuscation_is_encryption() {
+    let aes = "http://www.w3.org/2001/04/xmlenc#aes256-cbc";
+    let bytes = encryption(&format!(
+        "{}{}",
+        encrypted_data(aes, "EPUB/text/chapter1.xhtml"),
+        encrypted_data(IDPF_OBFUSCATION, "EPUB/fonts/serif.otf"),
     ));
+    let parsed = parse_encryption(&bytes, &limits()).expect("it reads");
     assert_eq!(
-        parse_encryption(&bytes, &limits()),
-        Err(ArchiveRefusal::EncryptedResources)
+        parsed.encrypted(),
+        [EncryptedResource {
+            path: "EPUB/text/chapter1.xhtml".to_owned(),
+            algorithm: Some(aes.to_owned()),
+        }]
     );
+    assert_eq!(parsed.entries().len(), 1);
 }
 
-/// And an `<EncryptedData>` naming **no** algorithm is refused by the same
-/// name, which is a different fact.
+/// And so is one whose `<EncryptedData>` names **no** algorithm, which is a different
+/// fact.
 ///
 /// XML Encryption makes `<EncryptionMethod>` optional, on the grounds that the
 /// key may imply it. This build has no key, so an algorithm it cannot see is
 /// one it cannot agree to — and a reader that treated the absence as "nothing
-/// to worry about" would hand ciphertext to a font parser.
+/// to worry about" would hand ciphertext to a font parser. The algorithm of one
+/// is not taken for that of the next.
 #[test]
-fn an_encrypted_data_that_names_no_algorithm_is_refused_too() {
-    let bytes = encryption(
+fn an_encrypted_data_that_names_no_algorithm_is_encryption_too() {
+    let bytes = encryption(&format!(
+        "{}{}",
+        encrypted_data(ADOBE_OBFUSCATION, "EPUB/fonts/sans.otf"),
         "<enc:EncryptedData><enc:CipherData>\
          <enc:CipherReference URI=\"EPUB/fonts/serif.otf\"/>\
          </enc:CipherData></enc:EncryptedData>",
-    );
+    ));
+    let parsed = parse_encryption(&bytes, &limits()).expect("it reads");
     assert_eq!(
-        parse_encryption(&bytes, &limits()),
-        Err(ArchiveRefusal::EncryptedResources)
+        parsed.encrypted(),
+        [EncryptedResource {
+            path: "EPUB/fonts/serif.otf".to_owned(),
+            algorithm: None,
+        }]
     );
+    assert_eq!(parsed.entries().len(), 1);
 }
 
 /// A file at that name whose root is not `encryption`, or whose markup will not
@@ -621,7 +638,7 @@ fn an_encryption_file_that_will_not_read_is_unreadable_and_not_encrypted() {
 #[test]
 fn an_empty_encryption_file_leaves_the_book_readable() {
     let parsed = parse_encryption(&encryption(""), &limits()).expect("nothing encrypted");
-    assert!(parsed.entries().is_empty());
+    assert!(parsed.entries().is_empty() && parsed.encrypted().is_empty());
 }
 
 // ---- Section 5: the package document ----------------------------------------

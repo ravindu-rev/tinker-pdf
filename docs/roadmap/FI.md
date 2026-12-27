@@ -603,18 +603,6 @@ it.
 | FI-33.7 | build | Basic links and the bookmark tree as PDF links and outline. | `crates/tinker-pdf/src/xslfo/blocks.rs` (new), `crates/tinker-pdf/tests/xsl_fo.rs` (new) | Links land on their targets and the outline equals the bookmark tree. | FI-33.4 |
 | FI-33.8 | test | XSL-FO sniffed and opened, and fingerprinted. | `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/opening.md` | `Document::open` opens an FO document; the fingerprint holds on every K-07 target. | FI-33.5, FI-33.6, FI-33.7, K-07 |
 
-## FI-34 — A partly encrypted EPUB opens its unencrypted parts
-
-**A partly encrypted EPUB opens its unencrypted parts** (ruling 2), each encrypted resource a typed warning
-
-**Exit criterion.** a generated book with one encrypted chapter opens with the rest drawn and one warning
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FI-34.1 | fix | A partly encrypted EPUB opens its unencrypted parts (ruling 2), each encrypted resource a typed warning and drawn as missing, narrowing `ArchiveRefusal::EncryptedResources` to books with nothing readable. | `crates/tinker-pdf/src/epub.rs`, `crates/tinker-pdf/tests/epub_partial_encryption.rs` (new), `docs/features/epub.md` | `epub_partial_encryption.rs` (new): a generated book with one encrypted chapter opens with the rest drawn and one warning. | — |
-
 ## FI-35 — AFP and MO:DCA print streams
 
 **AFP and MO:DCA print streams**

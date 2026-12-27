@@ -438,14 +438,17 @@ pub enum ArchiveRefusal {
     /// resolved it against the referring document returns this for every real
     /// book ever written.
     RootfileMissing,
-    /// A book whose resources are encrypted rather than obfuscated (gap 31,
-    /// milestone 3).
+    /// A book that has no page to read because it is encrypted rather than
+    /// obfuscated: its package document is, or content documents of its spine are and
+    /// no other can be read.
     ///
-    /// `META-INF/encryption.xml` names an algorithm that is not one of OCF's
+    /// `META-INF/encryption.xml` names an algorithm for each that is not one of OCF's
     /// two font obfuscations — or names none at all, which XML Encryption
     /// permits and this build cannot agree to. Refused rather than paginated
     /// into placeholders: a complete-looking book of nothing is the failure gap
-    /// 17 spent itself on.
+    /// 17 spent itself on. A book with a page that does read opens, and says of
+    /// what does not that it is encrypted ([`crate::epub::SpineDefect::Encrypted`],
+    /// [`ArchiveWarning::EncryptedResource`]).
     ///
     /// **Not** [`ArchiveRefusal::Encrypted`], which is a sentence about a comic
     /// archive whose every page entry the ZIP reader refused.
@@ -598,7 +601,8 @@ pub enum ImageFormat {
 #[non_exhaustive]
 pub enum ImageDefect {
     /// An `<img>`'s `src` is absent or empty, or the reference resolves to a path
-    /// the container holds no entry for, or the entry would not inflate.
+    /// the container holds no entry for, or the entry would not inflate or is
+    /// encrypted.
     Unresolved,
     /// A format recognised by its magic bytes and not placed here, named rather
     /// than collapsed.
@@ -778,6 +782,18 @@ pub enum ArchiveWarning {
     /// What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
     /// document (gap 31, milestone 4).
     Package(crate::epub::package::PackageDefect),
+    /// A file of a book's container is encrypted, and this build has no key to it
+    /// (OCF, EPUB 3.3 §4.2.6.3.2).
+    ///
+    /// The book is drawn as it is without the file, so whatever names it is warned
+    /// of as well, as it is for one that the container has not got:
+    /// [`ArchiveWarning::ImageNotDrawn`] and its companions say what is missing from
+    /// the page, and this one why. Of a content document the page that stands for it
+    /// says both ([`crate::epub::SpineDefect::Encrypted`]), and there is none of these.
+    EncryptedResource {
+        /// Its container path.
+        item: String,
+    },
     /// A shaped text run could not be written into a page's content stream,
     /// so the words it carried are on no page (milestone 6 of
     /// `docs/design/shaping.md`).

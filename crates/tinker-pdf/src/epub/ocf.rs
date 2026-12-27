@@ -40,8 +40,8 @@
 //! **`META-INF`'s six reserved names** (§4.2.6.3) are recognised by name — and
 //! recognising a name and *acting* on it are two different rules, so both are
 //! here and both are tested. `container.xml` is parsed; `encryption.xml` is
-//! parsed far enough to refuse anything that is not one of OCF's two font
-//! obfuscations; `signatures.xml`, `rights.xml`, `manifest.xml` and
+//! parsed for which resources are under one of OCF's two font obfuscations and
+//! which are encrypted, and so not read; `signatures.xml`, `rights.xml`, `manifest.xml` and
 //! `metadata.xml` are recognised **and ignored**, which is the act — a build
 //! that parsed all six would refuse a book over a `signatures.xml` it has no
 //! opinion about, and a build that parsed none would read encrypted bytes as a
@@ -621,7 +621,7 @@ pub enum Obfuscation {
     Adobe,
 }
 
-/// One `<EncryptedData>` this build is willing to see.
+/// A resource under one of the two obfuscations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Obfuscated {
     /// The container path its `<CipherReference URI>` resolves to.
@@ -630,11 +630,22 @@ pub struct Obfuscated {
     pub algorithm: Obfuscation,
 }
 
-/// What `encryption.xml` said, once it has been agreed that all of it is
-/// obfuscation.
+/// A resource that is encrypted: what the container holds of it is of no use
+/// without a key, and this build has none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EncryptedResource {
+    /// The container path its `<CipherReference URI>` resolves to.
+    pub path: String,
+    /// The algorithm its `<EncryptionMethod>` names, or `None` where it has none:
+    /// XML Encryption allows the algorithm to be implied by the key.
+    pub algorithm: Option<String>,
+}
+
+/// What `encryption.xml` said.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Encryption {
     entries: Vec<Obfuscated>,
+    encrypted: Vec<EncryptedResource>,
 }
 
 impl Encryption {
@@ -646,32 +657,36 @@ impl Encryption {
     pub fn entries(&self) -> &[Obfuscated] {
         &self.entries
     }
+
+    /// The encrypted resources, in document order.
+    #[must_use]
+    pub fn encrypted(&self) -> &[EncryptedResource] {
+        &self.encrypted
+    }
 }
 
-/// Parses `META-INF/encryption.xml` far enough to know whether anything real is
-/// encrypted.
+/// Parses `META-INF/encryption.xml` for which resources may be read, and how.
 ///
-/// The whole question this answers is *may the resources be read at all*. OCF's
-/// two font obfuscations are not encryption — they are a XOR over the first
+/// OCF's two font obfuscations are not encryption — they are a XOR over the first
 /// kilobyte, done so a font's licence terms are not trivially violated by
-/// dragging the file out of the archive — and a book using either is a book
+/// dragging the file out of the archive — and a resource under either is one
 /// this engine will read. **Anything else means a key this engine does not
-/// have**, and a book whose resources cannot be read is refused by that name
-/// rather than paginated into a complete-looking book of placeholders.
+/// have**, and what is under it is not read ([`Ocf::read`]) rather than taken for
+/// what it would be. OCF encrypts each file by itself (§4.2.6.3.2), so whatever is
+/// not named here is there to be read.
 ///
 /// The `<CipherReference>` URIs are collected as well as the algorithms, and
 /// that is not decoration: without them this function could be a substring
 /// search for two URLs, and a substring search cannot tell an
 /// `<EncryptedData>` that names an algorithm from one that does not. An
-/// `<EncryptedData>` with no `<EncryptionMethod>` is refused for exactly that
+/// `<EncryptedData>` with no `<EncryptionMethod>` is encrypted for exactly that
 /// reason — XML Encryption allows the algorithm to be implied by the key, and
 /// an algorithm this build cannot see is one it cannot agree to.
 ///
 /// # Errors
-/// [`ArchiveRefusal::EncryptedResources`] for an algorithm that is not one of
-/// the two, and [`ArchiveRefusal::UnreadableContainer`] for markup that will
-/// not read, whose root is not `encryption`, or whose `URI` is not a container
-/// path.
+/// [`ArchiveRefusal::UnreadableContainer`] for markup that will not read, whose
+/// root is not `encryption`, or whose `URI` is not a container path: which
+/// resource it means is not known then.
 pub fn parse_encryption(bytes: &[u8], limits: &Limits) -> Result<Encryption, ArchiveRefusal> {
     let source = Source::new(bytes).map_err(|_| ArchiveRefusal::UnreadableContainer)?;
     let mut out = Encryption::default();
@@ -721,13 +736,12 @@ pub fn parse_encryption(bytes: &[u8], limits: &Limits) -> Result<Encryption, Arc
                     continue;
                 }
                 inside = false;
-                let algorithm = match algorithm.take().as_deref() {
-                    Some(IDPF_OBFUSCATION) => Obfuscation::Idpf,
-                    Some(ADOBE_OBFUSCATION) => Obfuscation::Adobe,
-                    // Both arms are the same refusal and they are two
-                    // different facts: a named algorithm this build will not
-                    // accept, and no named algorithm at all.
-                    _ => return Err(ArchiveRefusal::EncryptedResources),
+                let obfuscation = match algorithm.as_deref() {
+                    Some(IDPF_OBFUSCATION) => Some(Obfuscation::Idpf),
+                    Some(ADOBE_OBFUSCATION) => Some(Obfuscation::Adobe),
+                    // Two different facts, and one consequence: a named algorithm
+                    // that is neither, and no named algorithm at all.
+                    _ => None,
                 };
                 for uri in uris.drain(..) {
                     // §4.2.5 again, and the base is the container root: a
@@ -736,7 +750,13 @@ pub fn parse_encryption(bytes: &[u8], limits: &Limits) -> Result<Encryption, Arc
                     // written in.
                     let path = resolve_reference(OCF_ROOT, &uri, limits)
                         .map_err(|_| ArchiveRefusal::UnreadableContainer)?;
-                    out.entries.push(Obfuscated { path, algorithm });
+                    match obfuscation {
+                        Some(algorithm) => out.entries.push(Obfuscated { path, algorithm }),
+                        None => out.encrypted.push(EncryptedResource {
+                            path,
+                            algorithm: algorithm.clone(),
+                        }),
+                    }
                 }
             }
             _ => {}
@@ -797,6 +817,8 @@ pub struct Ocf<'a> {
     /// `encryption.xml`, read at most once. The outer `Option` is "not tried
     /// yet" and the inner is "tried and refused".
     encryption: Option<Result<Encryption, ArchiveRefusal>>,
+    /// The entries that it says are encrypted, once it has been read.
+    encrypted: BTreeSet<usize>,
     /// What answers for the book's remote resources, where its caller gave
     /// anything.
     host: Option<HostResources>,
@@ -827,6 +849,7 @@ impl<'a> Ocf<'a> {
             limits: *limits,
             rendition: None,
             encryption: None,
+            encrypted: BTreeSet::new(),
             host: None,
             host_asked_by: BTreeSet::new(),
         };
@@ -909,12 +932,24 @@ impl<'a> Ocf<'a> {
         self.by_name.get(item).copied()
     }
 
+    /// Whether an entry is encrypted: by [`Ocf::encryption`], once that has been
+    /// read, or by the archive itself, which §4.3.2 forbids a container.
+    #[must_use]
+    pub fn is_encrypted(&self, index: usize) -> bool {
+        let entry = self.archive.entries().get(index);
+        self.encrypted.contains(&index) || entry.is_some_and(|entry| entry.encrypted)
+    }
+
     /// Reads one entry, **once**.
     ///
     /// # Errors
-    /// Whatever the archive said, or [`EntryError::NoSuchEntry`] for an index
-    /// it does not have.
+    /// Whatever the archive said, [`EntryError::NoSuchEntry`] for an index
+    /// it does not have, or [`EntryError::Encrypted`] for one that is encrypted
+    /// ([`Ocf::is_encrypted`]), whose bytes are not what its name says.
     pub fn read(&mut self, index: usize) -> Result<&[u8], EntryError> {
+        if self.encrypted.contains(&index) {
+            return Err(EntryError::Encrypted);
+        }
         if !matches!(self.cache.get(index), Some(Some(_))) {
             let read = self.archive.read(index);
             if let Some(slot) = self.cache.get_mut(index) {
@@ -956,15 +991,19 @@ impl<'a> Ocf<'a> {
         }
     }
 
-    /// What `encryption.xml` said, or an empty answer when there is none.
+    /// What `encryption.xml` said, or an empty answer when there is none. What it
+    /// says is encrypted is not read from then on ([`Ocf::read`]).
     ///
     /// # Errors
-    /// [`ArchiveRefusal::EncryptedResources`] for an algorithm that is not one
-    /// of the two obfuscations, and
     /// [`ArchiveRefusal::UnreadableContainer`] when the file will not read.
     pub fn encryption(&mut self) -> Result<&Encryption, ArchiveRefusal> {
         if self.encryption.is_none() {
             let read = self.read_encryption();
+            if let Ok(encryption) = &read {
+                let paths = encryption.encrypted.iter().map(|resource| &resource.path);
+                let entries = paths.filter_map(|path| self.by_name.get(path).copied());
+                self.encrypted = crate::sort::set(entries);
+            }
             self.encryption = Some(read);
         }
         match &self.encryption {

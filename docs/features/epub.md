@@ -25,6 +25,18 @@ the container's entry names built once when it opens, the first entry of a
 name answering, so a book of many chapters pays for each name it resolves
 once and not for the whole archive each time.
 
+**What is encrypted is not read, and the rest of the book is** (EPUB 3.3
+§4.2.6.3.2). OCF encrypts each file by itself and names it in
+`META-INF/encryption.xml`; a font under one of the two obfuscations is no encrypted
+one. An encrypted content document is a page that says nothing, in its place in the
+book (`SpineDefect::Encrypted`), unless the manifest has another in its place. Any
+other encrypted file is named once (`ArchiveWarning::EncryptedResource`), whether
+anything asks for it or not, and a page that does is drawn as it is without it. So is
+an entry that the ZIP itself encrypts, which §4.3.2 forbids. A book is refused for its
+encryption only where none of its pages reads
+(`a_book_with_one_encrypted_chapter_opens_with_the_rest`,
+`a_book_with_nothing_to_read_is_refused`).
+
 **The package** (`package`, `nav`). OPF 2.0 and 3.x; manifest, spine with
 `linear` and per-item `rendition:layout`, fallbacks,
 `properties` (`nav`, `cover-image`, `svg`, `mathml`, `scripted`), metadata.
@@ -1763,7 +1775,8 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | Characters no face covers | `ArchiveWarning::{UnrepresentedCharacters, UncoveredCharacters}` | counted, never silently dropped — conservation still holds for the text. In a `bundled-fonts` build a character outside `WinAnsiEncoding` that the Liberation stand-in of its run's family covers — or, past the family list, the first stand-in that does — is drawn in it as a composite font (`/Identity-H`, so no 224-code ceiling and no notdef), and only what no stand-in has reaches either count; in a default build there is no face to key a CID font to and the ceiling stays (`epub_fallback.rs` asserts both). In a build with a fallback group or the region faces — `bundled-fonts` carries the second — what no stand-in has is drawn in the face the fallback lookup gives it, and only what no face the build carries covers is counted (`fallback_faces.rs`) | [fonts](fonts.md) |
 | Fonts attached after open | `ArchiveWarning::FontsAttachedAfterPagination` | advances decide line breaks, so faces must arrive in `OpenOptions` | — |
 | Page box, font size or address the caller passed that cannot be used | `ArchiveWarning::UnusableOption(BookOptionDefect::{PageWidth, PageHeight, FontSize, Address})`, and `Margin` from a creation call ([creation](creation.md)), which a book never reports since its margin is never the caller's | the default is laid out instead and the caller is told which was thrown away — a warning, not a refusal, because it is a claim about the caller, not the file | — |
-| Encrypted resources, missing rootfile, unreadable package document, unsupported package version, empty spine, a book that could not be paginated | `ArchiveRefusal::{EncryptedResources, RootfileMissing, UnreadablePackageDocument, UnsupportedPackageVersion, EmptySpine, UnpaginatedBook, UnreadableContainer}` | refused at open, by name | [cbz](cbz.md) |
+| An encrypted file of a book that has pages to read | `SpineDefect::Encrypted` for a content document, `ArchiveWarning::EncryptedResource` for any other | it is not read, and the rest of the book is; reading it with a key that the host supplies is a roadmap row | [ROADMAP](../ROADMAP.md) SE-15 |
+| A book none of whose pages reads, for its encryption; missing rootfile, unreadable package document, unsupported package version, empty spine, a book that could not be paginated | `ArchiveRefusal::{EncryptedResources, RootfileMissing, UnreadablePackageDocument, UnsupportedPackageVersion, EmptySpine, UnpaginatedBook, UnreadableContainer}` | refused at open, by name | [cbz](cbz.md) |
 | Scripting, media overlays | `ArchiveWarning::UnimplementedFeature` | declared in `properties`, reported, content rendered as its fallback text | [ROADMAP](../ROADMAP.md) CD-05, CD-12 |
 | Remote resources (EPUB 3.3 §3.6) no host answers for | `ArchiveReport::host_tally`, and `ArchiveWarning::UnimplementedFeature { property: RemoteResources, items }` | the fonts, pictures and sheets a book names by URL are asked of its host, and one it has no answer to is missing and named as any missing resource is, and tallied as unanswered. The warning counts the manifest items that declare `remote-resources` and had nothing asked for: every one of them in a book opened with no host, and with one those that hold audio, video or what a script fetches, which nothing here reads | [opening](opening.md) |
 | `equalrows`, `equalcolumns`, `groupalign`, `align`, `side` and `minlabelspacing` on a formula's table | — | MathML 3's attributes for what MathML Core leaves to CSS: a row is as tall and a column as wide as its own entries, the table is on the math axis, and a row's label is on its right | [design/mathml.md](../design/mathml.md) |

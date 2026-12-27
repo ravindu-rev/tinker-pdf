@@ -126,7 +126,7 @@ use tinker_pdf_layout::{
 };
 use tinker_pdf_svg::Limits as SvgLimits;
 use tinker_pdf_xml::Limits as XmlLimits;
-use tinker_pdf_zip::{limits as zip_limits, Archive};
+use tinker_pdf_zip::{limits as zip_limits, Archive, EntryError};
 
 use crate::cbz::{
     image_format, ArchiveRefusal, ArchiveReport, ArchiveWarning, ImageDefect, ImageFormat,
@@ -614,6 +614,10 @@ pub enum SpineDefect {
     /// package document being wrong, and a path naming no entry is the
     /// container missing a file.
     ResourceMissing,
+    /// The content document is encrypted, and this build has no key to it
+    /// ([`ocf::Ocf::is_encrypted`]). The pages of a book that are not encrypted are
+    /// drawn all the same: OCF encrypts each file by itself (§4.2.6.3.2).
+    Encrypted,
     /// An SVG content document (§6.2) that would not read at all.
     ///
     /// **Not "this build reads no SVG"** — it does, since Tier 4's SVG lane.
@@ -708,9 +712,8 @@ pub(crate) fn route_set<'a>(
 /// document, and it is a decision rather than an accident. `container.xml` is
 /// the file §4.2.6.3 **requires**, and a container whose required file will not
 /// read has failed before the question of what is encrypted arises;
-/// `encryption.xml` comes before the package document because a book whose
-/// resources this engine holds no key for is refused rather than paginated into
-/// a complete-looking book of nothing.
+/// `encryption.xml` comes before the package document because what it names is
+/// not read from there on, and is not what it would be taken for.
 fn read(
     book: &mut ocf::Ocf<'_>,
     limits: &Limits,
@@ -725,13 +728,15 @@ fn read(
     // `META-INF/` — see `ocf::Ocf::default_rendition`.
     let rendition = book.default_rendition()?;
     let (path, index) = (rendition.path.clone(), rendition.index);
-    // Read far enough to know whether the two font obfuscations are all that is
-    // going on. Anything else is real encryption, this engine holds no key, and
-    // a book whose resources it cannot read is refused by that name.
+    // What is under a font obfuscation is read as such, and what is under anything
+    // else is really encrypted, and this engine holds no key: the container hands
+    // none of it out from here on.
     book.encryption()?;
 
     let package = match book.read(index) {
         Ok(bytes) => package::parse(bytes, &path, limits)?,
+        // §4.2.6.3.2 forbids it, and nothing can be read of a book without one.
+        Err(EntryError::Encrypted) => return Err(ArchiveRefusal::EncryptedResources),
         Err(_) => return Err(ArchiveRefusal::UnreadablePackageDocument),
     };
     synthesise_set(book, &package, limits, layout, typography)
@@ -915,7 +920,8 @@ fn initial_style(font_size: f64) -> ComputedStyle {
 ///
 /// # Errors
 /// [`ArchiveRefusal::TooLarge`] when the synthesised document is past
-/// [`Limits::max_synthesised`].
+/// [`Limits::max_synthesised`], and [`ArchiveRefusal::EncryptedResources`] when none
+/// of its content documents can be read and one is encrypted.
 pub fn synthesise(
     book: &mut ocf::Ocf<'_>,
     package: &Package,
@@ -941,6 +947,17 @@ fn synthesise_set(
         .filter(|total| *total <= limits.max_synthesised)
         .ok_or(ArchiveRefusal::TooLarge)?;
 
+    let spine = package.spine().iter();
+    let planned: Vec<Planned> = spine
+        .map(|itemref| plan_page(book, package, &itemref.idref))
+        .collect();
+    // A book of nothing but pages that stand for what is encrypted would look whole.
+    let is_encrypted = |planned: &Planned| planned.defect == Some(SpineDefect::Encrypted);
+    let is_missing = |planned: &Planned| planned.defect.is_some();
+    if planned.iter().all(is_missing) && planned.iter().any(is_encrypted) {
+        return Err(ArchiveRefusal::EncryptedResources);
+    }
+
     let mut warnings: Vec<ArchiveWarning> = Vec::new();
     // §4.3.2's clauses, which milestone 3 could only report through
     // `epub::ocf::Ocf` because a refused book carries no report at all. This is
@@ -950,6 +967,17 @@ fn synthesise_set(
     }
     for defect in package.defects() {
         warnings.push(ArchiveWarning::Package(*defect));
+    }
+    // What of the container is encrypted, but for a content document whose page says so.
+    let pages = planned.iter().filter(|planned| is_encrypted(planned));
+    let on_pages: HashSet<&str> = pages.map(|planned| &*planned.name).collect();
+    for (index, entry) in book.archive().entries().iter().enumerate() {
+        let name = entry.name.as_str();
+        if book.is_encrypted(index) && !entry.is_directory() && !on_pages.contains(name) {
+            warnings.push(ArchiveWarning::EncryptedResource {
+                item: name.to_owned(),
+            });
+        }
     }
     // Where the features the book declares and nothing here honours are named:
     // which those are is known once every reference has been read.
@@ -989,9 +1017,13 @@ fn synthesise_set(
     // Each SVG chapter whose text needs a box, and its bytes, for
     // `measure_svg` once the faces are loaded.
     let mut unmeasured: Vec<(usize, Vec<u8>)> = Vec::new();
-    for itemref in package.spine() {
-        let planned = plan_page(shelf.book, package, &itemref.idref);
-        let (name, path, mut defect, is_svg) = planned;
+    for (itemref, planned) in package.spine().iter().zip(&planned) {
+        let Planned {
+            name,
+            path,
+            mut defect,
+            is_svg,
+        } = planned.clone();
         let fixed = itemref.layout(book_layout) == RenditionLayout::PrePaginated;
         let mut reading = None;
         let mut scene = None;
@@ -3644,26 +3676,36 @@ fn convert(
     }
 }
 
-/// What one itemref becomes: the name its page reports, the container path it
-/// was read from, and why that page is a placeholder rather than a chapter.
+/// What one itemref becomes.
+#[derive(Clone)]
+struct Planned {
+    /// The name its page reports: the container path of the content document, or the
+    /// `idref` or the `href` that names none.
+    name: String,
+    /// The container path that it is read from.
+    path: Option<String>,
+    /// Why its page is a placeholder rather than a chapter.
+    defect: Option<SpineDefect>,
+    /// Whether the content document is an SVG's.
+    is_svg: bool,
+}
+
+/// What one itemref becomes.
 ///
 /// **A spine item that does not resolve still produces a page and keeps its
 /// position**, which is why the defect is a value rather than an absence.
 /// Dropping it would not renumber a page, it would remove a chapter — and a
 /// book that jumps from chapter 4 to chapter 6 reads as a bad conversion rather
 /// than as a bug.
-fn plan_page(
-    book: &ocf::Ocf<'_>,
-    package: &Package,
-    idref: &str,
-) -> (String, Option<String>, Option<SpineDefect>, bool) {
+fn plan_page(book: &ocf::Ocf<'_>, package: &Package, idref: &str) -> Planned {
+    let placeholder = |name: &str, defect| Planned {
+        name: name.to_owned(),
+        path: None,
+        defect: Some(defect),
+        is_svg: false,
+    };
     let Some(item) = package.item_by_id(idref) else {
-        return (
-            idref.to_owned(),
-            None,
-            Some(SpineDefect::IdrefUnresolved),
-            false,
-        );
+        return placeholder(idref, SpineDefect::IdrefUnresolved);
     };
     // §3.5.1 before §4.2.5: which resource a spine item stands for is decided by
     // the fallback chain, and a content document of it is the file that would be
@@ -3678,15 +3720,20 @@ fn plan_page(
             // it were XHTML would set the `<title>` and the `<desc>` as body text,
             // which is what made it a refusal until Tier 4's SVG lane.
             Ok(path) => {
-                let svg = matches!(target.core, Some(package::CoreMediaType::Svg));
-                return (path.to_owned(), Some(path.to_owned()), None, svg);
+                return Planned {
+                    name: path.to_owned(),
+                    path: Some(path.to_owned()),
+                    defect: None,
+                    is_svg: matches!(target.core, Some(package::CoreMediaType::Svg)),
+                }
             }
-            // The next of the chain stands for one that the container has not.
+            // The next of the chain stands for one that cannot be read out of the
+            // container.
             Err(why) => _ = missing.get_or_insert(why),
         }
     }
     let (name, defect) = missing.unwrap_or((&item.href, SpineDefect::Fallback(ended)));
-    (name.to_owned(), None, Some(defect), false)
+    placeholder(name, defect)
 }
 
 /// The path of the file that an item is, or what names it and why there is none.
@@ -3697,6 +3744,7 @@ fn located<'p>(
     let path = item.path.as_deref();
     let path = path.ok_or((item.href.as_str(), SpineDefect::HrefUnusable))?;
     match book.index_of(path) {
+        Some(index) if book.is_encrypted(index) => Err((path, SpineDefect::Encrypted)),
         Some(_) => Ok(path),
         None => Err((path, SpineDefect::ResourceMissing)),
     }
