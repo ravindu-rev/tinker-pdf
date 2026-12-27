@@ -13,6 +13,31 @@ use crate::form_data::{escape_xml, xml_char};
 
 /// One element of a formula's Presentation MathML: a token, which holds text,
 /// or one that holds others.
+///
+/// The letters that a formula is about, for an index of a book's signs:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, FromHtml, PageBox};
+/// use tinker_pdf::math::{MathElement, MathOptions};
+///
+/// fn letters(element: &MathElement, into: &mut Vec<String>) {
+///     if element.name == "mi" {
+///         into.push(element.text.clone());
+///     }
+///     for child in &element.children {
+///         letters(child, into);
+///     }
+/// }
+///
+/// # let html = "<p><math><mi>y</mi><mo>=</mo><msup><mi>x</mi><mn>2</mn></msup></math></p>";
+/// # let (builder, _) = DocumentBuilder::from_html(html, "", PageBox::new(300.0, 200.0))?;
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let formula = page.math(&MathOptions::default()).remove(0);
+/// let mut found = Vec::new();
+/// letters(&formula.tree.ok_or("it was not read")?, &mut found);
+/// assert_eq!(found, ["y", "x"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MathElement {
     /// Its name in the MathML namespace: `mrow`, `mi`.
@@ -146,6 +171,18 @@ impl Nested {
 /// `mathml`, one element of MathML and what it holds, in the form in which two
 /// formulas that are drawn alike read alike; `None` where it is no well-formed
 /// XML, or nests deeper than [`MAX_MATH_DEPTH`].
+///
+/// Whether two people wrote the same formula, however each of them wrote it down:
+///
+/// ```
+/// use tinker_pdf::math::canonical;
+///
+/// let one = "<math><mrow><mi>x</mi></mrow><mo>-</mo><mn>1</mn></math>";
+/// let other = "<math><mi>x</mi><mspace width='1em'/><mo>−</mo><mn>1</mn></math>";
+/// assert_eq!(canonical(one), canonical(other));
+/// assert_ne!(canonical(one), canonical("<math><mi>x</mi><mo>+</mo><mn>1</mn></math>"));
+/// assert_eq!(canonical("<math><mi>x</math>"), None, "it is no markup");
+/// ```
 ///
 /// What the form leaves out is what a page does not say:
 ///

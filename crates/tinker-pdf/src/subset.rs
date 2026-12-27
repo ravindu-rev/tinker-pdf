@@ -331,6 +331,20 @@ pub(crate) const MAX_SWEPT_OBJECTS: usize = 1 << 21;
 /// itself, so its three reasons are all about the program's bytes. A rewrite
 /// meets encodings somebody else wrote, and most of the reasons below are
 /// about the document rather than the face.
+///
+/// What a person can do so that a document gets smaller still:
+///
+/// ```
+/// use tinker_pdf::UntouchedReason;
+///
+/// let what_to_do = |reason: UntouchedReason| match reason {
+///     UntouchedReason::FieldResource => Some("Fill in the form for good."),
+///     UntouchedReason::NoFontNamesIt => Some("Leave out what nothing leads to."),
+///     _ => None,
+/// };
+/// assert_eq!(what_to_do(UntouchedReason::FieldResource), Some("Fill in the form for good."));
+/// assert_eq!(what_to_do(UntouchedReason::SubsetNotSmaller), None);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UntouchedReason {
     /// [`tinker_pdf_font::subset`] or [`tinker_pdf_font::subset_type1`]
@@ -421,6 +435,24 @@ impl core::fmt::Display for UntouchedReason {
 }
 
 /// One font program written through whole, and why (ruling 10).
+///
+/// A line for each font that was not made smaller:
+///
+/// ```
+/// use tinker_pdf::{ObjRef, Untouched, UntouchedReason};
+///
+/// let font = Untouched {
+///     program: ObjRef::new(9, 0),
+///     base_font: "HarbourSans".to_string(),
+///     bytes: 90_000,
+///     reason: UntouchedReason::SubsetNotSmaller,
+/// };
+/// let line = font.to_string();
+/// assert_eq!(
+///     line,
+///     "/HarbourSans left whole (90000 bytes): the subset is no smaller than the face"
+/// );
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Untouched {
     /// The stream the program is in — or, in
@@ -448,6 +480,26 @@ impl core::fmt::Display for Untouched {
 }
 
 /// One font program that was cut down.
+///
+/// The font that gave most of what a document lost:
+///
+/// ```
+/// use tinker_pdf::{ObjRef, Subsetted};
+///
+/// # let of = |name: &str, before, after| Subsetted {
+/// #     program: ObjRef::new(9, 0),
+/// #     base_font: name.to_string(),
+/// #     before,
+/// #     after,
+/// #     glyphs: 30,
+/// #     converted: false,
+/// # };
+/// # let subsetted = [of("ABCDEF+HarbourSans", 90_000, 12_000), of("GHIJKL+Signs", 40_000, 1_000)];
+/// let gave = |font: &Subsetted| font.before - font.after;
+/// let most = subsetted.iter().max_by_key(|font| gave(font)).ok_or("none was cut")?;
+/// assert_eq!((most.base_font.as_str(), gave(most)), ("ABCDEF+HarbourSans", 78_000));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Subsetted {
     /// The stream the program is in.
@@ -470,6 +522,20 @@ pub struct Subsetted {
 /// A Type 1 program [`crate::write::Type1Programs::Convert`] asked to convert
 /// that stays a Type 1 program, cut as one (`docs/design/subsetting.md`,
 /// *When a save converts*).
+///
+/// A font of the old kind that a save was asked to write as one of the new, and did not:
+///
+/// ```
+/// use tinker_pdf::subset::{Unconverted, UnconvertedReason};
+/// use tinker_pdf::ObjRef;
+///
+/// let font = Unconverted {
+///     program: ObjRef::new(9, 0),
+///     base_font: "HarbourSans".to_string(),
+///     reason: UnconvertedReason::DrawsAnotherGlyph,
+/// };
+/// assert!(font.to_string().starts_with("/HarbourSans kept Type 1: a code shown through it"));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Unconverted {
     /// The stream the program is in.
@@ -482,6 +548,14 @@ pub struct Unconverted {
 }
 
 /// Why a Type 1 program stayed one when the save was asked to convert it.
+///
+/// ```
+/// use tinker_pdf::subset::UnconvertedReason;
+///
+/// // Whether the font is at fault, or there was only nothing to gain.
+/// let is_at_fault = |reason: UnconvertedReason| matches!(reason, UnconvertedReason::Refused(_));
+/// assert!(!is_at_fault(UnconvertedReason::NotSmaller));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum UnconvertedReason {
@@ -539,6 +613,39 @@ impl core::fmt::Display for Unconverted {
 /// an embedded face do — and more, since a procedure can show text. So the
 /// pass empties every procedure no glyph the document shows still runs, in
 /// place, and leaves the font dictionary as it was ("Type 3 fonts").
+///
+/// A font whose letters are drawings, the ones that no page shows taken out of it:
+///
+/// ```
+/// # use tinker_pdf::Document;
+/// use tinker_pdf::{subset, Type3Subsetted};
+///
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R
+/// #   /Resources << /Font << /F 5 0 R >> >> >> endobj
+/// # 4 0 obj << /Length 33 >> stream
+/// # BT /F 12 Tf 20 20 Td (AAA) Tj ET
+/// # endstream endobj
+/// # 5 0 obj << /Type /Font /Subtype /Type3 /FontBBox [0 0 10 10] /FontMatrix [0.1 0 0 0.1 0 0]
+/// #   /FirstChar 65 /LastChar 66 /Widths [10 10] /Resources << >>
+/// #   /Encoding << /Differences [65 /sail /wave] >>
+/// #   /CharProcs << /sail 6 0 R /wave 7 0 R >> >> endobj
+/// # 6 0 obj << /Length 33 >> stream
+/// # 10 0 0 0 10 10 d1 0 0 m 5 9 l h f
+/// # endstream endobj
+/// # 7 0 obj << /Length 33 >> stream
+/// # 10 0 0 0 10 10 d1 0 2 m 9 2 l h f
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// let mut editor = Document::open(&file[..])?.editor();
+/// let report = subset::apply(&mut editor);
+/// let signs: &Type3Subsetted = report.type3.first().ok_or("it has no such font")?;
+/// assert_eq!((signs.kept, signs.emptied), (1, 1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Type3Subsetted {
     /// The font dictionary.
@@ -560,6 +667,23 @@ pub struct Type3Subsetted {
 /// One stream that held a program another stream holds, or one that is part of
 /// the program another holds now ([`crate::write::SaveOptions::unify_fonts`]),
 /// and is gone: the fonts that named it name the other.
+///
+/// How much a document that was put together from others had twice:
+///
+/// ```
+/// use tinker_pdf::subset::Joined;
+/// use tinker_pdf::ObjRef;
+///
+/// # let of = |num, bytes| Joined {
+/// #     program: ObjRef::new(num, 0),
+/// #     into: ObjRef::new(9, 0),
+/// #     base_font: "HarbourSans".to_string(),
+/// #     bytes,
+/// # };
+/// # let joined = [of(12, 4_000), of(17, 9_000)];
+/// let twice: usize = joined.iter().map(|font: &Joined| font.bytes).sum();
+/// assert_eq!(twice, 13_000);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Joined {
     /// The stream there was.
@@ -576,6 +700,18 @@ pub struct Joined {
 /// A program whose fonts go by the name of others', and that
 /// [`crate::write::SaveOptions::unify_fonts`] made one with none of them. It is
 /// cut by itself.
+///
+/// ```
+/// use tinker_pdf::subset::{Apart, ApartReason};
+/// use tinker_pdf::ObjRef;
+///
+/// let font = Apart {
+///     program: ObjRef::new(9, 0),
+///     base_font: "HarbourSans".to_string(),
+///     reason: ApartReason::NotSmaller,
+/// };
+/// assert_eq!(font.to_string(), "/HarbourSans stays apart: one program would be no smaller");
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Apart {
     /// The stream the program is in.
@@ -587,6 +723,18 @@ pub struct Apart {
 }
 
 /// Why a program is one with no other of its face's name.
+///
+/// Whether two documents had two faces under one name, or there was only nothing to gain:
+///
+/// ```
+/// use tinker_pdf::subset::ApartReason;
+///
+/// let are_two_faces = |reason: ApartReason| {
+///     matches!(reason, ApartReason::Refused(_) | ApartReason::DrawsAnotherGlyph)
+/// };
+/// assert!(are_two_faces(ApartReason::DrawsAnotherGlyph));
+/// assert!(!are_two_faces(ApartReason::NotSmaller));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ApartReason {
@@ -636,6 +784,27 @@ impl core::fmt::Display for Apart {
 }
 
 /// What a subsetting pass did.
+///
+/// Whether anybody could still take a letter out of a document's fonts that it does not show:
+///
+/// ```
+/// use tinker_pdf::{ObjRef, SubsetReport, Untouched, UntouchedReason};
+///
+/// let is_tight = |report: &SubsetReport| {
+///     let cut_already = |font: &Untouched| font.reason == UntouchedReason::SubsetNotSmaller;
+///     report.untouched.iter().chain(&report.type3_untouched).all(cut_already)
+/// };
+/// let mut report = SubsetReport::default();
+/// assert!(is_tight(&report), "it has no fonts at all");
+/// report.untouched.push(Untouched {
+///     program: ObjRef::new(9, 0),
+///     base_font: "HarbourSans".to_string(),
+///     bytes: 90_000,
+///     reason: UntouchedReason::FieldResource,
+/// });
+/// assert!(!is_tight(&report), "a field of its form may need every letter");
+/// assert_eq!((report.bytes_before(), report.bytes_after()), (90_000, 90_000));
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubsetReport {
     /// Every program cut down, in object order.
@@ -749,6 +918,27 @@ impl SubsetReport {
 /// scopes each page's scope reads, and every stream it decodes — the content
 /// it walks, each program its scopes read glyphs from, and each program it
 /// cuts that the walk did not read.
+///
+/// The fonts of a document cut to the letters that it shows, before it is saved in a way of the
+/// program's own:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::subset;
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.set_subset_fonts(false);
+/// # builder.add_embedded_font(b"F", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, " "));
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// let report = subset::apply(&mut editor);
+/// assert_eq!(report.subsetted.len(), 1);
+/// assert!(report.bytes_after() < report.bytes_before());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn apply(editor: &mut DocumentEditor) -> SubsetReport {
     let _entry = editor.enter("subset::apply");
     let work = editor.work().cloned();
@@ -2864,6 +3054,20 @@ pub(crate) fn strip_tag(base_font: &[u8]) -> &[u8] {
 
 /// What [`extend`] wrote: the program it extended, the name every font
 /// naming it is written under now, and the program's size before and after.
+///
+/// ```
+/// use tinker_pdf::subset::Extension;
+/// use tinker_pdf::ObjRef;
+///
+/// let done = Extension {
+///     program: ObjRef::new(9, 0),
+///     base_font: "ABCDEF+HarbourSans".to_string(),
+///     before: 12_000,
+///     after: 12_400,
+/// };
+/// let tag = done.base_font.split_once('+').map(|(tag, _)| tag);
+/// assert_eq!((tag, done.after - done.before), (Some("ABCDEF"), 400));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Extension {
     /// The stream the program is in.
@@ -2878,6 +3082,28 @@ pub struct Extension {
 }
 
 /// Why [`extend`] wrote nothing.
+///
+/// What to say to whoever wrote a letter that a document's font does not have:
+///
+/// ```
+/// # use std::collections::BTreeSet;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::subset::{extend, ExtendError};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Tides"));
+/// # let document = Document::open(builder.finish())?;
+/// # let font = document.fonts()[0].reference.ok_or("it has no object")?;
+/// # let (mut editor, face, letters) = (document.editor(), b"", BTreeSet::new());
+/// let told = match extend(&mut editor, font, face, &letters) {
+///     Ok(_) => "It is there now.",
+///     Err(ExtendError::NoProgram) => "The document does not bring this font.",
+///     Err(_) => "Choose the very font that the document was made with.",
+/// };
+/// assert_eq!(told, "The document does not bring this font.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ExtendError {
@@ -2934,6 +3160,28 @@ impl std::error::Error for ExtendError {}
 /// program, [`ExtendError::Unreadable`] for a program that does not decode,
 /// and [`ExtendError::Refused`] where the font crate refuses; the editor is
 /// then as it was.
+///
+/// A word that needs a letter which the font of a document was cut without:
+///
+/// ```
+/// # use std::collections::BTreeSet;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::subset::{extend, Extension};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, " "));
+/// # let document = Document::open(builder.finish())?;
+/// let font = document.fonts()[0].reference.ok_or("it has no object")?;
+/// let mut editor = document.editor();
+/// let letter = tinker_pdf::FontMetrics::from_bytes(face.clone())?.glyph_for_char('A');
+/// let letters: BTreeSet<u16> = letter.into_iter().collect();
+/// let done: Extension = extend(&mut editor, font, &face, &letters)?;
+/// assert!(done.after > done.before && done.base_font.ends_with("+TwoColours"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn extend(
     editor: &mut DocumentEditor,
     font: ObjRef,

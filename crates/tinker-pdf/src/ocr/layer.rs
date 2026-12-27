@@ -41,6 +41,17 @@ use super::import::{Direction, ImportedPage, LineSetting};
 
 /// The most distinct characters one layer draws: the CIDs 1 to 65 535 a
 /// two-byte `/Identity-H` code names, CID 0 never drawn.
+///
+/// ```
+/// use tinker_pdf::ocr::{LayerError, MAX_LAYER_CHARACTERS};
+///
+/// let told = |refused: LayerError| match refused {
+///     LayerError::TooManyCharacters { .. } => "Write it in two halves.".to_string(),
+///     other => other.to_string(),
+/// };
+/// let limit = MAX_LAYER_CHARACTERS;
+/// assert_eq!(told(LayerError::TooManyCharacters { limit }), "Write it in two halves.");
+/// ```
 pub const MAX_LAYER_CHARACTERS: usize = 65_535;
 
 /// The name the layer's font has in its form's resources and as its
@@ -48,6 +59,22 @@ pub const MAX_LAYER_CHARACTERS: usize = 65_535;
 const FONT_NAME: &[u8] = b"OCRLayer";
 
 /// What a layer drew.
+///
+/// Whether every word that was found on a page can be found in the document now:
+///
+/// ```
+/// use tinker_pdf::ocr::{LayerWarning, Layered};
+///
+/// let is_whole = |layer: &Layered| {
+///     // One without any letters is missed by nobody.
+///     let is_missed = |warning: &LayerWarning| !matches!(warning, LayerWarning::EmptyWord { .. });
+///     !layer.warnings.iter().any(is_missed)
+/// };
+/// let mut layer = Layered { form: None, drawn: 0, warnings: Vec::new() };
+/// assert!(is_whole(&layer));
+/// layer.warnings.push(LayerWarning::WordWithoutArea { line: 0, word: 3 });
+/// assert!(!is_whole(&layer));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layered {
     /// The form XObject stamped over the page, or `None` where no word could
@@ -62,6 +89,16 @@ pub struct Layered {
 /// A word the layer could not draw, by its line's position among the
 /// model's lines (block by block, paragraph by paragraph) and its own in its
 /// line.
+///
+/// ```
+/// use tinker_pdf::ocr::LayerWarning;
+///
+/// let place = |warning: &LayerWarning| match warning {
+///     LayerWarning::WordWithoutArea { line, word } => Some((line + 1, word + 1)),
+///     _ => None,
+/// };
+/// assert_eq!(place(&LayerWarning::WordWithoutArea { line: 0, word: 3 }), Some((1, 4)));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LayerWarning {
@@ -88,6 +125,22 @@ pub enum LayerWarning {
 }
 
 /// Why no layer was written.
+///
+/// More pages of words than there are of the document that they are for:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::ocr::{add_text_layer, import, LayerError};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let words = br#"<alto><Layout><Page WIDTH="1000" HEIGHT="500"/></Layout></alto>"#;
+/// let page = import(words)?.pages.remove(0);
+/// let refused = add_text_layer(&mut editor, 1, &page, None);
+/// assert_eq!(refused, Err(LayerError::NoSuchPage { page: 1 }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LayerError {
@@ -139,6 +192,28 @@ impl std::error::Error for LayerError {}
 /// # Errors
 /// [`LayerError`]: a page the document does not have, a frame with no area,
 /// or more distinct characters than a layer can name.
+///
+/// A scan that can be searched, by the words that a recogniser found in it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+/// use tinker_pdf::ocr::{add_text_layer, import};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.5 g 20 50 60 10 re f"));
+/// # let scan = Document::open(builder.finish())?;
+/// let words = br#"<html><body><div class="ocr_page" title="bbox 0 0 1000 500">
+///   <span class="ocr_line" title="bbox 100 200 500 250">
+/// <span class="ocrx_word" title="bbox 100 200 300 250">Harbour</span>
+/// <span class="ocrx_word" title="bbox 320 200 500 250">rules</span>
+///   </span></div></body></html>"#;
+/// let mut editor = scan.editor();
+/// add_text_layer(&mut editor, 0, &import(words)?.pages[0], None)?;
+/// let searched = Document::open(editor.save(&WriteOptions::default()))?;
+/// let found = searched.page(0).ok_or("no page")?.text().search("rules");
+/// assert_eq!(found.len(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn add_text_layer(
     editor: &mut DocumentEditor,
     page: u32,

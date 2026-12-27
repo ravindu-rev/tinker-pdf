@@ -49,13 +49,54 @@ use tinker_pdf_xml::{Doctype, Event, Limits};
 /// costs two of `tinker-pdf-xml`'s events a word, and its token cap admits
 /// half a million. Past the cap a page's words are dropped, in reading order,
 /// and [`ImportWarning::TooManyWords`] says so once.
+///
+/// How to tell a page whose last words are missing:
+///
+/// ```
+/// use tinker_pdf::ocr::{ImportWarning, MAX_IMPORTED_WORDS};
+///
+/// let is_cut = |warnings: &[ImportWarning], page: usize| {
+///     let mut cut = warnings.iter().filter_map(|warning| match warning {
+///         ImportWarning::TooManyWords { page, .. } => Some(*page),
+///         _ => None,
+///     });
+///     cut.any(|one| one == page)
+/// };
+/// let warnings = [ImportWarning::TooManyWords { page: 2, limit: MAX_IMPORTED_WORDS }];
+/// assert!(is_cut(&warnings, 2) && !is_cut(&warnings, 0));
+/// ```
 pub const MAX_IMPORTED_WORDS: usize = 100_000;
 
 /// What every PAGE XML namespace begins with: the schema's dated versions
 /// each add their date to it.
+///
+/// Whether a file is one that can be read here, by the namespace of its root:
+///
+/// ```
+/// use tinker_pdf::ocr::{ALTO_NAMESPACES, PAGE_NAMESPACE_PREFIX};
+///
+/// let is_known = |namespace: &str| {
+///     namespace.starts_with(PAGE_NAMESPACE_PREFIX) || ALTO_NAMESPACES.contains(&namespace)
+/// };
+/// assert!(is_known("http://www.loc.gov/standards/alto/ns-v4#"));
+/// assert!(!is_known("http://www.w3.org/2000/svg"));
+/// ```
 pub const PAGE_NAMESPACE_PREFIX: &str = "http://schema.primaresearch.org/PAGE/gts/pagecontent/";
 
 /// ALTO's namespaces: a root `alto` in one of these, or in none, is ALTO.
+///
+/// The version of the format that a library's file is of:
+///
+/// ```
+/// use tinker_pdf::ocr::ALTO_NAMESPACES;
+///
+/// let version = |namespace: &str| {
+///     let place = ALTO_NAMESPACES.iter().position(|known| *known == namespace)?;
+///     Some(place + 2)
+/// };
+/// assert_eq!(version("http://www.loc.gov/standards/alto/ns-v3#"), Some(3));
+/// assert_eq!(version("http://www.w3.org/2000/svg"), None);
+/// ```
 pub const ALTO_NAMESPACES: [&str; 3] = [
     "http://www.loc.gov/standards/alto/ns-v2#",
     "http://www.loc.gov/standards/alto/ns-v3#",
@@ -67,6 +108,21 @@ pub const ALTO_NAMESPACES: [&str; 3] = [
 const MAX_WALK_DEPTH: usize = 1024;
 
 /// Which of the three formats a file was read as.
+///
+/// What to call a file by its format:
+///
+/// ```
+/// use tinker_pdf::ocr::{import, ImportFormat};
+///
+/// let extension = |format: ImportFormat| match format {
+///     ImportFormat::Hocr => "hocr",
+///     ImportFormat::Alto => "alto.xml",
+///     ImportFormat::PageXml => "page.xml",
+/// };
+/// let file = br#"<alto><Description/><Layout><Page WIDTH="1000" HEIGHT="500"/></Layout></alto>"#;
+/// assert_eq!(extension(import(file)?.format), "alto.xml");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ImportFormat {
     /// hOCR 1.2, read as HTML.
@@ -78,6 +134,22 @@ pub enum ImportFormat {
 }
 
 /// The unit a file's numbers are in.
+///
+/// How large a scanned page is on paper, where its file says so:
+///
+/// ```
+/// use tinker_pdf::ocr::{import, ImportedPage};
+///
+/// let inches = |page: &ImportedPage| -> Option<(f64, f64)> {
+///     let across = page.unit.per_inch().or(page.resolution.map(|(across, _)| across))?;
+///     let down = page.unit.per_inch().or(page.resolution.map(|(_, down)| down))?;
+///     Some((page.extent.width() / across, page.extent.height() / down))
+/// };
+/// let file = br#"<alto><Description><MeasurementUnit>mm10</MeasurementUnit></Description>
+///   <Layout><Page WIDTH="2032" HEIGHT="2540"/></Layout></alto>"#;
+/// assert_eq!(inches(&import(file)?.pages[0]), Some((8.0, 10.0)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Unit {
     /// Pixels of the page image: hOCR and PAGE XML always, and ALTO's
@@ -102,6 +174,15 @@ impl Unit {
 }
 
 /// A rectangle in a file's frame: `y` runs down, so `top` is the smaller.
+///
+/// Whether a page was scanned lying:
+///
+/// ```
+/// use tinker_pdf::ocr::Extent;
+///
+/// let page = Extent { left: 0.0, top: 0.0, right: 1000.0, bottom: 500.0 };
+/// assert!(page.width() > page.height());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Extent {
     /// The left edge.
@@ -149,6 +230,20 @@ impl Extent {
 }
 
 /// The direction a file states a line's paragraph runs in.
+///
+/// A page whose lines run from the right, by what its file says of them:
+///
+/// ```
+/// use tinker_pdf::ocr::{import, Direction};
+///
+/// let file = br#"<html><body><div class="ocr_page" dir="rtl" title="bbox 0 0 1000 500">
+///   <span class="ocr_line" title="bbox 100 200 500 250">
+/// <span class="ocrx_word" title="bbox 100 200 300 250">Shalom</span>
+///   </span></div></body></html>"#;
+/// let page = import(file)?.pages.remove(0);
+/// assert!(page.lines.iter().all(|line| line.direction == Some(Direction::RightToLeft)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
     /// Left to right.
@@ -158,6 +253,21 @@ pub enum Direction {
 }
 
 /// What a layer needs of a line that the model does not hold.
+///
+/// Which lines of a page are written up its side:
+///
+/// ```
+/// use tinker_pdf::ocr::{import, LineSetting};
+///
+/// let file = br#"<html><body><div class="ocr_page" title="bbox 0 0 1000 500">
+///   <span class="ocr_line" title="bbox 10 100 40 400; textangle 90">
+/// <span class="ocrx_word" title="bbox 10 100 40 400">Appendix</span>
+///   </span></div></body></html>"#;
+/// let page = import(file)?.pages.remove(0);
+/// let is_upright = |line: &LineSetting| line.turn == 0.0;
+/// assert_eq!(page.lines.iter().filter(|line| !is_upright(line)).count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LineSetting {
     /// The angle the file states the line's text is turned by,
@@ -174,6 +284,20 @@ pub struct LineSetting {
 }
 
 /// One page of an imported file.
+///
+/// Which page of a scan each page of a file is of, and whether it has any words:
+///
+/// ```
+/// use tinker_pdf::ocr::{import, ImportedPage};
+///
+/// let file = br#"<html><body>
+///   <div class="ocr_page" title="bbox 0 0 1000 500; ppageno 6"></div>
+///   <div class="ocr_page" title="bbox 0 0 1000 500; ppageno 7"></div></body></html>"#;
+/// let pages: Vec<ImportedPage> = import(file)?.pages;
+/// let blank = pages.iter().filter(|page| page.lines.is_empty());
+/// assert_eq!(blank.map(|page| page.page.index + 1).collect::<Vec<_>>(), [7, 8]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportedPage {
     /// The page in FT-24's model, in the file's frame and unit: every box is
@@ -200,6 +324,18 @@ pub struct ImportedPage {
 
 /// A file read: its format, its pages in file order, and the warnings the
 /// read raised.
+///
+/// ```
+/// use tinker_pdf::ocr::{import, Imported};
+///
+/// let file = br#"<html><body><div class="ocr_page" title="bbox 0 0 1000 500">
+///   <span class="ocr_line" title="bbox 100 200 500 250">
+/// <span class="ocrx_word" id="w1" title="x_wconf 93">Harbour</span>
+///   </span></div></body></html>"#;
+/// let scan: Imported = import(file)?;
+/// assert_eq!((scan.pages.len(), scan.warnings.len()), (1, 1), "a word that is nowhere");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Imported {
     /// The format the file was read as.
@@ -214,6 +350,21 @@ pub struct Imported {
 /// file, the `id` or `ID` it carries where it has one, and the line's
 /// position on the page and the word's in its line, each in document order
 /// and counted from 0.
+///
+/// Where to look in a file for the word that a warning is of:
+///
+/// ```
+/// use tinker_pdf::ocr::Located;
+///
+/// let place = |at: &Located| match &at.id {
+///     Some(id) => format!("the element {id}"),
+///     None => format!("page {}, line {}, word {}", at.page + 1, at.line + 1, at.word + 1),
+/// };
+/// let mut at = Located { page: 0, id: Some("w1".to_string()), line: 4, word: 2 };
+/// assert_eq!(place(&at), "the element w1");
+/// at.id = None;
+/// assert_eq!(place(&at), "page 1, line 5, word 3");
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Located {
     /// The page's position in the file.
@@ -227,6 +378,23 @@ pub struct Located {
 }
 
 /// A leniency the import took, naming the element it took it on (ruling 10).
+///
+/// How many words of a scan did not come with its file, whatever was wrong with them:
+///
+/// ```
+/// use tinker_pdf::ocr::{import, ImportWarning};
+///
+/// let file = br#"<html><body><div class="ocr_page" title="bbox 0 0 1000 500">
+///   <span class="ocr_line" title="bbox 100 200 500 250">
+/// <span class="ocrx_word" title="x_wconf 93">Harbour</span>
+/// <span class="ocrx_word" title="bbox 500 200 320 250">rules</span>
+///   </span></div></body></html>"#;
+/// let is_lost = |warning: &&ImportWarning| {
+///     matches!(warning, ImportWarning::WordWithoutBox(_) | ImportWarning::InvertedBox(_))
+/// };
+/// assert_eq!(import(file)?.warnings.iter().filter(is_lost).count(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ImportWarning {
@@ -292,6 +460,20 @@ pub enum ImportWarning {
 }
 
 /// Why a file was not imported.
+///
+/// What to say of a file that somebody chose as the words of a scan:
+///
+/// ```
+/// use tinker_pdf::ocr::{import, ImportError};
+///
+/// let told = |file: &[u8]| match import(file) {
+///     Ok(scan) => format!("{} pages.", scan.pages.len()),
+///     Err(ImportError::PageWithoutExtent { page }) => format!("How large is page {}?", page + 1),
+///     Err(other) => format!("It cannot be used: {other}."),
+/// };
+/// assert_eq!(told(b"<alto><Layout><Page/></Layout></alto>"), "How large is page 1?");
+/// assert_eq!(told(b"Harbour rules"), "It cannot be used: not an hOCR, ALTO or PAGE XML file.");
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ImportError {
@@ -342,6 +524,27 @@ impl std::error::Error for ImportError {}
 /// [`ImportError`]: a file that is none of the three, markup the reader
 /// refuses, a page with no extent, or an ALTO unit that is none of the
 /// three.
+///
+/// The words of a scan that a recogniser was not sure of, for somebody to look at:
+///
+/// ```
+/// use tinker_pdf::ocr::{import, ImportFormat, Imported};
+///
+/// let file = br#"<html><body><div class="ocr_page" title="bbox 0 0 1000 500">
+///   <span class="ocr_line" title="bbox 100 200 500 250">
+/// <span class="ocrx_word" title="bbox 100 200 300 250; x_wconf 93">Harbour</span>
+/// <span class="ocrx_word" title="bbox 320 200 500 250; x_wconf 41">rvles</span>
+///   </span></div></body></html>"#;
+/// let scan: Imported = import(file)?;
+/// assert_eq!(scan.format, ImportFormat::Hocr);
+/// let lines = scan.pages.iter().flat_map(|page| &page.page.blocks);
+/// let lines =
+///     lines.flat_map(|block| &block.paragraphs).flat_map(|paragraph| &paragraph.lines);
+/// let mut unsure =
+///     lines.flat_map(|line| &line.words).filter(|word| word.confidence < Some(60.0));
+/// assert_eq!(unsure.next().map(|word| word.text.as_str()), Some("rvles"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn import(bytes: &[u8]) -> Result<Imported, ImportError> {
     let (root, tree) = read_xml(bytes);
     if let Some(root) = &root {

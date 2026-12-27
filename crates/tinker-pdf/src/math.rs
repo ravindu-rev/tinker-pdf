@@ -70,6 +70,19 @@ use units::Stated;
 /// grows with the square of its glyphs, and a content stream shows a glyph a
 /// byte. Past the cap the zone is reported and not read
 /// ([`MathWarning::ZoneTooLarge`]).
+///
+/// What to do with a formula that is too large to be read:
+///
+/// ```
+/// use tinker_pdf::math::{MathWarning, MAX_MATH_GLYPHS};
+///
+/// let told = |warning: MathWarning| match warning {
+///     MathWarning::ZoneTooLarge { glyphs } => format!("Drawn, not read: {glyphs} signs."),
+///     _ => "Read.".to_string(),
+/// };
+/// let glyphs = MAX_MATH_GLYPHS + 1;
+/// assert_eq!(told(MathWarning::ZoneTooLarge { glyphs }), "Drawn, not read: 4097 signs.");
+/// ```
 pub const MAX_MATH_GLYPHS: usize = 1 << 12;
 
 /// The deepest a formula's elements nest, its `math` element the first of them.
@@ -84,9 +97,42 @@ pub const MAX_MATH_GLYPHS: usize = 1 << 12;
 /// Whoever reads the elements goes down them, so how deep they go is how much of
 /// a stack a page may ask for. What nests deeper is answered as its tokens side
 /// by side, and the zone says so ([`MathWarning::NestedTooDeep`]).
+///
+/// Whether a formula that a program is to write will be read back as it was written:
+///
+/// ```
+/// use tinker_pdf::math::{MathElement, MAX_MATH_DEPTH};
+///
+/// fn depth(element: &MathElement) -> usize {
+///     1 + element.children.iter().map(depth).max().unwrap_or(0)
+/// }
+/// let token =
+///     |text: &str| MathElement { name: "mi".into(), text: text.into(), ..Default::default() };
+/// let children = vec![token("x"), token("y")];
+/// let row = MathElement { name: "mrow".into(), children, ..MathElement::default() };
+/// assert!(depth(&row) == 2 && depth(&row) <= MAX_MATH_DEPTH);
+/// ```
 pub const MAX_MATH_DEPTH: usize = 128;
 
 /// How [`crate::Page::math`] reads the page.
+///
+/// Whether a document's own word for a formula is what the page shows, for whoever checks it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, FromHtml, PageBox};
+/// use tinker_pdf::math::{canonical, MathOptions, MathSource};
+///
+/// # let html = "<p>So <math><msup><mi>x</mi><mn>2</mn></msup></math> it is.</p>";
+/// # let (builder, _) = DocumentBuilder::from_html(html, "", PageBox::new(300.0, 200.0))?;
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let stated = page.math(&MathOptions::default());
+/// assert!(stated.iter().all(|zone| zone.source == MathSource::Stated));
+/// let shown = page.math(&MathOptions { hide_structure: true });
+/// let mut pairs = stated.iter().zip(&shown);
+/// let form = |zone: &tinker_pdf::math::MathZone| canonical(&zone.mathml()?);
+/// assert!(pairs.all(|(stated, shown)| form(stated) == form(shown)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MathOptions {
     /// Read every formula from what the page draws, the ones its structure
@@ -97,6 +143,16 @@ pub struct MathOptions {
 }
 
 /// Where a [`MathZone`] comes from.
+///
+/// How far a formula is to be trusted, for whoever reads it out:
+///
+/// ```
+/// use tinker_pdf::math::MathSource;
+///
+/// let is_the_writers_own = |source: MathSource| source == MathSource::Stated;
+/// assert!(is_the_writers_own(MathSource::Stated));
+/// assert!(!is_the_writers_own(MathSource::Inferred), "it was read off the page");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MathSource {
@@ -109,6 +165,30 @@ pub enum MathSource {
 }
 
 /// One formula of a page.
+///
+/// The formulas of a page as they are written in a text of the program's own:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::math::{MathOptions, MathZone};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"S", b"Symbol");
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"BT /S 12 Tf 20 40 Td <E5> Tj ET");
+/// #     page.text(b"F", 12.0, 30.0, 40.0, "x");
+/// #     page.text(b"F", 7.0, 37.0, 45.0, "2");
+/// # });
+/// let document = Document::open(builder.finish())?;
+/// let page = document.page(0).ok_or("no page")?;
+/// let formulas: Vec<MathZone> = page.math(&MathOptions::default());
+/// let sum = formulas.first().ok_or("it has none")?;
+/// assert!(sum.display, "it stands on a line of its own");
+/// assert_eq!(sum.latex().as_deref(), Some(r"\[ \sum \mathrm{x}^{2} \]"));
+/// assert_eq!((sum.chars.len(), sum.warnings.len()), (3, 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct MathZone {
     /// Whether it stands alone on its lines, or its `math` element says so,
@@ -133,6 +213,21 @@ pub struct MathZone {
 impl MathZone {
     /// The formula written as Presentation MathML: a `math` element with its
     /// namespace. `None` where [`MathZone::tree`] is.
+    ///
+    /// A formula out of a document, to be set on a page of the web:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, FromHtml, PageBox};
+    /// use tinker_pdf::math::MathOptions;
+    ///
+    /// # let html = "<p>So <math><msup><mi>x</mi><mn>2</mn></msup></math> it is.</p>";
+    /// # let (builder, _) = DocumentBuilder::from_html(html, "", PageBox::new(300.0, 200.0))?;
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let formula = page.math(&MathOptions::default()).remove(0);
+    /// let markup = formula.mathml().ok_or("it was not read")?;
+    /// assert!(markup.ends_with("<msup><mi>x</mi><mn>2</mn></msup></math>"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn mathml(&self) -> Option<String> {
         let mut out = String::new();
@@ -155,6 +250,19 @@ impl MathZone {
 }
 
 /// What reading a formula had to tolerate, or would not do (ruling 10).
+///
+/// Whether a formula was read whole, or is to be shown as a picture instead:
+///
+/// ```
+/// use tinker_pdf::math::MathWarning;
+///
+/// let is_to_be_drawn = |warnings: &[MathWarning]| {
+///     let is_unread = |warning: &MathWarning| !matches!(warning, MathWarning::NestedTooDeep);
+///     warnings.iter().any(is_unread)
+/// };
+/// assert!(!is_to_be_drawn(&[MathWarning::NestedTooDeep]), "every sign of it is there");
+/// assert!(is_to_be_drawn(&[MathWarning::RulesUnread { rules: 2 }]));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MathWarning {
@@ -193,6 +301,21 @@ impl Page {
     /// set; the rest are inferred from what the page draws
     /// ([`MathSource::Inferred`]). See the module documentation for what is
     /// read as mathematics.
+    ///
+    /// How many pages of a document have formulas on them:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, FromHtml, PageBox};
+    /// use tinker_pdf::math::MathOptions;
+    ///
+    /// # let html = "<p>So <math><msup><mi>x</mi><mn>2</mn></msup></math> it is.</p>";
+    /// # let (builder, _) = DocumentBuilder::from_html(html, "", PageBox::new(300.0, 200.0))?;
+    /// # let document = Document::open(builder.finish())?;
+    /// let mut pages = document.pages();
+    /// pages.retain(|page| !page.math(&MathOptions::default()).is_empty());
+    /// assert_eq!(pages.len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn math(&self, options: &MathOptions) -> Vec<MathZone> {
         let tree = if options.hide_structure {

@@ -32,6 +32,28 @@ use crate::Parallelism;
 /// What a save did with the programs a document embeds under the names of the
 /// standard 14 fonts ([`crate::write::SaveOptions::standard_14`]), in object
 /// order. A program under any other name is in neither list.
+///
+/// How much smaller a document is without the fonts that every reader has:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::subset::Standard14Report;
+/// use tinker_pdf::write::{save, SaveOptions, Standard14Programs};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"Helvetica", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let document = Document::open(builder.finish())?;
+/// let options = SaveOptions { standard_14: Standard14Programs::Drop, ..SaveOptions::default() };
+/// let saved = save(&mut document.editor(), &options);
+/// let report: &Standard14Report = saved.standard_14.report().ok_or("none was asked for")?;
+/// let gone: usize = report.dropped.iter().map(|font| font.bytes).sum();
+/// // This one is not what its name says, and stays.
+/// assert_eq!((gone, report.kept.len()), (0, 1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Standard14Report {
     /// The programs that are gone, and whose fonts are references to a standard
@@ -42,6 +64,20 @@ pub struct Standard14Report {
 }
 
 /// One program of a standard font that is gone.
+///
+/// ```
+/// use tinker_pdf::subset::DroppedProgram;
+/// use tinker_pdf::ObjRef;
+///
+/// let font = DroppedProgram {
+///     program: ObjRef::new(9, 0),
+///     base_font: "Times-Roman".to_string(),
+///     bytes: 31_000,
+/// };
+/// let told =
+///     format!("{} is the reader's own now: {} KB less.", font.base_font, font.bytes / 1000);
+/// assert_eq!(told, "Times-Roman is the reader's own now: 31 KB less.");
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DroppedProgram {
     /// The stream it was in.
@@ -53,6 +89,18 @@ pub struct DroppedProgram {
 }
 
 /// One program under a standard font's name that stays, and why.
+///
+/// ```
+/// use tinker_pdf::subset::{KeptProgram, KeptReason};
+/// use tinker_pdf::ObjRef;
+///
+/// let font = KeptProgram {
+///     program: ObjRef::new(9, 0),
+///     base_font: "ABCDEF+Helvetica".to_string(),
+///     reason: KeptReason::Claimed,
+/// };
+/// assert!(font.to_string().starts_with("/ABCDEF+Helvetica keeps its program: "));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct KeptProgram {
     /// The stream the program is in.
@@ -70,6 +118,23 @@ impl core::fmt::Display for KeptProgram {
 }
 
 /// Why a program under a standard font's name stays.
+///
+/// Whether a font only has a well known name, and is another than the one every reader has:
+///
+/// ```
+/// use tinker_pdf::subset::KeptReason;
+///
+/// let is_another = |reason: KeptReason| {
+///     matches!(
+///         reason,
+///         KeptReason::OtherGlyph { .. }
+///             | KeptReason::OtherText { .. }
+///             | KeptReason::OtherWidth { .. }
+///     )
+/// };
+/// assert!(is_another(KeptReason::OtherWidth { code: 65 }));
+/// assert!(!is_another(KeptReason::Claimed), "the document promises to bring its fonts");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum KeptReason {
