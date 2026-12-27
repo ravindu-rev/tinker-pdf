@@ -32,7 +32,7 @@
 //! | `maskContentUnits` is not asked whether it needs the box | 1 |
 
 use tinker_pdf_svg::path::Segment;
-use tinker_pdf_svg::{Colour, Limits, Mask, Node, Paint, Refusal, Scene, Warning};
+use tinker_pdf_svg::{Colour, Limits, Mask, MaskKind, Node, Paint, Refusal, Scene, Warning};
 
 fn scene(markup: &str) -> Scene {
     tinker_pdf_svg::read(
@@ -145,6 +145,52 @@ fn a_masks_content_inherits_from_its_own_ancestry() {
         }),
         "the mask's ancestor's green"
     );
+}
+
+/// CSS Masking 1's `mask-type` says what a mask's content is read for: by an
+/// attribute, a `style` or a rule, on the `<mask>` and on nothing round it, and
+/// `luminance` where it says nothing, or nothing that is read.
+#[test]
+fn a_mask_of_type_alpha_is_read_by_its_alpha() {
+    let content = "<rect width=\"9\" height=\"9\"/></mask>";
+    let under = "<rect width=\"9\" height=\"9\" mask=\"url(#m)\"/>";
+    for (markup, expected) in [
+        (
+            format!("<mask id=\"m\">{content}{under}"),
+            MaskKind::Luminance,
+        ),
+        (
+            format!("<mask id=\"m\" mask-type=\"alpha\">{content}{under}"),
+            MaskKind::Alpha,
+        ),
+        (
+            format!("<mask id=\"m\" style=\"mask-type: alpha\">{content}{under}"),
+            MaskKind::Alpha,
+        ),
+        (
+            format!("<style>mask {{ mask-type: alpha }}</style><mask id=\"m\">{content}{under}"),
+            MaskKind::Alpha,
+        ),
+        (
+            format!("<mask id=\"m\" mask-type=\"luminance\">{content}{under}"),
+            MaskKind::Luminance,
+        ),
+        (
+            format!("<g mask-type=\"alpha\"><mask id=\"m\">{content}{under}</g>"),
+            MaskKind::Luminance,
+        ),
+    ] {
+        let scene = scene(&markup);
+        assert_eq!(masked(&scene).1.kind, expected, "{markup}");
+        assert!(scene.warnings.is_empty(), "{:?}", scene.warnings);
+    }
+    let unread = scene(&format!(
+        "<mask id=\"m\" mask-type=\"both\">{content}{under}"
+    ));
+    assert_eq!(masked(&unread).1.kind, MaskKind::Luminance);
+    assert!(unread.warnings.contains(&Warning::ValueUnreadable {
+        attribute: "mask-type".to_owned(),
+    }));
 }
 
 /// A `mask` naming nothing draws the element unmasked and says so.

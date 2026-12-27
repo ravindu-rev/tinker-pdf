@@ -307,7 +307,10 @@ which every reading system follows, for the plain weighted sum in sRGB;
 11.6.5.3 derives a luminosity from an RGB group by weights of its own, so
 every colour and stop in a mask's content is written as its CSS luminance, a
 grey, on which the two cannot differ. What is not converted is a picture
-inside a mask, which keeps 11.6.5.3's weights. A shape's mask region is the
+inside a mask, which keeps 11.6.5.3's weights. A `<mask>` whose `mask-type` is
+`alpha` (CSS Masking 1) is read for how opaque its content is: `Mask::kind` says
+so, and the facade writes an `/Alpha` soft mask of the content in its own colours
+(`a_mask_of_type_alpha_is_read_by_its_alpha`). A shape's mask region is the
 shape's own geometry, which leaves out its markers as §7.11 does
 (`a_marked_shapes_mask_region_is_its_own_box`); a container's box still
 measures the markers its paths drew, because its nodes do not say which those

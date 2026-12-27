@@ -614,9 +614,16 @@ impl Walk<'_> {
         if (!user_region || box_content) && !self.measurable(extent) {
             return Ok(None);
         }
+        // Resolved whether or not the mask comes to anything, as §14.4 has
+        // *"properties inherit into the 'mask' element from its ancestors;
+        // properties do not inherit from the element referencing the 'mask'
+        // element"* — the marker's rule, by the marker's code.
+        let style = self.style_of(at)?;
+        let kind = style.mask_kind;
         let nothing = crate::Mask {
             nodes: Vec::new(),
             region: Some(Outline::default()),
+            kind,
         };
         let [min_x, min_y, max_x, max_y] = extent.measured;
         let (width, height) = (max_x - min_x, max_y - min_y);
@@ -652,10 +659,6 @@ impl Walk<'_> {
         } else {
             matrix
         };
-        // §14.4: *"properties inherit into the 'mask' element from its
-        // ancestors; properties do not inherit from the element referencing
-        // the 'mask' element"* — the marker's rule, by the marker's code.
-        let style = self.style_of(at)?;
         let inner = Frame {
             matrix: content,
             viewport: frame.viewport,
@@ -682,6 +685,7 @@ impl Walk<'_> {
         Ok(Some(crate::Mask {
             nodes,
             region: Some(rectangle.transformed(matrix)),
+            kind,
         }))
     }
 
@@ -799,6 +803,7 @@ impl Walk<'_> {
         Ok(crate::Mask {
             nodes,
             region: None,
+            kind: crate::MaskKind::Luminance,
         })
     }
 

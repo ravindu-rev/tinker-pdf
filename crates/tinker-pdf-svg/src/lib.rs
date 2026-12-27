@@ -602,10 +602,11 @@ pub struct Clip {
 }
 
 /// §14.4's mask: a second picture whose **luminance** is the first one's
-/// alpha.
+/// alpha, or whose own alpha is.
 ///
 /// Its nodes are drawn like any others — in the scene's space, with every
-/// transform composed — and then read for how light they are: white keeps
+/// transform composed — and then read for how light they are, or by
+/// [`MaskKind::Alpha`] for how opaque: white keeps
 /// the masked picture, black removes it, and a grey fades it. Outside
 /// `region`, the mask is black. The luminance is CSS Masking 1's, which every
 /// reading system computes and which `color-interpolation`'s initial `sRGB`
@@ -624,6 +625,19 @@ pub struct Mask {
     /// in white — because a glyph's outline is a font's (ruling 8) and a
     /// union of a path and glyphs is not something one clip can say.
     pub region: Option<path::Outline>,
+    /// What the content is read for.
+    pub kind: MaskKind,
+}
+
+/// What a mask's content is read for: CSS Masking 1's `mask-type`, on the
+/// `<mask>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum MaskKind {
+    /// `luminance`, the initial value and all that SVG 1.1 has: how light it is.
+    #[default]
+    Luminance,
+    /// `alpha`: how opaque it is, whatever its colours.
+    Alpha,
 }
 
 /// SVG 1.1 §11.3's `fill-rule`.

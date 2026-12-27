@@ -854,6 +854,35 @@ fn a_masks_luminance_is_css_maskings() {
     );
 }
 
+/// A mask whose `mask-type` is `alpha` keeps what is under it by how opaque its
+/// content is, whatever its colours: black, half open, keeps half of a black
+/// square, `255 × 0.5 = 127.5` over white, where its luminance would keep none.
+#[test]
+fn a_mask_of_type_alpha_keeps_by_how_opaque_it_is() {
+    let doc = square(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+              <mask id="m" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">
+                <rect width="100" height="200" fill="#000000"/>
+                <rect x="100" width="50" height="200" fill="#000000" fill-opacity="0.5"/>
+              </mask>
+              <rect width="200" height="200" fill="#000000" mask="url(#m)"/>
+            </svg>"##,
+    );
+    assert!(
+        rgb_at(&doc, 0.25, 0.5)[0] < 0x10,
+        "kept under what is opaque"
+    );
+    let half = rgb_at(&doc, 0.625, 0.5)[0];
+    assert!(
+        (124..=131).contains(&half),
+        "and half where it is half: {half}"
+    );
+    assert!(
+        rgb_at(&doc, 0.9, 0.5)[0] > 0xF0,
+        "and gone where there is none"
+    );
+}
+
 /// The mask **region** bounds it, and outside the region the mask is black.
 ///
 /// The mask's white covers the whole page, but its region — in user space, x

@@ -54,7 +54,7 @@ use tinker_pdf_css::{
 };
 
 use crate::document::{Node, Tree};
-use crate::{Colour, FillRule, LineCap, LineJoin, TextAnchor};
+use crate::{Colour, FillRule, LineCap, LineJoin, MaskKind, TextAnchor};
 
 // ---- the element side of a selector match ------------------------------------
 
@@ -649,6 +649,8 @@ pub struct Style {
     /// §14.4's `mask`, as the bare fragment name it referenced. Not
     /// inherited, for `clip-path`'s reason.
     pub mask: Option<String>,
+    /// CSS Masking 1's `mask-type`, which only a `<mask>` reads.
+    pub mask_kind: MaskKind,
     /// §11.6.2's `marker-start`, `marker-mid` and `marker-end`, in that order,
     /// as the bare fragment names they referenced.
     ///
@@ -723,6 +725,7 @@ impl Default for Style {
             stop_opacity: 1.0,
             clip_path: None,
             mask: None,
+            mask_kind: MaskKind::Luminance,
             markers: [None, None, None],
             // §10.10's initial `font-family` is the user agent's, and CSS 2.1
             // §15.7 makes the initial `font-size` `medium`. The first is the
@@ -761,7 +764,7 @@ impl Style {
 
 /// The properties this build reads from a presentation attribute, so an attribute
 /// that is not one is left alone rather than read as a property nobody consumes.
-pub const PROPERTIES: [&str; 28] = [
+pub const PROPERTIES: [&str; 29] = [
     "fill",
     "fill-rule",
     "fill-opacity",
@@ -790,6 +793,7 @@ pub const PROPERTIES: [&str; 28] = [
     "marker-mid",
     "marker-end",
     "mask",
+    "mask-type",
 ];
 
 /// What resolving one declaration did.
@@ -815,7 +819,8 @@ impl Style {
     /// reason:
     ///
     /// - `stop-color` and `stop-opacity` describe a `<stop>` and nothing else,
-    ///   so a `<g stop-color="red">` around a gradient must not colour it.
+    ///   so a `<g stop-color="red">` around a gradient must not colour it; and
+    ///   `mask-type` a `<mask>`.
     /// - `clip-path` clips **the element that states it**; inherited, every
     ///   descendant would be clipped again by the same path, which is the same
     ///   picture until a descendant moves.
@@ -831,6 +836,7 @@ impl Style {
             stop_alpha: initial.stop_alpha,
             clip_path: None,
             mask: None,
+            mask_kind: initial.mask_kind,
             opacity: initial.opacity,
             ..self.clone()
         }
@@ -987,6 +993,11 @@ impl Style {
                     None => false,
                 }
             }
+            "mask-type" => match word().as_deref() {
+                Some("luminance") => set(&mut self.mask_kind, MaskKind::Luminance),
+                Some("alpha") => set(&mut self.mask_kind, MaskKind::Alpha),
+                _ => false,
+            },
             // §11.6.2: `none` or a reference, and `marker` sets all three —
             // the shorthand is a property of its own in §11.6.2's table, so it
             // is read wherever the longhands are.

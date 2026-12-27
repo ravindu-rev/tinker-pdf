@@ -649,17 +649,19 @@ impl Writer<'_, '_, '_> {
     /// The content is written with every flat colour and every stop as its
     /// own luminance ([`luminance`]), because 11.6.5.3 derives a luminosity
     /// from an RGB group by its own weights and §14.4 by CSS Masking's; a
-    /// grey is the one colour on which the two agree.
+    /// grey is the one colour on which the two agree. A mask that is read by its
+    /// alpha is `/Alpha`, its colours as they are.
     fn masking(
         &mut self,
         mask: &tinker_pdf_svg::Mask,
         opacity: f64,
         space: Space,
     ) -> Option<Vec<u8>> {
-        let inside = Space {
-            grey: true,
-            ..space
+        let (kind, grey) = match mask.kind {
+            tinker_pdf_svg::MaskKind::Luminance => (MaskKind::Luminosity, true),
+            tinker_pdf_svg::MaskKind::Alpha => (MaskKind::Alpha, false),
         };
+        let inside = Space { grey, ..space };
         let mut cursor = Cursor {
             origins: place_text(&mask.nodes, self.metrics),
             next: 0,
@@ -707,7 +709,7 @@ impl Writer<'_, '_, '_> {
                     fill_alpha: alpha,
                     stroke_alpha: alpha,
                     soft_mask: Some(StateMask::Group {
-                        kind: MaskKind::Luminosity,
+                        kind,
                         form: &form,
                         backdrop: None,
                         transfer: None,
