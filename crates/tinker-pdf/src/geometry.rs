@@ -32,6 +32,22 @@ pub use crate::placing::Scale;
 /// How far something is from each side of a page or of a box on it, the page
 /// as it is shown, in points, whatever the page's `/UserUnit`. Less than
 /// nothing is as far outside.
+///
+/// Room for the binding at the left of a page, and as much as everywhere else at the other sides:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+/// use tinker_pdf::geometry::{add_margins, Insets};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let margins = Insets { left: 36.0, ..Insets::all(9.0) };
+/// add_margins(&mut editor, &[0], margins)?;
+/// let bound = Document::open(editor.save(&WriteOptions::default()))?;
+/// assert_eq!(bound.page(0).ok_or("no page")?.size(), (245.0, 118.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Insets {
     /// From the left side.
@@ -82,6 +98,24 @@ impl Insets {
 }
 
 /// Where a box of a page is to be.
+///
+/// The same strip of every page of a scan, wherever each page's own paper ends:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, PageBoundary, WriteOptions};
+/// use tinker_pdf::geometry::{set_boxes, BoxExtent};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(220.0, 110.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let strip = BoxExtent::At([10.0, 20.0, 190.0, 60.0]);
+/// set_boxes(&mut editor, &[0, 1], PageBoundary::CropBox, strip)?;
+/// let scan = Document::open(editor.save(&WriteOptions::default()))?;
+/// let sizes: Vec<_> = scan.pages().iter().map(|page| page.size()).collect();
+/// assert_eq!(sizes, [(180.0, 40.0), (180.0, 40.0)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum BoxExtent {
@@ -149,6 +183,19 @@ impl PaperSize {
     /// 210 by 297 millimetres.
     pub const A4: PaperSize = PaperSize::millimetres(210.0, 297.0);
     /// 8.5 by 11 inches.
+    ///
+    /// The paper that a printer has in it, by the country that it stands in:
+    ///
+    /// ```
+    /// use tinker_pdf::geometry::PaperSize;
+    ///
+    /// let paper = |country: &str| match country {
+    ///     "CA" | "MX" | "US" => PaperSize::LETTER,
+    ///     _ => PaperSize::A4,
+    /// };
+    /// assert_eq!(paper("US"), PaperSize::inches(8.5, 11.0));
+    /// assert_eq!(paper("NZ"), PaperSize::millimetres(210.0, 297.0));
+    /// ```
     pub const LETTER: PaperSize = PaperSize::inches(8.5, 11.0);
 
     /// So many millimetres wide and high.
@@ -252,6 +299,27 @@ const INCHES: [(&str, f64, f64); 5] = [
 
 /// How pages are put on other paper, or otherwise on the paper they are on:
 /// [`resize`].
+///
+/// A page printed small in the upper right corner of a sheet, so that there is room for notes:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+/// use tinker_pdf::geometry::{resize, PaperSize, Resize, Scale};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let how = Resize {
+///     turns: false,
+///     scale: Scale::Within(0.5),
+///     at: [1.0, 1.0],
+///     ..Resize::to(PaperSize::LETTER)
+/// };
+/// resize(&mut editor, &[0], &how)?;
+/// let sheet = Document::open(editor.save(&WriteOptions::default()))?;
+/// assert_eq!(sheet.page(0).ok_or("no page")?.size(), (612.0, 792.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Resize {
     /// How large the pages are shown afterwards: `None` for as large as each
@@ -283,6 +351,24 @@ impl Resize {
 
     /// `times` as large about the middle of the page, which is as large as it
     /// was.
+    ///
+    /// A page whose text is small, made easier to read on the paper that it is on:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+    /// use tinker_pdf::geometry::{resize, Resize};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 8.0, 80.0, 48.0, "Tides"));
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// resize(&mut editor, &[0], &Resize::zoom(1.5))?;
+    /// let read = Document::open(editor.save(&WriteOptions::default()))?;
+    /// let page = read.page(0).ok_or("no page")?;
+    /// assert_eq!(page.size(), (200.0, 100.0));
+    /// assert_eq!(page.text().lines()[0].size, 12.0, "it was 8");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn zoom(times: f64) -> Resize {
         Resize {
@@ -295,6 +381,24 @@ impl Resize {
 }
 
 /// What a page draws in the bleed it is given ([`add_bleed`]).
+///
+/// A cover whose colour goes to its edge, made ready to be cut there:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, WriteOptions};
+/// use tinker_pdf::geometry::{add_bleed, Bleed, Insets};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.2 0.3 0.6 rg 0 0 200 100 re f"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// add_bleed(&mut editor, &[0], Insets::all(9.0), Bleed::Enlarged)?;
+/// let cover = Document::open(editor.save(&WriteOptions::default()))?;
+/// let page = cover.page(0).ok_or("no page")?;
+/// assert_eq!((page.size(), page.trim_box()), ((218.0, 118.0), (9.0, 9.0, 209.0, 109.0)));
+/// let picture = page.render(&RenderOptions::default());
+/// assert_eq!(picture.is_unicolour(), Some(true), "the colour reaches the new edge");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Bleed {
@@ -308,6 +412,25 @@ pub enum Bleed {
 }
 
 /// Why no page was changed.
+///
+/// A margin that somebody typed, and what is wrong with it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::geometry::{add_margins, GeometryError, Insets};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let told = match add_margins(&mut editor, &[0], Insets::all(-60.0)) {
+///     Err(GeometryError::NoRoom { page }) => format!("Nothing is left of page {}.", page + 1),
+///     Err(other) => other.to_string(),
+///     Ok(changed) => format!("{} pages have it.", changed.len()),
+/// };
+/// assert_eq!(told, "Nothing is left of page 1.");
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum GeometryError {
@@ -374,6 +497,25 @@ impl std::error::Error for GeometryError {}
 /// # Errors
 ///
 /// [`GeometryError`], and then nothing was changed.
+///
+/// Pages that are to be cut a little within their paper, said so to the printer:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+/// use tinker_pdf::geometry::{set_boxes, BoxExtent, Insets};
+/// use tinker_pdf::PageBoundary;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// let pages: Vec<u32> = (0..document.page_count()).collect();
+/// let cut = BoxExtent::Inside { boundary: PageBoundary::MediaBox, by: Insets::all(9.0) };
+/// assert_eq!(set_boxes(&mut editor, &pages, PageBoundary::TrimBox, cut)?, pages);
+/// let marked = Document::open(editor.save(&WriteOptions::default()))?;
+/// assert_eq!(marked.page(0).ok_or("no page")?.trim_box(), (9.0, 9.0, 191.0, 91.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn set_boxes(
     editor: &mut DocumentEditor,
     pages: &[u32],
@@ -412,6 +554,27 @@ pub fn set_boxes(
 /// # Errors
 ///
 /// [`GeometryError`], and then nothing was changed.
+///
+/// Pages of a scan that begin anywhere, for a program that takes it that they begin at 0, 0:
+///
+/// ```
+/// # use tinker_pdf::{Document, WriteOptions};
+/// use tinker_pdf::geometry::normalise_origins;
+///
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [-50 -20 150 80] >> endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// let document = Document::open(&file[..])?;
+/// assert_eq!(document.page(0).ok_or("no page")?.media_box(), (-50.0, -20.0, 150.0, 80.0));
+/// let mut editor = document.editor();
+/// normalise_origins(&mut editor, &[0])?;
+/// let moved = Document::open(editor.save(&WriteOptions::default()))?;
+/// assert_eq!(moved.page(0).ok_or("no page")?.media_box(), (0.0, 0.0, 200.0, 100.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn normalise_origins(
     editor: &mut DocumentEditor,
     pages: &[u32],
@@ -435,6 +598,24 @@ pub fn normalise_origins(
 /// # Errors
 ///
 /// [`GeometryError`], and then nothing was changed.
+///
+/// A plan that was drawn at half its size:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, WriteOptions};
+/// use tinker_pdf::geometry::scale;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// scale(&mut editor, &[0], 2.0)?;
+/// let plan = Document::open(editor.save(&WriteOptions::default()))?;
+/// let page = plan.page(0).ok_or("no page")?;
+/// assert_eq!(page.size(), (400.0, 200.0));
+/// let marks = page.analysis(&RenderOptions::default()).marks.ok_or("it is empty")?;
+/// assert_eq!(marks.points, (40.0, 40.0, 160.0, 160.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn scale(
     editor: &mut DocumentEditor,
     pages: &[u32],
@@ -453,18 +634,22 @@ pub fn scale(
 /// scaled to a size of paper, as large as it is on a larger one, or magnified
 /// on the page it is on.
 ///
-/// ```no_run
+/// ```
 /// use tinker_pdf::geometry::{resize, PaperSize, Resize};
 /// use tinker_pdf::{Document, WriteOptions};
 ///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let document = Document::open(std::fs::read("slides.pdf")?)?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_page(960.0, 540.0, |_| {});
+/// # builder.add_page(960.0, 540.0, |_| {});
+/// # let slides = builder.finish();
+/// let document = Document::open(slides)?;
 /// let mut editor = document.editor();
 /// let pages: Vec<u32> = (0..document.page_count()).collect();
 /// resize(&mut editor, &pages, &Resize::to(PaperSize::A4))?;
-/// std::fs::write("a4.pdf", editor.save(&WriteOptions::default()))?;
-/// # Ok(())
-/// # }
+/// let printed = Document::open(editor.save(&WriteOptions::default()))?;
+/// let (width, height) = printed.page(1).ok_or("no page")?.size();
+/// assert_eq!((width.round(), height.round()), (842.0, 595.0), "it lies, as a slide does");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// What a page shows is what is seen of it: the paper beside it is blank,
@@ -522,6 +707,32 @@ pub fn resize(
 /// # Errors
 ///
 /// [`GeometryError`], and then nothing was changed.
+///
+/// The white around a page cut off, a quarter of an inch left of it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, WriteOptions};
+/// use tinker_pdf::geometry::{add_margins, Insets};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"50 40 100 20 re f"));
+/// # let document = Document::open(builder.finish())?;
+/// let page = document.page(0).ok_or("no page")?;
+/// let marks = page.analysis(&RenderOptions::default()).marks.ok_or("it is empty")?;
+/// let (left, bottom, right, top) = marks.points;
+/// let (width, height) = page.size();
+/// let white = Insets {
+///     left: 18.0 - left,
+///     bottom: 18.0 - bottom,
+///     right: 18.0 - (width - right),
+///     top: 18.0 - (height - top),
+/// };
+/// let mut editor = document.editor();
+/// add_margins(&mut editor, &[0], white)?;
+/// let cut = Document::open(editor.save(&WriteOptions::default()))?;
+/// assert_eq!(cut.page(0).ok_or("no page")?.size(), (136.0, 56.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn add_margins(
     editor: &mut DocumentEditor,
     pages: &[u32],
@@ -549,6 +760,23 @@ pub fn add_margins(
 /// # Errors
 ///
 /// [`GeometryError`], and then nothing was changed.
+///
+/// A page whose colour was drawn beyond its edge already, where nobody saw it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+/// use tinker_pdf::geometry::{add_bleed, Bleed, Insets};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.2 0.3 0.6 rg -20 -20 240 140 re f"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// add_bleed(&mut editor, &[0], Insets::all(9.0), Bleed::Drawn)?;
+/// let cover = Document::open(editor.save(&WriteOptions::default()))?;
+/// let page = cover.page(0).ok_or("no page")?;
+/// assert_eq!(page.bleed_box(), (0.0, 0.0, 218.0, 118.0), "all of the paper there is now");
+/// assert_eq!(page.trim_box(), (9.0, 9.0, 209.0, 109.0), "where it will be cut");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn add_bleed(
     editor: &mut DocumentEditor,
     pages: &[u32],
@@ -619,6 +847,28 @@ pub fn add_bleed(
 /// # Errors
 ///
 /// [`GeometryError`], and then nothing was changed.
+///
+/// A page that lies on its side and is turned by its reader, for a printer that turns none:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+/// use tinker_pdf::geometry::flatten_rotation;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"20 20 60 60 re f");
+/// #     page.set_rotation(90);
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// let turned = document.page(0).ok_or("no page")?;
+/// assert_eq!((turned.rotation(), turned.size()), (90, (100.0, 200.0)));
+/// let mut editor = document.editor();
+/// flatten_rotation(&mut editor, &[0])?;
+/// let upright = Document::open(editor.save(&WriteOptions::default()))?;
+/// let upright = upright.page(0).ok_or("no page")?;
+/// assert_eq!((upright.rotation(), upright.size()), (0, turned.size()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn flatten_rotation(
     editor: &mut DocumentEditor,
     pages: &[u32],
@@ -657,6 +907,25 @@ pub fn flatten_rotation(
 /// # Errors
 ///
 /// [`GeometryError::NoPage`], and then nothing was changed.
+///
+/// A page that is to be read by itself, by a program that does not look above it:
+///
+/// ```
+/// # use tinker_pdf::Document;
+/// use tinker_pdf::geometry::flatten_inherited;
+///
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 200 100] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R >> endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// let mut editor = Document::open(&file[..])?.editor();
+/// assert!(editor.entry_at("/Root/Pages/Kids/0/MediaBox").is_err());
+/// assert_eq!(flatten_inherited(&mut editor, &[0])?, [0]);
+/// assert!(editor.entry_at("/Root/Pages/Kids/0/MediaBox").is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn flatten_inherited(
     editor: &mut DocumentEditor,
     pages: &[u32],

@@ -79,6 +79,24 @@ impl RecolourOptions {
 }
 
 /// What a recolouring did.
+///
+/// What to tell whoever asked for a document in the four inks of a press:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::recolour::{apply, DeviceSpace, RecolourOptions, RecolourReport};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.1 0.2 0.3 rg 0 0 50 50 re f"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let report: RecolourReport = apply(&mut editor, &RecolourOptions::to(DeviceSpace::Cmyk))?;
+/// let told = match report.left.len() {
+///     0 => format!("{} colours and {} pictures.", report.colours, report.images),
+///     left => format!("All but {left} of its parts."),
+/// };
+/// assert_eq!(told, "1 colours and 0 pictures.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RecolourReport {
     /// The objects written: each content stream, image and shading that changed, or the
@@ -109,6 +127,20 @@ pub struct RecolourReport {
 }
 
 /// Colours that a recolouring left as they were.
+///
+/// Which of what was left in its own colours could be converted by asking for fewer pages:
+///
+/// ```
+/// use tinker_pdf::recolour::{ColourLeft, WhyLeft};
+/// use tinker_pdf::ObjRef;
+///
+/// let left = [
+///     ColourLeft { within: ObjRef::new(4, 0), why: WhyLeft::TooLarge },
+///     ColourLeft { within: ObjRef::new(9, 0), why: WhyLeft::Unread },
+/// ];
+/// let again = left.iter().filter(|one| one.why == WhyLeft::TooLarge);
+/// assert_eq!(again.map(|one| one.within.num).collect::<Vec<_>>(), [4]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ColourLeft {
     /// The page, the content stream or the object they are in.
@@ -118,6 +150,17 @@ pub struct ColourLeft {
 }
 
 /// Why colours stay as they were.
+///
+/// ```
+/// use tinker_pdf::recolour::WhyLeft;
+///
+/// let told = |why: WhyLeft| match why {
+///     WhyLeft::Unread => "It cannot be read. Is there a whole copy of the file?",
+///     WhyLeft::TooLarge => "It is too large. Try fewer pages at a time.",
+///     _ => "It has to stay as it is.",
+/// };
+/// assert_eq!(told(WhyLeft::Masked), "It has to stay as it is.");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum WhyLeft {

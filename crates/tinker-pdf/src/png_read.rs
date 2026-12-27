@@ -74,6 +74,19 @@ use tinker_pdf_filters::{png_decode, Limits, PngColour, PngError, MAX_PNG_SAMPLE
 use crate::{Bitmap, PixelFormat, RenderWarning};
 
 /// Why [`Bitmap::from_png`] would not read a file.
+///
+/// What to say of a picture that somebody gave and that is not shown:
+///
+/// ```
+/// use tinker_pdf::{Bitmap, PngReadError};
+///
+/// let told = |bytes: &[u8]| match Bitmap::from_png(bytes) {
+///     Ok(picture) => format!("{} by {} pixels", picture.width, picture.height),
+///     Err(PngReadError::Incomplete { .. }) => "Its end is missing.".to_string(),
+///     Err(other) => format!("It cannot be read: {other}."),
+/// };
+/// assert!(told(b"\xFF\xD8\xFF").starts_with("It cannot be read: not a readable PNG"));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PngReadError {
@@ -136,13 +149,14 @@ impl Bitmap {
     /// the bitmap comes back with a [`RenderWarning::DamagedImage`] per thing
     /// the decoder tolerated.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let bytes = std::fs::read("page-0001.png")?;
+    /// ```
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// let bytes = std::fs::read(path)?;
     /// let bitmap = tinker_pdf::Bitmap::from_png(&bytes)?;
-    /// println!("{}x{} {:?}", bitmap.width, bitmap.height, bitmap.format);
-    /// # Ok(())
-    /// # }
+    /// assert_eq!(bitmap.data.len(), bitmap.stride * bitmap.height as usize);
+    /// let written = bitmap.to_png().ok_or("not a picture")?;
+    /// assert_eq!(tinker_pdf::Bitmap::from_png(&written)?.data, bitmap.data);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn from_png(bytes: &[u8]) -> Result<Bitmap, PngReadError> {
         // Exactly what `MAX_PNG_SAMPLES` permits at two bytes a sample, so this

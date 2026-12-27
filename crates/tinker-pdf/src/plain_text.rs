@@ -85,6 +85,15 @@ use crate::standalone::{lossy_utf8, TranslationDefect};
 /// long.
 ///
 /// Reachable: a file of 16 MB. `a_text_past_the_cap_is_refused` makes one.
+///
+/// How many parts a log has to be opened in:
+///
+/// ```
+/// use tinker_pdf::MAX_TEXT_CHARACTERS;
+///
+/// let parts = |characters: usize| characters.div_ceil(MAX_TEXT_CHARACTERS).max(1);
+/// assert_eq!((parts(5_600_000), parts(40_000_000)), (1, 3));
+/// ```
 pub const MAX_TEXT_CHARACTERS: usize = 16_000_000;
 
 /// How far apart the tab stops are.

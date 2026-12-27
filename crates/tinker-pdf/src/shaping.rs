@@ -331,6 +331,22 @@ pub struct Run<'a> {
 
 /// A variable face's static instance, as a document embeds it, and where it
 /// was written ([`at_instance`]).
+///
+/// The bold of a face that has every weight in one file, for a document that is to carry no more
+/// of it than that:
+///
+/// ```
+/// use tinker_pdf::shaping::{at_instance, Instanced};
+/// use tinker_pdf::{FontCoordinate, FontInstance};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let program = std::fs::read(path)?;
+/// let bold = FontInstance::User(vec![FontCoordinate::new(*b"wght", 700.0)]);
+/// let face: Instanced = at_instance(&program, &bold).ok_or("it cannot be read")?;
+/// assert!(face.coordinates.is_empty(), "this one has one weight alone, and stays as it is");
+/// assert!(at_instance(b"no font", &bold).is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Instanced {
     /// The static instance's program: what
@@ -352,6 +368,20 @@ pub struct Instanced {
 /// the instancer refuses — where `DocumentBuilder::add_cid_font_at` refuses
 /// the face. A face that does not vary is its own instance, at no
 /// coordinates.
+///
+/// ```
+/// # use tinker_pdf::{DocumentBuilder, FontInstance};
+/// use tinker_pdf::shaping::at_instance;
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let program = std::fs::read(path)?;
+/// let mut builder = DocumentBuilder::new();
+/// let light = at_instance(&program, &FontInstance::Named(0));
+/// assert!(light.is_none(), "this face has no named weights");
+/// let face = at_instance(&program, &FontInstance::default()).ok_or("it cannot be read")?;
+/// assert!(builder.add_cid_font(b"F", b"TwoColours", &face.program));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn at_instance(program: &[u8], instance: &FontInstance) -> Option<Instanced> {
     let sfnt = Sfnt::parse(program)?;

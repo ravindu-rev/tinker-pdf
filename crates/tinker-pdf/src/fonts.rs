@@ -38,6 +38,24 @@ use tinker_pdf_cos::{CharacterCollection, CosDocument, Dict, Font, Name, ObjRef,
 ///
 /// Everything here comes from the font dictionary and its descriptor, so a
 /// provider can pick a face without parsing anything itself.
+///
+/// What a document asks for that has text in a font and does not bring it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::FontRequest;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Courier-BoldOblique");
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Tides"));
+/// let document = Document::open(builder.finish())?;
+/// let font = document.fonts()[0].reference.ok_or("it has no object")?;
+/// let font = document.cos().get(font)?;
+/// let request = FontRequest::read(document.cos(), font.as_dict().ok_or("it is no font")?);
+/// assert_eq!(request.base_font, "Courier-BoldOblique");
+/// assert!(request.bold && request.italic && !request.symbolic);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FontRequest {
     /// `/BaseFont` with any subset prefix removed — `Helvetica-Bold` rather
@@ -386,6 +404,30 @@ fn style_panose(doc: &dyn Resolve, descriptor: &Dict) -> Option<(u16, [u8; 10])>
 ///
 /// Implementations must be cheap to call repeatedly or do their own caching:
 /// the engine asks once per font per page.
+///
+/// A program that has a face for the names it knows, and leaves every other name to others:
+///
+/// ```
+/// # use std::collections::BTreeMap;
+/// use std::sync::Arc;
+/// use tinker_pdf::{FontProvider, FontRequest};
+///
+/// struct Faces(BTreeMap<String, Arc<Vec<u8>>>);
+///
+/// impl FontProvider for Faces {
+///     fn substitute(&self, request: &FontRequest) -> Option<Arc<Vec<u8>>> {
+///         self.0.get(&request.base_font.to_lowercase()).cloned()
+///     }
+/// }
+///
+/// let house = Arc::new(vec![0, 1, 0, 0]); // The bytes of its file.
+/// let faces = Faces(BTreeMap::from([("harbour-sans".to_string(), house.clone())]));
+/// let mut request = FontRequest::default();
+/// request.base_font = "Harbour-Sans".to_string();
+/// assert_eq!(faces.substitute(&request), Some(house));
+/// request.base_font = "Harbour-Serif".to_string();
+/// assert!(faces.substitute(&request).is_none());
+/// ```
 pub trait FontProvider: Send + Sync {
     /// A TrueType or bare CFF program for this request, or `None` to leave the
     /// glyphs undrawn.
@@ -403,6 +445,26 @@ pub trait FontProvider: Send + Sync {
 /// the engine to use it. Faces left empty are filled from whichever is set,
 /// so a host with only a regular face still gets text on the page — wrongly
 /// weighted, which is better than absent.
+///
+/// One family for every document that does not bring its fonts:
+///
+/// ```
+/// use tinker_pdf::{FontProvider, FontRequest, SimpleFontProvider};
+///
+/// # let [regular, bold, italic, bold_italic] = [vec![1], vec![2], vec![3], vec![4]];
+/// let family = SimpleFontProvider::new(regular)
+///     .with_bold(bold)
+///     .with_italic(italic)
+///     .with_bold_italic(bold_italic.clone());
+/// let mut request = FontRequest::default();
+/// (request.bold, request.italic) = (true, true);
+/// assert_eq!(family.substitute(&request).as_deref(), Some(&bold_italic));
+///
+/// // Arrows and mathematics are not letters of the family, unless it is said that they are.
+/// request.symbolic = true;
+/// assert!(family.substitute(&request).is_none());
+/// assert!(family.substituting_symbolic().substitute(&request).is_some());
+/// ```
 #[derive(Clone, Default)]
 pub struct SimpleFontProvider {
     regular: Option<Arc<Vec<u8>>>,
@@ -622,6 +684,21 @@ pub(crate) fn is_substitutable(font: &Font) -> bool {
 /// of a face — but a desktop application, a server with a font package or a
 /// web page with a face already loaded all have something better than
 /// Liberation and a way to hand it over.
+///
+/// The face that this build has for Japanese, for something else than a document:
+///
+/// ```
+/// use tinker_pdf::fonts::BundledFonts;
+/// use tinker_pdf::{CharacterCollection, FontProvider, FontRequest};
+///
+/// let mut request = FontRequest::default();
+/// request.character_collection = Some(CharacterCollection {
+///     registry: "Adobe".to_string(),
+///     ordering: "Japan1".to_string(),
+///     supplement: Some(7),
+/// });
+/// assert!(BundledFonts.substitute(&request).is_some());
+/// ```
 #[cfg(any(feature = "bundled-fonts", feature = "cjk-fonts"))]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BundledFonts;
@@ -631,6 +708,18 @@ pub struct BundledFonts;
 ///
 /// A document asks them by itself, after its host's own; this is for a host
 /// that wants one of them for something else, or asks which build it has.
+///
+/// Whether a program has to look for fonts by itself, or has some with it:
+///
+/// ```
+/// use tinker_pdf::{fonts, FontRequest};
+///
+/// let mut request = FontRequest::default();
+/// request.base_font = "Helvetica".to_string();
+/// let has_one = fonts::bundled().is_some_and(|faces| faces.substitute(&request).is_some());
+/// let told = if has_one { "Ready." } else { "Install a font, or name a folder of them." };
+/// assert_eq!(told == "Ready.", has_one);
+/// ```
 #[must_use]
 pub fn bundled() -> Option<Arc<dyn FontProvider>> {
     effective(None)
@@ -810,6 +899,15 @@ const MAX_UNPACKED_FACE: usize = 16 << 20;
 /// and each may name the same large tables, so a few bytes could ask for a
 /// description of millions of faces (ruling 1); a collection a system ships
 /// holds a few dozen, and the members past these are not described.
+///
+/// Whether there may be more faces in a file than are described of it:
+///
+/// ```
+/// use tinker_pdf::{describe_faces, MAX_DESCRIBED_FACES};
+///
+/// let is_cut_off = |file: &[u8]| describe_faces(file).len() >= MAX_DESCRIBED_FACES as usize;
+/// assert!(!is_cut_off(b"no font"));
+/// ```
 pub const MAX_DESCRIBED_FACES: u32 = 256;
 
 /// `glyf`, `CFF ` and `CFF2`, the outline tables a face may draw from.
@@ -826,6 +924,21 @@ const TAG_OS2: u32 = u32::from_be_bytes(*b"OS/2");
 /// Every field is what the face's own tables state: a table the face lacks,
 /// or one too short to hold the field, gives `None` for what it holds, never
 /// a guess.
+///
+/// The first of a folder's faces that has every letter of a name:
+///
+/// ```
+/// use tinker_pdf::{describe_faces, FaceDescription};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let files = [std::fs::read(path)?];
+/// let faces: Vec<FaceDescription> = files.iter().flat_map(|file| describe_faces(file)).collect();
+/// let face_for = |name: &str| faces.iter().find(|face| name.chars().all(|c| face.draws(c)));
+/// let family = face_for("AAA").and_then(|face| face.family.as_deref());
+/// assert_eq!(family, Some("Two Colours"));
+/// assert!(face_for("Ada").is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FaceDescription {
     /// Which member of its file the face is: its index in a collection's
@@ -895,6 +1008,22 @@ impl FaceDescription {
 /// A member whose table directory does not read is not described, and the
 /// others are; bytes no reader takes as a font, or a container that does not
 /// unpack, describe nothing.
+///
+/// A menu of the faces in a file, by the names that people know them by:
+///
+/// ```
+/// use tinker_pdf::describe_faces;
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let file = std::fs::read(path)?;
+/// let mut menu = Vec::new();
+/// for face in describe_faces(&file) {
+///     let family = face.family.unwrap_or_else(|| "Unnamed".to_string());
+///     menu.push(format!("{family} {}", face.subfamily.unwrap_or_default()));
+/// }
+/// assert_eq!(menu, ["Two Colours Regular"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn describe_faces(bytes: &[u8]) -> Vec<FaceDescription> {
     let Some(data) = unpacked(bytes) else {
@@ -919,6 +1048,33 @@ pub fn describe_faces(bytes: &[u8]) -> Vec<FaceDescription> {
 ///
 /// `None` for a member past the file's, one whose directory does not read or
 /// one of whose tables runs past the bytes, and for bytes that are no font.
+///
+/// The second face of a file that holds several, as a file of its own:
+///
+/// ```
+/// use tinker_pdf::{describe_faces, face_of_member};
+///
+/// # fn collection(face: &[u8]) -> Vec<u8> {
+/// #     // Two members, both of them the one face behind the header.
+/// #     let mut file = b"ttcf\0\x01\0\0\0\0\0\x02\0\0\0\x14\0\0\0\x14".to_vec();
+/// #     file.extend(face);
+/// #     for table in 0..usize::from(face[5]) {
+/// #         let at = 20 + 12 + 16 * table + 8;
+/// #         let offset =
+/// #             file[at..at + 4].iter().fold(0, |sum, &byte| 256 * sum + u32::from(byte));
+/// #         let offset: u32 = offset + 20;
+/// #         file[at..at + 4].copy_from_slice(&offset.to_be_bytes());
+/// #     }
+/// #     file
+/// # }
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let file = collection(&std::fs::read(path)?);
+/// assert_eq!(describe_faces(&file).len(), 2);
+/// let second = face_of_member(&file, 1).ok_or("there is no second")?;
+/// assert_eq!(describe_faces(&second)[0].family.as_deref(), Some("Two Colours"));
+/// assert!(face_of_member(&file, 2).is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn face_of_member(bytes: &[u8], member: u32) -> Option<Vec<u8>> {
     let data = unpacked(bytes)?;

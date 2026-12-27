@@ -143,6 +143,15 @@ const OPENTYPE_RESTRICTED: &[&str] = &[
 /// of four thousand pixels to the em in RGBA, past any a face carries. One
 /// past it is refused by its decoder and the glyph drawn as its next table
 /// (ruling 1); a graphic passed through builds no raster and meets no cap.
+///
+/// The largest pictures that a face of pictures can have, in pixels to its size:
+///
+/// ```
+/// use tinker_pdf::colour_glyphs::MAX_BITMAP_BYTES;
+///
+/// let largest = ((MAX_BITMAP_BYTES / 4) as f64).sqrt(); // Four bytes to a pixel.
+/// assert_eq!(largest, 4096.0);
+/// ```
 pub const MAX_BITMAP_BYTES: usize = 1 << 26;
 
 /// The most paints one glyph's version 1 graph is walked through, counting a
@@ -154,6 +163,15 @@ pub const MAX_BITMAP_BYTES: usize = 1 << 26;
 /// tables and 2^64 paths. A shared table that draws only inside its own
 /// outlines is one form however many paths reach it; one that does not is
 /// drawn where it stands, and this caps those walks.
+///
+/// Whether a face that a program makes will be drawn as it is made:
+///
+/// ```
+/// use tinker_pdf::colour_glyphs::MAX_DRAWN_PAINTS;
+///
+/// let is_drawn = |layers: usize, paints: usize| layers * paints <= MAX_DRAWN_PAINTS;
+/// assert!(is_drawn(200, 5) && !is_drawn(200, 500));
+/// ```
 pub const MAX_DRAWN_PAINTS: usize = 1 << 16;
 
 /// The most levels of forms one glyph's version 1 graph nests below the
@@ -177,6 +195,20 @@ pub(crate) const MAX_NESTED_FORMS: usize = tinker_pdf_content::MAX_FORM_DEPTH as
 ///
 /// Remedy: none is needed where the glyph looks as it should. Otherwise use
 /// another version of the font.
+///
+/// What to tell whoever chose a face whose signs come out in one colour:
+///
+/// ```
+/// use tinker_pdf::colour_glyphs::ColourWarning;
+///
+/// let told = |warning: &ColourWarning| match warning {
+///     ColourWarning::TransparencyForbidden { .. } => "Keep the document as another kind of file.",
+///     ColourWarning::SvgWarning { .. } => "Nearly all of the sign is there.",
+///     _ => "Try another version of the font.",
+/// };
+/// let warning = ColourWarning::TransparencyForbidden { glyph: 7 };
+/// assert_eq!(told(&warning), "Keep the document as another kind of file.");
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ColourWarning {
@@ -304,6 +336,18 @@ pub enum ColourWarning {
 }
 
 /// Why an `SVG ` glyph's document was not read.
+///
+/// Whether the drawings of a face are at fault as a whole, or the one of a sign:
+///
+/// ```
+/// use tinker_pdf::colour_glyphs::{ColourWarning, SvgGlyphRefusal, SvgRefusal};
+///
+/// let is_the_table = |warning: &ColourWarning| {
+///     matches!(warning, ColourWarning::SvgRefused { refusal: SvgGlyphRefusal::Document(_), .. })
+/// };
+/// let refusal = SvgGlyphRefusal::Document(SvgRefusal::Malformed);
+/// assert!(is_the_table(&ColourWarning::SvgRefused { glyph: 7, refusal }));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SvgGlyphRefusal {
@@ -317,6 +361,19 @@ pub enum SvgGlyphRefusal {
 }
 
 /// Why a bitmap glyph's bitmap was not drawn.
+///
+/// ```
+/// use tinker_pdf::colour_glyphs::{BitmapRefusal, ColourWarning};
+///
+/// let told = |warning: &ColourWarning| match warning {
+///     ColourWarning::BitmapRefused { glyph, refusal: BitmapRefusal::Undecodable } => {
+///         format!("The picture of glyph {glyph} is damaged.")
+///     }
+///     _ => "It is drawn in one colour.".to_string(),
+/// };
+/// let warning = ColourWarning::BitmapRefused { glyph: 7, refusal: BitmapRefusal::Undecodable };
+/// assert_eq!(told(&warning), "The picture of glyph 7 is damaged.");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum BitmapRefusal {
@@ -341,6 +398,35 @@ pub enum BitmapRefusal {
 
 /// A colour face as a caller has it, by its program, and how a document draws
 /// its glyphs ([`write_texts`]).
+///
+/// A line of signs in the colours that their face has for them:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::colour_glyphs::{write_texts, ColourProgram, ColourText, WrittenTexts};
+/// use tinker_pdf::colour_glyphs::{PaletteChoice, StrikeChoice};
+/// use tinker_pdf::typeset::BaseDirection;
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let program = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// let face = ColourProgram {
+///     resource: b"Signs",
+///     name: b"TwoColours",
+///     program: &program,
+///     instance: None,
+///     palette: PaletteChoice::Default,
+///     strike: StrikeChoice::Largest,
+/// };
+/// let matrix = [1.0, 0.0, 0.0, 1.0, 20.0, 20.0];
+/// let line = ColourText { text: "AA", direction: BaseDirection::Auto, size: 60.0, matrix };
+/// let written: WrittenTexts = write_texts(&mut builder, &face, &[line]).ok_or("no font")?;
+/// assert!(written.warnings.is_empty());
+/// builder.add_page(200.0, 100.0, |page| page.raw(&written.contents[0]));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// # assert!(page.render(&RenderOptions::default()).data.chunks(3).any(|rgb| rgb[0] != rgb[1]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct ColourProgram<'a> {
     /// What the document calls the face: a resource name nothing has yet.
@@ -360,6 +446,19 @@ pub struct ColourProgram<'a> {
 }
 
 /// One line of text to be drawn in a colour face.
+///
+/// A sign that is written up the side of a page:
+///
+/// ```
+/// use tinker_pdf::colour_glyphs::ColourText;
+/// use tinker_pdf::typeset::BaseDirection;
+///
+/// let size = 24.0;
+/// let up_the_side = [0.0, 1.0, -1.0, 0.0, 36.0, 72.0]; // A quarter turn, at 36, 72.
+/// let sign = ColourText { text: "A", direction: BaseDirection::Auto, size, matrix: up_the_side };
+/// // Along the line on the page: up.
+/// assert_eq!((sign.matrix[0] * sign.size, sign.matrix[1] * sign.size), (0.0, 24.0));
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct ColourText<'a> {
     /// The text, which is shaped.
@@ -373,6 +472,20 @@ pub struct ColourText<'a> {
 }
 
 /// What [`write_texts`] wrote.
+///
+/// Whether every sign that was asked for is in its colours:
+///
+/// ```
+/// use tinker_pdf::colour_glyphs::{ColourWarning, WrittenTexts};
+///
+/// let is_as_asked = |written: &WrittenTexts| {
+///     written.warnings.is_empty() && written.contents.iter().all(|content| !content.is_empty())
+/// };
+/// let mut written = WrittenTexts { contents: vec![b"(\x01) Tj".to_vec()], warnings: Vec::new() };
+/// assert!(is_as_asked(&written));
+/// written.warnings.push(ColourWarning::PaletteEntryMissing { glyph: 1, entry: 9 });
+/// assert!(!is_as_asked(&written));
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WrittenTexts {
     /// The content that draws each line, in their order, for a page's

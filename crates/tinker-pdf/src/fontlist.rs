@@ -88,6 +88,28 @@ pub(crate) const MAX_FONTS: usize = 4096;
 ///
 /// A reference, never the bytes — see the module comment. The stream is read
 /// by [`DocumentFont::program_bytes`].
+///
+/// How many bytes the fonts of a document take in its file:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::FontProgram;
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"G", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"G", 12.0, 20.0, 20.0, "A"));
+/// # let document = Document::open(builder.finish())?;
+/// let programs: Vec<FontProgram> =
+///     document.fonts().into_iter().filter_map(|font| font.program).collect();
+/// let mut bytes = 0;
+/// for program in &programs {
+///     bytes += document.cos().stream_raw(program.stream)?.len();
+/// }
+/// assert!(programs.len() == 1 && bytes > 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FontProgram {
     /// The stream object holding the program.
@@ -101,6 +123,46 @@ pub struct FontProgram {
 /// Cheap to hold: a few strings and a reference. The program bytes are not in
 /// here and are read by [`DocumentFont::program_bytes`] when a caller wants
 /// them.
+///
+/// Which fonts a document would be drawn without on another machine:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::DocumentFont;
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_embedded_font(b"G", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.text(b"F", 12.0, 20.0, 40.0, "Tides");
+/// #     page.text(b"G", 12.0, 20.0, 20.0, "A");
+/// # });
+/// let document = Document::open(builder.finish())?;
+/// let fonts: Vec<DocumentFont> = document.fonts();
+/// let missing = fonts.iter().filter(|font| !font.is_embedded());
+/// assert_eq!(missing.map(|font| &font.name).collect::<Vec<_>>(), ["Helvetica"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A font taken out of a document, to be kept as a file and measured:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"G", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"G", 12.0, 20.0, 20.0, "A"));
+/// # let document = Document::open(builder.finish())?;
+/// let font = document.fonts().into_iter().next().ok_or("it has none")?;
+/// let program = font.program_bytes().ok_or("it is not in the document")?;
+/// let metrics = font.metrics()?;
+/// assert_eq!(metrics.text_length("A", 10.0), 8.0);
+/// assert_eq!(tinker_pdf::FontMetrics::from_bytes(program)?.advance(1), metrics.advance(1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct DocumentFont {
     /// Kept so [`DocumentFont::program_bytes`] can decode the stream without

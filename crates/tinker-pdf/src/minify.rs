@@ -29,6 +29,28 @@ use sizes::Sizes;
 
 /// What a save did with the content of a document
 /// ([`crate::write::SaveOptions::content`]).
+///
+/// How much smaller the drawing of a plan became, each of its points where it was to a hundredth
+/// of a point:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::write::{save, ContentPolicy, ContentReport, SaveOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     let line = |n: u32| format!("{}.123456 20.654321 m {n}.5000 80.000 l S\n", n + 20);
+/// #     page.raw((0..100).map(line).collect::<String>().as_bytes());
+/// # });
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let mut options = SaveOptions::default();
+/// options.content = ContentPolicy::MinifyWithin(0.01);
+/// let saved = save(&mut editor, &options);
+/// let report: &ContentReport = saved.content.report().ok_or("nothing was looked at")?;
+/// let given: usize = report.minified.iter().map(|stream| stream.before - stream.after).sum();
+/// assert!(given > 0 && report.minified.iter().all(|stream| stream.is_rounded));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContentReport {
     /// The streams that were written anew.
@@ -43,6 +65,24 @@ pub struct ContentReport {
 }
 
 /// A stream of content that takes fewer bytes than it did.
+///
+/// The part of a document that gave most, as a share of what it was:
+///
+/// ```
+/// use tinker_pdf::write::MinifiedStream;
+/// use tinker_pdf::ObjRef;
+///
+/// let share = |stream: &MinifiedStream| 1.0 - stream.after as f64 / stream.before as f64;
+/// let of = |num, before, after| MinifiedStream {
+///     stream: ObjRef::new(num, 0),
+///     before,
+///     after,
+///     is_rounded: false,
+/// };
+/// let minified = [of(4, 1000, 900), of(9, 200, 100)];
+/// let most = minified.iter().max_by(|one, other| share(one).total_cmp(&share(other)));
+/// assert_eq!(most.map(|stream| stream.stream.num), Some(9));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MinifiedStream {
     /// The stream.

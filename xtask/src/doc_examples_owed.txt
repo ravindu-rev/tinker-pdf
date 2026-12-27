@@ -4,7 +4,6 @@
 tinker_pdf::accessible_html
 tinker_pdf::archival
 tinker_pdf::clean
-tinker_pdf::colour_glyphs
 tinker_pdf::content_filter
 tinker_pdf::content_filter::drawn
 tinker_pdf::content_filter::parts
@@ -14,9 +13,6 @@ tinker_pdf::export
 tinker_pdf::export::chunks
 tinker_pdf::export::markdown
 tinker_pdf::feature_report
-tinker_pdf::font_metrics
-tinker_pdf::fontlist
-tinker_pdf::fonts
 tinker_pdf::form_actions
 tinker_pdf::form_actions::import
 tinker_pdf::form_actions::submit
@@ -37,7 +33,6 @@ tinker_pdf::form_detect
 tinker_pdf::form_detect::create
 tinker_pdf::geo
 tinker_pdf::geo::georeference
-tinker_pdf::geometry
 tinker_pdf::inspect
 tinker_pdf::json_form
 tinker_pdf::judged
@@ -54,7 +49,6 @@ tinker_pdf::media::movie
 tinker_pdf::media::rendition
 tinker_pdf::media::rich
 tinker_pdf::media::sound
-tinker_pdf::minify
 tinker_pdf::ocr::import
 tinker_pdf::ocr::layer
 tinker_pdf::page_objects
@@ -74,16 +68,12 @@ tinker_pdf::patterns::phones
 tinker_pdf::pdfa
 tinker_pdf::pdfua
 tinker_pdf::pdfx
-tinker_pdf::plain_text
-tinker_pdf::png_read
 tinker_pdf::reading_order
-tinker_pdf::recolour
 tinker_pdf::redact
 tinker_pdf::redact::flattened
 tinker_pdf::redact::marks
 tinker_pdf::redact::regions
 tinker_pdf::redact::residue
-tinker_pdf::shaping
 tinker_pdf::signature
 tinker_pdf::signature::clear
 tinker_pdf::signature::rights

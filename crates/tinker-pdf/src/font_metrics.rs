@@ -51,12 +51,53 @@ const TAG_CFF2: u32 = u32::from_be_bytes(*b"CFF2");
 /// read. Every answer in font units is in the face's own units
 /// ([`FontMetrics::units_per_em`]); every `_at` answer is in text space at a
 /// size, the unit the size is in.
+///
+/// A heading in the middle of a line, set by how wide its face makes it:
+///
+/// ```
+/// use tinker_pdf::FontMetrics;
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// let metrics = FontMetrics::from_bytes(face)?;
+/// let (line, size) = (200.0, 20.0);
+/// let left = (line - metrics.text_length("AAAA", size)) / 2.0;
+/// assert_eq!(left, 68.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Which letters of a text a face does not have, before it is set in that face:
+///
+/// ```
+/// # use tinker_pdf::FontMetrics;
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let metrics = FontMetrics::from_bytes(std::fs::read(path)?)?;
+/// let missing: String = "A BAY".chars().filter(|&c| !metrics.has_glyph(c)).collect();
+/// assert_eq!(missing, "BY");
+/// assert_eq!(metrics.code_points(), [' ', 'A']);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct FontMetrics {
     inner: Arc<Measured>,
 }
 
 /// The program's format, as [`FontMetrics::format`] reports it.
+///
+/// The entry of a font descriptor that a program of each format goes under:
+///
+/// ```
+/// use tinker_pdf::FontFormat;
+///
+/// let entry = |format: FontFormat| match format {
+///     FontFormat::TrueType => Some("FontFile2"),
+///     FontFormat::Type1 => Some("FontFile"),
+///     FontFormat::Cff | FontFormat::CidKeyedCff | FontFormat::OpenTypeCff => Some("FontFile3"),
+///     _ => None,
+/// };
+/// assert_eq!(entry(FontFormat::TrueType), Some("FontFile2"));
+/// assert_eq!(entry(FontFormat::OpenTypeCff2), None, "it has to be another format first");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FontFormat {
@@ -76,6 +117,19 @@ pub enum FontFormat {
 }
 
 /// Why bytes were not measured.
+///
+/// What to say of a file that somebody chose as a font:
+///
+/// ```
+/// use tinker_pdf::{FontMetrics, FontMetricsError};
+///
+/// let told = |bytes: Vec<u8>| match FontMetrics::from_bytes(bytes) {
+///     Ok(metrics) => format!("{} glyphs", metrics.glyph_count()),
+///     Err(FontMetricsError::NotAFont) => "This is no font.".to_string(),
+///     Err(other) => format!("It cannot be used: {other}."),
+/// };
+/// assert_eq!(told(b"%PDF-1.7".to_vec()), "This is no font.");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FontMetricsError {
@@ -126,6 +180,29 @@ impl core::fmt::Display for FontMetricsError {
 impl std::error::Error for FontMetricsError {}
 
 /// 9.8.2's font flags, Table 121's bits at their positions: bit 1 the lowest.
+///
+/// What the flags of a font descriptor say, in words:
+///
+/// ```
+/// use tinker_pdf::FontFlags;
+///
+/// let words = [
+///     (FontFlags::FIXED_PITCH, "every letter as wide as the next"),
+///     (FontFlags::SERIF, "serifs"),
+///     (FontFlags::SYMBOLIC, "signs of its own"),
+///     (FontFlags::SCRIPT, "as if written by hand"),
+///     (FontFlags::NONSYMBOLIC, "Latin letters"),
+///     (FontFlags::ITALIC, "slanted"),
+///     (FontFlags::ALL_CAP, "no small letters"),
+///     (FontFlags::SMALL_CAP, "small capitals"),
+///     (FontFlags::FORCE_BOLD, "bold at every size"),
+/// ];
+/// let flags = FontFlags::from_bits(98);
+/// let told: Vec<_> = words.iter().filter(|(flag, _)| flags.contains(*flag)).collect();
+/// let told: Vec<_> = told.iter().map(|(_, word)| *word).collect();
+/// assert_eq!(told, ["serifs", "Latin letters", "slanted"]);
+/// assert_eq!(flags.bits(), 98);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FontFlags(u32);
 
@@ -258,6 +335,18 @@ impl FontMetrics {
     ///
     /// [`FontMetricsError::NoSuchFace`] for an index past the faces, and
     /// [`FontMetrics::from_bytes`]'s.
+    ///
+    /// ```
+    /// use tinker_pdf::{FontMetrics, FontMetricsError};
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let face = std::fs::read(path)?;
+    /// // A file of one face, asked for its second.
+    /// let second = FontMetrics::from_collection(face.clone(), 1);
+    /// assert_eq!(second.err(), Some(FontMetricsError::NoSuchFace { faces: 1 }));
+    /// assert!(FontMetrics::from_collection(face, 0).is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn from_collection(bytes: Vec<u8>, face: u32) -> Result<FontMetrics, FontMetricsError> {
         FontMetrics::read(bytes, face)
     }
@@ -317,6 +406,21 @@ impl FontMetrics {
     /// the charstring's width for a CFF or a Type 1 program. `None` for a
     /// glyph at or past the count, or one whose metrics the program does not
     /// hold.
+    ///
+    /// The widths of a face as a font dictionary states them, in thousandths of its size:
+    ///
+    /// ```
+    /// # use tinker_pdf::FontMetrics;
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let metrics = FontMetrics::from_bytes(std::fs::read(path)?)?;
+    /// let em = metrics.units_per_em();
+    /// let widths: Vec<_> = (0..metrics.glyph_count())
+    ///     .map(|glyph| metrics.advance(glyph).unwrap_or(0.0) * 1000.0 / em)
+    ///     .collect();
+    /// assert_eq!(widths, [600.0, 800.0, 800.0, 800.0, 300.0]);
+    /// assert_eq!(metrics.advance_at(1, 1000.0), Some(widths[1]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn advance(&self, glyph: u16) -> Option<f64> {
         self.facts(glyph)?.advance
@@ -334,6 +438,19 @@ impl FontMetrics {
     /// rectangle enclosing the shape its charstring draws (9.2.4). A glyph
     /// that draws nothing is bounded at its origin. `None` for a glyph at or
     /// past the count, or one the program cannot draw.
+    ///
+    /// How high a capital is, for a line that is to stand level with its top:
+    ///
+    /// ```
+    /// # use tinker_pdf::FontMetrics;
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let metrics = FontMetrics::from_bytes(std::fs::read(path)?)?;
+    /// let capital = metrics.glyph_for_char('A').ok_or("it has no capitals")?;
+    /// let of_the_em = metrics.glyph_box(capital).ok_or("it is not drawn")?;
+    /// let at_fifty = metrics.glyph_box_at(capital, 50.0).ok_or("it is not drawn")?;
+    /// assert_eq!((of_the_em.y1, at_fifty.y1), (700.0, 35.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn glyph_box(&self, glyph: u16) -> Option<Rect> {
         self.facts(glyph)?.bounds.map(rect)
@@ -351,6 +468,25 @@ impl FontMetrics {
     /// The font's box, in font units: `head`'s, the CFF Top DICT's
     /// `FontBBox`, or a Type 1 program's `/FontBBox`, the last two `0 0 0 0`
     /// where absent. `None` for an sfnt with no `head` to state one.
+    ///
+    /// What a font descriptor states of its face, and how high a line has to be that no letter of
+    /// it leaves:
+    ///
+    /// ```
+    /// # use tinker_pdf::FontMetrics;
+    /// use tinker_pdf::{FontFlags, FontFormat};
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let metrics = FontMetrics::from_bytes(std::fs::read(path)?)?;
+    /// let stated = metrics.font_box().ok_or("it states none")?;
+    /// assert_eq!((stated.x0, stated.y0, stated.x1, stated.y1), (50.0, 0.0, 750.0, 700.0));
+    /// assert!(metrics.flags().contains(FontFlags::NONSYMBOLIC));
+    /// assert_eq!(metrics.format(), FontFormat::TrueType);
+    ///
+    /// let line = metrics.font_box_at(100.0).ok_or("it states none")?;
+    /// assert_eq!(line.y1 - line.y0, 70.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn font_box(&self) -> Option<Rect> {
         self.inner.font_box.map(rect)
@@ -393,6 +529,34 @@ impl FontMetrics {
 
     /// A glyph's name: `post`'s for a `glyf` or `CFF2` face, the charset's
     /// for a CFF, the `/CharStrings` key for a Type 1 or Type 42 program.
+    ///
+    /// The letter of a face by the name that a font dictionary's list has for it:
+    ///
+    /// ```
+    /// # use tinker_pdf::FontMetrics;
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let face: String =
+    /// #     std::fs::read(path)?.iter().map(|byte| format!("{byte:02x}")).collect();
+    /// # let program = format!(
+    /// #     "%!PS-TrueTypeFont-1.0-1.0
+    /// # 10 dict begin
+    /// # /FontName /TwoColours def
+    /// # /FontType 42 def
+    /// # /FontMatrix [1 0 0 1 0 0] def
+    /// # /FontBBox [0 0 1 1] def
+    /// # /PaintType 0 def
+    /// # /Encoding StandardEncoding def
+    /// # /CharStrings 2 dict dup begin /.notdef 0 def /A 1 def end readonly def
+    /// # /sfnts [<{face}>] def
+    /// # FontName currentdict end definefont pop
+    /// # "
+    /// # );
+    /// let metrics = FontMetrics::from_bytes(program.into_bytes())?;
+    /// let glyph = metrics.glyph_for_name("A").ok_or("it has no such name")?;
+    /// assert_eq!((glyph, metrics.glyph_name(glyph)), (1, Some("A")));
+    /// assert_eq!(metrics.glyph_for_name("Aacute"), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn glyph_name(&self, glyph: u16) -> Option<&str> {
         self.inner
