@@ -90,16 +90,25 @@ pub struct DroppedProgram {
 
 /// One program under a standard font's name that stays, and why.
 ///
-/// ```
-/// use tinker_pdf::subset::{KeptProgram, KeptReason};
-/// use tinker_pdf::ObjRef;
+/// A line for each font that has the name of one that every reader has, and stays:
 ///
-/// let font = KeptProgram {
-///     program: ObjRef::new(9, 0),
-///     base_font: "ABCDEF+Helvetica".to_string(),
-///     reason: KeptReason::Claimed,
-/// };
-/// assert!(font.to_string().starts_with("/ABCDEF+Helvetica keeps its program: "));
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::subset::KeptProgram;
+/// use tinker_pdf::write::{save, SaveOptions, Standard14Programs};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"Helvetica", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let document = Document::open(builder.finish())?;
+/// let options = SaveOptions { standard_14: Standard14Programs::Drop, ..SaveOptions::default() };
+/// let saved = save(&mut document.editor(), &options);
+/// let report = saved.standard_14.report().ok_or("none was asked for")?;
+/// let lines: Vec<String> = report.kept.iter().map(KeptProgram::to_string).collect();
+/// assert!(lines[0].contains("+Helvetica keeps its program: "));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct KeptProgram {
@@ -122,18 +131,27 @@ impl core::fmt::Display for KeptProgram {
 /// Whether a font only has a well known name, and is another than the one every reader has:
 ///
 /// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
 /// use tinker_pdf::subset::KeptReason;
+/// use tinker_pdf::write::{save, SaveOptions, Standard14Programs};
 ///
-/// let is_another = |reason: KeptReason| {
-///     matches!(
-///         reason,
-///         KeptReason::OtherGlyph { .. }
-///             | KeptReason::OtherText { .. }
-///             | KeptReason::OtherWidth { .. }
-///     )
+/// let is_another = |reason: KeptReason| match reason {
+///     KeptReason::OtherGlyph { .. } | KeptReason::OtherText { .. } => true,
+///     KeptReason::OtherWidth { .. } => true,
+///     _ => false,
 /// };
-/// assert!(is_another(KeptReason::OtherWidth { code: 65 }));
-/// assert!(!is_another(KeptReason::Claimed), "the document promises to bring its fonts");
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"Helvetica", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let document = Document::open(builder.finish())?;
+/// let options = SaveOptions { standard_14: Standard14Programs::Drop, ..SaveOptions::default() };
+/// let saved = save(&mut document.editor(), &options);
+/// let report = saved.standard_14.report().ok_or("none was asked for")?;
+/// assert_eq!(report.kept[0].reason, KeptReason::OtherWidth { code: 65 });
+/// assert!(is_another(report.kept[0].reason));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]

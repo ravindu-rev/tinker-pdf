@@ -63,17 +63,21 @@ const FONT_NAME: &[u8] = b"OCRLayer";
 /// Whether every word that was found on a page can be found in the document now:
 ///
 /// ```
-/// use tinker_pdf::ocr::{LayerWarning, Layered};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::ocr::{add_text_layer, import, Layered};
 ///
-/// let is_whole = |layer: &Layered| {
-///     // One without any letters is missed by nobody.
-///     let is_missed = |warning: &LayerWarning| !matches!(warning, LayerWarning::EmptyWord { .. });
-///     !layer.warnings.iter().any(is_missed)
-/// };
-/// let mut layer = Layered { form: None, drawn: 0, warnings: Vec::new() };
-/// assert!(is_whole(&layer));
-/// layer.warnings.push(LayerWarning::WordWithoutArea { line: 0, word: 3 });
-/// assert!(!is_whole(&layer));
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let words = br#"<html><body><div class="ocr_page" title="bbox 0 0 1000 500">
+///   <span class="ocr_line" title="bbox 100 200 500 250">
+/// <span class="ocrx_word" title="bbox 100 200 300 250">Harbour</span>
+/// <span class="ocrx_word" title="bbox 320 200 500 250">rules</span>
+///   </span></div></body></html>"#;
+/// let layer: Layered = add_text_layer(&mut editor, 0, &import(words)?.pages[0], None)?;
+/// assert_eq!((layer.drawn, layer.warnings.len()), (2, 0));
+/// assert!(layer.form.is_some(), "it is drawn over the page, and nobody sees it");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layered {
@@ -90,14 +94,24 @@ pub struct Layered {
 /// model's lines (block by block, paragraph by paragraph) and its own in its
 /// line.
 ///
-/// ```
-/// use tinker_pdf::ocr::LayerWarning;
+/// Which word of a scan is not in the document's text, though the scan's file has it:
 ///
-/// let place = |warning: &LayerWarning| match warning {
-///     LayerWarning::WordWithoutArea { line, word } => Some((line + 1, word + 1)),
-///     _ => None,
-/// };
-/// assert_eq!(place(&LayerWarning::WordWithoutArea { line: 0, word: 3 }), Some((1, 4)));
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::ocr::{add_text_layer, import, LayerWarning};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let words = br#"<html><body><div class="ocr_page" title="bbox 0 0 1000 500">
+///   <span class="ocr_line" title="bbox 100 200 500 250">
+/// <span class="ocrx_word" title="bbox 100 200 300 250">Harbour</span>
+/// <span class="ocrx_word" title="bbox 320 200 320 250">rules</span>
+///   </span></div></body></html>"#;
+/// let layer = add_text_layer(&mut editor, 0, &import(words)?.pages[0], None)?;
+/// // Its box is as wide as nothing.
+/// assert_eq!(layer.warnings, [LayerWarning::WordWithoutArea { line: 0, word: 1 }]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]

@@ -180,20 +180,39 @@ impl core::fmt::Debug for ExternalFiles {
 /// Which files a document still needs beside it, for whoever is to send it:
 ///
 /// ```
-/// use tinker_pdf::write::{ExternalRefusal, ExternalReport, LeftExternal};
-/// use tinker_pdf::{ObjRef, ResourceName};
+/// # use std::sync::Arc;
+/// # use tinker_pdf::write::{save, ExternalFiles, ExternalStreams, SaveOptions};
+/// # use tinker_pdf::{Document, ResourceName, ResourceProvider};
+/// use tinker_pdf::write::{ExternalRefusal, ExternalReport};
 ///
-/// let needs = |report: &ExternalReport| -> Vec<String> {
-///     let name = |left: &LeftExternal| match &left.refusal {
-///         ExternalRefusal::Missing { name } => name.as_str().to_string(),
-///         other => other.to_string(),
-///     };
-///     report.left.iter().map(name).collect()
-/// };
-/// let missing = ExternalRefusal::Missing { name: ResourceName::Beside("map.jpg".to_string()) };
-/// let left = LeftExternal { stream: ObjRef::new(7, 0), refusal: missing };
-/// let report = ExternalReport { left: vec![left], ..ExternalReport::default() };
-/// assert_eq!((needs(&report), report.is_self_contained()), (vec!["map.jpg".to_string()], false));
+/// # struct Empty;
+/// # impl ResourceProvider for Empty {
+/// #     fn resource(&self, _: &ResourceName) -> Option<Vec<u8>> {
+/// #         None
+/// #     }
+/// # }
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >> endobj
+/// # 4 0 obj << /Length 0 /F (stamp.txt) >> stream
+/// #
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// # let document = Document::open(&file[..])?;
+/// # let mut options = SaveOptions::default();
+/// # options.external = ExternalStreams::Internalise(ExternalFiles::new(Arc::new(Empty)));
+/// # let saved = save(&mut document.editor(), &options);
+/// let report: ExternalReport = saved.external.ok_or("it was not asked to take any in")?;
+/// let mut needed = Vec::new();
+/// for left in &report.left {
+///     if let ExternalRefusal::Missing { name } = &left.refusal {
+///         needed.push(name.as_str());
+///     }
+/// }
+/// assert_eq!((needed, report.is_self_contained()), (vec!["stamp.txt"], false));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExternalReport {
@@ -284,13 +303,38 @@ pub enum ExternalFile {
 
 /// A stream left in another file.
 ///
-/// ```
-/// use tinker_pdf::write::{ExternalRefusal, LeftExternal};
-/// use tinker_pdf::ObjRef;
+/// The stream that is without its bytes, and why:
 ///
-/// let left = LeftExternal { stream: ObjRef::new(7, 0), refusal: ExternalRefusal::Unnamed };
-/// let line = format!("object {}: {}", left.stream.num, left.refusal);
-/// assert!(line.starts_with("object 7: "));
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf::write::{save, ExternalFiles, ExternalStreams, SaveOptions};
+/// # use tinker_pdf::{Document, ResourceName, ResourceProvider};
+/// use tinker_pdf::write::{ExternalRefusal, LeftExternal};
+///
+/// # struct Empty;
+/// # impl ResourceProvider for Empty {
+/// #     fn resource(&self, _: &ResourceName) -> Option<Vec<u8>> {
+/// #         None
+/// #     }
+/// # }
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >> endobj
+/// # 4 0 obj << /Length 0 /F (../../stamp.txt) >> stream
+/// #
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// # let document = Document::open(&file[..])?;
+/// # let mut options = SaveOptions::default();
+/// # options.external = ExternalStreams::Internalise(ExternalFiles::new(Arc::new(Empty)));
+/// # let saved = save(&mut document.editor(), &options);
+/// let report = saved.external.ok_or("it was not asked to take any in")?;
+/// let left: &LeftExternal = report.left.first().ok_or("it has all of them")?;
+/// // It names a file above the folder that is served.
+/// assert_eq!((left.stream.num, &left.refusal), (4, &ExternalRefusal::Unnamed));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LeftExternal {
@@ -302,16 +346,40 @@ pub struct LeftExternal {
 
 /// Why a stream was left in another file.
 ///
-/// Whether it is worth asking for a file again:
+/// What to do about a file that a document is still without:
 ///
 /// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf::write::{save, ExternalFiles, ExternalStreams, SaveOptions};
+/// # use tinker_pdf::{Document, ResourceName, ResourceProvider};
 /// use tinker_pdf::write::ExternalRefusal;
-/// use tinker_pdf::ResourceName;
 ///
-/// let ask_again = |refusal: &ExternalRefusal| matches!(refusal, ExternalRefusal::Missing { .. });
-/// let name = ResourceName::Beside("map.jpg".to_string());
-/// assert!(ask_again(&ExternalRefusal::Missing { name }));
-/// assert!(!ask_again(&ExternalRefusal::Unnamed), "there is nothing to ask for");
+/// let what_to_do = |refusal: &ExternalRefusal| match refusal {
+///     ExternalRefusal::Missing { name } => format!("Put {name} beside the document."),
+///     other => format!("It stays where it is: {other}."),
+/// };
+/// # struct Empty;
+/// # impl ResourceProvider for Empty {
+/// #     fn resource(&self, _: &ResourceName) -> Option<Vec<u8>> {
+/// #         None
+/// #     }
+/// # }
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >> endobj
+/// # 4 0 obj << /Length 0 /F (stamp.txt) >> stream
+/// #
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// # let document = Document::open(&file[..])?;
+/// # let mut options = SaveOptions::default();
+/// # options.external = ExternalStreams::Internalise(ExternalFiles::new(Arc::new(Empty)));
+/// # let saved = save(&mut document.editor(), &options);
+/// let report = saved.external.ok_or("it was not asked to take any in")?;
+/// assert_eq!(what_to_do(&report.left[0].refusal), "Put stamp.txt beside the document.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]

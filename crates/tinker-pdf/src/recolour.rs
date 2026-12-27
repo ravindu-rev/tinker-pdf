@@ -128,18 +128,28 @@ pub struct RecolourReport {
 
 /// Colours that a recolouring left as they were.
 ///
-/// Which of what was left in its own colours could be converted by asking for fewer pages:
+/// What of a document stayed in its own colours, by the objects that somebody can look at:
 ///
 /// ```
-/// use tinker_pdf::recolour::{ColourLeft, WhyLeft};
-/// use tinker_pdf::ObjRef;
+/// # use tinker_pdf::Document;
+/// use tinker_pdf::recolour::{apply, ColourLeft, DeviceSpace, RecolourOptions};
 ///
-/// let left = [
-///     ColourLeft { within: ObjRef::new(4, 0), why: WhyLeft::TooLarge },
-///     ColourLeft { within: ObjRef::new(9, 0), why: WhyLeft::Unread },
-/// ];
-/// let again = left.iter().filter(|one| one.why == WhyLeft::TooLarge);
-/// assert_eq!(again.map(|one| one.within.num).collect::<Vec<_>>(), [4]);
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R
+/// #   /Resources << /Shading << /S 5 0 R >> >> >> endobj
+/// # 4 0 obj << /Length 27 >> stream
+/// # 1 0 0 rg 0 0 9 9 re f /S sh
+/// # endstream endobj
+/// # 5 0 obj << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 9 0] >> endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// let mut editor = Document::open(&file[..])?.editor();
+/// let report = apply(&mut editor, &RecolourOptions::to(DeviceSpace::Gray))?;
+/// let object = |left: &ColourLeft| left.within.num;
+/// assert_eq!(report.left.iter().map(object).collect::<Vec<_>>(), [5]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ColourLeft {
@@ -151,15 +161,33 @@ pub struct ColourLeft {
 
 /// Why colours stay as they were.
 ///
+/// What to tell whoever asked for a document in grey, some of which is in colour still:
+///
 /// ```
-/// use tinker_pdf::recolour::WhyLeft;
+/// # use tinker_pdf::Document;
+/// use tinker_pdf::recolour::{apply, DeviceSpace, RecolourOptions, WhyLeft};
 ///
 /// let told = |why: WhyLeft| match why {
 ///     WhyLeft::Unread => "It cannot be read. Is there a whole copy of the file?",
 ///     WhyLeft::TooLarge => "It is too large. Try fewer pages at a time.",
 ///     _ => "It has to stay as it is.",
 /// };
-/// assert_eq!(told(WhyLeft::Masked), "It has to stay as it is.");
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R
+/// #   /Resources << /Shading << /S 5 0 R >> >> >> endobj
+/// # 4 0 obj << /Length 27 >> stream
+/// # 1 0 0 rg 0 0 9 9 re f /S sh
+/// # endstream endobj
+/// # 5 0 obj << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 9 0] >> endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// let mut editor = Document::open(&file[..])?.editor();
+/// let report = apply(&mut editor, &RecolourOptions::to(DeviceSpace::Gray))?;
+/// let left = report.left.first().ok_or("nothing stayed")?;
+/// assert_eq!(told(left.why), "It cannot be read. Is there a whole copy of the file?");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]

@@ -595,17 +595,27 @@ pub enum BilevelCodec {
 /// What a list of a document's pictures says each of them is now:
 ///
 /// ```
+/// # use tinker_pdf::write::{save, SaveOptions};
+/// # use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding, JpegPreset};
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData, JpegTables};
 /// use tinker_pdf::ImageCoding;
 ///
+/// # let noise: Vec<u8> =
+/// #     (0u32..4096).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 64, height: 64, data: &noise });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+/// # let document = Document::open(builder.finish())?;
+/// # let jpeg = ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexK));
+/// # let images = ImagePolicy::Recode(ImageRecoding::new(jpeg, BilevelCodec::Keep));
+/// # let saved = save(&mut document.editor(), &SaveOptions { images, ..SaveOptions::default() });
 /// let told = |coding: ImageCoding| match coding {
-///     ImageCoding::Jpeg => "a photograph, nearly as it was",
-///     ImageCoding::CcittG4 | ImageCoding::Jbig2Generic | ImageCoding::Jbig2Symbols => {
-///         "black and white, just as it was"
-///     }
-///     _ => "just as it was",
+///     ImageCoding::Jpeg => "nearly as it was",
+///     _ => "just as it was", // Every other coding gives back what it was given.
 /// };
-/// assert_eq!(told(ImageCoding::Flate), "just as it was");
-/// assert_ne!(told(ImageCoding::Jpeg), told(ImageCoding::CcittG4));
+/// let report = saved.images.report().ok_or("no picture was looked at")?;
+/// assert_eq!(told(report.recoded[0].coding), "nearly as it was");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -625,23 +635,29 @@ pub enum ImageCoding {
 
 /// Why an image was left as the file stored it, or kept its resolution.
 ///
-/// Which of the pictures that were left as they were could be looked at again, and which are as
-/// they should be:
+/// Whether a picture that was left as it was is at fault, or as small as it can be:
 ///
 /// ```
+/// # use tinker_pdf::write::{save, SaveOptions};
+/// # use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding, JpegPreset};
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData, JpegTables};
 /// use tinker_pdf::UntouchedImageReason;
 ///
-/// let is_a_fault = |reason: &UntouchedImageReason| {
-///     matches!(
-///         reason,
-///         UntouchedImageReason::Undecodable
-///             | UntouchedImageReason::Codec { .. }
-///             | UntouchedImageReason::Damaged { .. }
-///     )
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 2, height: 1, data: &[0, 255] });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+/// # let document = Document::open(builder.finish())?;
+/// # let jpeg = ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexK));
+/// # let images = ImagePolicy::Recode(ImageRecoding::new(jpeg, BilevelCodec::Keep));
+/// # let saved = save(&mut document.editor(), &SaveOptions { images, ..SaveOptions::default() });
+/// let told = |reason: &UntouchedImageReason| match reason {
+///     UntouchedImageReason::Damaged { .. } => "Get a whole copy of the file.".to_string(),
+///     UntouchedImageReason::NotSmaller => "It is as small as it gets.".to_string(),
+///     other => format!("It stays: {other}."),
 /// };
-/// let damaged = UntouchedImageReason::Damaged { warnings: vec!["Truncated".to_string()] };
-/// assert!(is_a_fault(&damaged) && !is_a_fault(&UntouchedImageReason::NotSmaller));
-/// assert_eq!(damaged.to_string(), "it is damaged: Truncated");
+/// let report = saved.images.report().ok_or("no picture was looked at")?;
+/// assert_eq!(told(&report.untouched[0].reason), "It is as small as it gets.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -973,13 +989,25 @@ impl core::fmt::Display for UntouchedImage {
 /// What to say of a document that was made smaller, or could not be:
 ///
 /// ```
+/// # use tinker_pdf::write::{save, SaveOptions};
+/// # use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding, JpegPreset};
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData, JpegTables};
 /// use tinker_pdf::ImageReport;
 ///
-/// let told = |report: &ImageReport| match report.bytes_before() - report.bytes_after() {
-///     0 => "Its pictures are as small as they get.".to_string(),
-///     saved => format!("{} of its pictures gave {saved} bytes.", report.recoded.len()),
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 2, height: 1, data: &[0, 255] });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+/// # let document = Document::open(builder.finish())?;
+/// # let jpeg = ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexK));
+/// # let images = ImagePolicy::Recode(ImageRecoding::new(jpeg, BilevelCodec::Keep));
+/// # let saved = save(&mut document.editor(), &SaveOptions { images, ..SaveOptions::default() });
+/// let report: &ImageReport = saved.images.report().ok_or("no picture was looked at")?;
+/// let told = match report.bytes_before() - report.bytes_after() {
+///     0 => format!("{} pictures, as small as they get.", report.untouched.len()),
+///     saved => format!("{} pictures gave {saved} bytes.", report.recoded.len()),
 /// };
-/// assert_eq!(told(&ImageReport::default()), "Its pictures are as small as they get.");
+/// assert_eq!(told, "1 pictures, as small as they get.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ImageReport {

@@ -174,18 +174,27 @@ pub struct EmbedReport {
 /// in:
 ///
 /// ```
-/// use tinker_pdf::{EmbedWarning, ObjRef};
+/// # use std::sync::Arc;
+/// # use tinker_pdf::write::{save, FontEmbedding, SaveOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder, SimpleFontProvider};
+/// use tinker_pdf::EmbedWarning;
 ///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let faces = SimpleFontProvider::new(std::fs::read(path)?);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let document = Document::open(builder.finish())?;
+/// # let options =
+/// #     SaveOptions { embed: FontEmbedding::Embed(Arc::new(faces)), ..Default::default() };
+/// # let saved = save(&mut document.editor(), &options);
+/// let report = saved.embedded.ok_or("none was asked for")?;
 /// let difference = |warning: &EmbedWarning| match warning {
 ///     EmbedWarning::WidthMismatch { dictionary, program, .. } => (program - dictionary).abs(),
 /// };
-/// let font = ObjRef::new(5, 0);
-/// let warnings = [
-///     EmbedWarning::WidthMismatch { font, code: 65, dictionary: 667.0, program: 800.0 },
-///     EmbedWarning::WidthMismatch { font, code: 66, dictionary: 667.0, program: 650.0 },
-/// ];
-/// let most = warnings.iter().map(difference).fold(0.0, f64::max);
-/// assert_eq!(most, 133.0);
+/// let most = report.warnings.iter().map(difference).fold(0.0, f64::max);
+/// assert_eq!(most, 133.0, "in thousandths of the size");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum EmbedWarning {
@@ -234,22 +243,25 @@ impl core::fmt::Display for EmbedWarning {
 /// What each font added to a document, and what the whole of its face would have:
 ///
 /// ```
-/// use tinker_pdf::{EmbeddedFont, EmbeddedFormat, ObjRef};
+/// # use std::sync::Arc;
+/// # use tinker_pdf::write::{save, FontEmbedding, SaveOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder, SimpleFontProvider};
+/// use tinker_pdf::EmbeddedFont;
 ///
-/// let told = |font: &EmbeddedFont| {
-///     let share = 100 * font.bytes / font.face;
-///     format!("{}: {} letters, {share} % of the face", font.base_font, font.glyphs)
-/// };
-/// let font = EmbeddedFont {
-///     font: ObjRef::new(5, 0),
-///     base_font: "ABCDEF+HarbourSans".to_string(),
-///     program: ObjRef::new(9, 0),
-///     format: EmbeddedFormat::TrueType,
-///     face: 100_000,
-///     bytes: 12_000,
-///     glyphs: 31,
-/// };
-/// assert_eq!(told(&font), "ABCDEF+HarbourSans: 31 letters, 12 % of the face");
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let faces = SimpleFontProvider::new(std::fs::read(path)?);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let document = Document::open(builder.finish())?;
+/// # let options =
+/// #     SaveOptions { embed: FontEmbedding::Embed(Arc::new(faces)), ..Default::default() };
+/// # let saved = save(&mut document.editor(), &options);
+/// let report = saved.embedded.ok_or("none was asked for")?;
+/// let font: &EmbeddedFont = report.embedded.first().ok_or("none was found")?;
+/// assert!(font.base_font.ends_with("+TwoColours-Regular"));
+/// assert!(font.glyphs == 1 && font.bytes < font.face, "one letter, and not all of the face");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct EmbeddedFont {
@@ -312,15 +324,24 @@ pub enum EmbeddedFormat {
 /// A line for each font that a document is still without:
 ///
 /// ```
-/// use tinker_pdf::{LeftFont, LeftReason};
+/// # use std::sync::Arc;
+/// # use tinker_pdf::write::{save, FontEmbedding, SaveOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder, SimpleFontProvider};
+/// use tinker_pdf::LeftFont;
 ///
-/// let left = LeftFont {
-///     font: None,
-///     base_font: "HarbourSans".to_string(),
-///     reason: LeftReason::EmbeddingForbidden,
-/// };
-/// let line = left.to_string();
-/// assert!(line.starts_with("/HarbourSans left unembedded: "));
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let faces = SimpleFontProvider::new(std::fs::read(path)?);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Tides"));
+/// # let document = Document::open(builder.finish())?;
+/// # let options =
+/// #     SaveOptions { embed: FontEmbedding::Embed(Arc::new(faces)), ..Default::default() };
+/// # let saved = save(&mut document.editor(), &options);
+/// let report = saved.embedded.ok_or("none was asked for")?;
+/// let lines: Vec<String> = report.left.iter().map(LeftFont::to_string).collect();
+/// assert!(lines.len() == 1 && lines[0].starts_with("/Helvetica left unembedded: "));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LeftFont {
@@ -344,21 +365,32 @@ impl core::fmt::Display for LeftFont {
 /// Closed, as [`UntouchedReason`] is: a caller matches every reason, and a
 /// new one is a compile error where it is handled.
 ///
-/// Which of the fonts that are missing somebody can do something about:
+/// What somebody can do about a font that is missing, which here is one without the letters:
 ///
 /// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf::write::{save, FontEmbedding, SaveOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder, SimpleFontProvider};
 /// use tinker_pdf::LeftReason;
 ///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let faces = SimpleFontProvider::new(std::fs::read(path)?);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Tides"));
+/// # let document = Document::open(builder.finish())?;
+/// # let options =
+/// #     SaveOptions { embed: FontEmbedding::Embed(Arc::new(faces)), ..Default::default() };
+/// # let saved = save(&mut document.editor(), &options);
 /// let what_to_do = |reason: LeftReason| match reason {
-///     LeftReason::Declined => Some("Install it."),
-///     LeftReason::EmbeddingForbidden | LeftReason::SubsettingForbidden => {
-///         Some("Use another font, whose licence allows it.")
-///     }
-///     LeftReason::NoGlyph { .. } => Some("Use a font that has every letter."),
-///     _ => None,
+///     LeftReason::Declined => "Install it.",
+///     LeftReason::EmbeddingForbidden => "Use another font, whose licence allows it.",
+///     LeftReason::NoGlyph { .. } => "Use a font that has every letter.",
+///     _ => "Leave it as it is.",
 /// };
-/// assert_eq!(what_to_do(LeftReason::Declined), Some("Install it."));
-/// assert_eq!(what_to_do(LeftReason::NotAnObject), None);
+/// let report = saved.embedded.ok_or("none was asked for")?;
+/// assert_eq!(what_to_do(report.left[0].reason), "Use a font that has every letter.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LeftReason {

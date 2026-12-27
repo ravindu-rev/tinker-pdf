@@ -166,13 +166,25 @@ impl core::fmt::Display for ResourceName {
 /// Whether a page looks as it was meant to, or something of it did not come:
 ///
 /// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf::{DocumentBuilder, FromHtml, HostResources, PageBox};
+/// # use tinker_pdf::{ResourceName, ResourceProvider};
 /// use tinker_pdf::HostTally;
 ///
-/// let is_whole = |tally: &HostTally| tally.unanswered == 0 && tally.refused == 0;
-/// let mut tally = HostTally::default();
-/// assert!(is_whole(&tally), "it named nothing");
-/// tally.unanswered += 1;
-/// assert!(!is_whole(&tally));
+/// # struct Empty;
+/// # impl ResourceProvider for Empty {
+/// #     fn resource(&self, _: &ResourceName) -> Option<Vec<u8>> {
+/// #         None
+/// #     }
+/// # }
+/// # let mut resources = HostResources::new(Arc::new(Empty));
+/// let is_whole = |tally: HostTally| tally.unanswered == 0 && tally.refused == 0;
+/// let page = PageBox::new(300.0, 200.0);
+/// let markup = "<p>A note.</p><img src='seal.png'>";
+/// assert!(is_whole(resources.tally()), "nothing was asked for yet");
+/// let _made = DocumentBuilder::from_html_with(markup, "", page, &mut resources)?;
+/// assert!(!is_whole(resources.tally()), "nobody had the seal");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]

@@ -332,18 +332,27 @@ pub(crate) const MAX_SWEPT_OBJECTS: usize = 1 << 21;
 /// meets encodings somebody else wrote, and most of the reasons below are
 /// about the document rather than the face.
 ///
-/// What a person can do so that a document gets smaller still:
+/// Whether a font that stayed as it was is one that somebody can do something about:
 ///
 /// ```
-/// use tinker_pdf::UntouchedReason;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{subset, UntouchedReason};
 ///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let document = Document::open(builder.finish())?;
 /// let what_to_do = |reason: UntouchedReason| match reason {
 ///     UntouchedReason::FieldResource => Some("Fill in the form for good."),
 ///     UntouchedReason::NoFontNamesIt => Some("Leave out what nothing leads to."),
 ///     _ => None,
 /// };
-/// assert_eq!(what_to_do(UntouchedReason::FieldResource), Some("Fill in the form for good."));
-/// assert_eq!(what_to_do(UntouchedReason::SubsetNotSmaller), None);
+/// let report = subset::apply(&mut document.editor());
+/// assert_eq!(report.untouched[0].reason, UntouchedReason::SubsetNotSmaller);
+/// assert_eq!(what_to_do(report.untouched[0].reason), None);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UntouchedReason {
@@ -439,19 +448,20 @@ impl core::fmt::Display for UntouchedReason {
 /// A line for each font that was not made smaller:
 ///
 /// ```
-/// use tinker_pdf::{ObjRef, Untouched, UntouchedReason};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{subset, Untouched};
 ///
-/// let font = Untouched {
-///     program: ObjRef::new(9, 0),
-///     base_font: "HarbourSans".to_string(),
-///     bytes: 90_000,
-///     reason: UntouchedReason::SubsetNotSmaller,
-/// };
-/// let line = font.to_string();
-/// assert_eq!(
-///     line,
-///     "/HarbourSans left whole (90000 bytes): the subset is no smaller than the face"
-/// );
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let document = Document::open(builder.finish())?;
+/// let report = subset::apply(&mut document.editor());
+/// let lines: Vec<String> = report.untouched.iter().map(Untouched::to_string).collect();
+/// // The document was made with no more of the font than its one letter.
+/// assert!(lines[0].ends_with("the subset is no smaller than the face"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Untouched {
@@ -484,20 +494,20 @@ impl core::fmt::Display for Untouched {
 /// The font that gave most of what a document lost:
 ///
 /// ```
-/// use tinker_pdf::{ObjRef, Subsetted};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{subset, Subsetted};
 ///
-/// # let of = |name: &str, before, after| Subsetted {
-/// #     program: ObjRef::new(9, 0),
-/// #     base_font: name.to_string(),
-/// #     before,
-/// #     after,
-/// #     glyphs: 30,
-/// #     converted: false,
-/// # };
-/// # let subsetted = [of("ABCDEF+HarbourSans", 90_000, 12_000), of("GHIJKL+Signs", 40_000, 1_000)];
-/// let gave = |font: &Subsetted| font.before - font.after;
-/// let most = subsetted.iter().max_by_key(|font| gave(font)).ok_or("none was cut")?;
-/// assert_eq!((most.base_font.as_str(), gave(most)), ("ABCDEF+HarbourSans", 78_000));
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.set_subset_fonts(false);
+/// # builder.add_embedded_font(b"F", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let document = Document::open(builder.finish())?;
+/// let report = subset::apply(&mut document.editor());
+/// let gave = |font: &&Subsetted| font.before - font.after;
+/// let most = report.subsetted.iter().max_by_key(gave).ok_or("none was cut")?;
+/// assert!(most.base_font.ends_with("+TwoColours") && most.glyphs == 1 && gave(&most) > 0);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -671,18 +681,27 @@ pub struct Type3Subsetted {
 /// How much a document that was put together from others had twice:
 ///
 /// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
 /// use tinker_pdf::subset::Joined;
-/// use tinker_pdf::ObjRef;
+/// use tinker_pdf::write::{save, SaveOptions};
 ///
-/// # let of = |num, bytes| Joined {
-/// #     program: ObjRef::new(num, 0),
-/// #     into: ObjRef::new(9, 0),
-/// #     base_font: "HarbourSans".to_string(),
-/// #     bytes,
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let part = |text: &str| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_embedded_font(b"F", b"TwoColours", &face);
+/// #     builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, text));
+/// #     Document::open(builder.finish())
 /// # };
-/// # let joined = [of(12, 4_000), of(17, 9_000)];
-/// let twice: usize = joined.iter().map(|font: &Joined| font.bytes).sum();
-/// assert_eq!(twice, 13_000);
+/// # let (first, second) = (part("A")?, part(" ")?);
+/// let mut editor = first.editor();
+/// editor.import_page(second.cos(), 0, 1).ok_or("it has no page")?;
+/// let options = SaveOptions { unify_fonts: true, ..SaveOptions::default() };
+/// let saved = save(&mut editor, &options);
+/// let report = saved.fonts.report().ok_or("the fonts were not looked at")?;
+/// let twice: usize = report.joined.iter().map(|font: &Joined| font.bytes).sum();
+/// assert!(twice > 0 && report.apart.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Joined {

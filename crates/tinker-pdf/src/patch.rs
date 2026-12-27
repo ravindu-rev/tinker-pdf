@@ -33,6 +33,8 @@ use crate::{frame_region, handed_back, Bitmap, Document, Page, RenderOptions, St
 /// What to say in a log of edits that are shown as they are made, and are slow to show:
 ///
 /// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::write::{append, AppendOptions};
 /// use tinker_pdf::PatchFallback;
 ///
 /// let why = |fallback: PatchFallback| match fallback {
@@ -41,7 +43,17 @@ use crate::{frame_region, handed_back, Bitmap, Document, Page, RenderOptions, St
 ///     PatchFallback::Mismatch => "the picture that was kept is of another size",
 ///     _ => "it could not be told what was changed",
 /// };
-/// assert_eq!(why(PatchFallback::ContentChanged), "more than a note of it was changed");
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.5 g 20 20 60 60 re f"));
+/// # let document = Document::open(builder.finish())?;
+/// # let options = RenderOptions::default();
+/// # let mut shown = document.page(0).ok_or("no page")?.render(&options);
+/// let mut editor = document.editor();
+/// editor.rotate_page(0, 180);
+/// let appended = append(&document, &editor, &AppendOptions::default())?;
+/// let done = appended.patch(0, &mut shown, &options).ok_or("no page")?;
+/// assert_eq!(done.fallback.map(why), Some("more than a note of it was changed"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
