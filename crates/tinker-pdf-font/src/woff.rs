@@ -166,6 +166,8 @@ impl core::fmt::Display for WoffError {
     }
 }
 
+impl std::error::Error for WoffError {}
+
 /// A table tag as the four characters it is, for a message.
 fn tag_name(tag: u32) -> String {
     tag.to_be_bytes()

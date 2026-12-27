@@ -85,6 +85,17 @@ pub enum PathError {
     TooManySegments,
 }
 
+impl core::fmt::Display for PathError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            PathError::Syntax => "the path data is not written as a path is",
+            PathError::TooManySegments => "the path has more segments than are read",
+        })
+    }
+}
+
+impl std::error::Error for PathError {}
+
 /// Reads §8.3.2's path data.
 ///
 /// **§8.3.2's error rule is followed rather than improved on**: *"the path data

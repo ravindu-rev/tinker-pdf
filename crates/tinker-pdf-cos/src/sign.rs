@@ -274,6 +274,14 @@ pub struct SignRefused {
     pub reason: String,
 }
 
+impl core::fmt::Display for SignRefused {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
+
+impl std::error::Error for SignRefused {}
+
 impl SignRefused {
     /// A refusal with `reason` as its explanation.
     pub fn new(reason: impl Into<String>) -> SignRefused {

@@ -218,6 +218,30 @@ pub enum CbdtRefusal {
     ComponentLimit,
 }
 
+impl core::fmt::Display for CbdtRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            CbdtRefusal::DataFormat(format) => {
+                write!(f, "glyph data format {format} is none of a colour bitmap's")
+            }
+            CbdtRefusal::IndexFormat(format) => {
+                write!(f, "index subtable format {format} is not defined")
+            }
+            CbdtRefusal::Malformed => f.write_str("the glyph's bitmap does not read"),
+            CbdtRefusal::BitDepth(depth) => {
+                write!(f, "the strike has {depth} bits a pixel, which is no colour")
+            }
+            CbdtRefusal::ComponentLimit => write!(
+                f,
+                "the glyph's components are nested past {MAX_COMPONENT_DEPTH} deep or more than \
+                 {MAX_COMPONENTS}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CbdtRefusal {}
+
 /// A parsed `CBLC`/`CBDT` pair over borrowed bytes.
 #[derive(Clone, Debug)]
 pub struct ColourBitmaps<'a> {

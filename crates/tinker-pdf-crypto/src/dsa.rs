@@ -91,6 +91,35 @@ pub enum DsaRefusal {
     SignatureMismatch,
 }
 
+impl core::fmt::Display for DsaRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            DsaRefusal::PrimeTooWide => {
+                write!(f, "the key's prime is wider than {MAX_DSA_PRIME_BITS} bits")
+            }
+            DsaRefusal::PrimeUnusable => write!(
+                f,
+                "the key's prime is even or has fewer than {MIN_PRIME_BITS} bits"
+            ),
+            DsaRefusal::SubgroupUnusable => {
+                f.write_str("the order of the key's group is not one that a key has")
+            }
+            DsaRefusal::GeneratorUnusable => {
+                f.write_str("the generator does not generate the key's group")
+            }
+            DsaRefusal::KeyUnusable => f.write_str("the key is not in its group"),
+            DsaRefusal::ScalarOutOfRange => {
+                f.write_str("a number of the signature is zero or not below the group's order")
+            }
+            DsaRefusal::DigestEmpty => f.write_str("the digest is empty"),
+            DsaRefusal::ArithmeticFailed => f.write_str("the arithmetic did not complete"),
+            DsaRefusal::SignatureMismatch => f.write_str("the signature does not verify"),
+        }
+    }
+}
+
+impl std::error::Error for DsaRefusal {}
+
 /// A DSA public key: `y`, and the group `(p, q, g)` it is in.
 ///
 /// Constructing one runs the checks this module's documentation lists, so a

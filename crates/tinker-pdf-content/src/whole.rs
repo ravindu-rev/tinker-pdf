@@ -42,6 +42,18 @@ pub struct NotWhole {
     pub at: usize,
 }
 
+impl core::fmt::Display for NotWhole {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "the operators draw no whole objects by themselves, from byte {} on",
+            self.at
+        )
+    }
+}
+
+impl std::error::Error for NotWhole {}
+
 /// Reads `content` as whole objects, drawn under `frame` over what `fonts` has.
 /// It is run twice, which counts into `work`, where there is one, as
 /// [`interpret_counted`] counts a run.
@@ -384,6 +396,16 @@ mod tests {
 
     fn check(content: &str) -> Result<Whole, usize> {
         read(content.as_bytes(), Matrix::IDENTITY, &NoFonts, None).map_err(|broken| broken.at)
+    }
+
+    /// So that `?` hands it on as it does any other error, and it says where.
+    #[test]
+    fn what_is_not_whole_is_a_std_error() {
+        let read = |content: &[u8]| -> Result<Whole, Box<dyn std::error::Error + Send + Sync>> {
+            Ok(read(content, Matrix::IDENTITY, &NoFonts, None)?)
+        };
+        let error = read(b"q 0 0 5 5 re f").expect_err("the `q` is not closed");
+        assert!(error.to_string().ends_with("from byte 14 on"), "{error}");
     }
 
     /// What every kind of object is written with reads as whole, and says how

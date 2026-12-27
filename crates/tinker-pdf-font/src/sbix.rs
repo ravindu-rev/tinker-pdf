@@ -152,6 +152,22 @@ pub enum SbixRefusal {
     Malformed,
 }
 
+impl core::fmt::Display for SbixRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            SbixRefusal::GraphicType(tag) => {
+                write!(f, "the glyph is a graphic of type `{}`", tag.escape_ascii())?;
+                f.write_str(", which is not one that `sbix` defines")
+            }
+            SbixRefusal::DupeChain => f.write_str("the glyph is a `dupe` of one that is a `dupe`"),
+            SbixRefusal::DupeTarget => f.write_str("the glyph is a `dupe` of one with no data"),
+            SbixRefusal::Malformed => f.write_str("the glyph's data does not read"),
+        }
+    }
+}
+
+impl std::error::Error for SbixRefusal {}
+
 /// One strike's sizes (*Strikes*).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SbixStrike {

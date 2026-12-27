@@ -1385,6 +1385,19 @@ fn finish_counted(
 mod tests {
     use super::*;
 
+    /// So that `?` hands each on as it does any other error, and each says what it is.
+    #[test]
+    fn what_a_call_refuses_with_is_a_std_error() {
+        let all: [Box<dyn std::error::Error + Send + Sync>; 3] = [
+            BrotliError::Truncated.into(),
+            JpxRefusal::Budget("tiles").into(),
+            JpxRefusal::PacketLength.into(),
+        ];
+        for error in &all {
+            assert!(error.to_string().contains(' '), "{error:?}");
+        }
+    }
+
     #[test]
     fn warnings_dedup_and_keep_order() {
         let mut w = Warnings::default();

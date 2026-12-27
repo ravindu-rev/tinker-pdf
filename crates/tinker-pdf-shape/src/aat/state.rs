@@ -81,6 +81,21 @@ pub enum StateError {
     LookupFormat(u16),
 }
 
+impl core::fmt::Display for StateError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            StateError::Malformed => f.write_str("the state table does not read"),
+            StateError::LookupFormat(format) => write!(
+                f,
+                "the state table's classes are in lookup table format {format}, which is not \
+                 defined"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for StateError {}
+
 impl StateError {
     /// The warning a subtable at `site` records for this error.
     #[must_use]

@@ -99,3 +99,36 @@ pub use type1_to_cff::{type1_to_cff, Type1Cff, Type1CffRefusal};
 pub use type42::{Type42, Type42Refusal};
 pub use unite::{Part, Union, UnionRefusal};
 pub use woff::{packaging, Packaging, WoffError};
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use tinker_pdf_filters::GzipError;
+
+    use super::*;
+
+    /// So that `?` hands each on as it does any other error, and each says what it is.
+    #[test]
+    fn what_a_call_refuses_with_is_a_std_error() {
+        let all: [Box<dyn std::error::Error + Send + Sync>; 12] = [
+            CbdtRefusal::BitDepth(8).into(),
+            SbixRefusal::GraphicType(*b"mask").into(),
+            SvgRefusal::TooLarge.into(),
+            Type1Refusal::LenIv.into(),
+            Type1CffRefusal::MultipleMaster.into(),
+            Type42Refusal::Sfnts.into(),
+            type1::InstanceRefusal::NoDesign.into(),
+            UnionRefusal::Code.into(),
+            ExtendRefusal::Format.into(),
+            WoffError::Truncated.into(),
+            hint::Unhinted::NoProfile.into(),
+            hint::Error::StackOverflow.into(),
+        ];
+        for error in &all {
+            assert!(error.to_string().contains(' '), "{error:?}");
+        }
+        let within = SvgRefusal::Gzip(GzipError::NotGzip);
+        assert!(within.source().is_some_and(|gzip| gzip.is::<GzipError>()));
+    }
+}

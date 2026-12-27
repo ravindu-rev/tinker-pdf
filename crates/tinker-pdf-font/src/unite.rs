@@ -107,6 +107,8 @@ impl core::fmt::Display for UnionRefusal {
     }
 }
 
+impl std::error::Error for UnionRefusal {}
+
 /// A program being made of several (see the module's documentation).
 #[derive(Clone, Debug)]
 pub struct Union<'a> {

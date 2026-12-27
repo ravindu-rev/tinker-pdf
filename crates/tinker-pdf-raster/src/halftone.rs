@@ -65,6 +65,17 @@ pub enum SpotRefusal {
     TooLarge,
 }
 
+impl core::fmt::Display for SpotRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            SpotRefusal::NoCell => f.write_str("the side and the angle make no cell of pixels"),
+            SpotRefusal::TooLarge => write!(f, "the cell has more than {MAX_SPOT_PIXELS} pixels"),
+        }
+    }
+}
+
+impl std::error::Error for SpotRefusal {}
+
 impl Cell {
     /// A cell of one rectangle, `width` by `height` thresholds row by row,
     /// anchored at device pixel `origin`: the threshold at `(x, y)` is the
@@ -478,6 +489,16 @@ impl Diffusion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// So that `?` hands each on as it does any other error, and each says what it is.
+    #[test]
+    fn what_a_call_refuses_with_is_a_std_error() {
+        let all: [Box<dyn std::error::Error + Send + Sync>; 2] =
+            [SpotRefusal::NoCell.into(), SpotRefusal::TooLarge.into()];
+        for error in &all {
+            assert!(error.to_string().contains(' '), "{error:?}");
+        }
+    }
 
     /// **The default screen holds each level once, and a flat grey dithers
     /// to its own share of black** (10.6.2): over one 256-pixel period, a

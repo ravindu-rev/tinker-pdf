@@ -144,6 +144,8 @@ impl core::fmt::Display for ComicInfoDefect {
     }
 }
 
+impl std::error::Error for ComicInfoDefect {}
+
 /// The six fields of `ComicInfo.xml` this build reads.
 ///
 /// Plain owned strings, trimmed, and every one optional — the schema requires

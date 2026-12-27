@@ -22,8 +22,16 @@
 //! and not the obvious ones.
 
 use super::{sheet, tree};
-use crate::selector::{matches, Index, Specificity, UiState};
+use crate::selector::{matches, Index, Invalid, Specificity, UiState};
 use crate::{Budget, Element, Limits, Warning};
+
+/// So that `?` hands it on as it does any other error, and it names what it does not know.
+#[test]
+fn a_selector_that_is_refused_is_a_std_error() {
+    let unknown = Invalid::UnknownPseudo(":hovered".to_owned());
+    let told: Box<dyn std::error::Error + Send + Sync> = unknown.into();
+    assert!(told.to_string().contains("`:hovered`"), "{told}");
+}
 
 /// The specificity of the first selector of the first rule of a one-rule sheet.
 fn specificity(selector: &str) -> Specificity {

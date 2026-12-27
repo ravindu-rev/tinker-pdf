@@ -271,6 +271,8 @@ impl core::fmt::Display for Error {
     }
 }
 
+impl std::error::Error for Error {}
+
 /// The interpreter: a face's bounds and the state its programs read and
 /// write.
 ///

@@ -524,6 +524,75 @@ pub enum RsaRefusal {
     },
 }
 
+impl core::fmt::Display for RsaRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            RsaRefusal::ModulusTooWide => f.write_str("the key's modulus is too wide"),
+            RsaRefusal::ModulusUnusable => f.write_str("the key's modulus is even or below 3"),
+            RsaRefusal::ExponentUnusable => f.write_str("the key's public exponent is below 3"),
+            RsaRefusal::ExponentTooWide => {
+                f.write_str("the key's public exponent is too wide for its modulus")
+            }
+            RsaRefusal::SignatureLength { expected, found } => {
+                write!(
+                    f,
+                    "the signature has {found} bytes and the key's have {expected}"
+                )
+            }
+            RsaRefusal::SignatureOutOfRange => {
+                f.write_str("the signature is not below the key's modulus")
+            }
+            RsaRefusal::DigestLength { expected, found } => {
+                write!(
+                    f,
+                    "the digest has {found} bytes and its algorithm's have {expected}"
+                )
+            }
+            RsaRefusal::ModulusTooShort => {
+                f.write_str("the key's modulus is too short for the digest")
+            }
+            RsaRefusal::EncodingMismatch => f.write_str("the signature does not verify"),
+            RsaRefusal::MessageTooLong { capacity } => {
+                write!(
+                    f,
+                    "the message is longer than the {capacity} bytes the key carries"
+                )
+            }
+            RsaRefusal::PaddingUnusable => {
+                f.write_str("the padding is of the wrong length or has a zero in it")
+            }
+            RsaRefusal::KeyCheckFailed(check) => {
+                write!(f, "the parts of the private key do not make one: {check}")
+            }
+            RsaRefusal::MessageRepresentativeOutOfRange => {
+                f.write_str("the encoded message is not below the key's modulus")
+            }
+            RsaRefusal::EntropyUnavailable => f.write_str("the source of random bytes gave none"),
+            RsaRefusal::EntropyUnusable => f.write_str("the source of random bytes is not random"),
+            RsaRefusal::KeyLockPoisoned => {
+                f.write_str("another thread panicked while it used the key")
+            }
+            RsaRefusal::FaultDetected => {
+                f.write_str("the result failed its own check and is not given out")
+            }
+            RsaRefusal::DigestNotForSigning => {
+                f.write_str("the digest is one that is verified and never signed with")
+            }
+            RsaRefusal::NoDigestInfo => {
+                f.write_str("no standard says how this digest is written in such a signature")
+            }
+            RsaRefusal::SaltLength { expected, found } => {
+                write!(
+                    f,
+                    "the salt has {found} bytes and its parameters say {expected}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for RsaRefusal {}
+
 /// The check an RSA private key failed when it was built.
 ///
 /// Each is a property that can be checked without trusting the key, and none
@@ -540,6 +609,20 @@ pub enum KeyCheck {
     CrtExponentOutOfRange,
     /// `qInv` is not below `p`, or `qInv · q` is not 1 modulo `p`.
     CoefficientMismatch,
+}
+
+impl core::fmt::Display for KeyCheck {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            KeyCheck::PrimeUnusable => "a prime is even, below 3 or too wide",
+            KeyCheck::PrimesDoNotMakeModulus => "its primes do not make its modulus",
+            KeyCheck::PrivateExponentOutOfRange => {
+                "its private exponent is zero or not below its modulus"
+            }
+            KeyCheck::CrtExponentOutOfRange => "an exponent of a prime is zero or not below it",
+            KeyCheck::CoefficientMismatch => "its coefficient is not the inverse of its prime",
+        })
+    }
 }
 
 /// RSASSA-PSS's three choices (RFC 8017 §8.1 and A.2.3): the digest that

@@ -77,6 +77,19 @@ pub enum LookupError {
     Malformed,
 }
 
+impl core::fmt::Display for LookupError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            LookupError::Format(format) => write!(f, "lookup table format {format} is not defined"),
+            LookupError::Malformed => {
+                f.write_str("the lookup table is cut short or has sizes its format does not allow")
+            }
+        }
+    }
+}
+
+impl std::error::Error for LookupError {}
+
 /// The value sizes a unit may give, in bytes: format 10's list, "1, 2, 4,
 /// and 8", which formats 2 and 6 are held to as well.
 const VALUE_SIZES: [usize; 4] = [1, 2, 4, 8];

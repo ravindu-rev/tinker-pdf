@@ -650,6 +650,8 @@ impl core::fmt::Display for ArchiveRefusal {
     }
 }
 
+impl std::error::Error for ArchiveRefusal {}
+
 /// An image format recognised by its magic bytes.
 ///
 /// Classification is **never** by extension: a `.jpg` that is a PNG is routine,

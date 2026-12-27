@@ -49,6 +49,16 @@ pub enum Block {
     Action(u16),
 }
 
+impl core::fmt::Display for Block {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Block::PassConstraint => f.write_str("its constraint"),
+            Block::Constraint(rule) => write!(f, "the constraint of rule {rule}"),
+            Block::Action(rule) => write!(f, "the action of rule {rule}"),
+        }
+    }
+}
+
 impl Block {
     /// Whether the block is an action rather than a constraint.
     #[must_use]
@@ -125,6 +135,59 @@ pub enum Fault {
     /// or a `PutCopy` of another slot — because a positioning pass makes
     /// "only a one-to-one substitution".
     NotOneToOne(u8),
+}
+
+impl core::fmt::Display for Fault {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Fault::IllegalOpcode(byte) => write!(f, "{byte} is no instruction"),
+            Fault::Unimplemented(opcode) => write!(f, "instruction {opcode} is not implemented"),
+            Fault::Truncated => f.write_str("an instruction ends past its block"),
+            Fault::SkipOffBoundary => {
+                f.write_str("a `ContextItem` skips to where no instruction begins")
+            }
+            Fault::NotOneTest => f.write_str("the block of a `ContextItem` is not one test"),
+            Fault::ContextItemInAction => {
+                f.write_str("a `ContextItem` stands in an action, where no slot is under test")
+            }
+            Fault::ActionInConstraint(opcode) => {
+                write!(
+                    f,
+                    "instruction {opcode} is of an action and stands in a constraint"
+                )
+            }
+            Fault::StackUnderflow => f.write_str("it takes a value from an empty stack"),
+            Fault::StackOverflow => f.write_str("it holds more values than the stack may"),
+            Fault::UnknownSlotAttribute(number) => {
+                write!(f, "slot attribute {number} is not known")
+            }
+            Fault::UnknownMetric(number) => write!(f, "glyph metric {number} is not known"),
+            Fault::UnknownProcessState(number) => write!(f, "process state {number} is not known"),
+            Fault::AttributeMisused(number) => {
+                write!(
+                    f,
+                    "slot attribute {number} is not one the instruction takes"
+                )
+            }
+            Fault::OperandOutOfRange => f.write_str("a level or an index is negative"),
+            Fault::ClassOutOfRange(class) => write!(f, "there is no class {class}"),
+            Fault::FeatureOutOfRange(feature) => write!(f, "there is no feature {feature}"),
+            Fault::UserAttributeOutOfRange(number) => {
+                write!(f, "there is no user attribute {number}")
+            }
+            Fault::DivisionByZero => f.write_str("it divides by zero"),
+            Fault::DivisionOverflow => f.write_str("the quotient is too large"),
+            Fault::SlotOutOfRange => f.write_str("it reaches for a slot that is not there"),
+            Fault::TooManySlots => f.write_str("it makes more slots than are allowed"),
+            Fault::NoGlyphInClass(class) => write!(f, "class {class} has no glyph for the slot's"),
+            Fault::NotOneToOne(opcode) => {
+                write!(
+                    f,
+                    "instruction {opcode} is not one a positioning pass may run"
+                )
+            }
+        }
+    }
 }
 
 /// One of the attributes a justification level gives a slot, in the order

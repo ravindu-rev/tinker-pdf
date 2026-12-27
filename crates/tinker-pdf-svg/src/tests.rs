@@ -20,6 +20,23 @@ fn point(left: [f64; 2], right: [f64; 2], what: &str) {
     near(left[1], right[1], what);
 }
 
+// ---- what is refused ------------------------------------------------------
+
+/// So that `?` hands each on as it does any other error, and each says what it is.
+#[test]
+fn what_a_call_refuses_with_is_a_std_error() {
+    use crate::Refusal;
+
+    let all: [Box<dyn std::error::Error + Send + Sync>; 3] = [
+        Refusal::Unreadable.into(),
+        Refusal::TooManyUses.into(),
+        PathError::Syntax.into(),
+    ];
+    for error in &all {
+        assert!(error.to_string().contains(' '), "{error:?}");
+    }
+}
+
 // ---- the number grammar ---------------------------------------------------
 
 /// **A sign begins a new number where a separator would.** `1-2` is two

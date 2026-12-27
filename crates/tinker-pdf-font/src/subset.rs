@@ -1007,6 +1007,8 @@ impl core::fmt::Display for ExtendRefusal {
     }
 }
 
+impl std::error::Error for ExtendRefusal {}
+
 /// The outline steps one extension may spend comparing a subset's glyphs
 /// with its face's (ruling 1): each glyph's run is bounded, a face of many
 /// glyphs is not.

@@ -393,6 +393,20 @@ pub enum Invalid {
     Malformed,
 }
 
+impl core::fmt::Display for Invalid {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Invalid::TooManyParts => f.write_str("the selector has more parts than are read"),
+            Invalid::UnknownPseudo(name) => {
+                write!(f, "`{name}` is no pseudo-class and no pseudo-element")
+            }
+            Invalid::Malformed => f.write_str("the selector is not written as one is"),
+        }
+    }
+}
+
+impl std::error::Error for Invalid {}
+
 /// Parses a selector list from a qualified rule's prelude.
 ///
 /// §3.1: *"if any of the selectors in the list is invalid, the whole list is

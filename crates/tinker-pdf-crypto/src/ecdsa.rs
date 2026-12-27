@@ -137,6 +137,35 @@ pub enum EcdsaRefusal {
     SignatureMismatch,
 }
 
+impl core::fmt::Display for EcdsaRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            EcdsaRefusal::CoordinateLength { expected, found } => {
+                write!(
+                    f,
+                    "a coordinate has {found} bytes and the curve's have {expected}"
+                )
+            }
+            EcdsaRefusal::CoordinateOutOfRange => {
+                f.write_str("a coordinate is not below the prime of the curve's field")
+            }
+            EcdsaRefusal::PointAtInfinity => f.write_str("the key is the point at infinity"),
+            EcdsaRefusal::PointNotOnCurve => f.write_str("the key is no point of its curve"),
+            EcdsaRefusal::ScalarOutOfRange => {
+                f.write_str("a number of the signature is zero or not below the group's order")
+            }
+            EcdsaRefusal::DigestEmpty => f.write_str("the digest is empty"),
+            EcdsaRefusal::ResultAtInfinity => {
+                f.write_str("the signature leads to the point at infinity")
+            }
+            EcdsaRefusal::ArithmeticFailed => f.write_str("the arithmetic did not complete"),
+            EcdsaRefusal::SignatureMismatch => f.write_str("the signature does not verify"),
+        }
+    }
+}
+
+impl std::error::Error for EcdsaRefusal {}
+
 /// An ECDSA public key: a curve and an affine point on it.
 ///
 /// Constructing one runs the curve-membership check, so a value of this type

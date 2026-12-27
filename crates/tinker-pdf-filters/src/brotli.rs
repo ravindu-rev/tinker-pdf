@@ -138,6 +138,8 @@ impl core::fmt::Display for BrotliError {
     }
 }
 
+impl std::error::Error for BrotliError {}
+
 /// Decodes one Brotli stream (RFC 7932 §10).
 ///
 /// `limits` bounds the output, and it is not advisory: a few hundred bytes of

@@ -2862,11 +2862,12 @@ mod tests {
     /// So that `?` takes it where any other error goes.
     #[test]
     fn what_a_call_refuses_with_is_a_std_error() {
-        use crate::{ArchivalRefusal, CalcError};
-        let all: [Box<dyn std::error::Error + Send + Sync>; 3] = [
+        use crate::{ArchivalRefusal, CalcError, SignRefused};
+        let all: [Box<dyn std::error::Error + Send + Sync>; 4] = [
             ScriptError::Syntax.into(),
             CalcError::NoSuchField.into(),
             ArchivalRefusal::LanguageMissing.into(),
+            SignRefused::new("the card was taken out").into(),
         ];
         assert!(all.iter().all(|error| !error.to_string().is_empty()));
     }

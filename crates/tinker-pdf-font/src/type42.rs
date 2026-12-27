@@ -73,6 +73,38 @@ pub enum Type42Refusal {
     GlyphDirectory,
 }
 
+impl core::fmt::Display for Type42Refusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Type42Refusal::NotType42 => f.write_str("the program is no Type 42 font"),
+            Type42Refusal::CidKeyed => f.write_str("a Type 42 program keyed by CIDs is not read"),
+            Type42Refusal::Sfnts => f.write_str("`/sfnts` is no array of strings"),
+            Type42Refusal::StringTruncated => {
+                f.write_str("a string does not close or is shorter than it says")
+            }
+            Type42Refusal::HexString => {
+                f.write_str("a hexadecimal string holds something that is no digit")
+            }
+            Type42Refusal::CharStrings => f.write_str("`/CharStrings` is no dictionary of glyphs"),
+            Type42Refusal::TooManyCharStrings => {
+                write!(f, "`/CharStrings` holds more than {MAX_CHARSTRINGS} glyphs")
+            }
+            Type42Refusal::Encoding => f.write_str("`/Encoding` is no encoding"),
+            Type42Refusal::FontMatrix => f.write_str("`/FontMatrix` is no array of six numbers"),
+            Type42Refusal::Nesting => write!(f, "the program is nested past {MAX_NESTING} deep"),
+            Type42Refusal::Unclosed => {
+                f.write_str("a procedure, array or dictionary does not close")
+            }
+            Type42Refusal::Face => f.write_str("the face in `/sfnts` does not read"),
+            Type42Refusal::GlyphDirectory => {
+                f.write_str("glyphs in a `/GlyphDirectory` are not read")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Type42Refusal {}
+
 /// A program's built-in encoding: code to glyph name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Encoding {

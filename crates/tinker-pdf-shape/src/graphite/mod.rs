@@ -246,6 +246,98 @@ pub enum Refusal {
     },
 }
 
+impl core::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Refusal::UnknownVersion { table, version } => {
+                let (major, minor) = (version >> 16, version & 0xFFFF);
+                write!(
+                    f,
+                    "`{table}` is of version {major}.{minor}, which is not read"
+                )
+            }
+            Refusal::UnknownCompression { table, scheme } => {
+                write!(
+                    f,
+                    "`{table}` is compressed by scheme {scheme}, which is not read"
+                )
+            }
+            Refusal::TableTooLarge { table, size } => {
+                write!(f, "`{table}` unpacks to {size} bytes, more than is allowed")
+            }
+            Refusal::CompressionMalformed { table } => {
+                write!(f, "`{table}` does not unpack to the table it says")
+            }
+            Refusal::TableMalformed { table } => {
+                write!(f, "`{table}` is cut short or contradicts itself")
+            }
+            Refusal::GlyphUnreadable { glyph } => {
+                write!(f, "the attributes of glyph {glyph} do not read")
+            }
+            Refusal::TooManyAttributeRuns { glyph } => {
+                write!(f, "glyph {glyph} has more runs of attributes than are read")
+            }
+            Refusal::UndeclaredFeature { feature } => {
+                write!(f, "the face declares no feature {feature:#x}")
+            }
+            Refusal::UndeclaredSetting { feature, value } => {
+                write!(f, "feature {feature:#x} of the face has no setting {value}")
+            }
+            Refusal::TooManyPasses { passes } => {
+                write!(f, "the description has {passes} passes, more than are run")
+            }
+            Refusal::PassMalformed { pass } => write!(f, "pass {pass} does not read"),
+            Refusal::TransitionPastTable { pass, state } => {
+                write!(
+                    f,
+                    "pass {pass} goes from state {state} to one that it does not have"
+                )
+            }
+            Refusal::RuleOutOfRange { pass, rule } => {
+                write!(f, "pass {pass} names rule {rule}, which it does not have")
+            }
+            Refusal::RuleContextTooLong { pass } => {
+                write!(
+                    f,
+                    "pass {pass} looks at more slots at one place than are allowed"
+                )
+            }
+            Refusal::TooManyCandidates { pass } => {
+                write!(f, "pass {pass} has more rules for one place than are tried")
+            }
+            Refusal::CodeRefused {
+                pass,
+                block,
+                at,
+                fault,
+            } => write!(f, "pass {pass}: {block} is refused at byte {at}: {fault}"),
+            Refusal::TooManyInstructions => {
+                f.write_str("the run's code takes more instructions than are run")
+            }
+            Refusal::CollisionUnresolved { glyph } => {
+                write!(
+                    f,
+                    "glyph {glyph} has no place that is clear of the ink round it"
+                )
+            }
+            Refusal::CollisionWorkExceeded => {
+                f.write_str("the run has more collisions than are looked at")
+            }
+            Refusal::AttachmentCycle { glyph } => {
+                write!(f, "glyph {glyph} is attached to itself by way of others")
+            }
+            Refusal::AttachmentTooDeep { glyph } => {
+                write!(f, "glyph {glyph} is attached deeper than is followed")
+            }
+            Refusal::GlyphBoundsUnavailable { glyph } => {
+                write!(f, "the face has no box for glyph {glyph}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
 /// The table `table` as it reads uncompressed: the bytes themselves where it
 /// is stored plain, and the bytes its LZ4 block decodes to where it is
 /// compressed.

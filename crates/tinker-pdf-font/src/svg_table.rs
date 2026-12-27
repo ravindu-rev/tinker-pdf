@@ -106,6 +106,34 @@ pub enum SvgRefusal {
     TooLarge,
 }
 
+impl core::fmt::Display for SvgRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            SvgRefusal::Malformed => {
+                f.write_str("the glyph's document is empty or runs past the table")
+            }
+            SvgRefusal::Gzip(error) => {
+                write!(f, "the glyph's document does not unpack: {error}")
+            }
+            SvgRefusal::TooLarge => {
+                write!(
+                    f,
+                    "the glyph's document unpacks to more than {MAX_SVG_DOCUMENT} bytes"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for SvgRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            SvgRefusal::Gzip(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 /// Something the reader tolerated in a table it still reads (ruling 10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum SvgWarning {

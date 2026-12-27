@@ -216,6 +216,22 @@ pub trait EntropySource {
 mod tests {
     use super::*;
 
+    /// So that `?` hands each on as it does any other error, and each says what it is.
+    #[test]
+    fn what_a_call_refuses_with_is_a_std_error() {
+        use crate::dsa::DsaRefusal;
+        use crate::ecdsa::EcdsaRefusal;
+        use crate::rsa::{KeyCheck, RsaRefusal};
+        let all: [Box<dyn std::error::Error + Send + Sync>; 3] = [
+            RsaRefusal::KeyCheckFailed(KeyCheck::PrimesDoNotMakeModulus).into(),
+            EcdsaRefusal::PointNotOnCurve.into(),
+            DsaRefusal::KeyUnusable.into(),
+        ];
+        for error in &all {
+            assert!(error.to_string().contains(' '), "{error:?}");
+        }
+    }
+
     /// The fixture that proved the previous engine wrong: `/P -2056` forbids
     /// printing and high-resolution printing, and permits copying.
     #[test]

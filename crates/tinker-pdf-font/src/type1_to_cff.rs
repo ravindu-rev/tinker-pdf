@@ -185,6 +185,8 @@ impl core::fmt::Display for Type1CffRefusal {
     }
 }
 
+impl std::error::Error for Type1CffRefusal {}
+
 type Refusal = Type1CffRefusal;
 
 /// Rewrites a Type 1 program as a bare CFF: every charstring a Type 2

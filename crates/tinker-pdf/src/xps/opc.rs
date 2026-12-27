@@ -686,6 +686,8 @@ impl core::fmt::Display for PackageDefect {
     }
 }
 
+impl std::error::Error for PackageDefect {}
+
 /// Why a whole package is refused, before anything is read from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PackageProblem {

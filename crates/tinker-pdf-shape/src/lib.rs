@@ -1407,6 +1407,33 @@ pub(crate) fn finish_positioning(buffer: &mut Buffer, marks: MarkWidths) {
 mod tests {
     use super::{Layout, Table, Warning};
 
+    /// So that `?` hands each on as it does any other error, and each says what it is.
+    #[test]
+    fn what_a_call_refuses_with_is_a_std_error() {
+        use crate::aat::{LookupError, StateError, Unreadable};
+        use crate::graphite::{machine, Refusal, GLAT};
+
+        let refused = Refusal::CodeRefused {
+            pass: 2,
+            block: machine::Block::Action(7),
+            at: 12,
+            fault: machine::Fault::DivisionByZero,
+        };
+        let says = "pass 2: the action of rule 7 is refused at byte 12: it divides by zero";
+        assert_eq!(refused.to_string(), says);
+        let table = Refusal::TableMalformed { table: GLAT };
+        assert!(table.to_string().starts_with("`Glat` "));
+        let all: [Box<dyn std::error::Error + Send + Sync>; 4] = [
+            LookupError::Format(3).into(),
+            StateError::Malformed.into(),
+            Unreadable.into(),
+            refused.into(),
+        ];
+        for error in &all {
+            assert!(error.to_string().contains(' '), "{error:?}");
+        }
+    }
+
     #[test]
     fn a_face_with_no_layout_tables_is_empty_rather_than_an_error() {
         let layout = Layout::from_tables(None, None, None);

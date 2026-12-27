@@ -930,6 +930,8 @@ impl core::fmt::Display for XpsElementDefect {
     }
 }
 
+impl std::error::Error for XpsElementDefect {}
+
 // ---- Routing ----------------------------------------------------------------
 
 /// What one already-open archive turned out to be.

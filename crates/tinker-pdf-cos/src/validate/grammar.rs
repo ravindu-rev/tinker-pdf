@@ -130,6 +130,19 @@ pub struct UnreadCell {
     pub cell: &'static str,
 }
 
+impl core::fmt::Display for UnreadCell {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let (of, key) = self.of;
+        write!(
+            f,
+            "the {} of {of}'s {key} is {:?}, which is none of the forms that column has",
+            self.column, self.cell
+        )
+    }
+}
+
+impl std::error::Error for UnreadCell {}
+
 /// Which entries of an object a rule is of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyName {
@@ -565,6 +578,8 @@ mod tests {
             other[column] = cell;
             let unread = rule("T", &other).expect_err(cell);
             assert_eq!((unread.column, unread.cell), (COLUMNS[column], cell));
+            let told: Box<dyn std::error::Error + Send + Sync> = unread.into();
+            assert!(told.to_string().contains(COLUMNS[column]), "{told}");
         }
         let mut both = cells;
         both[1] = "array;fn:SinceVersion(2.0,string-text)";

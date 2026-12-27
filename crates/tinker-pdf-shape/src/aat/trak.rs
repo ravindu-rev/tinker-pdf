@@ -67,6 +67,14 @@ pub struct Trak<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unreadable;
 
+impl core::fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("the tracking table names a part that it does not hold")
+    }
+}
+
+impl std::error::Error for Unreadable {}
+
 impl<'a> Trak<'a> {
     /// Reads a `trak` header: `None` for a version other than 1.0, a format
     /// other than 0, or a header cut short.

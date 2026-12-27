@@ -339,6 +339,29 @@ pub enum Refusal {
     SegmentationSymbol,
 }
 
+impl core::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Marker(name) => write!(f, "the marker {name} is where it has no meaning"),
+            Self::UnknownMarker(code) => write!(f, "{code:#06x} is no marker of JPEG 2000's"),
+            Self::Structure(what) => write!(f, "the codestream is not well formed: {what}"),
+            Self::Feature(what) => write!(f, "the codestream asks for what is not decoded: {what}"),
+            Self::Precision(bits) => write!(
+                f,
+                "a component has {bits} bits a sample and at most {MAX_JPX_PRECISION} are decoded"
+            ),
+            Self::Truncated(what) => write!(f, "the data ends within {what}"),
+            Self::Budget(what) => write!(f, "the image goes past a limit: {what}"),
+            Self::PacketLength => f.write_str("a packet does not end where the next one begins"),
+            Self::SegmentationSymbol => {
+                f.write_str("a cleanup pass does not end with its segmentation symbol")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
 impl Refusal {
     /// The one typed leniency record this refusal leaves behind (ruling 10).
     ///

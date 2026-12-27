@@ -113,6 +113,8 @@ impl core::fmt::Display for Type1Refusal {
     }
 }
 
+impl std::error::Error for Type1Refusal {}
+
 /// Builds the program `program` would be with only `glyphs` — indices in the
 /// order [`Type1::parse`] reads the charstrings — their `seac` components and
 /// `.notdef` kept, and every subroutine they reach.

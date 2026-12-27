@@ -244,6 +244,29 @@ pub enum InstanceRefusal {
     NotFinite,
 }
 
+impl core::fmt::Display for InstanceRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            InstanceRefusal::NotMultipleMaster => {
+                f.write_str("the program has no masters to blend")
+            }
+            InstanceRefusal::NoDesign => {
+                f.write_str("the program's blend design is missing or past its limits")
+            }
+            InstanceRefusal::NotStandard => {
+                f.write_str("the program's blend design is not of the standard form")
+            }
+            InstanceRefusal::AxisCount { axes, given } => write!(
+                f,
+                "the design vector holds {given} coordinates and the program has {axes} axes"
+            ),
+            InstanceRefusal::NotFinite => f.write_str("a design coordinate is no finite number"),
+        }
+    }
+}
+
+impl std::error::Error for InstanceRefusal {}
+
 impl Blend {
     /// How many axes the design has.
     #[must_use]

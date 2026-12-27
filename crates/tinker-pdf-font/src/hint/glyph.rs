@@ -104,6 +104,15 @@ impl core::fmt::Display for Unhinted {
     }
 }
 
+impl std::error::Error for Unhinted {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Unhinted::Failed { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+}
+
 /// A glyph hinted at a size.
 #[derive(Clone, Debug)]
 pub struct Hinted {

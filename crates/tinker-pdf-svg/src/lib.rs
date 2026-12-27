@@ -371,6 +371,23 @@ pub enum Refusal {
     IdUnresolved,
 }
 
+impl core::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Refusal::Unreadable => "the drawing is not well-formed XML",
+            Refusal::NotAnSvg => "the first element is no `<svg>`",
+            Refusal::TooDeep => "the drawing is nested deeper than is read",
+            Refusal::TooManyNodes => "the drawing has more elements than are read",
+            Refusal::TooManySegments => "the drawing's paths have more segments than are read",
+            Refusal::TooManyUses => "the drawing uses something over again too often or in itself",
+            Refusal::TooMuchStyle => "the drawing's style rules take more matching than is done",
+            Refusal::IdUnresolved => "the drawing has no element of that id",
+        })
+    }
+}
+
+impl std::error::Error for Refusal {}
+
 /// Something the picture asked for that this build did not draw.
 ///
 /// Ruling 10: every one names what it affected, and a caller that renders an

@@ -905,6 +905,33 @@ pub struct CalculatorError {
     pub token: Vec<u8>,
 }
 
+impl core::fmt::Display for CalculatorError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let token = self.token.escape_ascii();
+        match self.refusal {
+            CalculatorRefusal::Operator => write!(f, "`{token}` is no operator of a calculator"),
+            CalculatorRefusal::Name => write!(f, "a calculator holds no names, as `{token}` is"),
+            CalculatorRefusal::String => {
+                write!(f, "a calculator holds no strings, as `{token}` is")
+            }
+            CalculatorRefusal::Composite => {
+                write!(
+                    f,
+                    "a calculator holds no arrays and no dictionaries, as `{token}` is"
+                )
+            }
+            CalculatorRefusal::Procedure => write!(f, "the brace `{token}` pairs with no other"),
+            CalculatorRefusal::Bound => write!(
+                f,
+                "a calculator is nested past {MAX_PS_DEPTH} deep or has more than {MAX_PS_TOKENS} \
+                 tokens"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CalculatorError {}
+
 /// One token of a type 4 program, lexed.
 enum Lexed {
     Open,
@@ -1192,6 +1219,19 @@ pub fn parse_postscript_within(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// So that `?` hands it on as it does any other error, and it names the token.
+    #[test]
+    fn a_program_that_is_refused_says_by_which_token() {
+        let refused = |program: &[u8]| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            parse_postscript(program)?;
+            Ok(())
+        };
+        for (program, token) in [(&b"{ 2 min }"[..], "`min`"), (b"{ (a b) }", "`(a b)`")] {
+            let error = refused(program).expect_err("it is refused").to_string();
+            assert!(error.contains(token), "{error}");
+        }
+    }
 
     #[test]
     fn an_exponential_interpolates_between_its_endpoints() {
