@@ -47,12 +47,13 @@ impl Ink {
 /// has is. Text that no face at hand draws has the ink it is set in all the same.
 pub(super) fn of_page(view: &Arc<CosDocument>, index: u32, cut: Bounds) -> Vec<Ink> {
     let document = Document {
-        inner: Arc::clone(view),
+        inner: Arc::clone(view).into(),
         fonts: Faces::of(None, true),
         metric_matching: true,
         outlines: Arc::default(),
         archive: None,
         gzip_layers: 0,
+        late_fonts: false,
         handled_by: None,
         cache: None,
     };

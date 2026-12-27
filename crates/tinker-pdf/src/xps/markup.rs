@@ -32,6 +32,8 @@
 
 use tinker_pdf_xml::{Element, Error as XmlError, Event, Reader};
 
+use crate::cbz::ArchiveTotal;
+
 // ---- The budget -------------------------------------------------------------
 
 /// What is left of the document's two work totals.
@@ -44,6 +46,8 @@ pub struct Budget {
     elements: usize,
     segments: usize,
     glyphs: usize,
+    /// The one that ran out.
+    passed: Option<ArchiveTotal>,
 }
 
 /// A total ran out. The package is refused rather than truncated: a document
@@ -61,7 +65,21 @@ impl Budget {
             elements,
             segments,
             glyphs,
+            passed: None,
         }
+    }
+
+    /// Which of the three ran out, where one did.
+    pub(crate) fn passed(&self) -> Option<ArchiveTotal> {
+        self.passed
+    }
+
+    /// What is `left` of a total, or that there is not enough.
+    fn within(&mut self, left: Option<usize>, total: ArchiveTotal) -> Result<usize, Exhausted> {
+        if left.is_none() {
+            self.passed = Some(total);
+        }
+        left.ok_or(Exhausted)
     }
 
     /// Charges one markup element — one materialised into a subtree, or one
@@ -70,7 +88,7 @@ impl Budget {
     /// # Errors
     /// [`Exhausted`] when the document's element total is spent.
     pub fn element(&mut self) -> Result<(), Exhausted> {
-        self.elements = self.elements.checked_sub(1).ok_or(Exhausted)?;
+        self.elements = self.within(self.elements.checked_sub(1), ArchiveTotal::Elements)?;
         Ok(())
     }
 
@@ -79,7 +97,7 @@ impl Budget {
     /// # Errors
     /// [`Exhausted`] when the document's segment total is spent.
     pub fn segments(&mut self, count: usize) -> Result<(), Exhausted> {
-        self.segments = self.segments.checked_sub(count).ok_or(Exhausted)?;
+        self.segments = self.within(self.segments.checked_sub(count), ArchiveTotal::Segments)?;
         Ok(())
     }
 
@@ -100,7 +118,7 @@ impl Budget {
     /// # Errors
     /// [`Exhausted`] when the document's glyph total is spent.
     pub fn glyphs(&mut self, count: usize) -> Result<(), Exhausted> {
-        self.glyphs = self.glyphs.checked_sub(count).ok_or(Exhausted)?;
+        self.glyphs = self.within(self.glyphs.checked_sub(count), ArchiveTotal::Glyphs)?;
         Ok(())
     }
 

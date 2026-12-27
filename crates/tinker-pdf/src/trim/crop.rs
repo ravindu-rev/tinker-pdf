@@ -112,12 +112,13 @@ fn cropped(
         return Err(FilterError::NoArea);
     }
     let document = Document {
-        inner: editor.view().map_err(FilterError::Unreadable)?,
+        inner: editor.view().map_err(FilterError::Unreadable)?.into(),
         fonts: Faces::of(options.fonts.clone(), options.metric_matching),
         metric_matching: options.metric_matching,
         outlines: Arc::default(),
         archive: None,
         gzip_layers: 0,
+        late_fonts: false,
         handled_by: None,
         cache: None,
     };

@@ -4,7 +4,10 @@ An `.xps` or `.oxps` package opens as a `Document` whose pages are its fixed
 pages, at the size their markup states. The package is turned into a real
 PDF at `open` through [`DocumentBuilder`](creation.md), so nothing below the
 facade is XPS-shaped and every capability the engine has — rendering, text
-extraction, editing, saving — arrives with it. Both dialects are read: XPS
+extraction, editing, saving — arrives with it. From a source
+(`Document::open_streaming`) it is read by ranges, and each page is made of its own
+parts when it is asked for ([opening](opening.md), *A book, a fixed document or a comic
+from a source*). Both dialects are read: XPS
 1.0 (`schemas.microsoft.com/xps/2005/06`) and OpenXPS (ECMA-388,
 `schemas.openxps.org/oxps/v1.0`), through one reader.
 

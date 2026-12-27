@@ -646,7 +646,7 @@ impl Page {
         let Some(tree) = structure::bind(&self.doc) else {
             return Vec::new();
         };
-        let (index, tables) = (self.index(), StatedIndex::of(tree));
+        let (index, tables) = (self.inner.index, StatedIndex::of(tree));
         if !tables.names(index) {
             return Vec::new();
         }

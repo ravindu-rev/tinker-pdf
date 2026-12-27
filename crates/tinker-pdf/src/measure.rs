@@ -772,7 +772,7 @@ impl Document {
     /// that states no measure reads as an empty [`Measured`].
     #[must_use]
     pub fn measured(&self, holder: ObjRef) -> Option<Measured> {
-        let doc = &*self.inner;
+        let doc = self.inner.as_ref();
         let object = doc.get(holder).ok()?;
         let dict = object.as_dict()?;
         let mut copies = Copies::new(MAX_MEASURE_BYTES);

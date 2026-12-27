@@ -147,8 +147,8 @@ use tinker_pdf_xml::{Doctype, Event, Limits as XmlLimits, Source};
 use tinker_pdf_zip::{limits as zip_limits, Archive};
 
 use crate::cbz::{
-    ArchiveRefusal, ArchiveReport, ArchiveWarning, PageOrigin, DOCUMENT_OVERHEAD,
-    MAX_SYNTHESISED_PDF, PAGE_OVERHEAD, PLACEHOLDER_GREY,
+    ArchiveRefusal, ArchiveReport, ArchiveTotal, ArchiveWarning, PageOrigin, Refused, Routed,
+    DOCUMENT_OVERHEAD, MAX_SYNTHESISED_PDF, PAGE_OVERHEAD, PLACEHOLDER_GREY,
 };
 use font::Fonts;
 use markup::{Budget, Trouble};
@@ -906,15 +906,22 @@ pub enum Routing<'a> {
 /// as [`Routing::NotXps`] having spent nothing.
 #[must_use]
 pub fn route<'a>(archive: Archive<'a>, limits: &Limits) -> Routing<'a> {
+    match routed(archive, limits) {
+        Ok(Routed::Document(pdf, report)) => Routing::Document(pdf, report),
+        Ok(Routed::Another(archive)) => Routing::NotXps(archive),
+        Err(why) => Routing::Refused(why.into()),
+    }
+}
+
+/// [`route`], with the total that the pages pass where the document is refused for one.
+pub(crate) fn routed<'a>(archive: Archive<'a>, limits: &Limits) -> Result<Routed<'a>, Refused> {
     let mut package = Package::open(archive, limits.zip_name_len, limits.xml);
     match recognise(&mut package) {
-        Recognition::NotXps => Routing::NotXps(package.into_archive()),
-        Recognition::Broken(why) => Routing::Refused(why),
+        Recognition::NotXps => Ok(Routed::Another(package.into_archive())),
+        Recognition::Broken(why) => Err(why.into()),
         Recognition::Xps { sequence, dialect } => {
-            match synthesise(&mut package, &sequence, dialect, limits) {
-                Ok((pdf, report)) => Routing::Document(pdf, report),
-                Err(why) => Routing::Refused(why),
-            }
+            let (pdf, report) = synthesise(&mut package, &sequence, dialect, limits)?;
+            Ok(Routed::Document(pdf, report))
         }
     }
 }
@@ -997,6 +1004,7 @@ fn recognise(package: &mut Package<'_>) -> Recognition {
 // ---- Synthesis --------------------------------------------------------------
 
 /// One page, decided but not yet written.
+#[derive(Clone)]
 struct Plan {
     /// The part name, or the reference that did not resolve to one, for the
     /// report.
@@ -1148,7 +1156,82 @@ fn synthesise(
     sequence: &PartName,
     dialect: Dialect,
     limits: &Limits,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+) -> Result<(Vec<u8>, ArchiveReport), Refused> {
+    let mut payload = Payload::default();
+    let mut plans: Vec<Plan> = Vec::new();
+    let plan = &mut |package: &mut Package<'_>, payload: &mut Payload, page: Named| {
+        let plan = page.plan(package, payload, limits);
+        push_plan(&mut plans, plan, limits)
+    };
+    each_page(package, &mut payload, sequence, limits, plan)?;
+    check_pages(plans.len(), limits)?;
+
+    // A placeholder has no size of its own. It takes the first size the book
+    // stated, because a document's pages are usually one size and a page that
+    // matches its neighbours is one a reader can page through; paper is the
+    // answer only for a book that never stated one.
+    let fallback = plans
+        .iter()
+        .find_map(|plan| plan.size)
+        .unwrap_or(FALLBACK_PAGE);
+    draw(package, &plans, fallback, dialect, payload.parses, limits)
+}
+
+/// Whether a document may have so many pages, and has any.
+fn check_pages(count: usize, limits: &Limits) -> Result<(), ArchiveRefusal> {
+    if count == 0 {
+        return Err(ArchiveRefusal::NoFixedPages);
+    }
+
+    // Charged before anything is built, on what the pages have undertaken to
+    // contribute — `tinker-pdf-zip`'s `Budget` posture, where a permit is what
+    // has been promised rather than what happened to arrive.
+    DOCUMENT_OVERHEAD
+        .checked_add(count.saturating_mul(PAGE_OVERHEAD))
+        .filter(|total| *total <= limits.max_synthesised)
+        .ok_or(ArchiveRefusal::TooLarge)?;
+    Ok(())
+}
+
+/// What the sequence and its documents name as a page, before anything of that is read.
+#[derive(Clone)]
+enum Named {
+    /// A `PageContent`'s `Source`, relative to the document that has it.
+    Page {
+        base: PartName,
+        source: Option<String>,
+    },
+    /// The page that stands for a document which cannot be read.
+    Lost(Plan),
+}
+
+impl Named {
+    fn plan(self, package: &mut Package<'_>, payload: &mut Payload, limits: &Limits) -> Plan {
+        match self {
+            Named::Page { base, source } => {
+                plan_page(package, payload, &base, source.as_deref(), limits)
+            }
+            Named::Lost(plan) => plan,
+        }
+    }
+}
+
+/// What is done with each page that is named, as it is.
+type EachPage<'e> =
+    dyn FnMut(&mut Package<'_>, &mut Payload, Named) -> Result<(), ArchiveRefusal> + 'e;
+
+/// Hands `each` the pages that the sequence and its documents name, in their order.
+///
+/// # Errors
+/// [`ArchiveRefusal`] for a package that breaks a rule of OPC's or whose sequence names no
+/// document or too many, and whatever `each` refuses.
+fn each_page(
+    package: &mut Package<'_>,
+    payload: &mut Payload,
+    sequence: &PartName,
+    limits: &Limits,
+    each: &mut EachPage<'_>,
+) -> Result<(), ArchiveRefusal> {
     // The strict half of OPC, and **only now**: every rule below would refuse a
     // comic archive that is doing nothing wrong, so none of them may run before
     // the format is decided.
@@ -1161,7 +1244,6 @@ fn synthesise(
             PackageProblem::TooManyParts => ArchiveRefusal::TooLarge,
         })?;
 
-    let mut payload = Payload::default();
     let documents = payload.children(
         package,
         sequence,
@@ -1187,7 +1269,6 @@ fn synthesise(
         return Err(ArchiveRefusal::TooLarge);
     }
 
-    let mut plans: Vec<Plan> = Vec::new();
     for source in documents {
         let document = source
             .as_deref()
@@ -1214,57 +1295,134 @@ fn synthesise(
             // A document that vanished takes an unknown number of pages with
             // it, so it leaves one visible page behind rather than nothing.
             let named = document.as_ref().is_some_and(|name| package.has(name));
-            push_plan(
-                &mut plans,
-                Plan {
-                    name: reference_name(&document, source.as_deref()),
-                    part: None,
-                    size: None,
-                    boxes: PageBoxes::default(),
-                    defect: Some(if named && !typed {
-                        XpsPageDefect::MediaTypeMismatch
-                    } else {
-                        XpsPageDefect::DocumentUnresolved
-                    }),
-                    extra: None,
-                },
-                limits,
-            )?;
+            let plan = Plan {
+                name: reference_name(&document, source.as_deref()),
+                part: None,
+                size: None,
+                boxes: PageBoxes::default(),
+                defect: Some(if named && !typed {
+                    XpsPageDefect::MediaTypeMismatch
+                } else {
+                    XpsPageDefect::DocumentUnresolved
+                }),
+                extra: None,
+            };
+            each(package, payload, Named::Lost(plan))?;
             continue;
         };
         let Some(base) = document else {
             continue;
         };
-        for page in pages {
-            push_plan(
-                &mut plans,
-                plan_page(package, &mut payload, &base, page.as_deref(), limits),
-                limits,
-            )?;
+        for source in pages {
+            let base = base.clone();
+            each(package, payload, Named::Page { base, source })?;
         }
     }
+    Ok(())
+}
 
-    if plans.is_empty() {
-        return Err(ArchiveRefusal::NoFixedPages);
+/// The fixed pages of a package, made one at a time, for an archive that is read by ranges
+/// ([`crate::arriving`]). Each is the page that [`route`] makes of it.
+pub(crate) struct FixedPages {
+    dialect: Dialect,
+    pages: Vec<Named>,
+}
+
+impl FixedPages {
+    /// Those of an archive, by what its sequence and its documents name, or `None` where it
+    /// is no XPS ([`recognise`]).
+    ///
+    /// # Errors
+    /// [`ArchiveRefusal`], as [`route`] refuses the package for anything that is not on
+    /// its pages.
+    pub(crate) fn of(
+        archive: Archive<'_>,
+        limits: &Limits,
+    ) -> Result<Option<FixedPages>, ArchiveRefusal> {
+        let mut package = Package::open(archive, limits.zip_name_len, limits.xml);
+        let (sequence, dialect) = match recognise(&mut package) {
+            Recognition::NotXps => return Ok(None),
+            Recognition::Broken(why) => return Err(why),
+            Recognition::Xps { sequence, dialect } => (sequence, dialect),
+        };
+        let mut pages: Vec<Named> = Vec::new();
+        let mut payload = Payload::default();
+        each_page(
+            &mut package,
+            &mut payload,
+            &sequence,
+            limits,
+            &mut |_, _, page| {
+                if pages.len() >= limits.max_pages {
+                    return Err(ArchiveRefusal::TooLarge);
+                }
+                pages.push(page);
+                Ok(())
+            },
+        )?;
+        check_pages(pages.len(), limits)?;
+        Ok(Some(FixedPages { dialect, pages }))
     }
 
-    // Charged before anything is built, on what the pages have undertaken to
-    // contribute — `tinker-pdf-zip`'s `Budget` posture, where a permit is what
-    // has been promised rather than what happened to arrive.
-    DOCUMENT_OVERHEAD
-        .checked_add(plans.len().saturating_mul(PAGE_OVERHEAD))
-        .filter(|total| *total <= limits.max_synthesised)
-        .ok_or(ArchiveRefusal::TooLarge)?;
+    /// How many pages the document has.
+    pub(crate) fn len(&self) -> usize {
+        self.pages.len()
+    }
 
-    // A placeholder has no size of its own. It takes the first size the book
-    // stated, because a document's pages are usually one size and a page that
-    // matches its neighbours is one a reader can page through; paper is the
-    // answer only for a book that never stated one.
-    let fallback = plans
-        .iter()
-        .find_map(|plan| plan.size)
-        .unwrap_or(FALLBACK_PAGE);
+    /// Which spelling of XPS it is.
+    pub(crate) fn dialect(&self) -> Dialect {
+        self.dialect
+    }
 
+    /// The page at `nth`, and nothing else of the document, for as long as the archive is not
+    /// known to be short of what it is made of.
+    ///
+    /// # Errors
+    /// [`Refused::Past`] where it passes a bound by itself.
+    pub(crate) fn part(
+        &self,
+        archive: &Archive<'_>,
+        nth: usize,
+        limits: &Limits,
+        is_short: &dyn Fn() -> bool,
+    ) -> Result<(Vec<u8>, ArchiveReport), Refused> {
+        let mut package = Package::open(archive.clone(), limits.zip_name_len, limits.xml);
+        let mut payload = Payload::default();
+        let mut planned = |nth: usize| {
+            let page = self.pages.get(nth).cloned();
+            page.map(|page| page.plan(&mut package, &mut payload, limits))
+        };
+        let plans: Vec<Plan> = planned(nth).into_iter().collect();
+        let mut fallback = None;
+        if plans.iter().any(|plan| plan.size.is_none()) {
+            // The first size that any page of the document states.
+            let sizes = (0..self.len()).take_while(|_| !is_short());
+            fallback = sizes.into_iter().find_map(|nth| planned(nth)?.size);
+        }
+        let fallback = fallback.unwrap_or(FALLBACK_PAGE);
+        draw(
+            &mut package,
+            &plans,
+            fallback,
+            self.dialect,
+            payload.parses,
+            limits,
+        )
+    }
+}
+
+/// Builds a PDF of the pages that are planned, a placeholder at the size of `fallback`.
+///
+/// # Errors
+/// [`Refused::Past`] where drawing them spends a bound.
+fn draw(
+    package: &mut Package<'_>,
+    plans: &[Plan],
+    fallback: (f64, f64),
+    dialect: Dialect,
+    parses: usize,
+    limits: &Limits,
+) -> Result<(Vec<u8>, ArchiveReport), Refused> {
     let mut builder = DocumentBuilder::new();
     let mut warnings: Vec<ArchiveWarning> = Vec::new();
     let mut pages: Vec<PageOrigin> = Vec::with_capacity(plans.len());
@@ -1314,26 +1472,26 @@ fn synthesise(
                 // fixed page part is the one part of this format whose size
                 // the file chooses. See `font::Fonts::load`.
                 if let Err(Trouble::Exhausted) = fonts.load(package, part, &mut builder, limits) {
-                    return Err(ArchiveRefusal::TooLarge);
+                    return Err(past(&budget));
                 }
                 // 9.1.5's images, in a second pass and before the walk for the
                 // reason the fonts are: `read_part` hands back a borrow the walk
                 // is already holding. See `image::Images::load`.
                 if let Err(Trouble::Exhausted) = images.load(package, part, &mut builder, limits) {
-                    return Err(ArchiveRefusal::TooLarge);
+                    return Err(past(&budget));
                 }
                 // 14.2.4's remote dictionaries, in a third pass and before the
                 // walk for the same reason: a dictionary part read mid-walk
                 // would need the page's own bytes copied out. See
                 // `resources::Remotes::load`.
                 if let Err(Trouble::Exhausted) = remotes.load(package, part, limits, &mut budget) {
-                    return Err(ArchiveRefusal::TooLarge);
+                    return Err(past(&budget));
                 }
                 // 15.2.5's ICC profiles, in a fourth pass and before the walk
                 // for the same reason. See `profiles::Profiles::load`.
                 if let Err(Trouble::Exhausted) = profiles.load(package, part, &mut builder, limits)
                 {
-                    return Err(ArchiveRefusal::TooLarge);
+                    return Err(past(&budget));
                 }
                 let drawn = match package.read_part(part) {
                     Ok(bytes) => painter.page(
@@ -1360,7 +1518,7 @@ fn synthesise(
                     // instead would produce a document with the right page
                     // count and the wrong pages, which is this gap's own
                     // failure mode wearing a smaller hat.
-                    Err(Trouble::Exhausted) => return Err(ArchiveRefusal::TooLarge),
+                    Err(Trouble::Exhausted) => return Err(past(&budget)),
                     Err(Trouble::Markup) => {
                         painted.insert(part.clone(), None);
                     }
@@ -1436,19 +1594,19 @@ fn synthesise(
 
     let pdf = builder.finish();
     if pdf.len() > limits.max_synthesised {
-        return Err(ArchiveRefusal::TooLarge);
+        return Err(Refused::Past(ArchiveTotal::Bytes));
     }
     let synthesised_bytes = pdf.len();
     Ok((
         pdf,
-        ArchiveReport::synthesised(
-            warnings,
-            pages,
-            synthesised_bytes,
-            Some(dialect),
-            payload.parses,
-        ),
+        ArchiveReport::synthesised(warnings, pages, synthesised_bytes, Some(dialect), parses),
     ))
+}
+
+/// Which bound was spent where drawing a page did: one of the work totals, or how many
+/// parts one page may name, which no total counts.
+fn past(budget: &Budget) -> Refused {
+    Refused::Past(budget.passed().unwrap_or(ArchiveTotal::Parts))
 }
 
 /// Adds one page's plan, or refuses because the page cap is spent.

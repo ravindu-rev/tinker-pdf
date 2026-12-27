@@ -60,6 +60,7 @@ mod dir;
 mod le;
 pub mod limits;
 mod local;
+mod ranges;
 mod scan;
 pub mod write;
 
@@ -70,10 +71,14 @@ mod tests;
 
 use std::borrow::Cow;
 use std::fmt;
+use std::sync::Arc;
 
 use tinker_pdf_filters::{crc32, inflate_raw, Limits as InflateLimits};
 
+pub use ranges::Ranges;
 pub use tinker_pdf_filters::Warning as InflateWarning;
+
+use ranges::{Bytes, Short, Span};
 
 /// Resource ceilings, defaulting to the constants in [`limits`].
 ///
@@ -344,6 +349,34 @@ impl Entry {
     #[must_use]
     pub fn is_directory(&self) -> bool {
         self.name.ends_with('/')
+    }
+
+    /// Its checksum, or why a read refuses it by this record alone: that it is encrypted, or
+    /// has no checksum, or is of a method that is neither of the two read here nor one that
+    /// the caller `accepts`.
+    fn admitted(&self, accepts: &[u16]) -> Result<u32, EntryError> {
+        if self.encrypted {
+            return Err(EntryError::Encrypted);
+        }
+        let crc = self.crc.ok_or(EntryError::NoChecksum)?;
+        match self.method {
+            Method::Other(m) if !accepts.contains(&m) => Err(EntryError::UnsupportedMethod(m)),
+            _ => Ok(crc),
+        }
+    }
+
+    /// How many bytes it may inflate to.
+    ///
+    /// The declared size is **bounded before it is believed**. It is used
+    /// as the decode's ceiling and as the charge against the total, and
+    /// never as a length to allocate: a 4 GB declaration costs a refusal
+    /// here rather than 4 GB of `Vec`.
+    fn permitted(&self, limits: &Limits) -> Result<usize, EntryError> {
+        let declared = usize::try_from(self.uncompressed_size).unwrap_or(usize::MAX);
+        match declared < limits.max_entry_bytes {
+            true => Ok(declared),
+            false => Err(EntryError::EntryTooLarge),
+        }
     }
 }
 
@@ -651,8 +684,9 @@ impl Warnings {
 /// not the archive.
 #[derive(Clone, Debug)]
 pub struct Archive<'a> {
-    /// Lent to it, or its own where whoever opened it handed them over.
-    bytes: Cow<'a, [u8]>,
+    /// Lent to it, or its own where whoever opened it handed them over, or read from
+    /// wherever they are.
+    bytes: Bytes<'a>,
     limits: Limits,
     entries: Vec<Entry>,
     route: Route,
@@ -669,15 +703,6 @@ pub struct Archive<'a> {
     /// Bytes checksummed, for the test that holds a second read to none.
     #[cfg(test)]
     checksummed: u64,
-}
-
-/// `range` of an archive's bytes: lent where the archive was lent them, and a
-/// copy where they are its own.
-fn part<'a>(bytes: &Cow<'a, [u8]>, range: core::ops::Range<usize>) -> Option<Cow<'a, [u8]>> {
-    match bytes {
-        Cow::Borrowed(bytes) => bytes.get(range).map(Cow::Borrowed),
-        Cow::Owned(bytes) => bytes.get(range).map(|part| Cow::Owned(part.to_vec())),
-    }
 }
 
 impl<'a> Archive<'a> {
@@ -703,7 +728,7 @@ impl<'a> Archive<'a> {
         bytes: impl Into<Cow<'a, [u8]>>,
         limits: &Limits,
     ) -> (Result<Self, ArchiveError>, u64) {
-        let bytes = bytes.into();
+        let bytes = Bytes::Here(bytes.into());
         let mut warnings = Warnings::default();
         let mut budget = Budget {
             spent: 0,
@@ -711,7 +736,58 @@ impl<'a> Archive<'a> {
         };
         let listed = Self::list(&bytes, limits, &mut warnings, &mut budget);
         let steps = warnings.steps;
-        let opened = listed.map(|(entries, route)| Self {
+        let opened = listed.map(|(entries, route)| {
+            Self::listed(bytes, limits, (entries, route), warnings, budget)
+        });
+        (opened, steps)
+    }
+
+    /// Reads the directory of an archive whose bytes are read from `source` as they are
+    /// asked for: what is at the end of it, where the directory is, and of the rest no more
+    /// than its first bytes. An entry is read from `source` when it is read.
+    ///
+    /// It is the archive that [`Archive::open`] has of the same bytes, with the entries and
+    /// the warnings of that one. An entry whose bytes are not to be had now is refused as
+    /// [`EntryError::Truncated`], as it would be if the archive ended there. One that does
+    /// not lie between where it begins and where the next one does, or whose data does not
+    /// end there, has all of the archive read, once.
+    ///
+    /// `None` where there is no directory to read, so that only a look at every byte says
+    /// what the archive holds, which is [`Archive::open`]'s; or where what there is of it is
+    /// not to be had now.
+    ///
+    /// # Errors
+    ///
+    /// [`ArchiveError`], as [`Archive::open`].
+    pub fn open_ranges(
+        source: Arc<dyn Ranges>,
+        limits: &Limits,
+    ) -> Result<Option<Self>, ArchiveError> {
+        let Some(mut bytes) = Bytes::apart(source) else {
+            return Ok(None);
+        };
+        let mut warnings = Warnings::default();
+        let Some(directory) = dir::central_directory(&bytes, limits, &mut warnings)? else {
+            return Ok(None);
+        };
+        bytes.listed(&directory.entries, directory.start);
+        let budget = Budget {
+            spent: 0,
+            cap: limits.max_inflated_total,
+        };
+        let listed = (directory.entries, Route::CentralDirectory);
+        Ok(Some(Self::listed(bytes, limits, listed, warnings, budget)))
+    }
+
+    /// An archive whose entries have been listed, and by which route.
+    fn listed(
+        bytes: Bytes<'a>,
+        limits: &Limits,
+        (entries, route): (Vec<Entry>, Route),
+        warnings: Warnings,
+        budget: Budget,
+    ) -> Self {
+        Self {
             bytes,
             limits: *limits,
             verified: vec![false; entries.len()],
@@ -721,20 +797,20 @@ impl<'a> Archive<'a> {
             budget,
             #[cfg(test)]
             checksummed: 0,
-        });
-        (opened, steps)
+        }
     }
 
     /// The entries and the route that found them, by the ladder.
     fn list(
-        bytes: &[u8],
+        all: &Bytes<'_>,
         limits: &Limits,
         warnings: &mut Warnings,
         budget: &mut Budget,
     ) -> Result<(Vec<Entry>, Route), ArchiveError> {
-        match dir::central_directory(bytes, limits, warnings)? {
-            Some(entries) => Ok((entries, Route::CentralDirectory)),
+        match dir::central_directory(all, limits, warnings)? {
+            Some(directory) => Ok((directory.entries, Route::CentralDirectory)),
             None => {
+                let bytes = all.front();
                 warnings.push(Warning::RecoveredFromLocalHeaders);
                 let entries = scan::local_headers(bytes, limits, warnings, budget)?;
                 if entries.is_empty() {
@@ -806,7 +882,9 @@ impl<'a> Archive<'a> {
     /// `None` when there is no such entry or its local header is not where the
     /// directory said. An entry with no extra field answers `Some(&[])`, and
     /// the two are different sentences: "there is no header to ask" and "the
-    /// header says none".
+    /// header says none". Of an archive that is read by ranges
+    /// ([`Archive::open_ranges`]) only a header in its first bytes is asked, for the
+    /// others are not here.
     ///
     /// # Why this is a method and not a field on [`Entry`]
     ///
@@ -830,18 +908,20 @@ impl<'a> Archive<'a> {
     #[must_use]
     pub fn local_extra(&self, index: usize) -> Option<&[u8]> {
         let entry = self.entries.get(index)?;
-        let at = le::offset(entry.header_offset, self.bytes.len())?;
-        let header = local::parse_local(&self.bytes, at)?;
+        let bytes = self.bytes.front();
+        let at = le::offset(entry.header_offset, bytes.len())?;
+        let header = local::parse_local(bytes, at)?;
         let start = header.data_offset.checked_sub(header.extra_len)?;
-        self.bytes.get(start..header.data_offset)
+        bytes.get(start..header.data_offset)
     }
 
     /// Reads one entry, checked.
     ///
     /// A stored entry is handed back **borrowed** — it is a subslice of the
     /// archive, copied nowhere, which is what keeps gap 29's pass-through a
-    /// pass-through — but out of an archive whose bytes are its own, which
-    /// hands a copy back. A deflated entry is inflated once, into an owned buffer.
+    /// pass-through — but out of an archive whose bytes are its own or are read by
+    /// ranges, which hands a copy back. A deflated entry is inflated once, into an
+    /// owned buffer.
     /// An LZMA, bzip2 or Zstandard entry is refused here by its number, 14, 12
     /// or 93, because this crate carries no decoder for any of them;
     /// [`Archive::read_coded`] is the door that takes one.
@@ -919,6 +999,61 @@ impl<'a> Archive<'a> {
         self.read_checked(index, &[LZMA, BZIP2, ZSTANDARD], Some(decode))
     }
 
+    /// What the data of an entry begins with: `most` bytes of it, or all there are of a
+    /// shorter one. For a caller who tells by that what an entry is, and who reads of an
+    /// archive that comes by ranges ([`Archive::open_ranges`]) the front of each entry and no
+    /// more.
+    ///
+    /// `None` for an entry that only a read says it of: one of a method other than stored and
+    /// deflated, or whose front, as it lies in the archive, has less of it. Nothing of what is
+    /// handed back is checked, for neither the length nor the checksum of the rest is known,
+    /// and nothing is charged for it.
+    ///
+    /// # Errors
+    ///
+    /// [`EntryError`], for an entry that [`Archive::read`] refuses whatever its data is, or
+    /// whose bytes are not to be had now.
+    pub fn peek(&self, index: usize, most: usize) -> Result<Option<Vec<u8>>, EntryError> {
+        let entry = self.entries.get(index).ok_or(EntryError::NoSuchEntry)?;
+        if entry.encrypted {
+            return Err(EntryError::Encrypted);
+        }
+        let (bytes, at) = self.bytes.front_of(entry).map_err(|short| match short {
+            Short::Lost | Short::Irregular => EntryError::LocalHeaderLost,
+            Short::Missing => EntryError::Truncated,
+        })?;
+        let header = local::parse_local(&bytes, at).ok_or(EntryError::LocalHeaderLost)?;
+        let declared = usize::try_from(entry.uncompressed_size).unwrap_or(usize::MAX);
+        let wanted = declared.min(most);
+        let data = bytes.get(header.data_offset..).unwrap_or_default();
+        let begins = match entry.method {
+            Method::Stored => data.get(..wanted).map(<[u8]>::to_vec),
+            Method::Deflated => Some(inflate_raw(data, &InflateLimits::new(wanted)).data),
+            Method::Other(_) => None,
+        };
+        Ok(begins.filter(|begins| begins.len() >= wanted))
+    }
+
+    /// Spends on an entry what a read of it spends of the archive's total
+    /// ([`Limits::max_inflated_total`]), by what the directory says of it, and reads nothing.
+    /// For a caller who reads one entry of many as it is read when those before it have been;
+    /// `accepts` is the methods beyond stored and deflated that it has a decoder for.
+    ///
+    /// # Errors
+    ///
+    /// [`EntryError`], for an entry that a read refuses by its record in the directory alone:
+    /// one that is encrypted, or of a method that nobody reads, or past a limit. Nothing is
+    /// spent on it.
+    pub fn charge(&mut self, index: usize, accepts: &[u16]) -> Result<(), EntryError> {
+        let entry = self.entries.get(index).ok_or(EntryError::NoSuchEntry)?;
+        entry.admitted(accepts)?;
+        match entry.method {
+            // Nothing is inflated of it.
+            Method::Stored => Ok(()),
+            _ => self.budget.spend(entry.permitted(&self.limits)?),
+        }
+    }
+
     /// The one read path: `accepts` is the methods beyond stored and deflated
     /// the caller supplied a decoder for, and every other is refused by
     /// number before anything is charged.
@@ -937,29 +1072,19 @@ impl<'a> Archive<'a> {
             .ok_or(EntryError::NoSuchEntry)?
             .clone();
 
-        if entry.encrypted {
-            return Err(EntryError::Encrypted);
+        let declared_crc = entry.admitted(accepts)?;
+        let mut decode = decode;
+        let before = (self.warnings.clone(), self.budget);
+        let mut read = self.read_data(&entry, &mut decode)?;
+        if read.is_none() {
+            // It is not where an entry read by itself is. All of the archive says what it
+            // is, and nothing was read of it till then.
+            (self.warnings, self.budget) = before;
+            if self.bytes.gather() {
+                read = self.read_data(&entry, &mut decode)?;
+            }
         }
-        let declared_crc = entry.crc.ok_or(EntryError::NoChecksum)?;
-        let decode = match (entry.method, decode) {
-            (Method::Other(m), Some(decode)) if accepts.contains(&m) => Some(decode),
-            (Method::Other(m), _) => return Err(EntryError::UnsupportedMethod(m)),
-            _ => None,
-        };
-
-        let at =
-            le::offset(entry.header_offset, self.bytes.len()).ok_or(EntryError::LocalHeaderLost)?;
-        let header = local::parse_local(&self.bytes, at).ok_or(EntryError::LocalHeaderLost)?;
-        if self.route == Route::CentralDirectory && header_disagrees(&header, &entry) {
-            self.warnings.push(Warning::LocalHeaderDisagrees);
-        }
-
-        let data = match (entry.method, decode) {
-            (Method::Stored, _) => self.read_stored(&header, &entry)?,
-            (Method::Deflated, _) => self.read_deflated(&header, &entry)?,
-            (Method::Other(m), Some(decode)) => self.read_decoded(&header, &entry, m, decode)?,
-            (Method::Other(m), None) => return Err(EntryError::UnsupportedMethod(m)),
-        };
+        let data = read.ok_or(EntryError::Truncated)?;
 
         // The two checks that make a pass-through honest, in the order that
         // reports the more specific failure: a length that is wrong says so,
@@ -1016,46 +1141,85 @@ impl<'a> Archive<'a> {
         Ok(data)
     }
 
+    /// One entry's data as its method has it, or `None` where only all of an archive that
+    /// is read by ranges says what that is.
+    fn read_data<F>(
+        &mut self,
+        entry: &Entry,
+        decode: &mut Option<F>,
+    ) -> Result<Option<Cow<'a, [u8]>>, EntryError>
+    where
+        F: FnOnce(&Coded<'_>) -> Result<Vec<u8>, EntryError>,
+    {
+        let (span, at) = match self.bytes.of_entry(entry) {
+            Ok(found) => found,
+            Err(Short::Lost) => return Err(EntryError::LocalHeaderLost),
+            Err(Short::Missing) => return Err(EntryError::Truncated),
+            Err(Short::Irregular) => return Ok(None),
+        };
+        let header = local::parse_local(span.bytes(), at).ok_or(EntryError::LocalHeaderLost)?;
+        if self.route == Route::CentralDirectory && header_disagrees(&header, entry) {
+            self.warnings.push(Warning::LocalHeaderDisagrees);
+        }
+
+        let mut reading = Reading {
+            header: &header,
+            entry,
+            limits: &self.limits,
+            warnings: &mut self.warnings,
+            budget: &mut self.budget,
+        };
+        let data = match entry.method {
+            Method::Stored => reading.stored(span)?,
+            Method::Deflated => match reading.deflated(span.bytes()) {
+                Err(EntryError::Truncated) if span.is_cut() => return Ok(None),
+                inflated => Cow::Owned(inflated?),
+            },
+            Method::Other(m) => {
+                let decode = decode.take().ok_or(EntryError::UnsupportedMethod(m))?;
+                Cow::Owned(reading.decoded(span.bytes(), m, decode)?)
+            }
+        };
+        Ok(Some(data))
+    }
+}
+
+/// One entry being read out of its archive's bytes: what its two records say of it, and
+/// what reading it spends and finds.
+struct Reading<'r> {
+    header: &'r local::LocalHeader,
+    entry: &'r Entry,
+    limits: &'r Limits,
+    warnings: &'r mut Warnings,
+    budget: &'r mut Budget,
+}
+
+impl Reading<'_> {
     /// Method 0: the data is a subslice, so there is nothing to inflate and
     /// nothing to charge. Stored bytes cannot expand and are already bounded
     /// by the archive's own length, which is the reason the total counts
     /// inflation rather than output.
-    fn read_stored(
-        &mut self,
-        header: &local::LocalHeader,
-        entry: &Entry,
-    ) -> Result<Cow<'a, [u8]>, EntryError> {
-        let n = usize::try_from(entry.compressed_size).map_err(|_| EntryError::Truncated)?;
-        let end = header
-            .data_offset
-            .checked_add(n)
-            .ok_or(EntryError::Truncated)?;
-        let data = part(&self.bytes, header.data_offset..end).ok_or(EntryError::Truncated)?;
-        if entry.streamed {
-            self.check_descriptor(header.data_offset, n, entry, header.zip64);
+    fn stored<'a>(&mut self, span: Span<'_, 'a>) -> Result<Cow<'a, [u8]>, EntryError> {
+        let start = self.header.data_offset;
+        let n = usize::try_from(self.entry.compressed_size).map_err(|_| EntryError::Truncated)?;
+        let end = start.checked_add(n).ok_or(EntryError::Truncated)?;
+        if end > span.bytes().len() {
+            return Err(EntryError::Truncated);
         }
-        Ok(data)
+        if self.entry.streamed {
+            self.check_descriptor(span.bytes(), n);
+        }
+        span.part(start..end).ok_or(EntryError::Truncated)
     }
 
     /// Method 8: raw DEFLATE, through the raw door.
-    fn read_deflated(
-        &mut self,
-        header: &local::LocalHeader,
-        entry: &Entry,
-    ) -> Result<Cow<'a, [u8]>, EntryError> {
-        // The declared size is **bounded before it is believed**. It is used
-        // as the decode's ceiling and as the charge against the total, and
-        // never as a length to allocate: a 4 GB declaration costs a refusal
-        // here rather than 4 GB of `Vec`.
-        let declared = usize::try_from(entry.uncompressed_size).unwrap_or(usize::MAX);
-        if declared >= self.limits.max_entry_bytes {
-            return Err(EntryError::EntryTooLarge);
-        }
+    fn deflated(&mut self, bytes: &[u8]) -> Result<Vec<u8>, EntryError> {
+        let entry = self.entry;
+        let declared = entry.permitted(self.limits)?;
         self.budget.spend(declared)?;
 
-        let tail = self
-            .bytes
-            .get(header.data_offset..)
+        let tail = bytes
+            .get(self.header.data_offset..)
             .ok_or(EntryError::Truncated)?;
         let r = inflate_raw(tail, &InflateLimits::new(declared));
         for w in &r.warnings {
@@ -1086,14 +1250,14 @@ impl<'a> Archive<'a> {
             self.warnings.push(Warning::CompressedSizeDisagrees);
         }
         if entry.streamed {
-            self.check_descriptor(header.data_offset, consumed, entry, header.zip64);
+            self.check_descriptor(bytes, consumed);
         }
-        Ok(Cow::Owned(r.data))
+        Ok(r.data)
     }
 
     /// Methods 14, 12 and 93: the method's framing, then the caller's decoder.
     ///
-    /// Budgeted the way [`Archive::read_deflated`] is — bounded before it is
+    /// Budgeted the way [`Reading::deflated`] is — bounded before it is
     /// believed, charged on what it is *permitted* to produce — with one
     /// difference in order: the framing is read before the charge, because an
     /// entry refused for its nine LZMA header bytes was never permitted to
@@ -1105,29 +1269,16 @@ impl<'a> Archive<'a> {
     /// need not, a bzip2 stream ends at a marker padded to a byte, Zstandard
     /// frames end at their last block and may be followed by more, and the
     /// compressed size is the one extent every shape shares.
-    fn read_decoded<F>(
-        &mut self,
-        header: &local::LocalHeader,
-        entry: &Entry,
-        method: u16,
-        decode: F,
-    ) -> Result<Cow<'a, [u8]>, EntryError>
+    fn decoded<F>(&mut self, bytes: &[u8], method: u16, decode: F) -> Result<Vec<u8>, EntryError>
     where
         F: FnOnce(&Coded<'_>) -> Result<Vec<u8>, EntryError>,
     {
-        let declared = usize::try_from(entry.uncompressed_size).unwrap_or(usize::MAX);
-        if declared >= self.limits.max_entry_bytes {
-            return Err(EntryError::EntryTooLarge);
-        }
+        let entry = self.entry;
+        let declared = entry.permitted(self.limits)?;
+        let start = self.header.data_offset;
         let n = usize::try_from(entry.compressed_size).map_err(|_| EntryError::Truncated)?;
-        let end = header
-            .data_offset
-            .checked_add(n)
-            .ok_or(EntryError::Truncated)?;
-        let data = self
-            .bytes
-            .get(header.data_offset..end)
-            .ok_or(EntryError::Truncated)?;
+        let end = start.checked_add(n).ok_or(EntryError::Truncated)?;
+        let data = bytes.get(start..end).ok_or(EntryError::Truncated)?;
         let coded = match method {
             LZMA => Coded::Lzma(lzma_header(data, declared)?),
             BZIP2 => Coded::Bzip2 {
@@ -1144,25 +1295,20 @@ impl<'a> Archive<'a> {
 
         let out = decode(&coded)?;
         if entry.streamed {
-            self.check_descriptor(header.data_offset, n, entry, header.zip64);
+            self.check_descriptor(bytes, n);
         }
-        Ok(Cow::Owned(out))
+        Ok(out)
     }
 
     /// The descriptor an entry with general-purpose bit 3 carries after its
     /// data (APPNOTE 4.3.9), checked against the directory rather than read
     /// in place of it.
-    fn check_descriptor(
-        &mut self,
-        data_offset: usize,
-        consumed: usize,
-        entry: &Entry,
-        zip64: bool,
-    ) {
-        let Some(at) = data_offset.checked_add(consumed) else {
+    fn check_descriptor(&mut self, bytes: &[u8], consumed: usize) {
+        let Some(at) = self.header.data_offset.checked_add(consumed) else {
             return;
         };
-        match local::parse_descriptor(&self.bytes, at, consumed as u64, zip64) {
+        let entry = self.entry;
+        match local::parse_descriptor(bytes, at, consumed as u64, self.header.zip64) {
             Some(d)
                 if Some(d.crc) == entry.crc
                     && d.uncompressed_size == entry.uncompressed_size

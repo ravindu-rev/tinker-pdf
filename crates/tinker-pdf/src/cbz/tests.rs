@@ -452,7 +452,7 @@ fn a_tiffs_directories_are_charged_before_the_next_is_built() {
     // And an entry the caps admit is every directory, in chain order.
     built.borrow_mut().clear();
     let mut pages = 0usize;
-    let result = tiff_plans(
+    let result: Result<(), ArchiveRefusal> = tiff_plans(
         &data,
         |directory| {
             built.borrow_mut().push(directory);
@@ -465,6 +465,185 @@ fn a_tiffs_directories_are_charged_before_the_next_is_built() {
     );
     assert_eq!(result, Ok(()));
     assert_eq!((pages, built.borrow().clone()), (5, vec![0, 1, 2, 3, 4]));
+}
+
+// ---- A comic by its entries ---------------------------------------------
+
+/// A comic of these files, each stored or deflated.
+fn comic(files: &[(&str, &[u8], bool)], limits: &ZipLimits) -> Archive<'static> {
+    use tinker_pdf_zip::write::{EntryOptions, Writer};
+    let mut zip = Writer::new(Vec::new());
+    for (name, data, deflated) in files {
+        let options = match deflated {
+            true => EntryOptions::DEFLATED,
+            false => EntryOptions::STORED,
+        };
+        zip.add(name, data, &options).expect("an entry");
+    }
+    let bytes = zip.finish().expect("an archive");
+    open_archive(bytes, limits).expect("an archive")
+}
+
+/// A grey JPEG file of `length` bytes, what is after the end of its picture among them.
+fn jpeg(length: usize) -> Vec<u8> {
+    let source = tinker_pdf_filters::JpegSource {
+        width: 8,
+        height: 8,
+        colour: tinker_pdf_filters::JpegSourceColour::Gray,
+        stride: 8,
+        data: &[90; 64],
+    };
+    let options = tinker_pdf_filters::JpegOptions::default();
+    let mut file = tinker_pdf_filters::jpeg_encode(&source, &options).expect("a JPEG");
+    assert!(file.len() <= length, "{}", file.len());
+    file.resize(length, 0);
+    file
+}
+
+/// **What a comic's directory says of its totals is judged when it is opened by ranges, as
+/// it is when all of it is read**: at every bound for JPEG files, which go into the document
+/// as they are, and for how many pictures there are whatever they are. What a name claims and
+/// is not is no page of either.
+#[test]
+fn a_directory_that_passes_a_total_is_refused_at_the_open() {
+    let (small, large) = (jpeg(900), jpeg(2_500));
+    let archive = comic(
+        &[
+            ("1.jpg", &small, false),
+            ("2.jpg", b"This is no picture.", true),
+            ("3.jpg", &large, true),
+            ("4.png", &small, true),
+            ("readme.txt", &[b'.'; 4_000], false),
+            ("5.jpg", &large, false),
+        ],
+        &ZipLimits::DEFAULT,
+    );
+    let entries = ComicEntries::of(&archive);
+    let compared = |limits: &Limits| {
+        let whole = all_pages(archive.clone(), limits).err();
+        let opened = entries.check(&archive, limits).err();
+        assert_eq!(opened, whole.map(ArchiveRefusal::from), "{limits:?}");
+        whole
+    };
+    for max_pages in 0..6 {
+        let limits = Limits {
+            max_pages,
+            ..Limits::DEFAULT
+        };
+        let past = (max_pages < 4).then_some(Refused::Past(ArchiveTotal::Pages));
+        assert_eq!(compared(&limits), past, "{max_pages}");
+    }
+    let all = DOCUMENT_OVERHEAD + 4 * PAGE_OVERHEAD + 2 * (900 + 2_500);
+    for max_synthesised in (0..2 * all).step_by(100).chain([all - 1, all, all + 1]) {
+        let limits = Limits {
+            max_synthesised,
+            ..Limits::DEFAULT
+        };
+        let past = (max_synthesised < all).then_some(Refused::Past(ArchiveTotal::Bytes));
+        assert_eq!(compared(&limits), past, "{max_synthesised}");
+    }
+}
+
+/// How long the picture of another kind is in a document, its file does not say, so that a
+/// comic of those is refused for its length only when all of it is read; and it is never
+/// refused for what all of it has room for.
+#[test]
+fn a_length_that_no_directory_states_is_not_judged_by_it() {
+    let bitmap = |shade: u8| {
+        // Forty by forty pixels of twenty-four bits: a file header, and Windows' first
+        // information header.
+        let mut out = b"BM".to_vec();
+        out.extend(4_854u32.to_le_bytes());
+        out.extend([0; 4]);
+        for field in [54u32, 40, 40, 40, 1 | 24 << 16, 0, 0, 0, 0, 0, 0] {
+            out.extend(field.to_le_bytes());
+        }
+        out.resize(4_854, shade);
+        out
+    };
+    let (one, other) = (bitmap(10), bitmap(200));
+    let files = [("1.bmp", &one[..], true), ("2.bmp", &other[..], true)];
+    let archive = comic(&files, &ZipLimits::DEFAULT);
+    let entries = ComicEntries::of(&archive);
+    let mut refused = 0;
+    for max_synthesised in (6_144..16_000).step_by(50) {
+        let limits = Limits {
+            max_synthesised,
+            ..Limits::DEFAULT
+        };
+        assert_eq!(entries.check(&archive, &limits), Ok(()));
+        refused += usize::from(all_pages(archive.clone(), &limits).is_err());
+    }
+    assert!(refused > 0);
+}
+
+/// **An entry by itself is what it is after those before it**: one that the archive's total
+/// has no room left for ([`ZipLimits::max_inflated_total`]) stands for itself in grey, by the
+/// sizes that the directory states, and those after it are what is left for them.
+#[test]
+fn an_entry_by_itself_is_what_it_is_after_those_before_it() {
+    let (small, large) = (jpeg(900), jpeg(3_000));
+    let pages = tiff_of(3);
+    let limits = Limits {
+        zip: ZipLimits {
+            max_inflated_total: 8_000,
+            ..ZipLimits::DEFAULT
+        },
+        ..Limits::DEFAULT
+    };
+    let archive = comic(
+        &[
+            (
+                "ComicInfo.xml",
+                b"<ComicInfo><Title>T</Title></ComicInfo>",
+                true,
+            ),
+            ("1.jpg", &large, true),
+            ("2.jpg", &large, false),
+            ("3.txt", &[b'.'; 700], true),
+            ("4.jpg", &large, true),
+            // Past the total from here on, but for what is small enough.
+            ("5.jpg", &large, true),
+            ("6.tif", &pages, false),
+            ("7.jpg", &small, true),
+            ("8.jpg", &small, true),
+            ("9.tif", &pages, true),
+        ],
+        &limits.zip,
+    );
+    let shown = |report: &ArchiveReport| -> Vec<Option<PageDefect>> {
+        let defects = report
+            .warnings()
+            .iter()
+            .filter_map(|warning| match warning {
+                ArchiveWarning::PlaceholderPage { page, defect } => Some((*page as usize, *defect)),
+                _ => None,
+            });
+        let defects: Vec<(usize, PageDefect)> = defects.collect();
+        let of = |page| {
+            defects
+                .iter()
+                .find(|(at, _)| *at == page)
+                .map(|(_, defect)| *defect)
+        };
+        (0..report.pages().len()).map(of).collect()
+    };
+    let (_, whole) = all_pages(archive.clone(), &limits).expect("a comic");
+    let whole = shown(&whole);
+    let past = Some(PageDefect::EntryRefused(ZipEntryError::ArchiveBudgetSpent));
+    let pages = [None, None, None, past, None, None, None, None, past];
+    assert_eq!(whole[..], [&pages[..], &[None; 3]].concat()[..]);
+
+    let entries = ComicEntries::of(&archive);
+    let mut looked = entries.begun(&archive);
+    let mut apart = Vec::new();
+    for nth in 0..entries.len() {
+        let part = entries.part(&archive, nth, &limits, &|| false);
+        let part = shown(&part.expect("a part").1);
+        assert_eq!(entries.pages_of(&mut looked, nth), part.len(), "{nth}");
+        apart.extend(part);
+    }
+    assert_eq!(apart, whole);
 }
 
 // ---- ComicInfo.xml -----------------------------------------------------

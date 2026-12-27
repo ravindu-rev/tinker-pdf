@@ -243,7 +243,7 @@ impl<'t> Formulas<'t> {
     /// page's ([`TextChar::glyph`]); a page that states none and draws nothing
     /// a formula could start at is not read again.
     pub(crate) fn on(&mut self, page: &Page, text: &TextPage) -> Vec<(MathZone, Vec<u32>)> {
-        let stated = self.stated.contains_key(&page.index());
+        let stated = self.stated.contains_key(&page.inner.index);
         if !(stated || units::may_seed(text) || self.has_math_face(page)) {
             return Vec::new();
         }
@@ -320,11 +320,11 @@ impl<'t> Formulas<'t> {
     /// The formulas the structure tree states on `page`: each that draws
     /// something there.
     fn stated_on(&self, page: &Page, inked: &Inked) -> Vec<MathZone> {
-        let formulas = self.stated.get(&page.index());
+        let formulas = self.stated.get(&page.inner.index);
         let Some((tree, formulas)) = self.tree.zip(formulas) else {
             return Vec::new();
         };
-        let mut claims = tree.claims(page.index(), &inked.text);
+        let mut claims = tree.claims(page.inner.index, &inked.text);
         formulas
             .iter()
             .filter_map(|(formula, math)| {

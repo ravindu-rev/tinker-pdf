@@ -7,7 +7,9 @@ engine, laid out and fragmented by its own layout engine, and drawn into a
 real PDF through [`DocumentBuilder`](creation.md) — so a book gets every
 capability a PDF has. **A reflowable book's page count is a function of the
 page box the caller passes, not a property of the file**, and the type says
-so.
+so. From a source (`Document::open_streaming`) a book is read by ranges, and the
+pages of its first chapter are made before the rest of it has been read
+([opening](opening.md), *A book, a fixed document or a comic from a source*).
 
 ## What it does
 

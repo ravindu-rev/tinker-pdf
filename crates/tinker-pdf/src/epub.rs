@@ -116,10 +116,10 @@ use tinker_pdf_cos::dest::uri_of;
 use tinker_pdf_cos::DocumentBuilder;
 use tinker_pdf_crypto::sha2::sha256;
 use tinker_pdf_css::cascade::ComputedStyle;
-use tinker_pdf_css::font_face::FontFace;
+use tinker_pdf_css::font_face::{FontFace, FontSource};
 use tinker_pdf_css::media::MediaContext;
 use tinker_pdf_css::parser::{parse as css_parse, Stylesheet};
-use tinker_pdf_css::property::ImageOrientation as Orienting;
+use tinker_pdf_css::property::{FontFamily, ImageOrientation as Orienting};
 use tinker_pdf_css::{Budget as CssBudget, Limits as CssLimits, NoImports};
 use tinker_pdf_filters::ImageOrientation;
 use tinker_pdf_layout::{
@@ -131,8 +131,9 @@ use tinker_pdf_xml::Limits as XmlLimits;
 use tinker_pdf_zip::{limits as zip_limits, Archive, EntryError};
 
 use crate::cbz::{
-    image_format, ArchiveRefusal, ArchiveReport, ArchiveWarning, ImageDefect, ImageFormat,
-    PageOrigin, DOCUMENT_OVERHEAD, MAX_SYNTHESISED_PDF, PAGE_OVERHEAD, PLACEHOLDER_GREY,
+    image_format, ArchiveRefusal, ArchiveReport, ArchiveTotal, ArchiveWarning, ImageDefect,
+    ImageFormat, PageOrigin, Refused, Routed, DOCUMENT_OVERHEAD, MAX_SYNTHESISED_PDF,
+    PAGE_OVERHEAD, PLACEHOLDER_GREY,
 };
 use crate::host_resources::HostResources;
 use crate::typography::Typography;
@@ -684,39 +685,31 @@ pub fn route_with<'a>(
     layout: &BookLayout,
     host: Option<HostResources>,
 ) -> Routing<'a> {
-    route_set(archive, limits, layout, Typography::default(), host)
+    match routed(archive, limits, layout, Typography::default(), host) {
+        Ok(Routed::Document(pdf, report)) => Routing::Document(pdf, report),
+        Ok(Routed::Another(archive)) => Routing::NotEpub(archive),
+        Err(why) => Routing::Refused(why.into()),
+    }
 }
 
-/// [`route_with`], the text of what flows set so finely.
-pub(crate) fn route_set<'a>(
+/// [`route_with`], with the total that the pages pass where the document is refused for one.
+pub(crate) fn routed<'a>(
     archive: Archive<'a>,
     limits: &Limits,
     layout: &BookLayout,
     typography: Typography,
     host: Option<HostResources>,
-) -> Routing<'a> {
+) -> Result<Routed<'a>, Refused> {
     if !ocf::is_container(&archive) {
-        return Routing::NotEpub(archive);
+        return Ok(Routed::Another(archive));
     }
     let mut book = ocf::Ocf::open(archive, limits);
     if let Some(host) = host {
         book = book.with_host(host);
     }
-    match read(&mut book, limits, layout, typography) {
-        Ok((pdf, report)) => Routing::Document(pdf, report),
-        Err(why) => Routing::Refused(why),
-    }
-}
-
-/// Reads a book as far as this build goes, and synthesises a document from it.
-fn read(
-    book: &mut ocf::Ocf<'_>,
-    limits: &Limits,
-    layout: &BookLayout,
-    typography: Typography,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
-    let package = package_of(book, limits)?;
-    synthesise_set(book, &package, limits, layout, typography)
+    let package = package_of(&mut book, limits)?;
+    let (pdf, report) = all_pages(&mut book, &package, limits, layout, typography)?;
+    Ok(Routed::Document(pdf, report))
 }
 
 /// A book's package document, read out of its container.
@@ -727,7 +720,10 @@ fn read(
 /// read has failed before the question of what is encrypted arises;
 /// `encryption.xml` comes before the package document because what it names is
 /// not read from there on, and is not what it would be taken for.
-fn package_of(book: &mut ocf::Ocf<'_>, limits: &Limits) -> Result<Package, ArchiveRefusal> {
+pub(crate) fn package_of(
+    book: &mut ocf::Ocf<'_>,
+    limits: &Limits,
+) -> Result<Package, ArchiveRefusal> {
     // The rootfile is resolved as well as parsed: a container naming a package
     // document the book does not hold is a different sentence from one whose
     // markup will not read, and the two have different names. Which of them a
@@ -935,17 +931,61 @@ pub fn synthesise(
     limits: &Limits,
     layout: &BookLayout,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
-    synthesise_set(book, package, limits, layout, Typography::default())
+    Ok(all_pages(
+        book,
+        package,
+        limits,
+        layout,
+        Typography::default(),
+    )?)
 }
 
-/// [`synthesise`], the text of what flows set so finely.
-fn synthesise_set(
+/// [`synthesise`], with the total that the pages pass where it is refused for one.
+fn all_pages(
     book: &mut ocf::Ocf<'_>,
     package: &Package,
     limits: &Limits,
     layout: &BookLayout,
     typography: Typography,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+) -> Result<(Vec<u8>, ArchiveReport), Refused> {
+    let planned = plan_spine(book, package, limits)?;
+    let made = synthesise_spine(book, package, &planned, limits, layout, typography)?;
+    // Only a part of a book waits for the rest of it.
+    Ok(made.ok_or(ArchiveRefusal::UnpaginatedBook)?)
+}
+
+/// The pages of the first thing that a book's spine names, for one that is read by ranges
+/// ([`crate::arriving`]): those that [`synthesise`] makes of it, and nothing else of the
+/// book, not even its outline. `None` where the rest of the book has a say in them
+/// ([`waits_for_faces`]).
+///
+/// # Errors
+/// As [`synthesise`].
+pub(crate) fn synthesise_first(
+    book: &mut ocf::Ocf<'_>,
+    package: &Package,
+    limits: &Limits,
+    layout: &BookLayout,
+    typography: Typography,
+) -> Result<Option<(Vec<u8>, ArchiveReport)>, Refused> {
+    let first = package.spine().first();
+    let planned: Vec<Planned> = first
+        .map(|itemref| plan_page(book, package, &itemref.idref))
+        .into_iter()
+        .collect();
+    synthesise_spine(book, package, &planned, limits, layout, typography)
+}
+
+/// What each itemref of a book becomes, by its package and its container's directory alone.
+///
+/// # Errors
+/// [`ArchiveRefusal::TooLarge`] for more of them than one document may have, and
+/// [`ArchiveRefusal::EncryptedResources`] where none can be read and one is encrypted.
+pub(crate) fn plan_spine(
+    book: &ocf::Ocf<'_>,
+    package: &Package,
+    limits: &Limits,
+) -> Result<Vec<Planned>, ArchiveRefusal> {
     // Charged before anything is built, on what the pages have undertaken to
     // contribute — `tinker-pdf-zip`'s `Budget` posture, where a permit is what
     // has been promised rather than what happened to arrive.
@@ -959,12 +999,23 @@ fn synthesise_set(
         .map(|itemref| plan_page(book, package, &itemref.idref))
         .collect();
     // A book of nothing but pages that stand for what is encrypted would look whole.
-    let is_encrypted = |planned: &Planned| planned.defect == Some(SpineDefect::Encrypted);
     let is_missing = |planned: &Planned| planned.defect.is_some();
-    if planned.iter().all(is_missing) && planned.iter().any(is_encrypted) {
+    if planned.iter().all(is_missing) && planned.iter().any(Planned::is_encrypted) {
         return Err(ArchiveRefusal::EncryptedResources);
     }
+    Ok(planned)
+}
 
+/// Makes pages of what is `planned` of a book, which is all of its spine or the first of it.
+fn synthesise_spine(
+    book: &mut ocf::Ocf<'_>,
+    package: &Package,
+    planned: &[Planned],
+    limits: &Limits,
+    layout: &BookLayout,
+    typography: Typography,
+) -> Result<Option<(Vec<u8>, ArchiveReport)>, Refused> {
+    let is_whole = planned.len() == package.spine().len();
     let mut warnings: Vec<ArchiveWarning> = Vec::new();
     // §4.3.2's clauses, which milestone 3 could only report through
     // `epub::ocf::Ocf` because a refused book carries no report at all. This is
@@ -976,7 +1027,7 @@ fn synthesise_set(
         warnings.push(ArchiveWarning::Package(*defect));
     }
     // What of the container is encrypted, but for a content document whose page says so.
-    let pages = planned.iter().filter(|planned| is_encrypted(planned));
+    let pages = planned.iter().filter(|planned| planned.is_encrypted());
     let on_pages: HashSet<&str> = pages.map(|planned| &*planned.name).collect();
     for (index, entry) in book.archive().entries().iter().enumerate() {
         let name = entry.name.as_str();
@@ -1019,12 +1070,12 @@ fn synthesise_set(
     // ---- pass 1: read and cascade ------------------------------------------
     let mut shelf = Publication::new(book, package);
     let mut census = read::Census::default();
-    let mut chapters: Vec<Chapter> = Vec::with_capacity(package.spine().len());
+    let mut chapters: Vec<Chapter> = Vec::with_capacity(planned.len());
     let mut declared: Vec<FontFace> = Vec::new();
     // Each SVG chapter whose text needs a box, and its bytes, for
     // `measure_svg` once the faces are loaded.
     let mut unmeasured: Vec<(usize, Vec<u8>)> = Vec::new();
-    for (itemref, planned) in package.spine().iter().zip(&planned) {
+    for (itemref, planned) in package.spine().iter().zip(planned) {
         let Planned {
             name,
             path,
@@ -1164,33 +1215,17 @@ fn synthesise_set(
             .filter_map(|chapter| chapter.reading.as_ref())
             .map(|reading| &reading.dom),
     );
-    // §5.5.3.1's metadata, reaching the document it describes. Without this the
-    // three required elements would be parsed and thrown away, which is exactly
-    // the failure gap 31 is organised around — one level up from a CSS property.
-    if let Some(title) = package.title() {
-        builder.set_info(b"Title", title);
+    let language = say_of_book(&mut builder, package);
+    if language.is_none() && package.language().is_some() {
+        warnings.push(ArchiveWarning::LanguageTagIgnored {
+            item: package.path().to_owned(),
+            tags: 1,
+        });
     }
-    if let Some(creator) = package.creator() {
-        builder.set_info(b"Author", creator);
-    }
-    // §5.5.3.1's first `dc:language`, as the catalog's `/Lang` (14.9.2): the
-    // language of everything no element states one for. A value that is not
-    // shaped like a language tag is not written, and is named.
-    let language = match package.language() {
-        Some(language) if tinker_pdf_cos::is_language_tag(language) => {
-            builder.set_language(language);
-            Some(language)
-        }
-        Some(_) => {
-            warnings.push(ArchiveWarning::LanguageTagIgnored {
-                item: package.path().to_owned(),
-                tags: 1,
-            });
-            None
-        }
-        None => None,
-    };
     let passed = lay_chapters(&mut chapters, &faces, &options, limits, &mut layout_budget);
+    if !is_whole && waits_for_faces(package, &declared, &chapters, limits) {
+        return Ok(None);
+    }
     let (pages, total_pages) = write_chapters(
         &mut shelf,
         &mut builder,
@@ -1206,7 +1241,10 @@ fn synthesise_set(
     );
 
     let book = shelf.book;
-    let entries = outline(book, package, &chapters, limits, total_pages);
+    let entries = match is_whole {
+        true => outline(book, package, &chapters, limits, total_pages),
+        false => Vec::new(),
+    };
     if !entries.is_empty() && !builder.set_outline(entries) {
         warnings.push(ArchiveWarning::OutlineUnwritable);
     }
@@ -1230,7 +1268,7 @@ fn synthesise_set(
 
     let pdf = builder.finish();
     if pdf.len() > limits.max_synthesised {
-        return Err(ArchiveRefusal::TooLarge);
+        return Err(Refused::Past(ArchiveTotal::Bytes));
     }
     let synthesised_bytes = pdf.len();
     // Taken after the last charge and before anything is returned, so the
@@ -1254,7 +1292,83 @@ fn synthesise_set(
     if let Some(host) = book.host() {
         report.answered_by(host);
     }
-    Ok((pdf, report))
+    Ok(Some((pdf, report)))
+}
+
+/// Puts what a package says of its book in the document, and gives the language it is in.
+///
+/// §5.5.3.1's metadata, reaching the document it describes. Without this the
+/// three required elements would be parsed and thrown away, which is exactly
+/// the failure gap 31 is organised around — one level up from a CSS property.
+fn say_of_book<'p>(builder: &mut DocumentBuilder, package: &'p Package) -> Option<&'p str> {
+    if let Some(title) = package.title() {
+        builder.set_info(b"Title", title);
+    }
+    if let Some(creator) = package.creator() {
+        builder.set_info(b"Author", creator);
+    }
+    // §5.5.3.1's first `dc:language`, as the catalog's `/Lang` (14.9.2): the
+    // language of everything no element states one for. A value that is not
+    // shaped like a language tag is not written.
+    let language = package.language();
+    let language = language.filter(|language| tinker_pdf_cos::is_language_tag(language))?;
+    builder.set_language(language);
+    Some(language)
+}
+
+/// What a package says of its book, as a document without a page: what [`synthesise`] says
+/// of the one it makes, but for its outline.
+pub(crate) fn cover_of_book(package: &Package) -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    say_of_book(&mut builder, package);
+    builder.finish()
+}
+
+/// Whether a font that the sheets of the first chapter do not `declare` may be one that its
+/// text is set in.
+///
+/// The faces of a book are one set, whichever chapter's sheets declare them
+/// ([`typeface::load`]): a family that this one names and does not declare may be declared
+/// by another, and a character that none of its families has is drawn in any face that has
+/// it ([`typeface::FaceSet::any_covering`]). So where the manifest has a font which its own
+/// sheets do not name, and it has text, or a box, in a family which they do not declare, all
+/// of the book says how it is set.
+fn waits_for_faces(
+    package: &Package,
+    declared: &[FontFace],
+    chapters: &[Chapter],
+    limits: &Limits,
+) -> bool {
+    let sources = declared.iter().flat_map(|face| {
+        let base = face.base.as_deref().unwrap_or("");
+        let urls = face.sources.iter().filter_map(|source| match source {
+            FontSource::Url { url, .. } => Some(url),
+            FontSource::Local(_) => None,
+        });
+        urls.filter_map(move |url| ocf::resolve_reference(base, url, limits).ok())
+    });
+    let own: BTreeSet<String> = crate::sort::set(sources);
+    let is_other = |item: &package::Item| {
+        let path = item.path.as_ref();
+        item.may_be_a_font() && !path.is_some_and(|path| own.contains(path))
+    };
+    if !package.items().iter().any(is_other) {
+        return false;
+    }
+    let is_declared = |name: &str| declared.iter().any(|face| face.matches_family(name));
+    chapters.iter().any(|chapter| {
+        let has_text = chapter.pages.iter().any(|page| !page.runs.is_empty());
+        let styles = chapter
+            .reading
+            .iter()
+            .flat_map(|reading| &reading.styles.styles);
+        let mut families = styles.flat_map(|style| &style.font_family);
+        let asks_another = families.any(|family| match family {
+            FontFamily::Named(name) => !is_declared(name),
+            _ => false,
+        });
+        has_text || asks_another || chapter.svg.is_some()
+    })
 }
 
 /// The initial style of a document that holds a formula, where the mathematics
@@ -3696,7 +3810,7 @@ fn convert(
 
 /// What one itemref becomes.
 #[derive(Clone)]
-struct Planned {
+pub(crate) struct Planned {
     /// The name its page reports: the container path of the content document, or the
     /// `idref` or the `href` that names none.
     name: String,
@@ -3706,6 +3820,12 @@ struct Planned {
     defect: Option<SpineDefect>,
     /// Whether the content document is an SVG's.
     is_svg: bool,
+}
+
+impl Planned {
+    fn is_encrypted(&self) -> bool {
+        self.defect == Some(SpineDefect::Encrypted)
+    }
 }
 
 /// What one itemref becomes.

@@ -83,6 +83,8 @@
         { "name": "open a small file, CLI", "unit": "bytes",
           "per_iteration": 13680, "calls": 10, "gate": { "held": true } },
         { "name": "first page of the 60-page linearized fixture over a slow link",
+          "unit": "pages", "per_iteration": 1, "calls": 1, "gate": { "floor": 1 } },
+        { "name": "first page of the 24-plate book over a slow link",
           "unit": "pages", "per_iteration": 1, "calls": 1, "gate": { "floor": 1 } }
       ]
     },
@@ -812,6 +814,7 @@
         "open/open and count the 23 MB image file, CLI",
         "open/open a small file, CLI",
         "open/first page of the 60-page linearized fixture over a slow link",
+        "open/first page of the 24-plate book over a slow link",
         "text/text of 5 dense pages",
         "text/text of 5 dense pages, outline boxes",
         "text/layout text of 5 dense pages",

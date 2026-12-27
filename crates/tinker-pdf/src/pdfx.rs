@@ -887,8 +887,8 @@ pub(crate) fn judge(
         fonts: groups.fonts,
         colour: groups.print,
     });
-    let doc = &document.inner;
-    let claim = claim_of(&**doc);
+    let doc = document.inner.as_ref();
+    let claim = claim_of(doc);
     let flavour = claim.as_ref().and_then(XFlavour::of);
 
     let mut raw: Vec<XRaw> = Vec::new();

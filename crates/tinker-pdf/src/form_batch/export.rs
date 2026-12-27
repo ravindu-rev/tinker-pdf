@@ -540,7 +540,7 @@ impl Writer<'_> {
     /// Writes what `object` says of the widget of `field` at `at`: the state that it turns on,
     /// its caption, and where it is.
     fn widget(&self, object: &mut ObjectWriter<'_>, field: &Field, at: usize) {
-        let doc = &*self.document.inner;
+        let doc = self.document.inner.as_ref();
         let Some(widget) = field.widgets.get(at).filter(|_| !self.is_full(object.out)) else {
             return;
         };

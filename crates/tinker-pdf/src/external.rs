@@ -218,7 +218,7 @@ pub(crate) fn read(
     files: &ExternalFiles,
     stream: ObjRef,
 ) -> Option<Result<Option<Vec<u8>>, ExternalRefusal>> {
-    let mut editor = DocumentEditor::new(document.inner.clone());
+    let mut editor = DocumentEditor::new(document.shared_cos());
     let specification = editor.external_specification(stream)?;
     let taken = take(&mut editor, &mut files.host(), stream, &specification);
     Some(taken.map(|_| editor.stream_bytes(stream)))

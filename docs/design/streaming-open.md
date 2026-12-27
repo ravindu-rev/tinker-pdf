@@ -30,9 +30,11 @@ round, a document that is built leaves for a sink as its pages are finished
   `validate::hints` reads, so page one costs only head-of-file reads.
 - The lazy store keyed on ranges: `CosDocument`'s loads fetch bounded
   windows instead of indexing one whole buffer.
-- Honest degradation: a whole-file dependency (repair rescan, container
-  formats, incremental save) is visible — a repair warns `WholeFileFetched`,
-  and `whole_file_fetched()` reports every whole fetch.
+- Containers by ranges: of a ZIP the directory at its end, and what a page of a
+  book, a fixed document or a comic is made of when that page is asked for.
+- Honest degradation: a whole-file dependency (repair rescan, the containers
+  that cannot be read by ranges, incremental save) is visible — a repair warns
+  `WholeFileFetched`, and `whole_file_fetched()` reports every whole fetch.
 - A wasm strategy that works on `wasm32-unknown-unknown` without an async
   runtime.
 
@@ -55,10 +57,6 @@ round, a document that is built leaves for a sink as its pages are finished
   [ROADMAP](../ROADMAP.md) row FI-32; the policy stays the host's.
 - **No progressive rendering below page granularity** here; it is
   [ROADMAP](../ROADMAP.md) row RC-15.
-- **No container streaming.** A ZIP's central directory is at its end and
-  cbz/xps/epub synthesis re-writes the whole document; `Document::open`'s
-  container path declares whole-file and fetches all. Container streaming is
-  [ROADMAP](../ROADMAP.md) row FI-32.
 
 ## Design
 
@@ -346,6 +344,86 @@ That costs asking again. A merge, a journal's file, an update and what submits
 a form need all of the document and fetch it first (*What stays whole-file,
 and says so*, below).
 
+### A container by ranges
+
+A book, a fixed document or a comic becomes one PDF that holds all of its pages,
+and to make that is to read all that they show. So where the container is a ZIP that
+comes from a source, that PDF is made when something is asked of it, and a page before
+that is a page of its **part**: a PDF of what the page is made of and of nothing else
+(`crates/tinker-pdf/src/arriving.rs`).
+
+| Container | Its parts | What says which one a page is in |
+|---|---|---|
+| XPS | each fixed page | the sequence and the documents that name them, read at the open |
+| CBZ | each entry that is a page, or for a TIFF several | what each entry before it begins with |
+| EPUB | the first thing that the spine names | its own pages: those of anything after it are numbered after all that comes before them, and so take all of the book |
+
+A part is made by the functions that make the whole, out of a copy of the archive's
+directory with the archive's bounds to itself (`FixedPages::part`,
+`ComicEntries::part`, `epub::synthesise_first`), so its pages are as large, read and
+draw as they do there (`every_committed_container_is_the_same_by_its_ranges`). The last
+few are kept. A page of one has no other page beside it. So where it leads to, its links,
+its annotations and the elements of its structure that a link is one of, and what it has in
+common with the pages around it, the running heads of an inferred order, are asked of the
+page that it is in the whole (`Page::among_all`,
+`a_page_by_itself_says_of_the_others_what_it_says_among_them`). The numbers of a part's
+pages and objects are its own: what a page asks of its part's document goes by its place
+there, which `Page::index` adds the pages before the part to, and nothing that is kept for
+a document by the numbers of its objects, its render cache and what its glyphs were matched
+to, is kept for a part.
+
+`Document` holds an `Inner`: a PDF, or a container that is arriving. The second
+answers as the PDF of the whole container, by `Deref`, wherever nothing is said
+otherwise, and that PDF is byte for byte the one the same bytes in a buffer become. What
+is said otherwise is little: a page and the count of the pages, and what a host asks of a
+document before it shows one, that it is not encrypted, what it had to repair, what it is
+called and which language it is in, all of which a **cover** says: a PDF without a page,
+made at the open of what the container says of itself.
+
+**The directory.** What a ZIP holds is said at its end. `Archive::open_ranges`
+(`crates/tinker-pdf-zip/src/ranges.rs`) reads the last 65 557 bytes, which the end record
+lies in (APPNOTE 4.3.16), as much of the directory as lies before those, and the first
+256, for OCF's rule of the `mimetype` entry. An entry is read from its header to where
+the next one begins, in one read. It is the archive that its bytes all together are, by
+the same functions over a window of it: the same entries, the same warnings and the same
+refusals (`an_archive_read_by_ranges_is_the_archive_read_whole`,
+`a_damaged_archive_read_by_ranges_is_the_one_read_whole`). What only all of the bytes
+can answer is asked of all of them, once: a ZIP without a directory that reads, whose
+entries a scan finds, and an entry that does not end before the next one begins. So an
+archive is asked for each of its parts once and for all of it once at most, whatever its
+directory says.
+
+**What has come is kept**, the first kilobyte that the container was known by among it,
+and each byte is asked for once (`each_byte_is_asked_for_once`), until all of the pages are
+in one document and nothing is left to make. So is what the host answers for a book's
+remote resources (`a_first_page_is_laid_out_as_the_options_say`): no name is asked for
+again because more of the book is made.
+
+**What has not come is asked for again.** An open that cannot do without a range is
+refused with its name. After it, a part or the whole that was made while something was
+missing is dropped: a page laid out without its style sheet or its picture is another
+page, not a part of this one, so there is no page until all that it is made of is here.
+What was missed is asked for first the next time, all of it, so that a host fetches it
+at once and nothing is laid out in vain. A document asked for before all of it has
+come is one that has not come either, a PDF whose table is there and whose objects are
+misses: it has no pages, its count of misses moves with whatever is read of it, and what
+holds itself to that count (*An edit*, above) refuses to make anything of it
+(`what_has_not_come_is_asked_for_again`).
+
+**Which containers.** A ZIP, whichever of the three it holds. One that is a single
+file, an FB2 or a picture, is read at the open, for that is all there is of it. The
+others are fetched whole:
+
+- **a tar** and **a RAR** say what they hold in a header before each file, which says
+  where the next one is. To list one is a read for each file, each waiting for the one
+  before, before a first page can be named, for that is the first by name and may lie
+  anywhere: over a link that is a round trip a page, which costs what fetching a comic
+  does;
+- **a 7z** has its directory at its end, but compressed, and its files in folders that
+  are each decoded from the beginning: a solid archive, which is what 7-Zip writes, is one
+  folder, and its last page takes all of it;
+- **a gzip file** is one stream.
+
 ### What stays whole-file, and says so
 
 - **Repair.** `ScanIndex::build` is one forward pass over everything; that
@@ -361,11 +439,39 @@ and says so*, below).
   re-save: whole-file by contract. `whole_file_fetched()` reports it; it is
   not warned (see the `CosDocument::bytes()` risk under *A file-backed source
   in the hosts that own files*).
-- **Containers** (`cbz::container` sniff): whole-file, declared through
-  `Document::whole_file_fetched`.
+- **The containers that are not a ZIP** (`cbz::container` sniff), and a ZIP
+  whose directory cannot be read: whole-file, declared through
+  `Document::whole_file_fetched`. Of a ZIP that is read by ranges that says whether
+  all of its pages are made, for which all that they show was fetched, and what is on
+  none of them, a book's narration, never is.
 
 ### What a streamed document does differently, and says so
 
+- **A container whose pages pass a total together** (`MAX_CBZ_PAGES`,
+  `MAX_SYNTHESISED_PDF`, an XPS document's work totals) is refused by a buffered open. By
+  ranges it is refused at the open for what is known there: an XPS document names its
+  pages and a book its chapters, and a comic's directory has the names and the lengths of
+  its entries. Where those come to more pictures than a document may have pages, or to
+  more bytes than it may have, `ComicEntries::check` reads the beginning of each, which
+  says what it is, and counts a JPEG or a JPEG 2000 file at its length, for that is what
+  it takes. Of what else its pages come to, only all of them say. Then they are there one
+  at a time, the report says which total it is that there is no document of them all for
+  (`ArchiveWarning::PagesApart` with its `ArchiveTotal`), and that document is one that
+  never comes, whose `answers_as_buffered` is false
+  (`a_comic_that_passes_a_total_has_its_pages_one_at_a_time`).
+- **Each part, and the whole, spends the container's bounds by itself.** What the archive
+  may inflate is a total too, which its entries spend in the order they are read in. A
+  comic's are read in one, so there an entry is read by itself after the lengths that the
+  directory states of those before it are charged (`Archive::charge`), and is a placeholder
+  where it is one in the whole; the parts of an XPS page and of a first chapter have that
+  total to themselves.
+- **The first pages of a book are set in the faces that its first chapter's sheets
+  declare.** The faces of a book are one set, whichever chapter declares them, so where
+  the manifest has a font that those sheets do not name, and the chapter has text or
+  asks for a family that they do not declare, all of the book is read for them
+  (`waits_for_faces`, `a_first_page_waits_for_the_faces_of_the_book`). A face that only
+  another chapter's sheets declare, over a file that these name as well or in a `data:`
+  URL, is in neither: it sets the first pages once all of the book has been read.
 - `ladder_level()` is **provisional** until `complete_validation()`, which
   runs the eager offset probe the open deferred over the merged table, through
   windows it keeps none of, and warns nothing.

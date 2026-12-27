@@ -581,8 +581,7 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-32.1 | build | EPUB and archives opened from a `ByteSource`: the ZIP directory read from the end by ranges and only a page's parts fetched. | `crates/tinker-pdf-zip/src/lib.rs`, `crates/tinker-pdf/src/epub.rs`, `crates/tinker-pdf/tests/container_streaming.rs` (new), `docs/features/opening.md` | `container_streaming.rs` (new): a streamed book's first page draws after fetching only its parts, the fetched ranges counted. | MS-08 |
-| FI-32.2 | build | A linearized file's hint tables offered as prefetch ranges. | `crates/tinker-pdf-cos/src/linearize.rs`, `crates/tinker-pdf/tests/container_streaming.rs` (new) | The prefetch list equals the hint tables' ranges for each page. | — |
+| FI-32.2 | build | A linearized file's hint tables offered as prefetch ranges. | `crates/tinker-pdf-cos/src/linearize.rs`, `crates/tinker-pdf/tests/container_streaming.rs` | The prefetch list equals the hint tables' ranges for each page. | — |
 
 ## FI-33 — XSL-FO input
 

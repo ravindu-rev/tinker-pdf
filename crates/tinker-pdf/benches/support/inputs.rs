@@ -2855,6 +2855,74 @@ fn paragraph(words: &mut Seeded) -> String {
     text
 }
 
+/// A book of `chapters` chapters, each one XHTML file with a heading, a
+/// photograph of its own and one [`paragraph`]: `photo(620, 877, chapter)` as a
+/// baseline JPEG, so that nearly all of the file is what its chapters show and a
+/// first page is one part in `chapters` of it.
+#[allow(dead_code, reason = "the open group reads it and no other")]
+pub fn plate_book(chapters: usize) -> Vec<u8> {
+    let mut words = Seeded::new(chapters as u64);
+    let mut manifest = String::new();
+    let mut spine = String::new();
+    for chapter in 1..=chapters {
+        manifest.push_str(&format!(
+            concat!(
+                r#"<item id="c{chapter}" href="c{chapter}.xhtml" media-type="application/xhtml+xml"/>"#,
+                r#"<item id="p{chapter}" href="p{chapter}.jpg" media-type="image/jpeg"/>"#
+            ),
+            chapter = chapter
+        ));
+        spine.push_str(&format!(r#"<itemref idref="c{chapter}"/>"#));
+    }
+    let package = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="utf-8"?>"#,
+            r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">"#,
+            r#"<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">"#,
+            r#"<dc:identifier id="pub-id">urn:uuid:1f0c2c1e-0000-4000-8000-0000000000b4</dc:identifier>"#,
+            r#"<dc:title>A Book of {chapters} Plates</dc:title><dc:language>en</dc:language>"#,
+            r#"</metadata><manifest>{manifest}</manifest><spine>{spine}</spine></package>"#
+        ),
+        chapters = chapters,
+        manifest = manifest,
+        spine = spine
+    );
+    let mut entries = vec![
+        OcfEntry::stored("mimetype", OCF_MEDIA_TYPE),
+        OcfEntry::deflated("META-INF/container.xml", CONTAINER_XML.as_bytes()),
+        OcfEntry::deflated("EPUB/content.opf", package.as_bytes()),
+    ];
+    for chapter in 1..=chapters {
+        let samples = photo(620, 877, chapter as u64);
+        let jpeg = tinker_pdf_filters::jpeg_encode(
+            &tinker_pdf_filters::JpegSource {
+                width: 620,
+                height: 877,
+                colour: tinker_pdf_filters::JpegSourceColour::Rgb,
+                stride: 620 * 3,
+                data: &samples,
+            },
+            &tinker_pdf_filters::JpegOptions::default(),
+        )
+        .expect("a baseline JPEG");
+        let xhtml = format!(
+            concat!(
+                r#"<?xml version="1.0" encoding="utf-8"?>"#,
+                r#"<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head>"#,
+                r#"<title>Plate {chapter}</title></head><body><h2>Plate {chapter}</h2>"#,
+                r#"<p><img src="p{chapter}.jpg" alt=""/></p><p>{body}</p></body></html>"#
+            ),
+            chapter = chapter,
+            body = paragraph(&mut words)
+        );
+        let path = format!("EPUB/c{chapter}.xhtml");
+        entries.push(OcfEntry::deflated(&path, xhtml.as_bytes()));
+        entries.push(OcfEntry::stored(&format!("EPUB/p{chapter}.jpg"), &jpeg));
+    }
+    let directory: Vec<usize> = (0..entries.len()).collect();
+    ocf_zip(&entries, &directory)
+}
+
 /// A book of `chapters` chapters, each one XHTML file holding a heading and
 /// one [`paragraph`], all set in Liberation Serif Regular embedded through
 /// `@font-face` in the one stylesheet every chapter links, so its glyphs are

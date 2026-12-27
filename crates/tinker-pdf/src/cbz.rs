@@ -84,6 +84,7 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::sync::Arc;
 
 use tinker_pdf_archive::{rar, sevenz, tar};
 use tinker_pdf_cos::{
@@ -95,7 +96,7 @@ use tinker_pdf_filters::{
     gif_frame_count, picture_shown, webp_frame_count, ImageOrientation, ImageResolution, JpxHeader,
     Limits as FilterLimits, PictureShown,
 };
-use tinker_pdf_zip::{Archive, ArchiveError};
+use tinker_pdf_zip::{Archive, ArchiveError, Ranges};
 
 pub use tinker_pdf_archive::tar::{
     limits as tar_limits, Archive as TarArchive, Entry as TarEntry, EntryError as TarEntryError,
@@ -506,6 +507,58 @@ pub enum ArchiveRefusal {
     NotAMail,
 }
 
+/// A total that the pages of a container come to together, and that one document of them may
+/// not pass ([`ArchiveWarning::PagesApart`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ArchiveTotal {
+    /// How many pages there are ([`MAX_CBZ_PAGES`]).
+    Pages,
+    /// How many bytes the document has ([`MAX_SYNTHESISED_PDF`]).
+    Bytes,
+    /// How many elements the markup of a fixed document's pages has
+    /// ([`crate::xps::MAX_XPS_ELEMENTS`]).
+    Elements,
+    /// How many segments the paths on them have ([`crate::xps::MAX_XPS_SEGMENTS`]).
+    Segments,
+    /// How many glyphs they show ([`crate::xps::MAX_XPS_GLYPHS`]).
+    Glyphs,
+    /// How many parts of the package one of them names ([`crate::xps::MAX_XPS_PARTS`]).
+    Parts,
+}
+
+/// Why no document is made of a container, with the total that is passed where it is for one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// For something that is so whatever its pages come to.
+    For(ArchiveRefusal),
+    /// For a total of theirs, which is [`ArchiveRefusal::TooLarge`].
+    Past(ArchiveTotal),
+}
+
+/// What an archive is to a reader of one kind of them.
+pub(crate) enum Routed<'a> {
+    /// One of that kind: the document that was made of it, and what it cost.
+    Document(Vec<u8>, ArchiveReport),
+    /// One of another, unread.
+    Another(Archive<'a>),
+}
+
+impl From<ArchiveRefusal> for Refused {
+    fn from(why: ArchiveRefusal) -> Refused {
+        Refused::For(why)
+    }
+}
+
+impl From<Refused> for ArchiveRefusal {
+    fn from(why: Refused) -> ArchiveRefusal {
+        match why {
+            Refused::For(why) => why,
+            Refused::Past(_) => ArchiveRefusal::TooLarge,
+        }
+    }
+}
+
 impl core::fmt::Display for ArchiveRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
@@ -779,6 +832,16 @@ pub enum ArchiveWarning {
     /// them in, and closing that is why the variant is a carrier rather than a
     /// second spelling of the same five clauses.
     Ocf(crate::epub::ocf::OcfWarning),
+    /// The pages of a container that is read by ranges
+    /// ([`crate::Document::open_streaming`]) are not in one document, for they pass a total
+    /// together that one may not: this one, for which the same bytes are refused as
+    /// [`ArchiveRefusal::TooLarge`] where they are opened whole.
+    ///
+    /// Each is there by itself, where the container says which it is without the others
+    /// ([`crate::Document::page`]). What is asked of the document as a whole finds nothing, as
+    /// it does of a document that has not come: [`crate::CosDocument::answers_as_buffered`]
+    /// says so of it.
+    PagesApart(ArchiveTotal),
     /// What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
     /// document (gap 31, milestone 4).
     Package(crate::epub::package::PackageDefect),
@@ -1543,6 +1606,30 @@ pub(crate) struct Listing {
     pub(crate) directory: bool,
 }
 
+impl Listing {
+    fn of_zip(entry: &ZipEntry) -> Listing {
+        Listing {
+            name: entry.name.clone(),
+            index: entry.index,
+            // 4.4.17.1: a stored path ending in `/` is a directory
+            // record, which holds no bytes and is not a page.
+            directory: entry.is_directory(),
+        }
+    }
+
+    /// Whether an entry may be a page, by what its record says of it.
+    ///
+    /// A record that holds no file data is not one: APPNOTE 4.4.17.1's
+    /// trailing slash in a ZIP, and a type flag that is not a file in a tar.
+    /// Nor is the `ComicInfo.xml`, which — since tier 4 — is not ignored either: it
+    /// is read by itself. [`plan_entry`] would classify it by magic bytes, find no
+    /// image and skip it anyway, and this makes that an intention rather than a
+    /// coincidence two readers of the same entry happen to share.
+    fn may_be_a_page(&self) -> bool {
+        !self.directory && !comic_info::is_comic_info(&self.name)
+    }
+}
+
 /// The archive's entries in reading order.
 ///
 /// Ties break on the entry's position in the container's own list, which makes
@@ -1595,17 +1682,7 @@ impl<'a> Reader<'a> {
     /// Every entry, as the three things paging needs.
     fn listing(&self) -> Vec<Listing> {
         match self {
-            Reader::Zip(archive) => archive
-                .entries()
-                .iter()
-                .map(|entry| Listing {
-                    name: entry.name.clone(),
-                    index: entry.index,
-                    // 4.4.17.1: a stored path ending in `/` is a directory
-                    // record, which holds no bytes and is not a page.
-                    directory: entry.is_directory(),
-                })
-                .collect(),
+            Reader::Zip(archive) => archive.entries().iter().map(Listing::of_zip).collect(),
             Reader::Tar(archive) => archive
                 .entries()
                 .iter()
@@ -1935,7 +2012,7 @@ pub fn pages_from_rar(
     archive: rar::Archive<'_>,
     limits: &Limits,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
-    pages_from_reader(Reader::Rar(archive), limits)
+    Ok(pages_from_reader(Reader::Rar(archive), limits)?)
 }
 
 /// Opens a 7z over bytes lent to it, or its own where they are handed over,
@@ -1979,7 +2056,7 @@ pub fn pages_from_sevenz(
     archive: sevenz::Archive<'_>,
     limits: &Limits,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
-    pages_from_reader(Reader::SevenZip(archive), limits)
+    Ok(pages_from_reader(Reader::SevenZip(archive), limits)?)
 }
 
 /// Opens a tar over bytes lent to it, or its own where they are handed over,
@@ -2014,7 +2091,7 @@ pub fn pages_from_tar(
     archive: tar::Archive<'_>,
     limits: &Limits,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
-    pages_from_reader(Reader::Tar(archive), limits)
+    Ok(pages_from_reader(Reader::Tar(archive), limits)?)
 }
 
 /// Opens the archive, once, over bytes lent to it, or its own where they are
@@ -2031,13 +2108,27 @@ pub fn open_archive<'a>(
     bytes: impl Into<Cow<'a, [u8]>>,
     limits: &ZipLimits,
 ) -> Result<Archive<'a>, ArchiveRefusal> {
-    Archive::open(bytes, limits).map_err(|e| match e {
+    Archive::open(bytes, limits).map_err(refusal)
+}
+
+/// Why no document is made of a ZIP that its reader refuses.
+fn refusal(why: ArchiveError) -> ArchiveRefusal {
+    match why {
         ArchiveError::NotAZip => ArchiveRefusal::NotAZip,
         ArchiveError::Damaged => ArchiveRefusal::Damaged,
         ArchiveError::MultiDisk => ArchiveRefusal::MultiDisk,
         ArchiveError::Zip64OutOfBounds => ArchiveRefusal::Zip64OutOfBounds,
         ArchiveError::TooManyEntries => ArchiveRefusal::TooLarge,
-    })
+    }
+}
+
+/// The same of an archive that is read by ranges ([`Archive::open_ranges`]), or `None` where
+/// its directory cannot be read by itself.
+pub(crate) fn open_ranges(
+    source: Arc<dyn Ranges>,
+    limits: &ZipLimits,
+) -> Result<Option<Archive<'static>>, ArchiveRefusal> {
+    Archive::open_ranges(source, limits).map_err(refusal)
 }
 
 /// Reads one entry of a comic's ZIP, checked, with ZIP methods 14, 12 and 93
@@ -2166,6 +2257,14 @@ pub fn pages_from_archive(
     archive: Archive<'_>,
     limits: &Limits,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+    Ok(all_pages(archive, limits)?)
+}
+
+/// [`pages_from_archive`], with the total that the pages pass where it is refused for one.
+pub(crate) fn all_pages(
+    archive: Archive<'_>,
+    limits: &Limits,
+) -> Result<(Vec<u8>, ArchiveReport), Refused> {
     pages_from_reader(Reader::Zip(archive), limits)
 }
 
@@ -2186,7 +2285,7 @@ pub(crate) fn pages_from_picture(
     bytes: &[u8],
     limits: &Limits,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
-    pages_from_reader(Reader::Picture(bytes), limits)
+    Ok(pages_from_reader(Reader::Picture(bytes), limits)?)
 }
 
 /// Pages whichever container was opened.
@@ -2200,7 +2299,7 @@ pub(crate) fn pages_from_picture(
 fn pages_from_reader(
     mut archive: Reader<'_>,
     limits: &Limits,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+) -> Result<(Vec<u8>, ArchiveReport), Refused> {
     let listing = archive.listing();
     let order = reading_order(&listing);
     let mut plans: Vec<Plan<'_>> = Vec::new();
@@ -2215,40 +2314,20 @@ fn pages_from_reader(
         let Some(entry) = listing.get(position).cloned() else {
             continue;
         };
-        // A record that holds no file data is not a page: APPNOTE 4.4.17.1's
-        // trailing slash in a ZIP, and a type flag that is not a file in a tar.
-        if entry.directory {
-            continue;
+        if entry.may_be_a_page() {
+            left_out += charged_entry(
+                &mut archive,
+                position,
+                &entry.name,
+                limits,
+                &mut plans,
+                &mut spent,
+            )?;
         }
-        // Not a page, and — since tier 4 — not ignored either. It was read
-        // above; `plan_entry` would classify it by magic bytes, find no image
-        // and skip it anyway, and this makes that an intention rather than a
-        // coincidence two readers of the same entry happen to share.
-        if comic_info::is_comic_info(&entry.name) {
-            continue;
-        }
-        // Usually one plan, none for an entry that is not an image, and one
-        // per directory for a multi-page TIFF — each of which is a page, and
-        // each of which the page cap and the byte cap count as one **the
-        // moment it is planned**, before the next is decoded. A TIFF's
-        // directories are handed over one at a time for that reason: planned
-        // all at once and charged after, sixty-four directories over one
-        // 16 MiB strip held a gigabyte before the 512 MiB cap was asked.
-        left_out += plan_entry(&mut archive, position, &entry.name, limits, &mut |plan| {
-            if plans.len() >= limits.max_pages {
-                return Err(ArchiveRefusal::TooLarge);
-            }
-            spent = spent
-                .checked_add(plan.charge)
-                .filter(|&total| total <= limits.max_synthesised)
-                .ok_or(ArchiveRefusal::TooLarge)?;
-            plans.push(plan);
-            Ok(())
-        })?;
     }
 
     if plans.is_empty() {
-        return Err(ArchiveRefusal::NoImages);
+        return Err(ArchiveRefusal::NoImages.into());
     }
     // Archive level, and only when there is nothing else: an archive of a
     // hundred JPEGs and one encrypted entry keeps its hundred readable pages.
@@ -2256,7 +2335,7 @@ fn pages_from_reader(
         .iter()
         .all(|p| p.defect == Some(PageDefect::EntryRefused(ZipEntryError::Encrypted)))
     {
-        return Err(ArchiveRefusal::Encrypted);
+        return Err(ArchiveRefusal::Encrypted.into());
     }
 
     // A placeholder has no size of its own. It takes the first real page's,
@@ -2265,20 +2344,58 @@ fn pages_from_reader(
     // for a book that never states one.
     let fallback = plans.iter().find_map(|p| p.size).unwrap_or(FALLBACK_PAGE);
 
+    // Taken after every read, because reading is what most of them come from.
+    let met = archive.warnings();
+    let about = (info, info_defect);
+    Ok(write_pages(&plans, fallback, about, left_out, met))
+}
+
+/// Plans the pages of one entry ([`plan_entry`]) after the `plans` there are, and says how
+/// many frames of it are on none.
+///
+/// Usually one plan, none for an entry that is not an image, and one
+/// per directory for a multi-page TIFF — each of which is a page, and
+/// each of which the page cap and the byte cap count as one **the
+/// moment it is planned**, before the next is decoded. A TIFF's
+/// directories are handed over one at a time for that reason: planned
+/// all at once and charged after, sixty-four directories over one
+/// 16 MiB strip held a gigabyte before the 512 MiB cap was asked.
+fn charged_entry<'a>(
+    archive: &mut Reader<'a>,
+    index: usize,
+    name: &str,
+    limits: &Limits,
+    plans: &mut Vec<Plan<'a>>,
+    spent: &mut usize,
+) -> Result<usize, Refused> {
+    plan_entry(archive, index, name, limits, &mut |plan| {
+        if plans.len() >= limits.max_pages {
+            return Err(Refused::Past(ArchiveTotal::Pages));
+        }
+        *spent = spent
+            .checked_add(plan.charge)
+            .filter(|&total| total <= limits.max_synthesised)
+            .ok_or(Refused::Past(ArchiveTotal::Bytes))?;
+        plans.push(plan);
+        Ok(())
+    })
+}
+
+/// Writes the pages that are planned, those that have no size of their own at `fallback`,
+/// with what the archive says of the comic, how many frames are on no page of it, and what
+/// reading it met.
+fn write_pages(
+    plans: &[Plan<'_>],
+    fallback: (f64, f64),
+    (info, info_defect): (Option<ComicInfo>, Option<ComicInfoDefect>),
+    left_out: usize,
+    met: Vec<ArchiveWarning>,
+) -> (Vec<u8>, ArchiveReport) {
     let mut builder = DocumentBuilder::new();
     let mut warnings: Vec<ArchiveWarning> = Vec::new();
     let mut pages: Vec<PageOrigin> = Vec::with_capacity(plans.len());
 
-    // §14.3.3's document information dictionary, filled from the archive's own
-    // `ComicInfo.xml`. The mapping lives in `comic_info::ComicInfo::info_entries`
-    // and not here, so a test reading the finished `/Info` and a caller reading
-    // the report are looking at one decision. `set_info` answers false only
-    // under an archival profile, which a synthesised comic never has.
-    if let Some(info) = &info {
-        for (key, value) in info.info_entries() {
-            builder.set_info(key, &value);
-        }
-    }
+    say_of_comic(&mut builder, info.as_ref());
     if let Some(defect) = info_defect {
         warnings.push(ArchiveWarning::ComicInfo(defect));
     }
@@ -2345,19 +2462,279 @@ fn pages_from_reader(
     if left_out > 0 {
         warnings.push(ArchiveWarning::FramesLeftOut { frames: left_out });
     }
-    // Taken after every read, because reading is what most of them come from.
-    warnings.extend(archive.warnings());
+    warnings.extend(met);
 
     let pdf = builder.finish();
     let synthesised_bytes = pdf.len();
     // `parsed_parts` stays zero: it counts a *fixed document*'s payload cache,
     // which the comic path does not have. The one entry of markup this path
     // does read comes out through `ArchiveReport::comic_info`.
-    Ok((
-        pdf,
-        ArchiveReport::synthesised(warnings, pages, synthesised_bytes, None, 0)
-            .with_comic_info(info),
-    ))
+    let report = ArchiveReport::synthesised(warnings, pages, synthesised_bytes, None, 0);
+    (pdf, report.with_comic_info(info))
+}
+
+/// A comic in a ZIP whose pages are made one entry at a time, for an archive that is read
+/// by ranges ([`crate::arriving`]). Each is the page that [`pages_from_archive`] makes of it.
+///
+/// What the archive may inflate is a total ([`ZipLimits::max_inflated_total`]) that the
+/// entries spend in the order they are read in, so an entry is read here as it is after all
+/// those before it, each of which is charged by what the directory states of it
+/// ([`Archive::charge`]).
+pub(crate) struct ComicEntries {
+    /// The one that says of the comic what it is, which is read before the pages.
+    info: Option<usize>,
+    /// Those that may be pages, in reading order, by their places in the archive.
+    order: Vec<usize>,
+}
+
+/// The methods that [`read_entry`] has a decoder for.
+const CODED: [u16; 3] = [
+    tinker_pdf_zip::LZMA,
+    tinker_pdf_zip::BZIP2,
+    tinker_pdf_zip::ZSTANDARD,
+];
+
+/// The most of an entry that [`image_format`] looks at: a bitmap's two headers, the longest
+/// thing it asks for.
+const LONGEST_MAGIC: usize = 64;
+
+impl ComicEntries {
+    /// Those of an archive, by its directory alone.
+    pub(crate) fn of(archive: &Archive<'_>) -> ComicEntries {
+        let entries = archive.entries().iter();
+        let listing: Vec<Listing> = entries.map(Listing::of_zip).collect();
+        let order = reading_order(&listing).into_iter();
+        let is_one = |at: &usize| listing.get(*at).is_some_and(Listing::may_be_a_page);
+        ComicEntries {
+            info: info_at(&listing),
+            order: order.filter(is_one).collect(),
+        }
+    }
+
+    /// How many there are.
+    pub(crate) fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    /// The archive as it is when the first of them is read.
+    pub(crate) fn begun<'a>(&self, archive: &Archive<'a>) -> Archive<'a> {
+        let mut archive = archive.clone();
+        if let Some(info) = self.info {
+            // What is not to be read of it spends nothing.
+            let _ = archive.charge(info, &CODED);
+        }
+        archive
+    }
+
+    /// Goes on past the one at `nth`, which is not read again.
+    pub(crate) fn pass(&self, archive: &mut Archive<'_>, nth: usize) {
+        if let Some(at) = self.order.get(nth) {
+            let _ = archive.charge(*at, &CODED);
+        }
+    }
+
+    /// The place in the archive of the one at `nth`, and whether its name claims that it is a
+    /// picture.
+    fn entry(&self, archive: &Archive<'_>, nth: usize) -> Option<(usize, bool)> {
+        let at = *self.order.get(nth)?;
+        let entry = archive.entries().get(at)?;
+        Some((at, extension_claims_image(&entry.name)))
+    }
+
+    /// Says of a comic that is opened what [`pages_from_archive`] would refuse it for, by its
+    /// directory and by no more of its entries than it takes to come to a page.
+    ///
+    /// # Errors
+    /// [`ArchiveRefusal::NoImages`] and [`ArchiveRefusal::Encrypted`] for a comic without a
+    /// page that is there to be read, and [`ArchiveRefusal::TooLarge`] for one whose
+    /// directory states more than one document has room for.
+    pub(crate) fn check(
+        &self,
+        archive: &Archive<'_>,
+        limits: &Limits,
+    ) -> Result<(), ArchiveRefusal> {
+        self.check_totals(archive, limits)?;
+        let mut archive = self.begun(archive);
+        let mut sealed = false;
+        for nth in 0..self.len() {
+            let entry = self
+                .order
+                .get(nth)
+                .and_then(|at| archive.entries().get(*at));
+            let is_sealed = entry.is_some_and(|entry| entry.encrypted);
+            if self.pages_of(&mut archive, nth) > 0 {
+                if !is_sealed {
+                    return Ok(());
+                }
+                sealed = true;
+            }
+        }
+        Err(match sealed {
+            true => ArchiveRefusal::Encrypted,
+            false => ArchiveRefusal::NoImages,
+        })
+    }
+
+    /// Refuses a comic whose directory lists more pictures than one document may have pages,
+    /// or states that they are longer together than it may be.
+    ///
+    /// Whether an entry is a picture, what it begins with says and not its name, and it is
+    /// a JPEG or a JPEG 2000 file that goes into the document as long as it is. So of an
+    /// archive that has so much by its names and its sizes the beginning of each entry is
+    /// read, and of no other.
+    fn check_totals(&self, archive: &Archive<'_>, limits: &Limits) -> Result<(), ArchiveRefusal> {
+        let is_past =
+            |pages: usize, bytes: usize| pages > limits.max_pages || bytes > limits.max_synthesised;
+        let and = |(pages, bytes): (usize, usize), length: usize| {
+            let bytes = bytes.saturating_add(PAGE_OVERHEAD);
+            (pages + 1, bytes.saturating_add(length))
+        };
+        let nothing = (0, DOCUMENT_OVERHEAD);
+        let entries = self.order.iter();
+        let entries = entries.filter_map(|at| archive.entries().get(*at));
+        let claiming = entries.filter(|entry| extension_claims_image(&entry.name));
+        let (pages, bytes) = claiming.map(stated_length).fold(nothing, and);
+        if !is_past(pages, bytes) {
+            return Ok(());
+        }
+        let mut archive = self.begun(archive);
+        let mut spent = nothing;
+        for nth in 0..self.len() {
+            if let Some(length) = self.least_of(&mut archive, nth) {
+                spent = and(spent, length);
+            }
+            if is_past(spent.0, spent.1) {
+                return Err(ArchiveRefusal::TooLarge);
+            }
+        }
+        Ok(())
+    }
+
+    /// How much of a document the page of the entry at `nth` takes at the least beside its
+    /// objects, or `None` for an entry that what it begins with does not say to be a page.
+    fn least_of(&self, archive: &mut Archive<'_>, nth: usize) -> Option<usize> {
+        let (at, claims) = self.entry(archive, nth)?;
+        let length = stated_length(archive.entries().get(at)?);
+        let Ok(begins) = archive.peek(at, LONGEST_MAGIC) else {
+            // There is a page in its place.
+            return claims.then_some(0);
+        };
+        let is_read = archive.charge(at, &CODED).is_ok();
+        let format = image_format(&begins?).filter(|_| claims)?;
+        Some(match format {
+            ImageFormat::Jpeg | ImageFormat::Jpeg2000 if is_read => length,
+            _ => 0,
+        })
+    }
+
+    /// How many pages the entry at `nth` is, by as little of it as says so: what it begins
+    /// with, where that and its name agree, and else all of it. The archive is one that has
+    /// gone past those before it.
+    pub(crate) fn pages_of(&self, archive: &mut Archive<'_>, nth: usize) -> usize {
+        let Some((at, claims)) = self.entry(archive, nth) else {
+            return 0;
+        };
+        let told = match archive.peek(at, LONGEST_MAGIC) {
+            // It is no more to be read than it begins to be.
+            Err(_) => return usize::from(claims),
+            Ok(begins) => match begins.map(|begins| image_format(&begins)) {
+                // Whatever is wrong with the rest of it, it is a page, or it is none.
+                Some(Some(format)) if format != ImageFormat::Tiff && claims => Some(1),
+                Some(None) if !claims => Some(0),
+                _ => None,
+            },
+        };
+        if let Some(told) = told {
+            self.pass(archive, nth);
+            return told;
+        }
+        match read_entry(archive, at) {
+            Err(_) => usize::from(claims),
+            Ok(data) => match image_format(&data) {
+                None => 0,
+                Some(ImageFormat::Tiff) => tiff_pages(&data).len(),
+                Some(_) => 1,
+            },
+        }
+    }
+
+    /// The pages of the entry at `nth`, and nothing else of the comic, for as long as the
+    /// archive is not known to be short of what they are made of.
+    ///
+    /// # Errors
+    /// [`Refused`] where they pass a bound by themselves.
+    pub(crate) fn part(
+        &self,
+        archive: &Archive<'_>,
+        nth: usize,
+        limits: &Limits,
+        is_short: &dyn Fn() -> bool,
+    ) -> Result<(Vec<u8>, ArchiveReport), Refused> {
+        let mut before = self.begun(archive);
+        (0..nth).for_each(|nth| self.pass(&mut before, nth));
+        let plans = self.planned(&mut Reader::Zip(before), nth, limits)?;
+        let sized = |plans: &[Plan<'_>]| plans.iter().find_map(|plan| plan.size);
+        let mut fallback = None;
+        if plans.iter().any(|plan| plan.size.is_none()) {
+            // That of the first page of the comic that has one, whichever that is.
+            let mut archive = Reader::Zip(self.begun(archive));
+            for nth in 0..self.len() {
+                if fallback.is_some() || is_short() {
+                    break;
+                }
+                fallback = sized(&self.planned(&mut archive, nth, limits)?);
+            }
+        }
+        let fallback = fallback.unwrap_or(FALLBACK_PAGE);
+        Ok(write_pages(&plans, fallback, (None, None), 0, Vec::new()))
+    }
+
+    /// What the entry at `nth` becomes, by itself.
+    fn planned<'a>(
+        &self,
+        archive: &mut Reader<'a>,
+        nth: usize,
+        limits: &Limits,
+    ) -> Result<Vec<Plan<'a>>, Refused> {
+        let mut plans = Vec::new();
+        let mut spent = DOCUMENT_OVERHEAD;
+        let name = |archive: &Reader<'_>, at: usize| match archive {
+            Reader::Zip(archive) => archive.entries().get(at).map(|entry| entry.name.clone()),
+            _ => None,
+        };
+        let at = self.order.get(nth).copied();
+        if let Some((at, name)) = at.and_then(|at| Some((at, name(archive, at)?))) {
+            charged_entry(archive, at, &name, limits, &mut plans, &mut spent)?;
+        }
+        Ok(plans)
+    }
+}
+
+/// How long an entry is, as the directory states it.
+fn stated_length(entry: &ZipEntry) -> usize {
+    usize::try_from(entry.uncompressed_size).unwrap_or(usize::MAX)
+}
+
+/// What the comic in an archive says of itself, as a document without a page: what
+/// [`pages_from_archive`] puts in the information dictionary of the one it makes.
+pub(crate) fn cover_of_comic(archive: Archive<'_>, limits: &Limits) -> Vec<u8> {
+    let mut archive = Reader::Zip(archive);
+    let listing = archive.listing();
+    let (info, _) = read_comic_info(&mut archive, &listing, limits);
+    let mut builder = DocumentBuilder::new();
+    say_of_comic(&mut builder, info.as_ref());
+    builder.finish()
+}
+
+/// §14.3.3's document information dictionary, filled from the archive's own
+/// `ComicInfo.xml`. The mapping lives in `comic_info::ComicInfo::info_entries`
+/// and not here, so a test reading the finished `/Info` and a caller reading
+/// the report are looking at one decision. `set_info` answers false only
+/// under an archival profile, which a synthesised comic never has.
+fn say_of_comic(builder: &mut DocumentBuilder, info: Option<&ComicInfo>) {
+    for (key, value) in info.into_iter().flat_map(ComicInfo::info_entries) {
+        builder.set_info(key, &value);
+    }
 }
 
 /// Reads the archive's `ComicInfo.xml`, if it holds one.
@@ -2378,10 +2755,7 @@ fn read_comic_info(
     listing: &[Listing],
     limits: &Limits,
 ) -> (Option<ComicInfo>, Option<ComicInfoDefect>) {
-    let Some(index) = listing
-        .iter()
-        .position(|entry| comic_info::is_comic_info(&entry.name))
-    else {
+    let Some(index) = info_at(listing) else {
         return (None, None);
     };
     let data = match archive.read(index) {
@@ -2394,6 +2768,13 @@ fn read_comic_info(
     }
 }
 
+/// Where in the listing the archive's `ComicInfo.xml` is.
+fn info_at(listing: &[Listing]) -> Option<usize> {
+    listing
+        .iter()
+        .position(|entry| comic_info::is_comic_info(&entry.name))
+}
+
 /// The resource name every synthesised page gives its own image.
 ///
 /// The same name on every page is not a collision: each page's `/Resources`
@@ -2402,7 +2783,7 @@ const IMAGE_RESOURCE: &[u8] = b"Im";
 
 /// What a planned page is handed to: the page cap and the byte cap, charged
 /// on it before anything else is planned, and a refusal when either is spent.
-type Admit<'p, 'a> = dyn FnMut(Plan<'a>) -> Result<(), ArchiveRefusal> + 'p;
+type Admit<'p, 'a, E = Refused> = dyn FnMut(Plan<'a>) -> Result<(), E> + 'p;
 
 /// Decides what one entry becomes — no page (it is not an image), one page, or
 /// for a TIFF of several directories one page per directory that is one, and for
@@ -2418,7 +2799,7 @@ fn plan_entry<'a>(
     name: &str,
     limits: &Limits,
     admit: &mut Admit<'_, 'a>,
-) -> Result<usize, ArchiveRefusal> {
+) -> Result<usize, Refused> {
     let data = match archive.read(index) {
         Ok(data) => data,
         Err(defect) => {
@@ -2461,7 +2842,7 @@ fn later_frames(
     format: ImageFormat,
     bytes: &[u8],
     limits: &Limits,
-    page: &mut dyn FnMut(Option<RasterImageData>) -> Result<(), ArchiveRefusal>,
+    page: &mut dyn FnMut(Option<RasterImageData>) -> Result<(), Refused>,
 ) -> usize {
     let ceiling = FilterLimits::new(limits.zip.max_entry_bytes);
     let count = match format {
@@ -2639,11 +3020,11 @@ fn plan_image<'a>(
 /// # Errors
 /// Whatever `admit` refuses, at the first directory it refuses; nothing after
 /// that directory is built.
-fn tiff_plans<'a>(
+fn tiff_plans<'a, E>(
     data: &[u8],
     mut page: impl FnMut(usize) -> Plan<'a>,
-    admit: &mut Admit<'_, 'a>,
-) -> Result<(), ArchiveRefusal> {
+    admit: &mut Admit<'_, 'a, E>,
+) -> Result<(), E> {
     for index in tiff_pages(data) {
         admit(page(index))?;
     }

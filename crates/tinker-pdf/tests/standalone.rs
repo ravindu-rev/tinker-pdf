@@ -1082,8 +1082,7 @@ fn an_image_this_build_does_not_read_is_a_placeholder_naming_why() {
 
 // ---- streamed ----------------------------------------------------------------
 
-/// **A streamed open is the same document**, fetched whole as a container is,
-/// and says so.
+/// **A streamed open is the same document**, fetched whole, and says so.
 #[test]
 fn a_streamed_standalone_document_is_the_same_document() {
     let png = rgb_png(5, 3, &distinct_pixels(5, 3));

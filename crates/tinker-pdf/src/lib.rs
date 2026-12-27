@@ -48,6 +48,7 @@ pub mod annotate;
 mod annotations;
 mod annots;
 mod archival;
+mod arriving;
 mod artwork;
 mod associated_files;
 pub mod barcode;
@@ -181,12 +182,15 @@ pub mod wrapper;
 pub mod write;
 pub mod xps;
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 
 use tinker_pdf_content::{interpret, Matrix, TextDevice};
 use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages, settings, ReadSince, Resolve};
 use tinker_pdf_filters::is_gzip;
 
+use arriving::Inner;
+use cbz::{Refused, Routed};
 use gunzip::Unwrapping;
 
 /// The read surface's own projections (ruling 11), and the argument for them.
@@ -212,8 +216,8 @@ pub use cache::CacheLimits;
 /// Comic archives: what [`Document::open`] does with a `PK\x03\x04` at offset
 /// zero, and what it refuses by name.
 pub use cbz::{
-    ArchiveRefusal, ArchiveReport, ArchiveWarning, ComicInfo, ComicInfoDefect, Container,
-    PageDefect, PageOrigin,
+    ArchiveRefusal, ArchiveReport, ArchiveTotal, ArchiveWarning, ComicInfo, ComicInfoDefect,
+    Container, PageDefect, PageOrigin,
 };
 /// A format this engine has no reader for, made into documents by the host
 /// ([`OpenOptions::handlers`]).
@@ -3133,6 +3137,12 @@ impl OpenOptions {
         }
     }
 
+    /// How a book in a ZIP is laid out, all of it or a part of it, and which of these
+    /// options could not be used for it.
+    fn book_layout(&self) -> (epub::BookLayout, Vec<epub::BookOptionDefect>) {
+        epub::BookLayout::sanitised(self.page, self.font_size)
+    }
+
     /// What answers for a document's resources in one open, and which of these
     /// options could not be used for it.
     fn host(&self) -> (Option<HostResources>, Option<epub::BookOptionDefect>) {
@@ -3191,7 +3201,8 @@ impl core::fmt::Debug for OpenOptions {
 /// shared.
 #[derive(Clone)]
 pub struct Document {
-    inner: Arc<CosDocument>,
+    /// The PDF it is, or the container that one is made of as its pages are asked for.
+    inner: Inner,
     /// Where glyphs come from for fonts the document does not embed, and
     /// whether they are drawn metric-matched.
     ///
@@ -3207,8 +3218,12 @@ pub struct Document {
     /// shared by every clone and every page handed out.
     outlines: Arc<glyph_match::OutlineMatching>,
     /// Present only when this document was **synthesised** from a container
-    /// rather than parsed from a PDF. See [`Document::archive`].
+    /// rather than parsed from a PDF. See [`Document::archive`]. Where the container is
+    /// one that is read by ranges, it is that which has the report ([`Inner::Arriving`]).
     archive: Option<Arc<ArchiveReport>>,
+    /// Whether a provider was attached to a container that is read by ranges since it was
+    /// opened, which its report is to say.
+    late_fonts: bool,
     /// See [`Document::gzip_layers`].
     gzip_layers: usize,
     /// See [`Document::handled_by`].
@@ -3269,28 +3284,33 @@ fn open_container(
         // nothing else, which is why the delegation is safe as well as short.
         return cbz::synthesise(what, bytes, &comic);
     }
-    let archive = cbz::open_archive(bytes, &comic.zip)?;
-    let archive = match xps::route(archive, &xps::Limits::DEFAULT) {
-        xps::Routing::Document(pdf, report) => return Ok((pdf, report)),
-        xps::Routing::Refused(why) => return Err(why),
-        xps::Routing::NotXps(archive) => archive,
+    Ok(open_zip(cbz::open_archive(bytes, &comic.zip)?, options)?)
+}
+
+/// Routes an open ZIP by what it holds, in [`open_container`]'s order.
+fn open_zip(
+    archive: cbz::ZipArchive<'_>,
+    options: &OpenOptions,
+) -> Result<(Vec<u8>, ArchiveReport), Refused> {
+    let archive = match xps::routed(archive, &xps::Limits::DEFAULT)? {
+        Routed::Document(pdf, report) => return Ok((pdf, report)),
+        Routed::Another(archive) => archive,
     };
     // A caller's number is checked once, here, before any book is read: the
     // defects belong in the report of the document that was laid out at the
     // replacement, and a book that turns out not to be one never sees them.
-    let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
+    let (layout, mut unusable) = options.book_layout();
     let (host, unplaced) = options.host();
     unusable.extend(unplaced);
     let (limits, typography) = (epub::Limits::DEFAULT, options.typography);
-    let archive = match epub::route_set(archive, &limits, &layout, typography, host) {
-        epub::Routing::Document(pdf, mut report) => {
+    let archive = match epub::routed(archive, &limits, &layout, typography, host)? {
+        Routed::Document(pdf, mut report) => {
             for defect in unusable {
                 report.warn(ArchiveWarning::UnusableOption(defect));
             }
             return Ok((pdf, report));
         }
-        epub::Routing::Refused(why) => return Err(why),
-        epub::Routing::NotEpub(archive) => archive,
+        Routed::Another(archive) => archive,
     };
     // **FB2's own packaging, before the comic fallthrough.** An `.fb2.zip` is
     // a ZIP of exactly one file, and that file is a FictionBook document —
@@ -3323,7 +3343,7 @@ fn open_container(
             }
         }
     }
-    cbz::pages_from_archive(archive, &comic)
+    cbz::all_pages(archive, &cbz::Limits::DEFAULT)
 }
 
 /// The first `end` bytes of a source, or as many as it holds.
@@ -3551,11 +3571,12 @@ impl Document {
         options.unlock(&inner)?;
         options.check_repairs(&inner)?;
         Ok(Document {
-            inner: Arc::new(inner),
+            inner: Arc::new(inner).into(),
             fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
             metric_matching: options.metric_matching,
             outlines: Arc::default(),
             archive: None,
+            late_fonts: false,
             gzip_layers: 0,
             handled_by: None,
             cache,
@@ -3577,11 +3598,12 @@ impl Document {
             .map_err(|_| OpenError::UnsupportedArchive(ArchiveRefusal::Damaged))?;
         let cache = options.cache_over(&inner);
         Ok(Document {
-            inner: Arc::new(inner),
+            inner: Arc::new(inner).into(),
             fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
             metric_matching: options.metric_matching,
             outlines: Arc::default(),
             archive: Some(Arc::new(report)),
+            late_fonts: false,
             gzip_layers: 0,
             handled_by: None,
             cache,
@@ -3609,13 +3631,17 @@ impl Document {
             inner.charge_objects_to(cache.accountant());
         }
         Document {
-            inner,
+            inner: inner.into(),
             // This document's own, already made effective: a `bundled-fonts`
             // build's faces are chained behind a provider once, at open.
             fonts: self.fonts.clone(),
             metric_matching: self.metric_matching,
             outlines: Arc::new(self.outlines.of_another()),
-            archive: self.archive.clone(),
+            archive: match &self.inner {
+                Inner::Here(_) => self.archive.clone(),
+                Inner::Arriving(_) => self.archive().cloned().map(Arc::new),
+            },
+            late_fonts: false,
             gzip_layers: self.gzip_layers,
             handled_by: self.handled_by,
             cache,
@@ -3761,16 +3787,34 @@ impl Document {
     /// fingerprints are run over a source that answers one byte at a time and
     /// must come out bit-identical.
     ///
-    /// # Containers are whole-file, and say so
+    /// # A book, a fixed document and a comic
     ///
-    /// A ZIP's central directory is at its end and synthesising a document
-    /// from one rewrites the whole thing, so a recognised container fetches
-    /// every byte before it is opened. That is declared rather than hidden:
-    /// [`Document::whole_file_fetched`] answers true afterwards.
+    /// Of a ZIP the directory is read, which is at its end, and what is in it as it
+    /// is asked for. [`Document::page`] makes one page of what that is made of: a fixed
+    /// page, an entry of a comic, or the first chapter of a book, whose later pages
+    /// are numbered after all of the chapters before them and so take all of the book.
+    /// Whatever is asked of the document rather than of a page, [`Document::cos`] and
+    /// [`Document::editor`] among it, is answered by the one that holds all of its
+    /// pages, which is made then, of the bytes [`Document::open`] would make it of. While
+    /// some of those have not come it has nothing in it, and is asked for again the next
+    /// time. How many pages there are ([`Document::page_count`]) a book says once
+    /// all of it has been read, and the other two before.
+    ///
+    /// Every other container is whole-file, and so is a ZIP whose directory cannot be
+    /// read: what is in a tar, a 7z or a RAR is known by reading through it, or packed
+    /// all together, so a recognised one fetches every byte before it is opened.
+    /// That is declared rather than hidden: [`Document::whole_file_fetched`]
+    /// answers true afterwards.
+    ///
+    /// Where a streamed document and a buffered one of the same bytes differ is said in one
+    /// place, `docs/features/opening.md`.
     ///
     /// # Errors
     /// As [`Document::open`], and [`OpenError::SourceUnavailable`] for a source
-    /// that cannot supply the bytes the open path needs, which names them.
+    /// that cannot supply the bytes the open path needs, which names them. A container
+    /// whose pages pass a total together that nothing read at the open states is not
+    /// refused: it opens, with those of its pages that can be had one at a time
+    /// ([`ArchiveWarning::PagesApart`]).
     pub fn open_streaming(source: Arc<dyn ByteSource>) -> Result<Document, OpenError> {
         Document::open_streaming_with(source, &OpenOptions::default())
     }
@@ -3791,6 +3835,11 @@ impl Document {
         // one head window answers the question for every container this build
         // recognises -- `cbz::container` reads no further than byte 262.
         let head = filled(&*source, CONTAINER_SNIFF)?;
+        if cbz::container(&head) == Some(Container::Zip) {
+            if let Some(document) = Document::open_by_ranges(&source, &head, options)? {
+                return Ok(document);
+            }
+        }
         // A one-file document is whole-file for a container's reason: an SVG's
         // and an XHTML file's last element can be its first page's, and a bare
         // image is one picture. Its sniff looks further in than the container
@@ -3832,6 +3881,43 @@ impl Document {
         }
     }
 
+    /// Opens a ZIP that begins with `head` by its ranges, or not, where only all of its bytes
+    /// say what it holds or a handler of the host's is to be asked for it.
+    fn open_by_ranges(
+        source: &Arc<dyn ByteSource>,
+        head: &[u8],
+        options: &OpenOptions,
+    ) -> Result<Option<Document>, OpenError> {
+        let cache = options.cache();
+        let source = Arc::clone(source);
+        let opened = arriving::Container::open(source, head, options, cache.clone());
+        let container = match opened {
+            Ok(arriving::Opened::Arriving(container)) => container,
+            Ok(arriving::Opened::Made(made)) => {
+                return Document::synthesised(*made, options).map(Some)
+            }
+            Ok(arriving::Opened::Whole) => return Ok(None),
+            Err(arriving::Unopened::Missed(miss)) => {
+                return Err(OpenError::SourceUnavailable(miss))
+            }
+            Err(arriving::Unopened::Refused(_)) if !options.handlers.is_empty() => return Ok(None),
+            Err(arriving::Unopened::Refused(why)) => {
+                return Err(OpenError::UnsupportedArchive(why))
+            }
+        };
+        Ok(Some(Document {
+            inner: Inner::Arriving(Arc::new(*container)),
+            fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
+            metric_matching: options.metric_matching,
+            outlines: Arc::default(),
+            archive: None,
+            late_fonts: false,
+            gzip_layers: 0,
+            handled_by: None,
+            cache,
+        }))
+    }
+
     /// Opens what is whole-file by contract, and the only honest way to read it.
     fn open_whole(source: &dyn ByteSource, options: &OpenOptions) -> Result<Document, OpenError> {
         let bytes = filled(source, source.len())?;
@@ -3844,7 +3930,7 @@ impl Document {
     /// Whether this document's bytes are fetched from a [`ByteSource`].
     #[must_use]
     pub fn is_streamed(&self) -> bool {
-        self.inner.is_streamed()
+        matches!(self.inner, Inner::Arriving(_)) || self.inner.is_streamed()
     }
 
     /// Where the first page's objects end (Annex F `/E`), when this document
@@ -3855,7 +3941,7 @@ impl Document {
     /// a fraction of the file.
     #[must_use]
     pub fn first_page_end(&self) -> Option<u64> {
-        self.inner.first_page_end()
+        self.inner.cover().first_page_end()
     }
 
     /// Whether the main cross-reference table has been fetched.
@@ -3867,16 +3953,18 @@ impl Document {
     /// which costs the table at `/T` and therefore the tail.
     #[must_use]
     pub fn main_table_fetched(&self) -> bool {
-        self.inner.main_table_fetched()
+        self.inner.cover().main_table_fetched()
     }
 
     /// Whether every byte of the document has been fetched.
     ///
     /// Always true for one opened from a buffer. For a streamed one it is how
-    /// a caller sees that a whole-file operation has happened.
+    /// a caller sees that a whole-file operation has happened: of a book, a fixed document
+    /// or a comic that is read by ranges, that all of its pages are made, for which all that
+    /// they show was fetched.
     #[must_use]
     pub fn whole_file_fetched(&self) -> bool {
-        self.inner.whole_file_fetched()
+        self.inner.arriving().is_none() && self.inner.whole_file_fetched()
     }
 
     /// How many gzip files, one inside the other, this document was taken out of:
@@ -3910,7 +3998,13 @@ impl Document {
     /// image XObjects, and it is what the renderer was given.
     #[must_use]
     pub fn archive(&self) -> Option<&ArchiveReport> {
-        self.archive.as_deref()
+        match &self.inner {
+            Inner::Here(_) => self.archive.as_deref(),
+            Inner::Arriving(container) if self.late_fonts => {
+                Some(container.report_with_late_fonts())
+            }
+            Inner::Arriving(container) => Some(container.report()),
+        }
     }
 
     /// Supplies fonts for documents that do not embed their own.
@@ -3945,6 +4039,7 @@ impl Document {
         // Through the same seam `open_with` uses, so the two cannot disagree
         // about whether a `bundled-fonts` build's own faces apply.
         self.fonts = fonts::Faces::of(Some(provider), self.metric_matching);
+        self.late_fonts |= matches!(self.inner, Inner::Arriving(_));
         if let Some(report) = self.archive.as_mut() {
             if report.layout().is_some() {
                 Arc::make_mut(report).warn(ArchiveWarning::FontsAttachedAfterPagination);
@@ -4127,19 +4222,19 @@ impl Document {
     /// # Errors
     /// What a streamed document's source could not supply, which is fetched whole.
     pub fn first_repair(&self) -> Result<Option<Warning>, SourceMiss> {
-        self.inner.first_repair()
+        self.inner.cover().first_repair()
     }
 
     /// How much repair opening the document needed.
     #[must_use]
     pub fn ladder_level(&self) -> LadderLevel {
-        self.inner.ladder_level()
+        self.inner.cover().ladder_level()
     }
 
     /// Everything the engine tolerated, in the order it happened.
     #[must_use]
     pub fn warnings(&self) -> Vec<Warning> {
-        self.inner.warnings()
+        self.inner.cover().warnings()
     }
 
     /// Reads the file again strictly, and reports what a tolerant read let
@@ -4305,13 +4400,13 @@ impl Document {
     /// Whether the document is encrypted.
     #[must_use]
     pub fn is_encrypted(&self) -> bool {
-        self.inner.is_encrypted()
+        self.inner.cover().is_encrypted()
     }
 
     /// How far the accepted password got.
     #[must_use]
     pub fn auth_level(&self) -> AuthLevel {
-        self.inner.auth_level()
+        self.inner.cover().auth_level()
     }
 
     /// The document's permission flags, respecting the authentication level.
@@ -4321,7 +4416,7 @@ impl Document {
     /// that says printing is denied is asking, not enforcing.
     #[must_use]
     pub fn permissions(&self) -> Permissions {
-        self.inner.permissions()
+        self.inner.cover().permissions()
     }
 
     /// Tries a password.
@@ -4342,7 +4437,7 @@ impl Document {
     /// Mac OS would have spelled it ([`PasswordEncoding`]);
     /// [`Document::encryption`] says which one it was.
     pub fn authenticate(&self, password: &str) -> Result<AuthLevel, AuthError> {
-        self.inner.authenticate(password)
+        self.inner.cover().authenticate(password)
     }
 
     /// Opens an encrypted document with its file key: the key everything in it
@@ -4409,7 +4504,7 @@ impl Document {
     /// ```
     #[must_use]
     pub fn encryption(&self) -> Option<EncryptionReport> {
-        self.inner.encryption()
+        self.inner.cover().encryption()
     }
 
     /// Whether the document can be read, or what it wants first.
@@ -4432,7 +4527,7 @@ impl Document {
         if self.auth_level() == AuthLevel::None {
             // No password is going to open a document of a handler that is
             // neither the engine's nor one its host has.
-            if self.inner.has_foreign_handler() {
+            if self.inner.cover().has_foreign_handler() {
                 return Err(DocumentError::UnsupportedEncryption);
             }
             // An empty user password is the common case for a document
@@ -4452,7 +4547,10 @@ impl Document {
     /// the tree once.
     #[must_use]
     pub fn page_count(&self) -> u32 {
-        cos_pages::count(&self.inner)
+        match self.inner.arriving() {
+            Some(container) => container.page_count(),
+            None => cos_pages::count(&self.inner),
+        }
     }
 
     /// [`Document::page_count`], counting: the count, and what it did
@@ -4462,13 +4560,21 @@ impl Document {
     #[must_use]
     pub fn page_count_counted(&self) -> (u32, Stats) {
         let work = stats::begin();
-        let count = cos_pages::count_counted(&self.inner, Some(&work));
+        let count = match self.inner.arriving() {
+            Some(container) => container.page_count(),
+            None => cos_pages::count_counted(&self.inner, Some(&work)),
+        };
         (count, work.stats())
     }
 
     /// Every page, in document order.
     #[must_use]
     pub fn pages(&self) -> Vec<Page> {
+        let container = self.inner.arriving();
+        if let Some(container) = container.filter(|container| container.is_refused()) {
+            let pages = 0..container.page_count();
+            return pages.filter_map(|index| self.page(index)).collect();
+        }
         let read = self.inner.misses().from_now();
         let pages = cos_pages::collect(&self.inner).into_iter();
         let is_whole = read.is_whole();
@@ -4485,6 +4591,7 @@ impl Document {
             outlines: Arc::clone(&self.outlines),
             cache: self.cache.clone(),
             proofs: Arc::default(),
+            among: None,
         }
     }
 
@@ -4514,6 +4621,29 @@ impl Document {
     /// One page by zero-based index, counting into `work` when the lookup is
     /// counting.
     fn page_at(&self, index: u32, work: Option<&stats::Work>) -> Option<Page> {
+        if let Some(container) = self.inner.arriving() {
+            match container.page(index) {
+                arriving::Found::Here(found) => {
+                    return Some(Page {
+                        doc: found.document,
+                        inner: found.page,
+                        is_whole: true,
+                        fonts: self.fonts.clone(),
+                        // What is found and kept is so by the numbers of a document's
+                        // objects, which this has of its own.
+                        outlines: Arc::new(self.outlines.of_another()),
+                        cache: None,
+                        proofs: Arc::default(),
+                        among: Some(arriving::Among {
+                            container: Arc::clone(container),
+                            first: found.first,
+                        }),
+                    });
+                }
+                arriving::Found::Nowhere => return None,
+                arriving::Found::InWhole => {}
+            }
+        }
         // Through the bounded walk rather than `pages()`, which collects every
         // page: on a streamed document opened through Annex F's head-only
         // path, the rest of the page tree is the rest of the file, and asking
@@ -4543,7 +4673,7 @@ impl Document {
     /// The document's information dictionary.
     #[must_use]
     pub fn metadata(&self) -> Metadata {
-        cos_outline::metadata(&self.inner)
+        cos_outline::metadata(self.inner.cover())
     }
 
     /// The version, as "PDF 1.7".
@@ -4638,7 +4768,7 @@ impl Document {
     /// each name one.
     #[must_use]
     pub fn embedded_file_info(&self, stream: ObjRef) -> Option<EmbeddedFileInfo> {
-        tinker_pdf_cos::embedded_file_info(&*self.inner, stream)
+        tinker_pdf_cos::embedded_file_info(self.inner.as_ref(), stream)
     }
 
     /// The bytes of the file that `stream`, an embedded file stream (7.11.4), is, and how
@@ -4677,7 +4807,7 @@ impl Document {
     ///
     /// [`CosError`]: `stream` is no stream, or one that this build cannot decode.
     pub fn embedded_file_data(&self, stream: ObjRef) -> Result<EmbeddedFileData, CosError> {
-        tinker_pdf_cos::embedded_file_data(&*self.inner, stream)
+        tinker_pdf_cos::embedded_file_data(self.inner.as_ref(), stream)
     }
 
     /// The document's XMP metadata, unparsed (14.3.2).
@@ -4706,7 +4836,7 @@ impl Document {
     /// that the language is not known. `None` where it states none.
     #[must_use]
     pub fn language(&self) -> Option<String> {
-        settings::language(self.inner.as_ref())
+        settings::language(self.inner.cover().as_ref())
     }
 
     /// The panel the document asks to open with, the catalog's `/PageMode`
@@ -4869,7 +4999,7 @@ impl Document {
     /// An editor reads its own, [`DocumentEditor::field_look`].
     #[must_use]
     pub fn field_look(&self, widget: ObjRef) -> Option<FieldLook> {
-        FieldLook::of(&*self.inner, widget)
+        FieldLook::of(self.inner.as_ref(), widget)
     }
 
     /// What `widget`, a push button's, shows: its caption and its icon. `None` where it is
@@ -4878,7 +5008,7 @@ impl Document {
     /// An editor reads its own, [`DocumentEditor::button_face`].
     #[must_use]
     pub fn button_face(&self, widget: ObjRef) -> Option<ButtonFace> {
-        ButtonFace::of(&*self.inner, widget)
+        ButtonFace::of(self.inner.as_ref(), widget)
     }
 
     /// Opens a public-key-encrypted document with the caller's key (7.6.5).
@@ -5135,7 +5265,7 @@ impl Document {
     /// draws a rich text for shows that with its styles ([`rich_text`]).
     #[must_use]
     pub fn editor(&self) -> DocumentEditor {
-        stand_ins::outfitted(DocumentEditor::new(self.inner.clone()))
+        stand_ins::outfitted(DocumentEditor::new(self.shared_cos()))
     }
 
     /// The editor whose journal `journal` is, gone on with: one that
@@ -5170,7 +5300,7 @@ impl Document {
     /// Those of [`DocumentEditor::resume`]: [`JournalError::OtherBytes`] for a journal of any
     /// other bytes, and one of the rest for one that is not read.
     pub fn resume(&self, journal: &[u8]) -> Result<DocumentEditor, JournalError> {
-        let resumed = DocumentEditor::resume(self.inner.clone(), journal)?;
+        let resumed = DocumentEditor::resume(self.shared_cos(), journal)?;
         Ok(stand_ins::outfitted(resumed))
     }
 
@@ -5198,7 +5328,7 @@ impl Document {
     /// ```
     #[must_use]
     pub fn graft_map(&self) -> GraftMap {
-        GraftMap::new(self.inner.clone())
+        GraftMap::new(self.shared_cos())
     }
 }
 
@@ -5492,6 +5622,9 @@ pub struct Page {
     /// through, by what it asked ([`Page::proofed`]): shared by every copy of
     /// the page, so its renders compile the intent's profile once.
     proofs: Arc<Mutex<Option<(IntentProof, soft_proof::Proofed)>>>,
+    /// What this is a page of where it was made by itself, in a document which has none
+    /// of the others ([`Page::among_all`]).
+    among: Option<arriving::Among>,
 }
 
 impl Page {
@@ -5508,10 +5641,31 @@ impl Page {
         self.is_whole.then(|| self.doc.misses().from_now())
     }
 
+    /// This page in the document that has them all, for what it says of the others and what
+    /// they say of it. It is itself where it was not made without them, and where that
+    /// document is not to be had, which the document says when it is asked
+    /// ([`CosDocument::misses`]).
+    pub(crate) fn among_all(&self) -> Cow<'_, Page> {
+        let Some(among) = &self.among else {
+            return Cow::Borrowed(self);
+        };
+        let doc = among.container.whole();
+        match cos_pages::at(doc, self.index()) {
+            Some(inner) => Cow::Owned(Page {
+                doc: Arc::clone(doc),
+                inner,
+                among: None,
+                ..self.clone()
+            }),
+            None => Cow::Borrowed(self),
+        }
+    }
+
     /// Zero-based position in the document.
     #[must_use]
     pub fn index(&self) -> u32 {
-        self.inner.index
+        let first = self.among.as_ref().map_or(0, |among| among.first);
+        first.saturating_add(self.inner.index)
     }
 
     /// `/MediaBox`, as `(x0, y0, x1, y1)` in the page's default user space,
@@ -6055,7 +6209,8 @@ impl Page {
     /// model rather than to navigation.
     #[must_use]
     pub fn links(&self) -> Vec<Link> {
-        tinker_pdf_cos::links(&self.doc, self.inner.reference)
+        let page = self.among_all();
+        tinker_pdf_cos::links(&page.doc, page.inner.reference)
     }
 
     /// Every entry of the page's `/Annots`, in the array's own order (12.5).
@@ -6120,9 +6275,10 @@ impl Page {
     /// ended. Past the end of `/Annots` the list is empty.
     #[must_use]
     pub fn annotations_from(&self, first: usize) -> AnnotationList {
+        let page = self.among_all();
         annotations::of_page(
-            &*self.doc,
-            self.inner.reference,
+            &*page.doc,
+            page.inner.reference,
             first,
             annotations::MAX_ANNOTS,
         )
@@ -6416,9 +6572,12 @@ impl Page {
     /// annotations some reference on the page names are read.
     #[must_use]
     pub fn structured_text(&self) -> Option<StructuredText> {
-        let tree = structure::bind(&self.doc)?;
-        let owned = self.owned_appearance_texts(&tree.stream_owners(self.index()));
-        Some(tree.text_for_page_joined(self.index(), &self.text(), &TextOptions::default(), &owned))
+        // By itself a page has no link to another part, and so no element for one.
+        let page = self.among_all();
+        let tree = structure::bind(&page.doc)?;
+        let index = page.inner.index;
+        let owned = page.owned_appearance_texts(&tree.stream_owners(index));
+        Some(tree.text_for_page_joined(index, &page.text(), &TextOptions::default(), &owned))
     }
 
     /// The text of each annotation in `/Annots` whose reference, packed as

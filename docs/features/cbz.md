@@ -25,7 +25,8 @@ archive is opened **once** and asked what it is: ECMA-388 E.3's three-step test
 routes an XPS package first ([xps](xps.md)), OCF's `META-INF/container.xml`
 routes an EPUB second ([epub](epub.md)), and the comic path is the
 fallthrough — which is what E.3's own text asks for. See [opening](opening.md)
-for the routing as a whole.
+for the routing as a whole, and for a ZIP that comes from a source, whose pages are read
+by ranges, each from its own entry.
 
 **The archive reader.** `tinker-pdf-zip` reads the central directory, and when
 there is no end-of-central-directory record — or its offsets do not land on
@@ -462,7 +463,13 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
   decoder)` (the same, with the caller's decoder for methods 14, 12 and 93,
   handed a `Coded` — an `LzmaStream` with 5.8.8's header already read, a
   bzip2 stream, or Zstandard frames), `read_with(index, decoder)` (method 14
-  alone), `route()`, `warnings()` and `inflated()`.
+  alone), `route()`, `warnings()` and `inflated()`. `open_ranges(source, &limits)` opens
+  an archive whose bytes are read from a `Ranges` as they are asked for: the directory
+  first, from the end, and each entry when it is read. It is the archive that the same
+  bytes in memory are, or `None` where the directory cannot be read, so that only all of
+  them say what is in it. `peek(index, most)` gives what an entry begins with, by the
+  front of it alone, and `charge(index, methods)` spends on one what a read of it does,
+  without reading it.
 - `tinker_pdf_zip::write::Writer` — `new(sink)`, `add(name, data, &options)`,
   `begin(name, at_most, &options)` with `write(data)` and `end()` for data that comes
   in pieces, `add_precoded` and `begin_precoded` for data that is coded already,
@@ -544,6 +551,7 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
 | Zip64 value past the file | `ArchiveRefusal::Zip64OutOfBounds` | a declared size or offset the archive cannot contain | — |
 | Valid archive, no image entries | `ArchiveRefusal::NoImages` | a zero-page open is a failure dressed as a success | — |
 | Past a bound | `ArchiveRefusal::TooLarge` | `MAX_CBZ_PAGES`, `MAX_SYNTHESISED_PDF`, or one of the archive reader's own | — |
+| Past a total that only its pages say, where it is read by ranges | `ArchiveWarning::PagesApart(ArchiveTotal)` | each page by itself, and no document of them all | [opening](opening.md), *Where a streamed open and a buffered one differ* |
 | One encrypted or checksum-failed entry | `PageDefect::EntryRefused(ZipEntryError)` | placeholder page; the page count and every number after it are unchanged | — |
 | Compression method other than stored, deflated, LZMA, bzip2 or Zstandard | `ZipEntryError::UnsupportedMethod(u16)` | shrink, implode, XZ, PPMd, and Zstandard under its deprecated number 20 — named by code so a refusal says which | — |
 | A Zstandard frame that names a dictionary | `ZipEntryError::UnsupportedFeature(ZipMethodFeature::ZstandardDictionary)` (leaf: `zstd::Error::NeedsDictionary`) | placeholder page; a ZIP has nowhere to carry a dictionary, so no reader of the archive alone can decode the entry | — |

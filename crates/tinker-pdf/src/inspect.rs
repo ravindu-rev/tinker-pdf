@@ -415,7 +415,7 @@ fn inherited(doc: &CosDocument, page: &Object, step: &PathStep) -> Option<(ObjRe
 
 /// The page numbered `number` from 1.
 fn page(document: &Document, number: u32) -> Option<Place> {
-    let object = document.page(number.checked_sub(1)?)?.inner.reference;
+    let object = tinker_pdf_cos::pages::at(&document.inner, number.checked_sub(1)?)?.reference;
     let holder = document.inner.get(object).ok()?;
     Some(Place {
         label: format!("pages/{number}"),

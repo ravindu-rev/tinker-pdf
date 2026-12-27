@@ -228,7 +228,7 @@ impl<'e> Merge<'e> {
         name: &str,
         index: u32,
     ) -> Result<Range<u32>, MergeError> {
-        let source = &source.inner;
+        let source: &Arc<CosDocument> = &source.inner;
         let pages = self.pages_of(source, index)?;
         self.documents += 1;
         let editor = &mut *self.editor;

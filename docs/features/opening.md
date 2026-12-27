@@ -168,7 +168,7 @@ stylesheet, a picture or a face it names is **missing and named**
 (`StylesheetUnresolved`, which counts the `@import`s of its sheets too,
 `ImageNotDrawn`, `SvgImageUnresolved`, `BackgroundImageNotDrawn`, `FontFace`, and
 an SVG `<style>` element's `@import` as `Svg { warning: ImportUnresolved }`);
-RFC 2397's `data:` URL carries its own bytes and resolves. A streamed open of one is whole-file, as a container's is, and
+RFC 2397's `data:` URL carries its own bytes and resolves. A streamed open of one is whole-file, and
 its wider sniff is read only when the first kilobyte holds no PDF header, so
 a streamed PDF whose header is in that kilobyte costs no extra read; one with
 more junk in front costs one read of the 4 096-byte head the
@@ -369,7 +369,8 @@ references resolve against (HTML 4.2.3), a sheet's being the sheet's, and moves
 no link.
 
 *What it costs.* **No name is asked for twice in one open**, answered or not:
-an SVG read a second time to measure its text asks for nothing. The bounds are
+an SVG read a second time to measure its text asks for nothing, and nor does a
+book from a source of which a page was made before all of it. The bounds are
 the numbers a container's entries are held to:
 
 | Bound | Of |
@@ -557,6 +558,51 @@ again and answers as over the whole file. What a call has handed back holds what
 it read: a page that was looked up while some of it was missing is looked up
 again. What is copied out of such a document, and what is edited in it, is under
 [editing](editing.md), *A document that has not all come*.
+
+**A book, a fixed document or a comic from a source.** Of an EPUB, an XPS or a CBZ
+that `Document::open_streaming` opens, the ZIP's directory is read, from the end of the
+file, and what is in it as it is asked for. `Document::page` draws a page of what that is
+made of: a fixed page of an XPS with its pictures and faces, an entry of a comic, or a
+page of the first chapter of a book with its style sheets, pictures and faces. Whatever is
+asked of the document as a whole, its later chapters' pages, its outline, its text, a save,
+makes the PDF of all of its pages, the one that the same bytes in a buffer become, and
+fetches what they show and nothing else: a book's narration never.
+`Document::page_count` says how many pages a comic or a fixed document has without that,
+and of a book with it. A page is there once all that it is made of has come, and until
+then `Document::page` finds none and asks the source again the next time. A tar, a 7z, a
+RAR and a ZIP without its directory are fetched whole, and `Document::whole_file_fetched`
+says so. See [design/streaming-open.md](../design/streaming-open.md), *A container by
+ranges* (`container_streaming.rs`).
+
+**Where a streamed open and a buffered one differ.** A document from a source is the one
+that its bytes in a buffer open as, but for this:
+
+- **A linearized PDF** opens from its head, and its pages are read by their own
+  dictionaries and the hint tables, where a buffered open walks the page tree. What it had
+  to repair, `ladder_level()`, is what the bytes read so far say, until
+  `complete_validation()` asks the rest; `CosDocument::answers_as_buffered()` says of any
+  PDF whether the two are alike.
+- **A container whose pages are too much together** is refused by a buffered open as
+  `ArchiveRefusal::TooLarge`. From a source it is refused alike for what its directory
+  and what is read at the open state: more entries or parts than a package may have, more
+  pages than a document, pictures that go into the document as they are and are longer
+  together than it may be (`a_directory_that_passes_a_total_is_refused_at_the_open`). What
+  only the pages themselves say, the pages of a picture file, the length of what is coded
+  anew, the glyphs and paths of a fixed document, is known when they have been read. Such a
+  container opens, each page that can be had by itself is there, of a book those of its
+  first chapter, and the report has `ArchiveWarning::PagesApart` with the total that they
+  pass (`a_comic_that_passes_a_total_has_its_pages_one_at_a_time`). There is no document of
+  them all: `Document::cos` is one that never comes.
+- **A page by itself has its container's bounds to itself**, until all of its pages are in
+  one document. What the pages before it leave no room for, a page of a fixed document has;
+  in a comic it is what it is after those before it, by the lengths that the directory
+  states (`an_entry_by_itself_is_what_it_is_after_those_before_it`). A font is embedded
+  for the glyphs of that page, so that the tag of its subset is another.
+- **A face that only a later chapter of a book declares**, in a `data:` URL or over a font
+  file that the first chapter names as well, sets nothing on the first chapter's pages
+  until all of the book has been read. Where the manifest has a font that the first
+  chapter does not name and may be set in, all of the book is read before its first page
+  is drawn (`a_first_page_waits_for_the_faces_of_the_book`).
 
 **Opening over an original and its update.** `CosDocument::open_appended`
 opens a document whose bytes are an original and the incremental section

@@ -22,29 +22,54 @@
 //! bytes running out. A count of four billion in a two-kilobyte file is a
 //! declaration, not an allocation.
 
+use std::borrow::Cow;
+
 use crate::le;
 use crate::local::{self, CENTRAL_SIG, EOCD_SIG, ZIP64_EOCD_SIG, ZIP64_LOCATOR_SIG};
+use crate::ranges::Bytes;
 use crate::{Entry, Limits, Method, Warning, Warnings};
 
 /// The furthest back a `PK\x05\x06` can be: the fixed record is 22 bytes and
 /// the comment after it is bounded by its own `u16` length.
-const EOCD_SEARCH: usize = 22 + 0xFFFF;
+const EOCD_SEARCH: u64 = 22 + 0xFFFF;
 
 /// One central-directory record's fixed part (4.3.12).
 const CENTRAL_FIXED: usize = 46;
+
+/// The longest one, with a name, an extra area and a comment of the lengths that its
+/// fields can say.
+const CENTRAL_LONGEST: u64 = 46 + 3 * 0xFFFF;
+
+/// A central directory, read.
+pub(crate) struct Directory {
+    pub(crate) entries: Vec<Entry>,
+    /// Where in the archive it begins.
+    pub(crate) start: u64,
+}
 
 /// Reads the central directory, or `None` if there is not one to read.
 ///
 /// `None` is not a failure — it is the signal to fall back to a local-header
 /// scan, and the caller records that as [`Warning::RecoveredFromLocalHeaders`]
 /// rather than as an error. An archive genuinely refuses only when neither
-/// route finds an entry.
+/// route finds an entry. Of an archive that is read by ranges it is also the
+/// answer where one of them is not to be had now.
 pub(crate) fn central_directory(
-    bytes: &[u8],
+    bytes: &Bytes<'_>,
     limits: &Limits,
     warnings: &mut Warnings,
-) -> Result<Option<Vec<Entry>>, crate::ArchiveError> {
-    let Some(eocd) = find_eocd(bytes, warnings) else {
+) -> Result<Option<Directory>, crate::ArchiveError> {
+    // The last 64 KiB and change, which the record that says where the directory
+    // is lies in, and as a rule the directory too.
+    let len = bytes.len();
+    let from = len.saturating_sub(EOCD_SEARCH);
+    let Some(tail) = bytes.window(from..len) else {
+        return Ok(None);
+    };
+    // The last `PK\x05\x06` in it, each position the search examined a step.
+    let found = le::rfind(&tail, &EOCD_SIG);
+    warnings.step(le::searched_back(tail.len(), found));
+    let Some(eocd) = found else {
         // Distinct from `CentralDirectoryUnreadable`, and the difference is
         // worth a variant: no record at all is a writer that stopped or a
         // download that was cut, while a record that does not lead anywhere is
@@ -55,16 +80,16 @@ pub(crate) fn central_directory(
     };
 
     // 4.3.16's fields, at their offsets from the signature.
-    let disk = le::u16le(bytes, eocd + 4).unwrap_or(0);
-    let directory_disk = le::u16le(bytes, eocd + 6).unwrap_or(0);
-    let mut count = u64::from(le::u16le(bytes, eocd + 10).unwrap_or(0));
-    let mut start = u64::from(le::u32le(bytes, eocd + 16).unwrap_or(0));
+    let disk = le::u16le(&tail, eocd + 4).unwrap_or(0);
+    let directory_disk = le::u16le(&tail, eocd + 6).unwrap_or(0);
+    let mut count = u64::from(le::u16le(&tail, eocd + 10).unwrap_or(0));
+    let mut start = u64::from(le::u32le(&tail, eocd + 16).unwrap_or(0));
 
     // Zip64, when the 32-bit record says its fields overflowed (4.3.14).
     // The locator sits immediately before the EOCD; the record it names holds
     // the real count and offset.
     if count == 0xFFFF || start == 0xFFFF_FFFF {
-        if let Some((zip64_count, zip64_start)) = zip64(bytes, eocd) {
+        if let Some((zip64_count, zip64_start)) = zip64(bytes, from + eocd as u64) {
             count = zip64_count;
             start = zip64_start;
         } else {
@@ -80,13 +105,31 @@ pub(crate) fn central_directory(
         return Err(crate::ArchiveError::MultiDisk);
     }
 
-    let Some(mut at) = le::offset(start, bytes.len()) else {
+    if start > len {
         // The directory is not where the record says. Recovery may still
         // find the entries, so this is a fallback rather than a refusal.
         warnings.push(Warning::CentralDirectoryUnreadable);
         return Ok(None);
+    }
+    let records = match start.checked_sub(from) {
+        Some(before) => usize::try_from(before).ok().and_then(|at| tail.get(at..)),
+        None => None,
+    };
+    let records = match records {
+        Some(records) => Some(Cow::Borrowed(records)),
+        None => records_before(
+            bytes,
+            start,
+            from,
+            &tail,
+            count.min(limits.max_entries as u64),
+        ),
+    };
+    let Some(records) = records else {
+        return Ok(None);
     };
 
+    let mut at = 0usize;
     let mut entries = Vec::new();
     // The declared count bounds the walk, but so do the caller's cap and the
     // buffer: whichever runs out first wins. `count` is the file's claim.
@@ -94,11 +137,11 @@ pub(crate) fn central_directory(
         if u64::try_from(entries.len()).unwrap_or(u64::MAX) >= count {
             break;
         }
-        if bytes.get(at..at + 4) != Some(&CENTRAL_SIG[..]) {
+        if records.get(at..at + 4) != Some(&CENTRAL_SIG[..]) {
             break;
         }
         warnings.step(1);
-        match parse_central(bytes, at, entries.len(), limits, warnings) {
+        match parse_central(&records, at, entries.len(), limits, warnings) {
             Some((entry, next)) => {
                 entries.push(entry);
                 at = next;
@@ -129,33 +172,52 @@ pub(crate) fn central_directory(
     if entries.is_empty() {
         return Ok(None);
     }
-    Ok(Some(entries))
+    Ok(Some(Directory { entries, start }))
 }
 
-/// The last `PK\x05\x06` in the final 64 KiB and change, each position the
-/// search examined a step.
-fn find_eocd(bytes: &[u8], warnings: &mut Warnings) -> Option<usize> {
-    let from = bytes.len().saturating_sub(EOCD_SEARCH);
-    let tail = &bytes[from..];
-    let found = le::rfind(tail, &EOCD_SIG);
-    warnings.step(le::searched_back(tail.len(), found));
-    found.map(|at| from + at)
+/// What an archive has from `start` on, where that is before the `tail` of it that begins at
+/// `from`: of one that is read by ranges as much as `count` records can be long, once there
+/// is seen to be one, or `None` where that is not to be had now.
+fn records_before<'b>(
+    bytes: &'b Bytes<'_>,
+    start: u64,
+    from: u64,
+    tail: &[u8],
+    count: u64,
+) -> Option<Cow<'b, [u8]>> {
+    if let Bytes::Here(_) = bytes {
+        return bytes.window(start..bytes.len());
+    }
+    let longest = start.saturating_add(count.saturating_mul(CENTRAL_LONGEST));
+    let end = longest.min(from);
+    let first = end.min(start.saturating_add(EOCD_SEARCH));
+    let mut records = bytes.window(start..first)?.into_owned();
+    if records.starts_with(&CENTRAL_SIG) {
+        if first < end {
+            records.extend_from_slice(&bytes.window(first..end)?);
+        }
+        if end == from {
+            records.extend_from_slice(tail);
+        }
+    }
+    Some(Cow::Owned(records))
 }
 
 /// Zip64's locator and record (4.3.15, 4.3.14): `(entry count, directory
 /// offset)`.
-fn zip64(bytes: &[u8], eocd: usize) -> Option<(u64, u64)> {
+fn zip64(bytes: &Bytes<'_>, eocd: u64) -> Option<(u64, u64)> {
     // The locator is fixed at 20 bytes and sits immediately before the EOCD.
-    let locator = eocd.checked_sub(20)?;
-    if bytes.get(locator..locator + 4) != Some(&ZIP64_LOCATOR_SIG[..]) {
+    let locator = bytes.window(eocd.checked_sub(20)?..eocd)?;
+    if locator.get(..4) != Some(&ZIP64_LOCATOR_SIG[..]) {
         return None;
     }
-    let record = le::offset(le::u64le(bytes, locator + 8)?, bytes.len())?;
-    if bytes.get(record..record + 4) != Some(&ZIP64_EOCD_SIG[..]) {
+    let at = le::u64le(&locator, 8)?;
+    let record = bytes.window(at..at.checked_add(56)?)?;
+    if record.get(..4) != Some(&ZIP64_EOCD_SIG[..]) {
         return None;
     }
-    let count = le::u64le(bytes, record + 32)?;
-    let start = le::u64le(bytes, record + 48)?;
+    let count = le::u64le(&record, 32)?;
+    let start = le::u64le(&record, 48)?;
     Some((count, start))
 }
 

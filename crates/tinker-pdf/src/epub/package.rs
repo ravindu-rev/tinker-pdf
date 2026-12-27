@@ -315,6 +315,19 @@ impl Item {
             .any(|token| Property::from_token(token) == Some(property))
     }
 
+    /// Whether this may be a font: by its media type, of which books have more spellings
+    /// than §3.2 does, or by what its name ends in where that says nothing.
+    pub(super) fn may_be_a_font(&self) -> bool {
+        let media_type = self.media_type.to_ascii_lowercase();
+        let href = self.href.to_ascii_lowercase();
+        ["font", "opentype", "truetype"]
+            .iter()
+            .any(|kind| media_type.contains(kind))
+            || [".otf", ".ttf", ".ttc", ".woff", ".woff2"]
+                .iter()
+                .any(|end| href.ends_with(end))
+    }
+
     /// Whether this is an EPUB content document (§6), by its media type.
     fn is_content_document(&self) -> bool {
         self.core.is_some_and(CoreMediaType::content_document)

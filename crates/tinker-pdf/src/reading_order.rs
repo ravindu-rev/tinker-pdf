@@ -1100,8 +1100,9 @@ impl Page {
     /// [`Document::inferred_pages`] asked.
     #[must_use]
     pub fn inferred_order(&self, options: &InferenceOptions) -> InferredOrder {
-        let end = self.index().saturating_add(1);
-        Batch::new(&self.doc, self.fonts.as_ref(), *options, end, None).infer(self)
+        let page = self.among_all();
+        let end = page.inner.index.saturating_add(1);
+        Batch::new(&page.doc, page.fonts.as_ref(), *options, end, None).infer(&page)
     }
 
     /// The page's regions, **inferred** from its geometry: its bands and the
@@ -1119,9 +1120,10 @@ impl Page {
     /// each of its blocks is an [`RegionRole::Unplaced`] region of its own.
     #[must_use]
     pub fn regions(&self, options: &InferenceOptions) -> PageRegions {
-        let end = self.index().saturating_add(1);
+        let page = self.among_all();
+        let end = page.inner.index.saturating_add(1);
         let inferred =
-            Batch::new(&self.doc, self.fonts.as_ref(), *options, end, None).infer_placed(self);
+            Batch::new(&page.doc, page.fonts.as_ref(), *options, end, None).infer_placed(&page);
         let images = &inferred.images;
         PageRegions::of(inferred.order, &inferred.places, images, &inferred.slots).0
     }
@@ -1340,6 +1342,7 @@ impl Batch {
             // Read with no text option, so no glyph by its outline.
             outlines: std::sync::Arc::default(),
             proofs: std::sync::Arc::default(),
+            among: None,
         })
     }
 
@@ -1367,7 +1370,7 @@ impl Batch {
 
     /// `page`'s inference, with what it was made from.
     pub(crate) fn read(&mut self, page: &Page) -> ReadPage {
-        let index = page.index();
+        let index = page.inner.index;
         if self.tagged && !self.options.hide_structure {
             let observed = self.observe(page, false);
             return ReadPage {
@@ -1466,6 +1469,7 @@ pub(crate) fn glyph_blocks(
         outlines: std::sync::Arc::default(),
         cache: None,
         proofs: std::sync::Arc::default(),
+        among: None,
     };
     stats::count(work.map(|work| &**work), Counter::PagesInterpreted);
     let observed = Observed::drawn_counted(&page, work);

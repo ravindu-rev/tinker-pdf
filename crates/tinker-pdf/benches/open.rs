@@ -165,6 +165,26 @@ fn open(c: &mut Criterion) {
         },
     );
 
+    // The same of a book: its directory, its package and what its first
+    // chapter shows, of 24 chapters with a photograph each. The
+    // planning baseline fetches the file whole.
+    group.operation("first page of the 24-plate book over a slow link", |op| {
+        let book: Arc<[u8]> = inputs::store()
+            .bytes("plates-24.epub", || inputs::plate_book(24))
+            .into();
+        op.per(Per::Pages(1));
+        op.iter_plus(move || {
+            let source = Arc::new(CountingSource::new(SliceSource::new(book.to_vec())));
+            let doc = Document::open_streaming(source.clone()).expect("it opens");
+            black_box(
+                doc.page(0)
+                    .expect("page one")
+                    .render(&RenderOptions::default()),
+            );
+            link_time(&source)
+        });
+    });
+
     group.finish();
 }
 

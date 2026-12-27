@@ -391,7 +391,7 @@ impl Document {
     /// where there is more than a listing may copy.
     #[must_use]
     pub fn renditions(&self) -> Vec<NamedRendition> {
-        let doc = &*self.inner;
+        let doc = self.inner.as_ref();
         let Some(catalog) = doc.catalog() else {
             return Vec::new();
         };
