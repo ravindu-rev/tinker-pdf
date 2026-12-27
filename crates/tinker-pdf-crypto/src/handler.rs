@@ -57,6 +57,19 @@ pub enum CryptMethod {
 
 /// What the handler tolerated or noticed. Reported rather than logged, so the
 /// caller can attach it to the document's warning list.
+///
+/// ```
+/// # use tinker_pdf_crypto::handler::build_legacy;
+/// # let stated = HandlerParams { v: 2, length_bits: 128, p: -4, ..HandlerParams::default() };
+/// # let built = build_legacy(&stated, b"Ada", b"");
+/// # let stated = HandlerParams { o: built.o, u: built.u, ..stated };
+/// use tinker_pdf_crypto::{authenticate, HandlerNote, HandlerParams};
+///
+/// // What a file states that "Ada" opens, which leaves out its `/R`.
+/// let key = authenticate(&stated, b"Ada").ok_or("it is the password")?;
+/// assert_eq!(key.notes(), [HandlerNote::RevisionInferred]);
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HandlerNote {
     /// `/R 5` is the withdrawn Adobe draft. Reading is supported; writing it

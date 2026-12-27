@@ -81,6 +81,19 @@ pub use rsa::{
 /// bitflags-style parse rejects every genuine value — which is how the engine
 /// this replaces came to report every document, including ones that forbid
 /// printing, as entirely unrestricted.
+///
+/// ```
+/// use tinker_pdf_crypto::Permissions;
+///
+/// // `/P -1852`: the file may be printed, as finely as may be, and nothing else.
+/// let allowed = Permissions::from_raw(-1852);
+/// assert!(allowed.print() && allowed.print_high_res());
+/// assert!(!allowed.copy() && !allowed.accessibility() && !allowed.annotate());
+/// assert!(!allowed.modify() && !allowed.fill_forms() && !allowed.assemble());
+/// assert_eq!(allowed.raw(), -1852);
+/// // Whoever gives the owner's password may do all of it.
+/// assert!(Permissions::all().modify());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Permissions {
     raw: i32,
@@ -176,6 +189,22 @@ impl Default for Permissions {
 /// no operating system to ask, and a library that reaches for entropy behind
 /// its caller's back is a library that cannot be embedded. Hosts supply this
 /// when they encrypt (phase 09); reading a document never needs it.
+///
+/// ```
+/// use std::io::Read;
+/// use tinker_pdf_crypto::EntropySource;
+///
+/// // The generator of a system that has it as a file.
+/// struct System;
+/// impl EntropySource for System {
+///     fn fill(&mut self, out: &mut [u8]) -> bool {
+///         std::fs::File::open("/dev/urandom").and_then(|mut file| file.read_exact(out)).is_ok()
+///     }
+/// }
+/// let mut key = [0; 32];
+/// // Where it is not there nothing is filled, and nothing may be encrypted by it.
+/// assert_eq!(System.fill(&mut key), key != [0; 32]);
+/// ```
 pub trait EntropySource {
     /// Fills `out` with unpredictable bytes, or returns false if it cannot —
     /// in which case the caller must refuse to encrypt rather than proceed
