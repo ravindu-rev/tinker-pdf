@@ -355,6 +355,43 @@ fn an_object_stream_of_more_objects_costs_work_linear_in_its_objects() {
     holds_the_law("object stream", &object_stream(500), &object_stream(2_000));
 }
 
+/// n objects in one object stream whose places there are all stated wrong: each
+/// is found by its number, and is what it is.
+fn misplaced(n: u32) -> Measured {
+    let bodies: Vec<String> = (4..4 + n).map(|num| format!("(object {num}) ")).collect();
+    let (file, members, _) = packed(&bodies, |index| (n as usize - index) as u16);
+    let work = Work::new();
+    let doc = CosDocument::open_counted(file, &work).expect("the shape opens");
+    let opened = work.stats().bytes_scanned;
+    for &num in &members {
+        let object = doc.get_counted(ObjRef::new(num, 0), &work);
+        assert_eq!(*object.expect("it reads"), string_of(num));
+    }
+    let found = doc
+        .warnings()
+        .into_iter()
+        .filter(|warning| warning.kind == tinker_pdf_cos::WarningKind::ObjStmIndexMismatch);
+    // The one in the middle may be where it says.
+    assert!(found.count() + 1 >= n as usize);
+    let stats = work.stats();
+    assert_eq!(
+        stats.bytes_scanned - opened,
+        u64::from(n),
+        "looked through once"
+    );
+    Measured {
+        stats,
+        objects: Vec::new(),
+    }
+}
+
+/// **An object whose place in its container is wrong is looked for by its
+/// number, and the numbers are looked through once** however many are wrong.
+#[test]
+fn an_object_stream_of_objects_in_other_places_costs_work_linear_in_them() {
+    holds_the_law("misplaced", &misplaced(500), &misplaced(2_000));
+}
+
 /// Objects that are strings without an end, each read twice from `file`, where
 /// they are what is left of `text` behind their parentheses: what they are, and
 /// what the document holds of them, which is no more than `most`.

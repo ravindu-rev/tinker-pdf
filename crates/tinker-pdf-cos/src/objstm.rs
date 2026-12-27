@@ -14,9 +14,9 @@
 //! contents again would corrupt them. That is the entire reason the loader
 //! threads an `in_objstm` flag down to the string path.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::lexer::{Lexer, TokenKind};
 use crate::limits;
@@ -29,6 +29,9 @@ pub(crate) struct ObjStm {
     pub(crate) data: Vec<u8>,
     /// (object number, absolute offset into `data`), in file order.
     pub(crate) entries: Vec<(u32, u64)>,
+    /// The entries by their numbers, the first of each, once an index was wrong
+    /// and one was looked for by its number.
+    by_number: OnceLock<BTreeMap<u32, u64>>,
 }
 
 impl ObjStm {
@@ -36,7 +39,9 @@ impl ObjStm {
     ///
     /// The index is a hint that broken producers get wrong, so a mismatch
     /// falls back to searching by object number, which is the value that
-    /// actually identifies the object.
+    /// actually identifies the object. One that is wrong is seldom the only
+    /// one, so the first has the entries put in the order of their numbers, and
+    /// that is counted as what was looked through.
     pub(crate) fn locate(
         &self,
         num: u32,
@@ -54,13 +59,16 @@ impl ObjStm {
         // the disagreement whether or not the search succeeds, because a
         // type-2 entry naming an object its container does not hold is damage
         // even when nothing can be done about it.
-        let found = self
-            .entries
-            .iter()
-            .find(|(found, _)| *found == num)
-            .map(|(_, offset)| *offset);
+        let by_number = self.by_number.get_or_init(|| {
+            sink.scanned(self.entries.len() as u64);
+            let mut by_number = BTreeMap::new();
+            for (num, offset) in &self.entries {
+                by_number.entry(*num).or_insert(*offset);
+            }
+            by_number
+        });
         sink.warn(at, WarningKind::ObjStmIndexMismatch);
-        found
+        by_number.get(&num).copied()
     }
 
     /// Reads the `/N` pairs of the `/First` prologue.
@@ -137,7 +145,11 @@ impl ObjStm {
             sink.warn(at, WarningKind::ObjStmEntryOutOfRange);
         }
         sink.add_steps(scratch.steps());
-        ObjStm { data, entries }
+        ObjStm {
+            data,
+            entries,
+            by_number: OnceLock::new(),
+        }
     }
 }
 
@@ -267,7 +279,9 @@ mod tests {
         let mut sink = WarningSink::new();
         let stm = ObjStm {
             data: Vec::new(),
-            entries: vec![(7, 10), (8, 20)],
+            // A number that is there twice is where it is first.
+            entries: vec![(7, 10), (8, 20), (7, 30)],
+            by_number: OnceLock::new(),
         };
         assert_eq!(stm.locate(8, 1, 0, &mut sink), Some(20));
         assert!(sink.is_empty());
@@ -282,6 +296,11 @@ mod tests {
         // An index past the end still finds the object by number.
         assert_eq!(stm.locate(7, 99, 0, &mut sink), Some(10));
         assert_eq!(sink.len(), 3);
+        // The entry that is named is the one, whatever stands before it.
+        assert_eq!(stm.locate(7, 2, 0, &mut sink), Some(30));
+        assert_eq!(sink.len(), 3);
+        // Three entries were looked through, once.
+        assert_eq!(sink.steps().scanned, 3);
     }
 
     #[test]

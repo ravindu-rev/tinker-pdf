@@ -771,12 +771,14 @@ scan's keyword searches looked through, a search that remembers its answer
 looking through nothing again, every byte gone over between where an entry
 leads and a header that is not among the next few, and every byte gone through
 for the end of a stream whose length does not say it, which the counted reads
-of a stream's data count too. The counts ride the parse path's own context, the
-`WarningSink` each parse is handed, a probe's or an abandoned window's steps
-included, and a door adds them to its tally once, at its end: the document and
-the object are the uncounted door's, and a read the store answers parses
-nothing and counts nothing. Beside the steps a counted read of an object has
-`cache_bytes_held`, the bytes that the objects kept then were read from.
+of a stream's data count too, and every number in an object stream that was
+looked through, once, for the objects that are not where their entries have
+them. The counts ride the parse path's own context, the `WarningSink` each
+parse is handed, a probe's or an abandoned window's steps included, and a door
+adds them to its tally once, at its end: the document and the object are the
+uncounted door's, and a read the store answers parses nothing and counts
+nothing. Beside the steps a counted read of an object has `cache_bytes_held`,
+the bytes that the objects kept then were read from.
 
 `tinker_pdf::host_resources` is what a document names outside itself:
 `ResourceProvider`, the trait a host implements, with its one method
