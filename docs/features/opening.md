@@ -656,7 +656,11 @@ leading object is not a page leaf carrying its own `/MediaBox` and
 `WarningKind::LinearizedHintsUnusable` or `LinearizedPageHintRejected` and the
 page tree walk instead. On the linearized fixture neither page one nor page 31
 reads the main cross-reference table at `/T`, each within a byte budget
-`streaming_open.rs` commits. What still costs the tail: the page *count* and `xref()` fetch the
+`streaming_open.rs` commits. `Document::prefetch_ranges(index)` hands a host that
+fetches ahead the byte ranges the tables give a page, its own objects' and each shared
+group's that it names, and reads nothing by them; there are none for a document that was
+not opened from the head of a linearized file, or whose tables do not read. What still
+costs the tail: the page *count* and `xref()` fetch the
 main table, and a repair rescan, a save and a signature's byte range fetch the
 whole file; `main_table_fetched` and `whole_file_fetched` are the observables
 that say so, and a repair warns `WholeFileFetched`, as `CosDocument::bytes()`

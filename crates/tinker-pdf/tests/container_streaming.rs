@@ -1,6 +1,7 @@
 //! Books, fixed documents and comics that are read by ranges
 //! (`docs/design/streaming-open.md`, *A container by ranges*): a page is drawn once what it is
-//! made of has come, and what is asked for after that is what else is asked.
+//! made of has come, and what is asked for after that is what else is asked. And the ranges
+//! that a linearized file's hint tables give a page (*The ranges of a page*).
 
 #[allow(clippy::duplicate_mod)]
 mod cbz_support;
@@ -18,8 +19,9 @@ use tinker_pdf::cbz::{self, PageDefect, ZipLimits};
 use tinker_pdf::epub::SpineDefect;
 use tinker_pdf::{
     ArchiveRefusal, ArchiveTotal, ArchiveWarning, ByteSource, CountingSource, Document,
-    InferenceOptions, LineBreaking, MathOptions, OpenError, OpenOptions, Page, RegionRole,
-    RenderOptions, ResourceName, SliceSource, SourceMiss, TableSource, Typography,
+    DocumentBuilder, ImageData, InferenceOptions, LineBreaking, MathOptions, ObjRef, OpenError,
+    OpenOptions, Page, RegionRole, RenderOptions, ResourceName, SliceSource, SourceMiss,
+    TableSource, Typography, WriteMode, WriteOptions, CHUNK_SIZE,
 };
 use written_support::synthesised;
 
@@ -1096,4 +1098,299 @@ fn every_committed_container_is_the_same_by_its_ranges() {
         }
     }
     assert!(opened > 25, "{opened}");
+}
+
+/// Annex F's two hint tables, read by Tables F.3 to F.6 alone.
+struct HintTables {
+    /// F.3 item 2: where the first page's first object is.
+    first_page: u64,
+    /// F.4 items 2 and 4 of each page: how long it is, and which groups it names.
+    pages: Vec<(u64, Vec<usize>)>,
+    /// F.5 items 2 and 3: where the first group of the shared section is, and how many
+    /// groups the first page has.
+    shared: u64,
+    of_first_page: usize,
+    /// F.6 item 1: how long each group is.
+    groups: Vec<u64>,
+}
+
+/// The bits of a table, the most significant first.
+struct Bits<'t> {
+    bytes: &'t [u8],
+    at: usize,
+}
+
+impl Bits<'_> {
+    fn take(&mut self, width: u64) -> u64 {
+        (0..width).fold(0, |value, _| {
+            let bit = self.bytes[self.at / 8] >> (7 - self.at % 8) & 1;
+            self.at += 1;
+            value << 1 | u64::from(bit)
+        })
+    }
+
+    /// One item for each of `count` entries, `width` bits each, and then to the next byte.
+    fn items(&mut self, count: usize, width: u64) -> Vec<u64> {
+        let items = (0..count).map(|_| self.take(width)).collect();
+        self.at = self.at.div_ceil(8) * 8;
+        items
+    }
+}
+
+impl HintTables {
+    fn read(data: &[u8], shared_at: usize, page_count: usize) -> HintTables {
+        let mut bits = Bits { bytes: data, at: 0 };
+        let widths = [32, 32, 16, 32, 16, 32, 16, 32, 16, 16, 16, 16, 16];
+        let header = widths.map(|width| bits.take(width));
+        bits.items(page_count, header[2]);
+        let lengths = bits.items(page_count, header[4]);
+        let counts = bits.items(page_count, header[9]);
+        let named: usize = counts.iter().sum::<u64>() as usize;
+        let mut named = bits.items(named, header[10]).into_iter();
+        let pages = lengths.iter().zip(&counts).map(|(length, count)| {
+            let named = named.by_ref().take(*count as usize);
+            (
+                header[3] + length,
+                named.map(|entry| entry as usize).collect(),
+            )
+        });
+        let pages = pages.collect();
+
+        let mut bits = Bits {
+            bytes: &data[shared_at..],
+            at: 0,
+        };
+        let shared = [32, 32, 32, 32, 16, 32, 16].map(|width| bits.take(width));
+        let groups = bits.items(shared[3] as usize, shared[6]);
+        HintTables {
+            first_page: header[1],
+            pages,
+            shared: shared[1],
+            of_first_page: shared[2] as usize,
+            groups: groups.iter().map(|length| shared[5] + length).collect(),
+        }
+    }
+
+    /// The ranges of one page in a file whose hint stream is at `hint`.
+    fn ranges(&self, page: usize, hint: &Range<u64>) -> Vec<Range<u64>> {
+        // F.4: every place is said as though the hint stream were not in the file.
+        let place = |at: u64, length: u64| {
+            let after = if at >= hint.start {
+                hint.end - hint.start
+            } else {
+                0
+            };
+            at + after..at + after + length
+        };
+        let before: u64 = self.pages[..page].iter().map(|(length, _)| length).sum();
+        let mut ranges = vec![place(self.first_page + before, self.pages[page].0)];
+        for named in &self.pages[page].1 {
+            let (start, first) = match *named < self.of_first_page {
+                true => (self.first_page, 0),
+                false => (self.shared, self.of_first_page),
+            };
+            let before: u64 = self.groups[first..*named].iter().sum();
+            ranges.push(place(start + before, self.groups[*named]));
+        }
+        ranges
+    }
+}
+
+/// Nine pages, linearized: a picture that all of them show, one that the later ones do, and on
+/// each something of its own.
+fn a_linearized_document() -> Vec<u8> {
+    let add = |builder: &mut DocumentBuilder, name: &[u8], seed: u32| {
+        let image = ImageData::Rgb8 {
+            width: 40,
+            height: 30,
+            data: &noise(seed, 40 * 30 * 3),
+        };
+        assert!(builder.add_image(name, &image));
+    };
+    let mut builder = DocumentBuilder::new();
+    add(&mut builder, b"Of-all", 1);
+    for number in 0..9 {
+        if number == 1 {
+            add(&mut builder, b"Of-the-rest", 2);
+        }
+        let own = noise(number + 10, 3_000 + 400 * number as usize);
+        builder.add_page(200.0, 200.0, |page| {
+            page.image(b"Of-all", 10.0, 10.0, 60.0, 50.0);
+            if number > 0 {
+                page.image(b"Of-the-rest", 100.0, 10.0, 60.0, 50.0);
+            }
+            // As many squares as say which page this is, among much that says nothing.
+            for byte in own.chunks(4) {
+                let [x, y, shade, _] = byte.try_into().unwrap_or([0; 4]);
+                let (x, y, shade) = (x / 2, 70 + y / 3, f64::from(shade) / 255.0);
+                page.raw(format!("{shade:.3} 0.4 0.6 rg {x} {y} 3 3 re f\n").as_bytes());
+            }
+        });
+    }
+    let base = Document::open(builder.finish()).expect("it opens");
+    let out = base.editor().save(&WriteOptions {
+        mode: WriteMode::Rewrite,
+        linearize: true,
+        object_streams: false,
+        ..WriteOptions::default()
+    });
+    written_support::rewritten("nine pages", base.cos().bytes(), &out);
+    out
+}
+
+/// The numbers after a key of the linearization dictionary, which is the first object.
+fn stated(bytes: &[u8], key: &str) -> Vec<u64> {
+    let head = String::from_utf8_lossy(&bytes[..1024]);
+    let after = &head[head.find(key).expect("the key is there") + key.len()..];
+    let numbers = after
+        .split(|c: char| !c.is_ascii_digit())
+        .skip_while(|text| text.is_empty());
+    let numbers = numbers.map_while(|text| text.parse().ok());
+    numbers.collect()
+}
+
+/// **The prefetch list of a page is what the hint tables say of it**: the run of its own
+/// objects and each group of shared ones that it names. A host that has fetched the head of the
+/// file and that list has all that the page takes.
+#[test]
+fn a_pages_prefetch_list_is_the_hint_tables_ranges() {
+    let bytes = a_linearized_document();
+    let whole = Document::open(bytes.clone()).expect("it opens");
+    let hint = stated(&bytes, "/H [");
+    let hint = hint[0]..hint[0] + hint[1];
+    let reference = {
+        let object = String::from_utf8_lossy(&bytes[hint.start as usize..][..32]).into_owned();
+        let number = object
+            .split(' ')
+            .next()
+            .and_then(|number| number.parse().ok());
+        ObjRef::new(number.expect("an object"), 0)
+    };
+    let data = whole
+        .cos()
+        .stream_decoded(reference)
+        .expect("the hint stream");
+    let object = String::from_utf8_lossy(&bytes[hint.start as usize..hint.end as usize]);
+    let shared_at = object.find("/S ").map(|at| &object[at + 3..]).expect("/S");
+    let shared_at: String = shared_at.chars().take_while(char::is_ascii_digit).collect();
+    let tables = HintTables::read(&data, shared_at.parse().expect("a number"), 9);
+    // The picture of all of them lies with the first page, and the other in a section of its own.
+    assert_eq!(tables.pages[0].1, []);
+    for (_, named) in &tables.pages[1..] {
+        assert!(
+            named.iter().any(|entry| *entry < tables.of_first_page),
+            "{named:?}"
+        );
+        assert!(
+            named.iter().any(|entry| *entry >= tables.of_first_page),
+            "{named:?}"
+        );
+    }
+
+    let source = Arc::new(SliceSource::new(bytes.clone()));
+    let document = Document::open_streaming(source).expect("it opens");
+    let end = document.first_page_end().expect("it is linearized");
+    for page in 0..9 {
+        let ranges = document.prefetch_ranges(page);
+        assert_eq!(ranges, tables.ranges(page as usize, &hint), "page {page}");
+
+        let fetching = Fetching::new(&bytes);
+        let chunks = ranges.iter().map(|range| {
+            let start = range.start / CHUNK_SIZE * CHUNK_SIZE;
+            start..range.end.div_ceil(CHUNK_SIZE) * CHUNK_SIZE
+        });
+        let head = 0..end.max(hint.end);
+        let here = std::iter::once(head).chain(chunks).collect();
+        fetching.state.lock().expect("a lock").here = here;
+        let document = Document::open_streaming(fetching.clone() as Arc<dyn ByteSource>);
+        let document = document.expect("it opens from its head");
+        assert_alike(
+            "a page that was fetched",
+            document.page(page),
+            whole.page(page),
+        );
+        assert_eq!(fetching.fetch(), 0, "page {page} asked for more");
+    }
+    assert!(!document.main_table_fetched());
+    assert_eq!(document.prefetch_ranges(9), []);
+}
+
+/// **What the tables say is held to the file they are in**: a group that would go on past its
+/// end is as long as there is of it, one that begins there is none, and one that the tables
+/// do not have is passed over. The pages are what they are whatever is said of them.
+#[test]
+fn a_prefetch_list_names_nothing_that_the_file_has_not_got() {
+    let bytes = a_linearized_document();
+    let whole = Document::open(bytes.clone()).expect("it opens");
+    let hint = stated(&bytes, "/H [")[0] as usize;
+    let object = &bytes[hint..];
+    let place = |what: &[u8]| object.windows(what.len()).position(|at| at == what);
+    let data = hint + place(b"stream\n").expect("a stream") + 7;
+    let shared = String::from_utf8_lossy(&object[place(b"/S ").expect("/S") + 3..][..12]);
+    let shared: String = shared.chars().take_while(char::is_ascii_digit).collect();
+    let shared = data + shared.parse::<usize>().expect("a number");
+    let streamed = |bytes: &[u8]| {
+        let source = Arc::new(SliceSource::new(bytes.to_vec()));
+        Document::open_streaming(source).expect("it opens")
+    };
+    let lists = |document: &Document| -> Vec<Vec<Range<u64>>> {
+        (0..9).map(|page| document.prefetch_ranges(page)).collect()
+    };
+    let said = lists(&streamed(&bytes));
+    assert!(said[1..].iter().all(|list| list.len() > 2), "{said:?}");
+
+    // Table F.5 item 6, what every group is long at the least, and item 4, how many there are.
+    for (what, at, field) in [("endless groups", 18, u32::MAX), ("no groups", 12, 0)] {
+        let mut lying = bytes.clone();
+        lying[shared + at..][..4].copy_from_slice(&field.to_be_bytes());
+        let document = streamed(&lying);
+        for (page, (list, said)) in lists(&document).iter().zip(&said).enumerate() {
+            assert_eq!(list.first(), said.first(), "{what}, page {page}");
+            assert!(list.len() <= said.len(), "{what}, page {page}: {list:?}");
+            let is_there =
+                |range: &Range<u64>| range.start < range.end && range.end <= bytes.len() as u64;
+            assert!(list.iter().all(is_there), "{what}, page {page}: {list:?}");
+            assert_eq!(
+                list.len() == 1,
+                page == 0 || field == 0,
+                "{what}, page {page}"
+            );
+            let page = page as u32;
+            assert_alike(what, document.page(page), whole.page(page));
+        }
+        assert!(document.first_page_end().is_some(), "{what}");
+    }
+}
+
+/// A document that says nothing of where its pages are has no list: one that was opened from
+/// its bytes, one that is not linearized, one whose hint tables say what is not so, and a book.
+#[test]
+fn a_document_without_hints_has_no_prefetch_list() {
+    let linear = a_linearized_document();
+    let lists = |document: &Document| (0..9).any(|page| !document.prefetch_ranges(page).is_empty());
+    assert!(!lists(&Document::open(linear.clone()).expect("it opens")));
+    let streamed = |bytes: Vec<u8>| {
+        let source = Arc::new(SliceSource::new(bytes));
+        Document::open_streaming(source).expect("it opens")
+    };
+    assert!(lists(&streamed(linear.clone())));
+    let plain = streamed(linear.clone())
+        .editor()
+        .save(&WriteOptions::default());
+    assert!(!lists(&streamed(plain)));
+    assert!(!lists(&streamed(a_book())));
+
+    let mut lying = linear;
+    let hint = stated(&lying, "/H [")[0] as usize;
+    let data = lying[hint..]
+        .windows(8)
+        .position(|at| at == b"stream\r\n" || at == b"\nstream\n");
+    let at = hint + data.expect("a stream") + 12;
+    lying[at] ^= 0xFF;
+    let document = streamed(lying);
+    assert!(!lists(&document));
+    let is_named = |warning: &tinker_pdf::Warning| {
+        warning.kind == tinker_pdf::WarningKind::LinearizedHintsUnusable
+    };
+    assert!(document.warnings().iter().any(is_named));
 }

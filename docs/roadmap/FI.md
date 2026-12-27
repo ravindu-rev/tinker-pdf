@@ -571,18 +571,6 @@ it.
 | FI-31.2 | build | Streaming paths that never hold the file: open, page lookup and rendering by ranges. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/large_files.rs` (new) | A generated 5 GiB file, produced lazily by a synthetic source and never held, opens and renders its last page within its MS-05 band on native targets. | FI-31.1, MS-05 |
 | FI-31.3 | build | On wasm32, a file past the address space refused by a typed error. | `crates/tinker-pdf-cos/src/source.rs`, `docs/features/opening.md` | The wasm build's test returns the typed error and never panics. | FI-31.1 |
 
-## FI-32 — Container streaming and prefetch hints
-
-**Container streaming and prefetch hints**: EPUB and archives opened from a `ByteSource`; a linearized file's hint tables offered as prefetch ranges
-
-**Exit criterion.** a streamed book's first page draws after fetching only its parts; the prefetch list equals the hint tables' ranges
-
-**Doc:** — · **Depends on:** MS-08
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FI-32.2 | build | A linearized file's hint tables offered as prefetch ranges. | `crates/tinker-pdf-cos/src/linearize.rs`, `crates/tinker-pdf/tests/container_streaming.rs` | The prefetch list equals the hint tables' ranges for each page. | — |
-
 ## FI-33 — XSL-FO input
 
 **XSL-FO input**

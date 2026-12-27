@@ -53,8 +53,8 @@ round, a document that is built leaves for a sink as its pages are finished
   that is built is written as it is made, which is *Streaming write*, below.
 - **No prefetch heuristics.** Speculative read-ahead is a host policy; the
   engine asks for exactly the ranges it needs and the counter stays honest.
-  Offering a linearized file's hint tables to the host as prefetch ranges is
-  [ROADMAP](../ROADMAP.md) row FI-32; the policy stays the host's.
+  What a linearized file's hint tables say of a page a host may ask for
+  (*The ranges of a page*, below); the policy stays the host's.
 - **No progressive rendering below page granularity** here; it is
   [ROADMAP](../ROADMAP.md) row RC-15.
 
@@ -343,6 +343,27 @@ A miss on another thread meanwhile refuses an edit that had all it asked for.
 That costs asking again. A merge, a journal's file, an update and what submits
 a form need all of the document and fetch it first (*What stays whole-file,
 and says so*, below).
+
+### The ranges of a page
+
+`CosDocument::prefetch_ranges(index)` and `Document::prefetch_ranges` hand a host what the
+two hint tables say that a page is made of, for one that fetches ahead of what its source
+is asked for: the run of the page's own objects (Table F.4 item 2, added up from page one's
+place), and then each group of shared objects that the page names (item 4), once, by its
+length (Table F.6 item 1), whether it lies among the first page's or in a section of its
+own (Table F.5 items 2 and 3). Every place is said in the table as though the hint stream
+were not in the file, and is moved past it here (F.4). The reader itself looks into the
+same ranges for a page's object headers and leaves out the groups of the first page, whose
+own cross-reference section places them; the list has them, for what holds the page's bytes
+is what it is a list of (`a_pages_prefetch_list_is_the_hint_tables_ranges`).
+
+Nothing is fetched by the list, and nothing is read because of it. What a page takes is
+asked for as ever, in whole chunks: a host that has the head of the file, and each range
+widened to chunks, is asked for nothing more. The tables are a file's own word, checked as
+they are for a lookup (`decode_page_hints`) and held to the file's length: a wrong one costs
+a fetch that nobody reads. A document that was not opened from the head of a linearized
+file, and one whose tables do not read, has no list
+(`a_document_without_hints_has_no_prefetch_list`).
 
 ### A container by ranges
 

@@ -2257,13 +2257,14 @@ impl CosDocument {
         }
 
         // Table F.6 item 1: the groups for the first page accumulate from the
-        // first page's own location, and the rest from Table F.5 item 2. Only
-        // the rest are kept -- a first-page group is a first-page object, and
-        // the first-page cross-reference table already has it.
+        // first page's own location, and the rest from Table F.5 item 2.
         let first_page_groups = tables.shared_first_page as usize;
-        let mut groups = Vec::new();
-        let mut absent = u64::from(tables.first_shared_offset);
-        for length in tables.shared_lengths.iter().skip(first_page_groups) {
+        let mut groups = Vec::with_capacity(tables.shared_lengths.len());
+        let mut absent = u64::from(tables.first_page_offset);
+        for (at, length) in tables.shared_lengths.iter().enumerate() {
+            if at == first_page_groups {
+                absent = u64::from(tables.first_shared_offset);
+            }
             let start = real(absent);
             let end = start.saturating_add(u64::from(*length)).min(len);
             groups.push(start..end);
@@ -2295,16 +2296,52 @@ impl CosDocument {
         // has it.
         if let Some(named) = hints.named.get(index as usize) {
             for entry in named {
-                let Some(group) = (*entry as usize)
-                    .checked_sub(hints.first_page_groups)
-                    .and_then(|k| hints.groups.get(k))
-                else {
+                let entry = *entry as usize;
+                if entry < hints.first_page_groups {
                     continue;
-                };
-                self.record_hinted(group.clone());
+                }
+                if let Some(group) = hints.groups.get(entry) {
+                    self.record_hinted(group.clone());
+                }
             }
         }
         self.record_hinted(run)
+    }
+
+    /// The byte ranges that a linearized file's hint tables say page `index` is made of
+    /// (F.4): the run of its own objects, and after it each group of shared objects that it
+    /// names, once, in the table's order, whether that lies among the first page's or in a
+    /// section of its own.
+    ///
+    /// For a host that fetches ahead of what its source is asked for. When that is worth it
+    /// is for the host to say: nothing but the tables is read here, and what is read of a
+    /// page is asked for as ever, in whole chunks of [`CHUNK_SIZE`](crate::CHUNK_SIZE), so a
+    /// range widened to those is one that a page in it asks nothing more of.
+    ///
+    /// The ranges are the file's own word, held to its length and to the first page's place
+    /// and no further: they may name what the page does not use, and one another's bytes. One
+    /// that is empty is left out. There are none for a document that was not opened from the
+    /// head of a linearized file ([`CosDocument::first_page_end`]), for a page that the
+    /// tables do not have, and where they do not read or have not come.
+    #[must_use]
+    pub fn prefetch_ranges(&self, index: u32) -> Vec<Range<u64>> {
+        let Some(hints) = self.page_hints() else {
+            return Vec::new();
+        };
+        let at = index as usize;
+        let Some(run) = hints.runs.get(at) else {
+            return Vec::new();
+        };
+        let mut ranges = vec![run.clone()];
+        let mut met = HashSet::new();
+        for entry in hints.named.get(at).into_iter().flatten() {
+            let group = hints.groups.get(*entry as usize);
+            if let Some(group) = group.filter(|_| met.insert(*entry)) {
+                ranges.push(group.clone());
+            }
+        }
+        ranges.retain(|range| !range.is_empty());
+        ranges
     }
 
     /// Reads the `N G obj` headers inside one hint-named byte range, records
@@ -3326,9 +3363,8 @@ struct PageHints {
     /// byte of the last object it uses, and the location of each page after
     /// the first is the accumulated lengths of the ones before it.
     runs: Vec<Range<u64>>,
-    /// Part 8's shared object groups, in table order, from the first entry
-    /// that is not a first-page one. Table index `k` is `k -
-    /// first_page_groups` here.
+    /// The shared object groups, in table order: the first page's, and after
+    /// them part 8's.
     groups: Vec<Range<u64>>,
     /// Table F.5 item 3: how many leading entries of the shared object table
     /// describe first-page objects, which the first-page cross-reference table

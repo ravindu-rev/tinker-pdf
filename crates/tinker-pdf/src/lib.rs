@@ -3953,6 +3953,22 @@ impl Document {
         self.inner.cover().first_page_end()
     }
 
+    /// The byte ranges that a linearized file's hint tables say the page at `index` is made
+    /// of (Annex F): its own objects, and after them each group of shared ones that it names.
+    ///
+    /// For a host that fetches ahead of what its [`ByteSource`] is asked for: when that is
+    /// worth it is for the host to say, and nothing but the tables is read here. What is read
+    /// of a page is asked for in whole chunks of [`CHUNK_SIZE`], so a host that has each of
+    /// these ranges widened to those has all that the page takes besides the head of the file
+    /// ([`Document::first_page_end`]). They are the file's own word, and may be wrong.
+    ///
+    /// None for a document that was not opened from the head of a linearized file, for a page
+    /// that the tables do not have, and where they do not read or have not come.
+    #[must_use]
+    pub fn prefetch_ranges(&self, index: u32) -> Vec<core::ops::Range<u64>> {
+        self.inner.cover().prefetch_ranges(index)
+    }
+
     /// Whether the main cross-reference table has been fetched.
     ///
     /// Always true for a document that did not open on Annex F's head-only
