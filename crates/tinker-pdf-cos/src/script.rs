@@ -79,6 +79,7 @@ pub use literals::literals;
 /// Remedy: calculate the value in the host and write it with
 /// `DocumentEditor::set_field_value`, or have the script written within what
 /// `docs/features/forms.md` lists.
+///
 /// A sum that uses what a form's scripts have not got here. The whole pass is refused, and it
 /// says which field's script was the reason:
 ///
@@ -110,14 +111,16 @@ pub enum ScriptError {
     /// Source past [`crate::limits::MAX_SCRIPT_LEN`], or a `/JS` the field model
     /// already reported as [`crate::form::Script::Oversize`].
     ///
-    /// Remedy: shorten the script. No option moves the bound.
+    /// Remedy: shorten the script, or raise `scripts.max_script_len` or, for
+    /// all of a form together, `scripts.max_script_total`, of
+    /// `OpenOptions::limits`.
     TooLong,
     /// A character the subset's grammar has no token for.
     BadToken,
     /// More tokens than [`limits::MAX_SCRIPT_TOKENS`].
     ///
-    /// Remedy: shorten the script. No option moves the bound.
-    /// More tokens than [`crate::limits::MAX_SCRIPT_TOKENS`].
+    /// Remedy: shorten the script, or raise `scripts.max_script_tokens`, of
+    /// `OpenOptions::limits`.
     TooManyTokens,
     /// Syntax the subset does not accept, including every construct it
     /// deliberately excludes.
@@ -125,11 +128,15 @@ pub enum ScriptError {
     /// Nesting past [`limits::MAX_SCRIPT_DEPTH`].
     ///
     /// Remedy: write the script with fewer brackets and blocks inside each
-    /// other.
-    /// Nesting past [`crate::limits::MAX_SCRIPT_DEPTH`].
+    /// other. `scripts.max_script_depth`, of `OpenOptions::limits`, goes no
+    /// higher than it is by itself.
     TooDeep,
     /// The step budget ran out. The script does not terminate cheaply, which
     /// for a document-supplied script is the same as not terminating.
+    ///
+    /// Remedy: have the script do less, or raise `scripts.max_script_steps` or,
+    /// for all of a form together, `scripts.max_calc_steps`, of
+    /// `OpenOptions::limits`.
     OutOfSteps,
     /// A name the subset does not define.
     UnknownName,
@@ -155,10 +162,19 @@ pub enum ScriptError {
     /// with no sensible text form to store.
     NotStorable,
     /// A string past [`crate::limits::MAX_SCRIPT_STRING`].
+    ///
+    /// Remedy: have the script make a shorter text, or raise
+    /// `scripts.max_script_string`, of `OpenOptions::limits`.
     StringTooLong,
     /// An array past [`crate::limits::MAX_SCRIPT_ARRAY`].
+    ///
+    /// Remedy: have the script make a shorter array, or raise
+    /// `scripts.max_script_array`, of `OpenOptions::limits`.
     ArrayTooLong,
     /// More variables than [`crate::limits::MAX_SCRIPT_VARS`].
+    ///
+    /// Remedy: write the script with fewer variables, or raise
+    /// `scripts.max_script_vars`, of `OpenOptions::limits`.
     TooManyVars,
     /// Something at document scope that is not a function definition
     /// (7.7.4).
@@ -179,6 +195,9 @@ pub enum ScriptError {
     /// bounded re-entry.
     Recursion,
     /// More document-level functions than [`crate::limits::MAX_SCRIPT_FUNCTIONS`].
+    ///
+    /// Remedy: define fewer functions in the document, or raise
+    /// `scripts.max_script_functions`, of `OpenOptions::limits`.
     TooManyFunctions,
 }
 

@@ -260,7 +260,9 @@ pub enum IccError {
     TagOutOfBounds,
     /// More tags than [`MAX_ICC_TAGS`], or a profile past [`MAX_ICC_BYTES`].
     ///
-    /// Remedy: use a smaller profile: no real one is so large.
+    /// Remedy: use a smaller profile: no real one is so large. For the profile
+    /// of a document, raise `colours.max_icc_tags` or `colours.max_icc_bytes`,
+    /// of `OpenOptions::limits`.
     TooLarge,
     /// A tag this build does not read, where reading it is the only way to
     /// build a transform — the `A2B*` lookup tables.
@@ -305,7 +307,9 @@ pub enum IccError {
     /// runs would take more steps than [`MAX_CALC_WORK`]. Found before the
     /// program runs.
     ///
-    /// Remedy: use a profile with a smaller program, or with tables.
+    /// Remedy: use a profile with a smaller program, or with tables. For the
+    /// profile of a document, raise what `colours` has for a calculator, of
+    /// `OpenOptions::limits`.
     CalculatorLimit(CalculatorLimit),
     /// A version 5 profile's spectral connection space this engine does not
     /// reduce, or viewing conditions it does not connect, named

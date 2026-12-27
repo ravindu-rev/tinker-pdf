@@ -90,9 +90,9 @@ pub enum WarningKind {
     /// that list each other in more ways than a walk follows
     /// ([`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]).
     ///
-    /// Remedy: none in the engine, which reads no more pages of one document.
-    /// Split it with the program that made it.
-    /// ([`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]).
+    /// Remedy: raise `model.max_pages` or `model.max_kids_followed_again`, of
+    /// `OpenOptions::limits`, or split the document with the program that made
+    /// it.
     PageTreeTruncated,
     /// 7.7.3.3: `/MediaBox` was absent or degenerate; US Letter was assumed.
     ///
@@ -107,9 +107,8 @@ pub enum WarningKind {
     /// 7.7.3.3: the streams a page's `/Contents` names hold more than
     /// [`crate::limits::MAX_PAGE_CONTENT`], and those from there on were not read.
     ///
-    /// Remedy: lay the page's content out over more pages with the program that
-    /// made it. No option moves the bound.
-    /// [`crate::limits::MAX_PAGE_CONTENT`], and those from there on were not read.
+    /// Remedy: raise `model.max_page_content`, of `OpenOptions::limits`, or lay
+    /// the page's content out over more pages with the program that made it.
     ContentTruncated,
     /// 7.9.6: a name or number tree node was reached twice.
     ///
@@ -120,9 +119,9 @@ pub enum WarningKind {
     /// 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed
     /// in one say more than [`crate::limits::MAX_ATTACHMENT_TEXT`].
     ///
-    /// Remedy: none in the engine, which reads no more of one tree. A document
-    /// with so many entries is damaged, or made to exhaust its reader.
-    /// in one say more than [`crate::limits::MAX_ATTACHMENT_TEXT`].
+    /// Remedy: raise `model.max_tree_entries` or `model.max_attachment_text`,
+    /// of `OpenOptions::limits`, for a document that is known. Another with so
+    /// many entries is damaged, or made to exhaust its reader.
     TreeTruncated,
     /// 7.9.6: a leaf's key/value array had an odd length.
     ///
@@ -137,14 +136,15 @@ pub enum WarningKind {
     /// 12.3.3: the outline exceeded its depth or entry cap, or its titles
     /// [`crate::limits::MAX_OUTLINE_BYTES`].
     ///
-    /// Remedy: write a smaller outline with `DocumentEditor::set_outline`. No
-    /// option moves the bound.
+    /// Remedy: raise `model.max_tree_entries` or `model.max_outline_bytes`, of
+    /// `OpenOptions::limits`, or write a smaller outline with
+    /// `DocumentEditor::set_outline`.
     OutlineTruncated,
     /// 12.4.2: the labels of the pages came to more than
     /// [`crate::limits::MAX_LABEL_BYTES`]; the pages after have none.
     ///
-    /// Remedy: write shorter labels with `DocumentEditor::set_page_labels`. No
-    /// option moves the bound.
+    /// Remedy: raise `model.max_label_bytes`, of `OpenOptions::limits`, or
+    /// write shorter labels with `DocumentEditor::set_page_labels`.
     PageLabelsTruncated,
     /// 12.4.3: the beads of an article do not lead round to its first, and are read
     /// as far as they go; an article is listed again or is none, and is left out; or
@@ -172,10 +172,10 @@ pub enum WarningKind {
     /// more than [`crate::limits::MAX_FIELD_BYTES`], or they list each other in more
     /// ways than a walk follows ([`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]).
     ///
-    /// Remedy: none in the engine, which reads no more fields of one form. A
-    /// form with so many is damaged, or made to exhaust its reader.
-    /// more than [`crate::limits::MAX_FIELD_BYTES`], or they list each other in more
-    /// ways than a walk follows ([`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]).
+    /// Remedy: raise `model.max_pages`, which counts the fields too,
+    /// `model.max_field_bytes` or `model.max_kids_followed_again`, of
+    /// `OpenOptions::limits`, for a form that is known. Another with so many
+    /// fields is damaged, or made to exhaust its reader.
     FieldTreeTruncated,
     /// 12.6.2: an action comes round to itself by the `/Next` of what follows it, and is not
     /// performed again; or the targets of an embedded go-to action, which are the steps of
@@ -188,10 +188,10 @@ pub enum WarningKind {
     /// it are read as far as their type; or they follow one another in more ways than
     /// [`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`] has room for, and are read as far as that.
     ///
-    /// Remedy: none in the engine, which reads no more of one document's
-    /// actions. A document with so many is damaged, or made to exhaust its
-    /// reader.
-    /// [`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`] has room for, and are read as far as that.
+    /// Remedy: raise `model.max_action_bytes` or
+    /// `model.max_kids_followed_again`, of `OpenOptions::limits`, for a
+    /// document that is known. Another with so many actions is damaged, or made
+    /// to exhaust its reader.
     ActionsTruncated,
     /// 7.3.4.2: a literal string ran to end of input; it was closed there.
     ///
@@ -215,9 +215,9 @@ pub enum WarningKind {
     BadNameEscape,
     /// 7.3.5: a name longer than [`crate::limits::MAX_NAME_LEN`] was truncated.
     ///
-    /// Remedy: have the program that made the document write a shorter name.
-    /// `tpdf repair` writes the name as it was cut.
-    /// 7.3.5: a name longer than [`crate::limits::MAX_NAME_LEN`] was truncated.
+    /// Remedy: raise `objects.max_name_len`, of `OpenOptions::limits`, or have
+    /// the program that made the document write a shorter name. `tpdf repair`
+    /// writes the name as it was cut.
     NameTruncated,
     /// 7.3.3: an integer outside `i64` was clamped to the nearest bound.
     ///
@@ -264,20 +264,24 @@ pub enum WarningKind {
     /// 7.3.6/7.3.7: nesting exceeded [`crate::limits::MAX_NEST_DEPTH`]; the container
     /// was skipped and read as null.
     ///
-    /// Remedy: none in the engine, which reads nothing nested deeper. The
-    /// object the warning names is damaged, or made to exhaust its reader.
+    /// Remedy: none in the engine, which reads nothing nested deeper:
+    /// `objects.max_nest_depth`, of `OpenOptions::limits`, goes no higher than
+    /// it is by itself. The object the warning names is damaged, or made to
+    /// exhaust its reader.
     DepthCapHit,
     /// An array exceeded [`crate::limits::MAX_ARRAY_LEN`]; further elements dropped.
     ///
-    /// Remedy: none in the engine, which reads no longer array. The object the
-    /// warning names is damaged, or made to exhaust its reader.
-    /// An array exceeded [`crate::limits::MAX_ARRAY_LEN`]; further elements dropped.
+    /// Remedy: none in the engine, which reads no longer array:
+    /// `objects.max_array_len`, of `OpenOptions::limits`, goes no higher than
+    /// it is by itself. The object the warning names is damaged, or made to
+    /// exhaust its reader.
     ArrayCapHit,
     /// A dictionary exceeded [`crate::limits::MAX_DICT_ENTRIES`]; further entries
     /// dropped.
     ///
-    /// Remedy: none in the engine, which reads no larger dictionary. The object
-    /// the warning names is damaged, or made to exhaust its reader.
+    /// Remedy: raise `objects.max_dict_entries`, of `OpenOptions::limits`, for
+    /// a document that is known. In another the object the warning names is
+    /// damaged, or made to exhaust its reader.
     DictCapHit,
     /// 7.3.6: an array ended at something other than `]`.
     ///
@@ -329,7 +333,8 @@ pub enum WarningKind {
     /// not retained. Emitted exactly once per sink.
     ///
     /// Remedy: mend what the first warnings name, or write the file anew with
-    /// `tpdf repair`, and read it again.
+    /// `tpdf repair`, and read it again. To be told of more at once, raise
+    /// `objects.max_warnings`, of `OpenOptions::limits`.
     WarningCapReached,
 
     // ---- file structure (7.5) -------------------------------------------
@@ -422,8 +427,9 @@ pub enum WarningKind {
     /// [`crate::limits::MAX_XREF_DECODED`]; the rest of it was ignored.
     ///
     /// Remedy: write the file anew: `tpdf repair`, or a save of
-    /// `Document::repaired`, which has one table in place of the chain.
-    /// [`crate::limits::MAX_XREF_DECODED`]; the rest of it was ignored.
+    /// `Document::repaired`, which has one table in place of the chain. Or
+    /// raise `objects.max_xref_chain` or `objects.max_xref_decoded`, of
+    /// `OpenOptions::limits`.
     XrefChainCapHit,
     /// 7.5.8.4: the `/XRefStm` of a hybrid file was unreadable; the classic
     /// entries of that revision still apply.
@@ -539,6 +545,8 @@ pub enum WarningKind {
     ///
     /// Remedy: have the program that made the document write the stream with a
     /// filter of ISO 32000-2 Table 6. What the stream was to hold is not read.
+    /// Where it names more filters than are read, raise `objects.max_filters`,
+    /// of `OpenOptions::limits`.
     FilterUnknown,
     /// `/DecodeParms` could not describe any stream; the chain stops there.
     ///
@@ -618,7 +626,8 @@ pub enum WarningKind {
     ///
     /// Remedy: have the program that made the document write the function with
     /// the operators of Table 42 alone. What the function colours is drawn
-    /// without it.
+    /// without it. Where the program is only too long, raise
+    /// `colours.max_ps_tokens`, of `OpenOptions::limits`.
     CalculatorTokenRefused(CalculatorToken, Name),
 
     // ---- the leniency ladder ---------------------------------------------

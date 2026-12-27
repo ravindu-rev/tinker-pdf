@@ -412,7 +412,8 @@ pub enum Warning {
     /// JBIG2: a region or page declared more pixels than the output ceiling
     /// allows, so it was refused rather than allocated.
     ///
-    /// Remedy: none in the engine, which holds no picture so large. The file is
+    /// Remedy: for the picture of a document that is known, raise
+    /// `objects.max_decoded_stream`, of `OpenOptions::limits`. Another is
     /// damaged, or made to exhaust its reader.
     Jbig2RegionTooLarge,
     /// JBIG2: the decode as a whole spent `MAX_JBIG2_WORK_MULTIPLE` times
@@ -425,8 +426,10 @@ pub enum Warning {
     /// [`Warning::JpxBudgetSpent`]'s shape and wants its own name for the same
     /// reason.
     ///
-    /// Remedy: raise the limit of the call, where it has one. Data that takes
-    /// so much work may be made to exhaust its reader.
+    /// Remedy: raise the limit of the call, where it has one, or for the
+    /// picture of a document `images.max_jbig2_work_multiple`, of
+    /// `OpenOptions::limits`. Data that takes so much work may be made to
+    /// exhaust its reader.
     Jbig2BudgetSpent,
     /// JBIG2: a segment this build decodes, refused for a reference that does
     /// not resolve — a missing or wrong-shaped retained context, a custom
@@ -445,8 +448,10 @@ pub enum Warning {
     /// them, than the bounds allow — or promised a count its own data did not
     /// keep to.
     ///
-    /// Remedy: none in the engine, which holds no more symbols. The file is
-    /// damaged, or made to exhaust its reader.
+    /// Remedy: for the picture of a document that is known, raise
+    /// `images.max_jbig2_symbols` or `images.max_jbig2_symbol_pixels`, of
+    /// `OpenOptions::limits`. Another is damaged, or made to exhaust its
+    /// reader.
     Jbig2SymbolLimitHit,
 
     /// PackBits (TIFF 6.0 §9): the -128 tag, which §9 calls a no-op and 7.4.5

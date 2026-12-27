@@ -247,7 +247,8 @@ pub enum WhyKept {
     /// Its page has more content than is read ([`crate::limits::MAX_PAGE_CONTENT`]), after
     /// which nothing would be seen of it.
     ///
-    /// Remedy: none in the engine, which reads no more content of one page.
+    /// Remedy: open the document with a higher `model.max_page_content`, of
+    /// `OpenOptions::limits`, and flatten it then.
     Unread,
 }
 

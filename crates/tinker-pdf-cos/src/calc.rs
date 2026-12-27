@@ -108,7 +108,9 @@ pub enum CalcError {
     /// [`crate::limits::MAX_CALC_FIELDS`]. Refused rather than truncated, for the
     /// same reason a failing script refuses the pass.
     ///
-    /// Remedy: none in the engine, which runs no more calculations of one form.
+    /// Remedy: raise `scripts.max_calc_fields`, of `OpenOptions::limits`, or
+    /// calculate some of the fields in the host and write them with
+    /// `DocumentEditor::set_field_value`.
     TooManyFields(usize),
     /// [`formatted_value`] was asked about a field the form does not have.
     ///

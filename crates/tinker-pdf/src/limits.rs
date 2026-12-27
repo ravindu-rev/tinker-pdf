@@ -301,6 +301,7 @@ impl Default for ContentLimits {
 /// let doc = Document::open_with(builder.finish(), &options)?;
 /// let drawn = doc.page(0).map(|page| page.render(&RenderOptions::default()));
 /// assert_eq!(drawn.map(|drawn| (drawn.width, drawn.height)), Some((100, 100)));
+/// assert_eq!(DrawingLimits::DEFAULT, DrawingLimits::default());
 /// # Ok::<(), tinker_pdf::OpenError>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -580,6 +581,23 @@ pub(crate) fn of(document: &CosDocument) -> &DocumentLimits {
 /// A limit that was asked past the most that it may be ([`crate::OpenError::Limit`]).
 ///
 /// Remedy: ask for the ceiling, or for less, by [`DocumentLimits::ceilings`].
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentLimits, LimitRefusal, OpenError, OpenOptions};
+///
+/// let most = DocumentLimits::ceilings().content.max_form_depth;
+/// let mut limits = DocumentLimits::default();
+/// limits.content.max_form_depth = most + 1;
+/// let options = OpenOptions::default().with_limits(limits);
+/// // Before a byte is read: these are no document.
+/// let refused = Document::open_with(&b"no document"[..], &options).err();
+/// let refusal = LimitRefusal {
+///     limit: "content.max_form_depth",
+///     asked: u64::from(most) + 1,
+///     ceiling: u64::from(most),
+/// };
+/// assert_eq!(refused, Some(OpenError::Limit(refusal)));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LimitRefusal {
     /// Which one, by its place in [`DocumentLimits`]: `objects.max_decoded_stream`.

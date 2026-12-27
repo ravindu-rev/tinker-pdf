@@ -3669,6 +3669,20 @@ impl OpenOptions {
 
     /// The same options with what the document is held to
     /// ([`OpenOptions::limits`]).
+    ///
+    /// ```
+    /// use tinker_pdf::{Document, DocumentBuilder, DocumentLimits, OpenOptions};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # (0..3).for_each(|_| builder.add_page(200.0, 100.0, |_| {}));
+    /// # let file = builder.finish();
+    /// let mut limits = DocumentLimits::default();
+    /// limits.model.max_pages = 2;
+    /// let options = OpenOptions::default().with_limits(limits);
+    /// // Of its three pages two are read.
+    /// assert_eq!(Document::open_with(file, &options)?.page_count(), 2);
+    /// # Ok::<(), tinker_pdf::OpenError>(())
+    /// ```
     #[must_use]
     pub fn with_limits(mut self, limits: DocumentLimits) -> OpenOptions {
         self.limits = limits;
@@ -4640,6 +4654,17 @@ impl Document {
 
     /// What this document is held to: what it was opened under
     /// ([`OpenOptions::limits`]).
+    ///
+    /// ```
+    /// use tinker_pdf::{Document, DocumentLimits};
+    ///
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let file = builder.finish();
+    /// // The engine's own caps, where its opener said nothing.
+    /// assert_eq!(Document::open(file)?.limits(), DocumentLimits::default());
+    /// # Ok::<(), tinker_pdf::OpenError>(())
+    /// ```
     #[must_use]
     pub fn limits(&self) -> DocumentLimits {
         *limits::of(self.inner.cover())

@@ -344,7 +344,8 @@ pub enum RenderWarning {
     /// the caller just did.
     ///
     /// Remedy: ask for a smaller scale, or for the page in parts with
-    /// `RenderOptions::region`.
+    /// `RenderOptions::region`, or raise `drawing.max_page_pixels`, of
+    /// `OpenOptions::limits`.
     PageScaledDown {
         /// The scale that was asked for.
         requested: f64,
@@ -450,8 +451,9 @@ pub enum RenderWarning {
     /// it would have drawn is missing from the page, and named, so a page
     /// without it is not taken for the page its writer drew.
     ///
-    /// Remedy: have the page drawn with fewer forms inside each other. No
-    /// option moves the bound.
+    /// Remedy: have the page drawn with fewer forms inside each other.
+    /// `content.max_form_depth`, of `OpenOptions::limits`, goes no higher than
+    /// it is by itself.
     NestedTooDeep,
     /// The render stopped because it was cancelled.
     ///
@@ -554,7 +556,8 @@ pub enum RenderWarning {
     /// was drawn in ink, every spot inside it through its alternate, and
     /// `kept` is 0 of the `named` spot plates the page carries.
     ///
-    /// Remedy: render at a smaller scale, or fewer spot colours at a time.
+    /// Remedy: render at a smaller scale, or fewer spot colours at a time, or
+    /// raise `drawing.max_plate_bytes`, of `OpenOptions::limits`.
     PlatesCapped {
         /// How many spot colorants asked for a plate of their own.
         named: usize,
