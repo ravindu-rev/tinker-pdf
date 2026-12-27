@@ -83,6 +83,15 @@ use crate::DocumentEditor;
 /// squares, each cut to a box of its own; the tests that fire the cap lower it. What is no
 /// content, the samples of an image say, is not among it: the filter that has it be
 /// something else bounds that.
+///
+/// Whether all of a document can be written anew in one run, or its pages a part at a time:
+///
+/// ```
+/// use tinker_pdf::content_filter::MAX_DRAWN_BYTES;
+///
+/// let runs = |content: usize| content.div_ceil(MAX_DRAWN_BYTES);
+/// assert_eq!((runs(200 << 20), runs(2 << 30)), (1, 2));
+/// ```
 pub const MAX_DRAWN_BYTES: usize = 16 * MAX_REPLACED_BYTES;
 
 /// How many saves may be open where one more is written: Annex C, and PDF/A with it,

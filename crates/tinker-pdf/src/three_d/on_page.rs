@@ -39,6 +39,34 @@ use crate::resources::{Operation, PageResources};
 /// Either stands where the other cannot: the normal appearance where the artwork
 /// cannot be drawn, and the artwork where the annotation has no normal appearance,
 /// which it should have, and that render asks for one.
+///
+/// A page printed as it is meant to be printed, with the picture that stands for its artwork:
+///
+/// ```
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+/// # 4 0 obj << /Type /Annot /Subtype /3D /F 4 /Rect [20 20 80 80] /3DD 5 0 R /3DA << /A /PO >>
+/// #   /AP << /N 6 0 R >> >> endobj
+/// # 5 0 obj << /Type /3D /Subtype /U3D /Length 0 >> stream
+/// #
+/// # endstream endobj
+/// # 6 0 obj << /Type /XObject /Subtype /Form /BBox [0 0 60 60] /Length 27 >> stream
+/// # 0.2 0.3 0.6 rg 0 0 60 60 re f
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// # let page = tinker_pdf::Document::open(&file[..])?.page(0).ok_or("no page")?;
+/// use tinker_pdf::three_d::ArtworkRendering;
+/// use tinker_pdf::RenderOptions;
+///
+/// let printed = RenderOptions { artwork: ArtworkRendering::Never, ..RenderOptions::default() };
+/// let picture = page.render(&printed);
+/// assert_eq!(picture.data[(50 * 200 + 50) * 3..][..3], [51, 77, 153], "its middle");
+/// assert!(picture.warnings.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ArtworkRendering {

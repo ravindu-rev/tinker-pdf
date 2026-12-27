@@ -122,6 +122,18 @@ impl ObjectId {
     }
 
     /// The form this is drawn inside; `None` for one of the page's own.
+    ///
+    /// How deep inside other drawings a thing on a page is, which says how much a change of it may
+    /// have to write:
+    ///
+    /// ```
+    /// use tinker_pdf::page_objects::ObjectId;
+    ///
+    /// let depth = |id: &ObjectId| std::iter::successors(id.parent(), ObjectId::parent).count();
+    /// let of_the_page = ObjectId::from(3);
+    /// let in_a_form = of_the_page.child(0).child(7);
+    /// assert_eq!((depth(&of_the_page), depth(&in_a_form)), (0, 2));
+    /// ```
     #[must_use]
     pub fn parent(&self) -> Option<ObjectId> {
         let (_, around) = self.0.split_last()?;
@@ -161,6 +173,27 @@ impl fmt::Display for ObjectId {
 }
 
 /// One thing a page draws, in the state it is drawn with.
+///
+/// What stands under a place that somebody clicked, the topmost thing first:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ObjectId, PageObject};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"0.9 g 10 10 90 60 re f 0.2 0.3 0.6 rg 20 20 20 20 re f")
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let (x, y) = (30.0, 30.0);
+/// let is_under = |object: &PageObject| {
+///     object.visible.is_some_and(|(x0, y0, x1, y1)| x0 <= x && x <= x1 && y0 <= y && y <= y1)
+/// };
+/// let under = page.walk().into_iter().rev().filter(|(_, object)| is_under(object));
+/// assert_eq!(under.map(|(id, _)| id).collect::<Vec<_>>(), [ObjectId::from(1), ObjectId::from(0)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PageObject {
@@ -205,6 +238,33 @@ pub struct PageObject {
 }
 
 /// What an object is.
+///
+/// What to call each thing in a list of what a page draws:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::page_objects::{self, ObjectKind};
+///
+/// let name = |kind: &ObjectKind| match kind {
+///     ObjectKind::Text(run) => format!("“{}”", run.text),
+///     ObjectKind::Path { segments, .. } => format!("a drawing of {} parts", segments.len()),
+///     ObjectKind::Image { .. } | ObjectKind::InlineImage => "a picture".to_string(),
+///     ObjectKind::Form { children, .. } => format!("a group of {}", children.len()),
+///     _ => "a gradient".to_string(),
+/// };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.text(b"F", 12.0, 20.0, 80.0, "Tides");
+/// #     page.image(b"Im", 20.0, 20.0, 60.0, 50.0);
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let names: Vec<String> = page.objects().iter().map(|object| name(&object.kind)).collect();
+/// assert_eq!(names, ["“Tides”", "a picture"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ObjectKind {
@@ -250,6 +310,18 @@ pub enum ObjectKind {
 }
 
 /// Which points are inside a path (8.5.3.3).
+///
+/// The operator that fills a path by each rule, for a program that writes content:
+///
+/// ```
+/// use tinker_pdf::page_objects::FillRule;
+///
+/// let operator = |rule: FillRule| match rule {
+///     FillRule::NonZero => "f",
+///     FillRule::EvenOdd => "f*",
+/// };
+/// assert_eq!(operator(FillRule::EvenOdd), "f*");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FillRule {
     /// The nonzero winding number rule.
@@ -259,6 +331,29 @@ pub enum FillRule {
 }
 
 /// A colour as content writes it (8.6.8).
+///
+/// Every red thing of a page made blue, whatever it is:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, Edit, ObjectColor};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 rg 0 0 9 9 re f 0 g 9 0 9 9 re f"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let (red, blue) = (ObjectColor::Rgb([1.0, 0.0, 0.0]), ObjectColor::Rgb([0.0, 0.0, 1.0]));
+/// let mut edits = Vec::new();
+/// for (object, drawn) in page.walk() {
+///     if drawn.fill.color == red {
+///         edits.push(Edit::Fill { object, color: blue.clone() });
+///     }
+/// }
+/// page_objects::apply(&mut editor, &page, &edits)?;
+/// let now = page_objects::read(&editor, 0)?;
+/// assert_eq!((edits.len(), &now.objects()[0].fill.color), (1, &blue));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ObjectColor {
@@ -280,6 +375,31 @@ pub enum ObjectColor {
 }
 
 /// A fill's or a stroke's paint: the colour as written, and as resolved.
+///
+/// Which things of a page can be seen through, and in what light each is painted:
+///
+/// ```
+/// # use tinker_pdf::Document;
+/// use tinker_pdf::page_objects::{self, ObjectPaint};
+///
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R
+/// #   /Resources << /ExtGState << /Half << /ca 0.5 >> >> >> >> endobj
+/// # 4 0 obj << /Length 46 >> stream
+/// # 0 1 1 0 k 0 0 9 9 re f /Half gs 9 0 9 9 re f
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// # let editor = Document::open(&file[..])?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let paints: Vec<&ObjectPaint> = page.objects().iter().map(|object| &object.fill).collect();
+/// assert_eq!([paints[0].alpha, paints[1].alpha], [1.0, 0.5]);
+/// assert_eq!(paints[0].ink, Some([0, 255, 255, 0]), "all of two inks, and none of the others");
+/// assert_eq!(paints[0].light, paints[1].light);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ObjectPaint {
@@ -298,6 +418,33 @@ pub struct ObjectPaint {
 }
 
 /// What one text-showing operator shows, and how.
+///
+/// Which texts of a page are too small to be read on paper:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ObjectKind, TextRun};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.text(b"F", 12.0, 20.0, 60.0, "Tides");
+/// #     page.raw(b"q 0.25 0 0 0.25 20 40 cm BT /F 12 Tf (Without warranty) Tj ET Q");
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let on_paper =
+///     |run: &TextRun, matrix: [f64; 6]| run.size * run.text_matrix[3].abs() * matrix[3].abs();
+/// let page = page_objects::read(&editor, 0)?;
+/// let mut small = Vec::new();
+/// for object in page.objects() {
+///     match &object.kind {
+///         ObjectKind::Text(run) if on_paper(run, object.matrix) < 6.0 => small.push(&run.text),
+///         _ => {}
+///     }
+/// }
+/// assert_eq!(small, ["Without warranty"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TextRun {
@@ -326,6 +473,27 @@ pub struct TextRun {
 }
 
 /// One glyph a run shows.
+///
+/// Where the cursor goes in a text that somebody clicked into:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ObjectKind, ShownGlyph};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Courier");
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 10.0, 20.0, 60.0, "Tides"));
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let ObjectKind::Text(run) = &page.objects()[0].kind else {
+///     return Err("this is no text".into());
+/// };
+/// let middle = |glyph: &ShownGlyph| (glyph.quad.ll.0 + glyph.quad.lr.0) / 2.0;
+/// let x = 33.0; // Each letter is 6 points wide, and the first begins at 20.
+/// let before = run.glyphs.iter().take_while(|glyph| middle(glyph) < x).count();
+/// assert_eq!((before, run.glyphs[before].text.as_str()), (2, "d"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ShownGlyph {
@@ -339,6 +507,32 @@ pub struct ShownGlyph {
 }
 
 /// The font a run is shown in.
+///
+/// The fonts of a page and how much of its text each has, for whoever wants to unite them:
+///
+/// ```
+/// # use std::collections::BTreeMap;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ObjectKind, RunFont};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_base_font(b"B", b"Helvetica-Bold");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.text(b"B", 14.0, 20.0, 70.0, "Tides");
+/// #     page.text(b"F", 12.0, 20.0, 40.0, "High water at noon");
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let name = |font: &RunFont| font.base_font.clone().unwrap_or_else(|| "none".to_string());
+/// let mut letters: BTreeMap<String, usize> = BTreeMap::new();
+/// for object in page_objects::read(&editor, 0)?.objects() {
+///     if let ObjectKind::Text(run) = &object.kind {
+///         *letters.entry(name(&run.font)).or_default() += run.glyphs.len();
+///     }
+/// }
+/// assert_eq!(letters["Helvetica"], 18);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RunFont {
@@ -354,6 +548,29 @@ pub struct RunFont {
 }
 
 /// A clip something on the page is drawn under (8.5.4).
+///
+/// What a picture is cut by, and what of the page that leaves:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::page_objects::{self, ClipShape, ObjectClip};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"q 40 20 30 60 re W n");
+/// #     page.image(b"Im", 20.0, 20.0, 60.0, 60.0);
+/// #     page.raw(b"Q");
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let picture = &page.objects()[0];
+/// let clip: &ObjectClip = &page.clips()[picture.clip.ok_or("nothing cuts it")?];
+/// assert!(matches!(clip.shape, ClipShape::Path { form_box: false, .. }));
+/// assert_eq!(clip.visible, Some((40.0, 20.0, 70.0, 80.0)));
+/// assert_eq!((picture.bbox, picture.visible), (Some((20.0, 20.0, 80.0, 80.0)), clip.visible));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ObjectClip {
@@ -368,6 +585,20 @@ pub struct ObjectClip {
 }
 
 /// What a clip clips to.
+///
+/// Whether a thing on a page is cut by a shape that somebody drew, or only by the edge of a form:
+///
+/// ```
+/// use tinker_pdf::page_objects::{ClipShape, FillRule};
+///
+/// let is_cut = |shape: &ClipShape| match shape {
+///     ClipShape::Path { form_box, .. } => !form_box,
+///     ClipShape::Text => true,
+///     _ => false,
+/// };
+/// let edge = ClipShape::Path { segments: Vec::new(), rule: FillRule::NonZero, form_box: true };
+/// assert!(is_cut(&ClipShape::Text) && !is_cut(&edge));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ClipShape {
@@ -388,6 +619,29 @@ pub enum ClipShape {
 }
 
 /// A marked-content sequence something on the page stands in (14.6).
+///
+/// What each part of a page is, by the marks that its program put round it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ObjectScope};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.tagged(b"H1", |page| page.text(b"F", 14.0, 20.0, 70.0, "Tides"));
+/// #     page.tagged(b"P", |page| page.text(b"F", 12.0, 20.0, 40.0, "High water at noon"));
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let tag = |scope: &ObjectScope| String::from_utf8_lossy(&scope.tag).into_owned();
+/// let mut tags = Vec::new();
+/// for object in page.objects() {
+///     tags.extend(object.scope.map(|scope| tag(&page.scopes()[scope])));
+/// }
+/// assert_eq!(tags, ["H1", "P"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ObjectScope {
@@ -402,6 +656,24 @@ pub struct ObjectScope {
 }
 
 /// Why a page could not be read.
+///
+/// A page that somebody asked for by its number:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ReadError};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let told = match page_objects::read(&editor, 6) {
+///     Ok(page) => format!("It draws {} things.", page.drawn()),
+///     Err(ReadError::NoSuchPage { pages, .. }) => format!("There are {pages} pages."),
+///     Err(other) => other.to_string(),
+/// };
+/// assert_eq!(told, "There are 1 pages.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ReadError {
@@ -576,6 +848,26 @@ pub enum Edit {
 }
 
 /// What [`Edit::Insert`] draws.
+///
+/// A box drawn behind everything that is on a page already:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, Edit, Inserted};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Tides"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let content = Inserted::Operators(b"0.9 g 10 30 90 30 re f".to_vec());
+/// let behind = Edit::Insert { before: 0.into(), content };
+/// page_objects::apply(&mut editor, &page, &[behind])?;
+/// let page = page_objects::read(&editor, 0)?;
+/// assert_eq!(page.objects()[0].bbox, Some((10.0, 30.0, 100.0, 60.0)));
+/// assert_eq!(page.objects().len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Inserted {
@@ -593,6 +885,20 @@ pub enum Inserted {
 impl Edit {
     /// The object it changes; for [`Edit::Insert`], the one drawn after what it
     /// draws.
+    ///
+    /// Which things of a page a list of changes is about, for a program that marks them:
+    ///
+    /// ```
+    /// use tinker_pdf::page_objects::{Edit, ObjectId};
+    ///
+    /// let edits = [
+    ///     Edit::Remove { object: ObjectId::from(4) },
+    ///     Edit::Text { object: ObjectId::from(1), text: "Ebb".to_string() },
+    /// ];
+    /// let mut changed: Vec<&ObjectId> = edits.iter().map(Edit::object).collect();
+    /// changed.sort();
+    /// assert_eq!(changed, [&ObjectId::from(1), &ObjectId::from(4)]);
+    /// ```
     #[must_use]
     pub fn object(&self) -> &ObjectId {
         match self {
@@ -612,6 +918,36 @@ impl Edit {
 }
 
 /// What [`apply`] wrote.
+///
+/// Whether a change of a page was a change of one that others are drawn with:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, FormXObject};
+/// use tinker_pdf::page_objects::{self, Applied, Edit, ObjectId};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # let head = FormXObject {
+/// #     bbox: [0.0, 80.0, 200.0, 100.0],
+/// #     matrix: None,
+/// #     group: None,
+/// #     content: b"0 80 200 20 re f",
+/// # };
+/// # builder.add_form(b"Head", &head);
+/// # for _ in 0..2 {
+/// #     builder.add_page(200.0, 100.0, |page| {
+/// #         page.form(b"Head");
+/// #     });
+/// # }
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let in_the_head = Edit::Remove { object: ObjectId::from(0).child(0) };
+/// let applied: Applied = page_objects::apply(&mut editor, &page, &[in_the_head])?;
+/// assert!(applied.written.contains(&editor.page_ref(0).ok_or("no page")?));
+/// // The first page has a head of its own now, and the second the one that there was.
+/// assert_eq!(page_objects::read(&editor, 0)?.drawn(), 1);
+/// assert_eq!(page_objects::read(&editor, 1)?.drawn(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Applied {
@@ -626,6 +962,29 @@ pub struct Applied {
 }
 
 /// What an edit list that has faces at hand did ([`apply_with_faces`]).
+///
+/// A word that the page's own font has no letters for, and what became of it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, Edit, Edited, FaceWarning};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let other = Edit::Text { object: 0.into(), text: "ك".to_string() };
+/// let edited: Edited = page_objects::apply_with_faces(&mut editor, &page, &[other], &[])?;
+/// assert!(!edited.applied.written.is_empty(), "it can be read, searched and copied");
+/// # if tinker_pdf::fonts::bundled().is_none() {
+///     let is_drawn = |warning: &FaceWarning| !matches!(warning, FaceWarning::NotDrawn { .. });
+///     assert!(!edited.warnings.iter().all(is_drawn), "no face at hand draws it");
+/// # }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Edited {
@@ -637,6 +996,26 @@ pub struct Edited {
 }
 
 /// Why a list of edits was not applied, none of it.
+///
+/// A page that changed after it was read, whose changes are made again on what it is now:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, Edit, EditError};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 9 9 re f 9 0 9 9 re f"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let mut page = page_objects::read(&editor, 0)?;
+/// let edits = [Edit::Remove { object: 0.into() }];
+/// page_objects::apply(&mut editor, &page, &edits)?;
+/// if page_objects::apply(&mut editor, &page, &edits) == Err(EditError::Stale) {
+///     page = page_objects::read(&editor, 0)?;
+///     page_objects::apply(&mut editor, &page, &edits)?;
+/// }
+/// assert!(page_objects::read(&editor, 0)?.objects().is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EditError {
@@ -920,6 +1299,20 @@ pub enum EditError {
 }
 
 /// What ties an object to where it was read ([`EditError::TiedToPlace`]).
+///
+/// Why a drawing could not be copied to another page, in words that help:
+///
+/// ```
+/// use tinker_pdf::page_objects::{EditError, ObjectId, Tie};
+///
+/// let told = |refused: &EditError| match refused {
+///     EditError::TiedToPlace { by: Tie::PatternSpace, .. } => "Its pattern would not fit there.",
+///     EditError::TiedToPlace { .. } => "It is drawn with something that is not there.",
+///     _ => "It cannot be drawn there.",
+/// };
+/// let refused = EditError::TiedToPlace { object: ObjectId::from(0), by: Tie::Resources };
+/// assert_eq!(told(&refused), "It is drawn with something that is not there.");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Tie {

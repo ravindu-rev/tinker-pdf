@@ -4,9 +4,6 @@
 tinker_pdf::accessible_html
 tinker_pdf::archival
 tinker_pdf::clean
-tinker_pdf::content_filter
-tinker_pdf::content_filter::drawn
-tinker_pdf::content_filter::parts
 tinker_pdf::document_search
 tinker_pdf::export
 tinker_pdf::export::chunks
@@ -17,15 +14,6 @@ tinker_pdf::json_form
 tinker_pdf::judged
 tinker_pdf::kept
 tinker_pdf::mdp
-tinker_pdf::page_objects
-tinker_pdf::page_objects::edits
-tinker_pdf::page_objects::faces
-tinker_pdf::page_objects::insert
-tinker_pdf::page_objects::paragraph
-tinker_pdf::page_objects::placeholders
-tinker_pdf::page_objects::read
-tinker_pdf::page_objects::shaped
-tinker_pdf::page_objects::write
 tinker_pdf::pagination
 tinker_pdf::pagination::tokens
 tinker_pdf::patterns
@@ -55,8 +43,6 @@ tinker_pdf::text_index::fuzzy
 tinker_pdf::text_index::query
 tinker_pdf::text_model
 tinker_pdf::text_order
-tinker_pdf::three_d
-tinker_pdf::three_d::on_page
 tinker_pdf::verdict
 tinker_pdf::word_boxes
 tinker_pdf::write

@@ -71,6 +71,27 @@ impl Placeholder {
 /// Where a value stands in the room its [`Placeholder`] took up along its line,
 /// from the first glyph of it to the last. A value wider than that goes over on
 /// the side it is not held to.
+///
+/// A sum that ends where the one that it takes the place of ended, under the others of its
+/// column:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, Placeholder, PlaceholderAlign};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Courier");
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 10.0, 20.0, 60.0, "{{total}}"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let end = page.paragraphs()[0].area.lr.0;
+/// let total = Placeholder::new("{{total}}", "99.00").aligned(PlaceholderAlign::Right);
+/// page_objects::replace_placeholders(&mut editor, &page, &[total], &[])?;
+/// let now = page_objects::read(&editor, 0)?;
+/// assert_eq!(now.paragraphs()[0].text, "99.00");
+/// assert!((now.paragraphs()[0].area.lr.0 - end).abs() < 0.01);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PlaceholderAlign {
@@ -100,6 +121,26 @@ impl PlaceholderAlign {
 }
 
 /// What [`replace_placeholders`] replaced.
+///
+/// A letter whose every name was filled in, or whose template has another than its data:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, Placeholder, PlaceholderPlace, Replaced};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 60.0, "Dear {{name}},"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let data = [Placeholder::new("{{name}}", "Ada"), Placeholder::new("{{town}}", "Porlock")];
+/// let replaced: Replaced = page_objects::replace_placeholders(&mut editor, &page, &data, &[])?;
+/// let unused = (0..data.len()).filter(|&index| replaced.count(index) == 0);
+/// assert_eq!(unused.map(|index| &data[index].find).collect::<Vec<_>>(), ["{{town}}"]);
+/// let first: &PlaceholderPlace = &replaced.places[0];
+/// assert_eq!((first.placeholder, &first.object), (0, &0.into()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Replaced {
@@ -113,6 +154,29 @@ pub struct Replaced {
 }
 
 /// Where a placeholder was found.
+///
+/// The runs of a page that a name was filled into, for somebody to look at once more:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ObjectId, Placeholder, PlaceholderPlace};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.text(b"F", 12.0, 20.0, 80.0, "Dear {{name}},");
+/// #     page.text(b"F", 12.0, 20.0, 50.0, "The boat is ready.");
+/// #     page.text(b"F", 12.0, 20.0, 20.0, "For {{name}} only");
+/// # });
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let name = Placeholder::new("{{name}}", "Ada");
+/// let replaced = page_objects::replace_placeholders(&mut editor, &page, &[name], &[])?;
+/// let run = |place: &PlaceholderPlace| place.object.clone();
+/// let runs: Vec<ObjectId> = replaced.places.iter().map(run).collect();
+/// assert_eq!(runs, [ObjectId::from(0), ObjectId::from(2)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PlaceholderPlace {

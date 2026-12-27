@@ -22,6 +22,26 @@ use super::{ObjectId, ObjectKind, PageObjects, Paragraph, ShownGlyph, TextRun};
 use crate::{DocumentEditor, FontMetrics, WritingMode};
 
 /// What the fonts of a paragraph show a text by, as [`PageObjects::shaped`] has it.
+///
+/// Which letters of a word a paragraph's own fonts do not have, before the word is put there:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ParagraphGlyph, Shaped};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let word: Shaped = page.shaped(0, "ABBA", &[]).ok_or("there is no such paragraph")?;
+/// assert_eq!(word.missing, ['B']);
+/// let first: &ParagraphGlyph = word.glyphs.first().ok_or("it has none of them")?;
+/// assert_eq!((first.text.as_str(), &first.object), ("A", &0.into()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Shaped {
@@ -34,6 +54,27 @@ pub struct Shaped {
 }
 
 /// A glyph of a font of a paragraph.
+///
+/// The signs of its font that a paragraph would show a word by, for a program that draws the
+/// word itself before it is put there:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ParagraphGlyph};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A A"));
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let word = page.shaped(0, "AA A", &[]).ok_or("there is no such paragraph")?;
+/// let sign = |glyph: &ParagraphGlyph| glyph.glyph.is_some();
+/// assert!(word.glyphs.iter().all(sign) && word.missing.is_empty());
+/// assert_eq!(word.glyphs.iter().map(|glyph| glyph.text.as_str()).collect::<String>(), "AA A");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ParagraphGlyph {

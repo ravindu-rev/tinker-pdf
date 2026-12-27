@@ -49,6 +49,25 @@ const EVERYWHERE: Area = (
 /// is read from it, every edit made to that ([`apply`](super::apply)) and the
 /// save after them count into one tally, which the save hands back
 /// ([`crate::write::SaveOptions::stats`]).
+///
+/// How many things all the pages of a document draw, read from one view of it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::Reader;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 9 9 re f 9 0 9 9 re f"));
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 9 9 re f"));
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let reader = Reader::new(&editor)?;
+/// let mut things = 0;
+/// for index in 0..reader.page_count() {
+///     things += reader.page(index)?.drawn();
+/// }
+/// assert_eq!(things, 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct Reader {
     shared: Arc<Shared>,
@@ -379,6 +398,32 @@ pub(super) fn scope_of(
 }
 
 /// A page read into the objects its content draws.
+///
+/// The largest picture of a page, wherever it is drawn, and what is drawn under it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::page_objects::{self, ObjectKind};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"0.9 g 10 10 90 80 re f");
+/// #     page.image(b"Im", 20.0, 20.0, 60.0, 60.0);
+/// #     page.image(b"Im", 120.0, 20.0, 20.0, 20.0);
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// assert_eq!((page.index(), page.kept()), (0, page.drawn()), "all of it is here");
+/// let mut pictures = page.walk();
+/// pictures.retain(|(_, object)| matches!(object.kind, ObjectKind::Image { .. }));
+/// let width = |bbox: Option<(f64, f64, f64, f64)>| bbox.map_or(0.0, |(x0, _, x1, _)| x1 - x0);
+/// pictures.sort_by(|one, other| width(other.1.bbox).total_cmp(&width(one.1.bbox)));
+/// let (largest, _) = pictures.first().ok_or("it has none")?;
+/// assert_eq!(largest.path(), [1]);
+/// assert!(page.object(&0.into()).is_some_and(|under| under.fill.light == [230, 230, 230]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct PageObjects {
     index: u32,
@@ -397,6 +442,31 @@ impl PageObjects {
 
     /// What the page's own content draws, in order. What a form draws is
     /// inside the form ([`ObjectKind::Form`]).
+    ///
+    /// Whether a page is a scan: one picture, and no text but such as nobody sees:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+    /// use tinker_pdf::page_objects::{self, ObjectKind, TextRenderMode};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.image(b"Im", 0.0, 0.0, 200.0, 100.0);
+    /// #     page.raw(b"BT 3 Tr /F 12 Tf 20 60 Td (Tides) Tj ET");
+    /// # });
+    /// # let editor = Document::open(builder.finish())?.editor();
+    /// let page = page_objects::read(&editor, 0)?;
+    /// let mut pictures = 0;
+    /// let is_a_scan = page.objects().iter().all(|object| match &object.kind {
+    ///     ObjectKind::Image { .. } => std::mem::replace(&mut pictures, 1) == 0,
+    ///     ObjectKind::Text(run) => run.render_mode == TextRenderMode::Invisible,
+    ///     _ => false,
+    /// });
+    /// assert!(is_a_scan);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn objects(&self) -> &[PageObject] {
         &self.objects
@@ -441,6 +511,24 @@ impl PageObjects {
     /// The clips anything on the page is drawn under, an object naming the
     /// innermost of its own ([`PageObject::clip`]) and each the one it was
     /// made inside.
+    ///
+    /// How many shapes a thing is cut by, one inside the other:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::page_objects;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.raw(b"q 10 10 90 80 re W n 20 20 30 30 re W n 0 0 200 100 re f Q");
+    /// # });
+    /// # let editor = Document::open(builder.finish())?.editor();
+    /// let page = page_objects::read(&editor, 0)?;
+    /// let around = |clip: &usize| page.clips()[*clip].inside;
+    /// let cut_by = std::iter::successors(page.objects()[0].clip, around);
+    /// assert_eq!(cut_by.count(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn clips(&self) -> &[ObjectClip] {
         &self.clips
@@ -449,6 +537,24 @@ impl PageObjects {
     /// The marked-content sequences the page's content opens, an object naming
     /// the innermost it stands in ([`PageObject::scope`]) and each the one
     /// around it.
+    ///
+    /// What a drawing is of, for whoever cannot see it, as its document says it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::page_objects;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.raw(b"/Span << /Alt (The harbour at low water) >> BDC 0 0 90 90 re f EMC");
+    /// # });
+    /// # let editor = Document::open(builder.finish())?.editor();
+    /// let page = page_objects::read(&editor, 0)?;
+    /// let scope = page.objects()[0].scope.ok_or("nothing is said of it")?;
+    /// let said = page.scopes()[scope].props.as_ref().and_then(|props| props.alt.as_deref());
+    /// assert_eq!(said, Some("The harbour at low water"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn scopes(&self) -> &[ObjectScope] {
         &self.scopes

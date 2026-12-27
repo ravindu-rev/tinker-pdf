@@ -59,6 +59,30 @@ use crate::{DocumentEditor, FontMetrics};
 /// # Errors
 ///
 /// [`EditError`], naming what is refused.
+///
+/// A picture moved up by an inch, with everything else where it was:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::page_objects::{self, Edit, ObjectKind};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+/// # builder.add_page(200.0, 200.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let mut edits = Vec::new();
+/// for (object, drawn) in page.walk() {
+///     if matches!(drawn.kind, ObjectKind::Image { .. }) {
+///         let [a, b, c, d, e, f] = drawn.matrix;
+///         edits.push(Edit::Matrix { object, matrix: [a, b, c, d, e, f + 72.0] });
+///     }
+/// }
+/// page_objects::apply(&mut editor, &page, &edits)?;
+/// let page = page_objects::read(&editor, 0)?;
+/// assert_eq!(page.objects()[0].bbox, Some((20.0, 92.0, 80.0, 152.0)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn apply(
     editor: &mut DocumentEditor,
     page: &PageObjects,

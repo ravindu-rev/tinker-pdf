@@ -20,6 +20,181 @@
 //! Source: ISO 32000-1 13.6 with its Tables 298 to 312. What PDF 2.0 adds is read
 //! as its object model has it, and where 2.0's text was corrected the correction
 //! holds.
+//!
+//! # Reading one
+//!
+//! The views of an artwork as a menu has them, and from where the first of them is seen:
+//!
+//! ```
+//! # let file = b"%PDF-1.7
+//! # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+//! # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+//! # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+//! # 4 0 obj << /Type /Annot /Subtype /3D /Rect [20 20 120 80] /3DD 5 0 R /3DV 1 >> endobj
+//! # 5 0 obj << /Type /3D /Subtype /U3D /Length 0 /VA [6 0 R 7 0 R] >> stream
+//! #
+//! # endstream endobj
+//! # 6 0 obj << /Type /3DView /XN (Bow) /MS /M /C2W [1 0 0 0 1 0 0 0 1 0 0 9] >> endobj
+//! # 7 0 obj << /Type /3DView /XN (Deck) /MS /M /C2W [1 0 0 0 1 0 0 0 1 0 0 9]
+//! #   /P << /Subtype /O /OS 2.5 /OB /W >> /BG << /C [0.8 0.9 1] >> >> endobj
+//! # trailer << /Root 1 0 R >>
+//! # ";
+//! use tinker_pdf::three_d::{Artwork, Background, BoxSide, Camera, Lens, Projection, View};
+//! use tinker_pdf::Document;
+//!
+//! let document = Document::open(&file[..])?;
+//! let boat: Artwork = document.page(0).ok_or("no page")?.artworks().remove(0);
+//! let names: Vec<&str> = boat.views.iter().filter_map(|view| view.name.as_deref()).collect();
+//! assert_eq!(names, ["Bow", "Deck"]);
+//!
+//! let first: &View = boat.initial_view().ok_or("it has none ready")?;
+//! let Projection { lens, .. } = &first.projection;
+//! let told = match lens {
+//!     Lens::Orthographic { scale, fitted: Some(BoxSide::Width) } => format!("flat, {scale} wide"),
+//!     Lens::Orthographic { .. } => "flat".to_string(),
+//!     _ => "as the eye has it".to_string(),
+//! };
+//! assert_eq!(told, "flat, 2.5 wide");
+//! assert!(matches!(first.camera, Camera::Matrix(axes) if axes[9..] == [0.0, 0.0, 9.0]));
+//! let Background { colour, whole, .. } = first.background;
+//! assert_eq!((colour, whole), ([0.8, 0.9, 1.0], false));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! How much of an artwork a view shows that looks at it as an eye does:
+//!
+//! ```
+//! # let file = b"%PDF-1.7
+//! # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+//! # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+//! # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+//! # 4 0 obj << /Type /Annot /Subtype /3D /Rect [20 20 120 80] /3DD 5 0 R /3DV 0 >> endobj
+//! # 5 0 obj << /Type /3D /Subtype /U3D /Length 0 /VA [6 0 R] >> stream
+//! #
+//! # endstream endobj
+//! # 6 0 obj << /Type /3DView /XN (Bow) /MS /M /C2W [1 0 0 0 1 0 0 0 1 0 0 9]
+//! #   /P << /Subtype /P /FOV 60 /PS /Min /CS /XNF /N 1 /F 40 >> >> endobj
+//! # trailer << /Root 1 0 R >>
+//! # ";
+//! # use tinker_pdf::Document;
+//! use tinker_pdf::three_d::{BoxSide, Clipping, ConeWidth, Lens};
+//!
+//! # let document = Document::open(&file[..])?;
+//! # let boat = document.page(0).ok_or("no page")?.artworks().remove(0);
+//! let view = boat.initial_view().ok_or("it has none ready")?;
+//! let Lens::Perspective { field_of_view, width } = view.projection.lens else {
+//!     return Err("it is flat".into());
+//! };
+//! assert_eq!((field_of_view, width), (60.0, ConeWidth::Side(BoxSide::Shorter)));
+//! let depth = match view.projection.clipping {
+//!     Clipping::Stated { near: Some(near), far: Some(far) } => Some(far - near),
+//!     _ => None, // The reader finds where it begins and ends.
+//! };
+//! assert_eq!(depth, Some(39.0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! When a program that shows a document is to begin with an artwork, and when it may forget it:
+//!
+//! ```
+//! # let file = b"%PDF-2.0
+//! # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+//! # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+//! # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+//! # 4 0 obj << /Type /Annot /Subtype /3D /Rect [20 20 120 80] /3DD 5 0 R
+//! #   /3DA << /A /PV /D /PC /DIS /I /Style /Windowed /Window << /Type /RichMediaWindow
+//! # /Width << /Default 320 /Max 640 /Min 160 >> /Height << /Default 200 >>
+//! # /Position << /HAlign /Center /VAlign /Near >> >> >> >> endobj
+//! # 5 0 obj << /Type /3D /Subtype /U3D /Length 0 >> stream
+//! #
+//! # endstream endobj
+//! # trailer << /Root 1 0 R >>
+//! # ";
+//! # use tinker_pdf::Document;
+//! use tinker_pdf::three_d::{ActivatedBy, Activation, ArtworkState, DeactivatedBy};
+//! use tinker_pdf::three_d::{Window, WindowPlace, WindowSize};
+//!
+//! # let document = Document::open(&file[..])?;
+//! # let boat = document.page(0).ok_or("no page")?.artworks().remove(0);
+//! let when: &Activation = &boat.activation;
+//! assert_eq!(when.activated, ActivatedBy::PageSeen, "nobody has to ask for it");
+//! let ends = when.deactivated == DeactivatedBy::PageClosed;
+//! assert!(ends && when.inactive == ArtworkState::Instantiated, "it is kept for the next time");
+//!
+//! // It is shown apart from the page, in a window of its own.
+//! let window: &Window = when.window.as_ref().ok_or("it is shown on the page")?;
+//! let WindowSize { first, most, least, .. } = window.width;
+//! assert_eq!((first.clamp(least, most), window.place[0]), (320, WindowPlace::Centre));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! How its motions are played, and what a unit of it is called:
+//!
+//! ```
+//! # let file = b"%PDF-2.0
+//! # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+//! # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+//! # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+//! # 4 0 obj << /Type /Annot /Subtype /3D /Rect [20 20 120 80] /3DD 5 0 R
+//! #   /3DU << /Type /3DU /DU (m) >> >> endobj
+//! # 5 0 obj << /Type /3D /Subtype /U3D /Length 0
+//! #   /AN << /Type /3DAnimationStyle /Subtype /Oscillating /PC 3 /TM 0.5 >> >> stream
+//! #
+//! # endstream endobj
+//! # trailer << /Root 1 0 R >>
+//! # ";
+//! # use tinker_pdf::Document;
+//! use tinker_pdf::three_d::{AnimationStyle, Playing, Unit, Units};
+//!
+//! # let document = Document::open(&file[..])?;
+//! # let boat = document.page(0).ok_or("no page")?.artworks().remove(0);
+//! let told = |Playing { times, speed, .. }: &Playing| match times {
+//!     Some(times) => format!("{times} times, {speed} as fast"),
+//!     None => format!("without end, {speed} as fast"),
+//! };
+//! let told = match &boat.animation {
+//!     AnimationStyle::Linear(playing) => format!("from its beginning, {}", told(playing)),
+//!     AnimationStyle::Oscillating(playing) => format!("to and fro, {}", told(playing)),
+//!     _ => "not at all".to_string(),
+//! };
+//! assert_eq!(told, "to and fro, 3 times, 0.5 as fast");
+//! let units: Units = boat.units.ok_or("it states none")?;
+//! let Unit { name, .. } = units.d;
+//! assert_eq!(name.as_deref(), Some("m"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What a view cuts an artwork open by, and which of its parts it hides:
+//!
+//! ```
+//! # let file = b"%PDF-1.7
+//! # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+//! # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+//! # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+//! # 4 0 obj << /Type /Annot /Subtype /3D /Rect [20 20 120 80] /3DD 5 0 R /3DV 0 >> endobj
+//! # 5 0 obj << /Type /3D /Subtype /U3D /Length 0 /VA [6 0 R] >> stream
+//! #
+//! # endstream endobj
+//! # 6 0 obj << /Type /3DView /XN (Hold) /MS /M /C2W [1 0 0 0 1 0 0 0 1 0 0 9]
+//! #   /SA [<< /Type /3DCrossSection /C [0 0 2] /O [null 0 0] /PO 0.25 >>]
+//! #   /NA [<< /Type /3DNode /N (mast) /V false >> << /Type /3DNode /N (hull) /O 0.5 >>] >> endobj
+//! # trailer << /Root 1 0 R >>
+//! # ";
+//! # use tinker_pdf::Document;
+//! use tinker_pdf::three_d::{CrossSection, NodeName, NodeState};
+//!
+//! # let document = Document::open(&file[..])?;
+//! # let boat = document.page(0).ok_or("no page")?.artworks().remove(0);
+//! let view = boat.initial_view().ok_or("it has none ready")?;
+//! let planes = view.cross_sections.as_ref().ok_or("it says nothing of any")?;
+//! let plane: &CrossSection = planes.first().ok_or("it is whole")?;
+//! assert_eq!((plane.centre, plane.orientation[0]), ([0.0, 0.0, 2.0], None));
+//! let is_hidden = |state: &&NodeState| state.visible == Some(false);
+//! let hidden: Vec<&NodeName> =
+//!     view.nodes.iter().filter(is_hidden).map(|state| &state.node).collect();
+//! assert_eq!(hidden.iter().map(|name| name.text()).collect::<Vec<_>>(), ["mast"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 pub(crate) mod on_page;
 pub mod scene;
@@ -62,6 +237,28 @@ pub use tinker_pdf_3d::{LightingScheme, RenderMode, RenderStyle};
 ///
 /// The three zeros are facts about what those paths write: none of them writes
 /// a 3D annotation.
+///
+/// What to say of an artwork that not all was read of:
+///
+/// ```
+/// use tinker_pdf::three_d::{Artwork, MAX_ARTWORK_BYTES};
+///
+/// let told = |artwork: &Artwork| match artwork.incomplete {
+///     true => format!("More than {} MB of views and names.", MAX_ARTWORK_BYTES >> 20),
+///     false => format!("{} views.", artwork.views.len()),
+/// };
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+/// # 4 0 obj << /Type /Annot /Subtype /3D /Rect [20 20 120 80] >> endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// # let document = tinker_pdf::Document::open(&file[..])?;
+/// # let boat = document.page(0).ok_or("no page")?.artworks().remove(0);
+/// assert_eq!(told(&boat), "0 views.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_ARTWORK_BYTES: usize = 64 << 20;
 
 /// What a 3D annotation shows (13.6.2 and 13.6.3).
@@ -106,6 +303,17 @@ pub struct Artwork {
 }
 
 /// What a stream of artwork is written in (Table 300's `/Subtype`).
+///
+/// Whether an artwork can be read here, before it is asked for:
+///
+/// ```
+/// use tinker_pdf::three_d::ArtworkFormat;
+///
+/// let is_read =
+///     |format: Option<&ArtworkFormat>| matches!(format, None | Some(ArtworkFormat::U3d));
+/// assert!(is_read(Some(&ArtworkFormat::U3d)));
+/// assert!(!is_read(Some(&ArtworkFormat::Prc)));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ArtworkFormat {
@@ -118,6 +326,19 @@ pub enum ArtworkFormat {
 }
 
 /// The view an artwork is shown from at first (13.6.3.1).
+///
+/// Which entry of a menu of views is marked at first:
+///
+/// ```
+/// use tinker_pdf::three_d::InitialView;
+///
+/// let marked = |view: &InitialView| match view {
+///     InitialView::Listed(place) => Some(*place),
+///     _ => None, // It is none that the menu has.
+/// };
+/// assert_eq!(marked(&InitialView::Listed(2)), Some(2));
+/// assert_eq!(marked(&InitialView::Artwork), None);
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum InitialView {
@@ -350,6 +571,42 @@ impl NodeName {
     /// The document has the name in an encoding of PDF's and the file in its
     /// own, so it is their texts that are compared (13.6.4.7). A file whose
     /// name is not in the encoding it should be in is told by its bytes.
+    ///
+    /// ```
+    /// # let u3d =
+    /// #     b"U3D\0\x18\0\0\0\0\0\0\0\0\0\x03\0\x04\0\0\0\xD8\0\0\0\xD8\0\0\0\0\0\0\0j\0\0\0\
+    /// # !\xFF\xFF\xFFK\0\0\0\0\0\0\0\x03\0box\x01\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\
+    /// # \0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0 A\0\0\0\0\0\0\0\0\
+    /// # \0\0\x80?\0!\xFF\xFF\xFFN\0\0\0\0\0\0\0\x03\0lid\x01\0\0\0\x03\0box\0\0\x80?\0\0\0\0\0\
+    /// # \0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\
+    /// # \0\0\0\0\0\0\0\xA0@\0\0\x80?\0\0";
+    /// # let head = "%PDF-1.7
+    /// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+    /// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+    /// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+    /// # 4 0 obj << /Type /Annot /Subtype /3D /Rect [20 20 120 80] /3DD 5 0 R /3DV 0 >> endobj
+    /// # 6 0 obj << /Type /3DView /XN (Open) /NA [<< /Type /3DNode /N (lid) /V false >>] >> endobj
+    /// # ";
+    /// # let stream = format!(
+    /// #     "5 0 obj << /Type /3D /Subtype /U3D /VA [6 0 R] /Length {} >> stream\n",
+    /// #     u3d.len()
+    /// # );
+    /// # let file = [
+    /// #     head.as_bytes(),
+    /// #     stream.as_bytes(),
+    /// #     u3d,
+    /// #     b"\nendstream endobj trailer << /Root 1 0 R >>",
+    /// # ]
+    /// # .concat();
+    /// # let document = tinker_pdf::Document::open(file)?;
+    /// # let chest = document.page(0).ok_or("no page")?.artworks().remove(0);
+    /// // The part that a view hides, in the artwork itself.
+    /// let scene = chest.scene(&document)?;
+    /// let view = chest.initial_view().ok_or("it has none ready")?;
+    /// let hidden = view.nodes[0].node.find(&scene.nodes).ok_or("it has no such part")?;
+    /// assert_eq!(scene.nodes.at(hidden).map(|(name, _)| name.text()), Some("lid".into()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn find(&self, nodes: &scene::Palette<scene::Node>) -> Option<usize> {
         nodes.place(&self.text).or_else(|| nodes.place(&self.bytes))
@@ -536,6 +793,22 @@ pub struct NodeState {
 }
 
 /// Why an artwork was not read.
+///
+/// What to say in the place of an artwork that is not shown:
+///
+/// ```
+/// use tinker_pdf::three_d::{ArtworkError, ArtworkFormat};
+///
+/// let told = |error: &ArtworkError| match error {
+///     ArtworkError::Format(ArtworkFormat::Prc) => {
+///         "It has to be written as U3D first.".to_string()
+///     }
+///     ArtworkError::NoStream => "The document does not bring it.".to_string(),
+///     other => format!("It cannot be read: {other}."),
+/// };
+/// let error = ArtworkError::Format(ArtworkFormat::Prc);
+/// assert_eq!(told(&error), "It has to be written as U3D first.");
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ArtworkError {
@@ -595,6 +868,39 @@ impl Artwork {
     ///
     /// As [`ArtworkError`] says. A stream that does not name its format, as it
     /// has to, is read as U3D if it is.
+    ///
+    /// The parts of an artwork by their names, for a list beside it:
+    ///
+    /// ```
+    /// # let u3d =
+    /// #     b"U3D\0\x18\0\0\0\0\0\0\0\0\0\x03\0\x04\0\0\0\xD8\0\0\0\xD8\0\0\0\0\0\0\0j\0\0\0\
+    /// # !\xFF\xFF\xFFK\0\0\0\0\0\0\0\x03\0box\x01\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\
+    /// # \0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0 A\0\0\0\0\0\0\0\0\
+    /// # \0\0\x80?\0!\xFF\xFF\xFFN\0\0\0\0\0\0\0\x03\0lid\x01\0\0\0\x03\0box\0\0\x80?\0\0\0\0\0\
+    /// # \0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\
+    /// # \0\0\0\0\0\0\0\xA0@\0\0\x80?\0\0";
+    /// # let head = "%PDF-1.7
+    /// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+    /// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+    /// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+    /// # 4 0 obj << /Type /Annot /Subtype /3D /Rect [20 20 120 80] /3DD 5 0 R >> endobj
+    /// # ";
+    /// # let stream =
+    /// #     format!("5 0 obj << /Type /3D /Subtype /U3D /Length {} >> stream\n", u3d.len());
+    /// # let file = [
+    /// #     head.as_bytes(),
+    /// #     stream.as_bytes(),
+    /// #     u3d,
+    /// #     b"\nendstream endobj trailer << /Root 1 0 R >>",
+    /// # ]
+    /// # .concat();
+    /// let document = tinker_pdf::Document::open(file)?;
+    /// let chest = document.page(0).ok_or("no page")?.artworks().remove(0);
+    /// let scene = chest.scene(&document)?;
+    /// let names: Vec<_> = scene.nodes.iter().map(|(name, _)| name.text().into_owned()).collect();
+    /// assert_eq!(names, ["box", "lid"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn scene(&self, document: &Document) -> Result<scene::Scene<'static>, ArtworkError> {
         let decoded = |stream| document.inner.stream_decoded(stream).ok();
         scene_of(self.format.as_ref(), self.stream, decoded)
@@ -624,12 +930,70 @@ fn scene_of(
 /// # Errors
 ///
 /// As [`scene::Scene::parse`] says.
+///
+/// A file of an artwork by itself, looked at before it is put into a document:
+///
+/// ```
+/// # let file =
+/// #     b"U3D\0\x18\0\0\0\0\0\0\0\0\0\x03\0\x04\0\0\0\xD8\0\0\0\xD8\0\0\0\0\0\0\0j\0\0\0\
+/// # !\xFF\xFF\xFFK\0\0\0\0\0\0\0\x03\0box\x01\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\
+/// # \0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0 A\0\0\0\0\0\0\0\0\
+/// # \0\0\x80?\0!\xFF\xFF\xFFN\0\0\0\0\0\0\0\x03\0lid\x01\0\0\0\x03\0box\0\0\x80?\0\0\0\0\0\
+/// # \0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\
+/// # \0\0\0\0\0\0\0\xA0@\0\0\x80?\0\0"
+/// #         .to_vec();
+/// use tinker_pdf::three_d::read_scene;
+///
+/// let scene = read_scene(file)?;
+/// assert_eq!(
+///     (scene.nodes.len(), scene.models.len()),
+///     (2, 0),
+///     "a box that nothing is drawn of"
+/// );
+/// assert!(read_scene(b"%PDF-1.7".to_vec()).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn read_scene(bytes: Vec<u8>) -> Result<scene::Scene<'static>, scene::SceneError> {
     let scene = scene::Scene::parse(bytes)?;
     Ok(scene.with_decoder(texture::decoded))
 }
 
 /// A picture of a scene as a bitmap of sixteen bits a component, opaque.
+///
+/// A picture of an artwork as a file, seen from where all of it is in the picture:
+///
+/// ```
+/// # let file =
+/// #     b"U3D\0\x18\0\0\0\0\0\0\0\0\0\x03\0\x04\0\0\0X\x02\0\0X\x02\0\0\0\0\0\0j\0\0\0\
+/// # \x14\xFF\xFF\xFF\xA8\0\0\0\0\0\0\0\x05\0sheet\0\0\0\0\0\0\0\0\0\x02\0\0\0\"\xFF\xFF\xFF\
+/// # Y\0\0\0\0\0\0\0\x05\0sheet\x01\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+/// # \x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\
+/// # \x06\0square\x03\0\0\0\0\0\0E\xFF\xFF\xFF\x1E\0\0\0\0\0\0\0\x05\0sheet\x01\0\0\0\x01\0\
+/// # \0\0\x01\0\0\0\x01\0\0\0\x05\0paint\0\01\xFF\xFF\xFFp\0\0\0\0\0\0\0\x06\0square\0\0\0\0\
+/// # \x01\0\0\0\x02\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\
+/// # \0\0\0\0\0\x04\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\x80?\0\0\x80?\0\0\
+/// # \x80?\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0;\xFF\xFF\xFFt\0\0\0\0\0\0\0\x06\0square\
+/// # \0\0\0\0\x02\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80\xBF\0\0\0\0\0\0\
+/// # \x80\xBF\0\0\x80?\0\0\0\0\0\0\x80\xBF\0\0\x80?\0\0\0\0\0\0\x80?\0\0\x80\xBF\0\0\0\0\0\0\
+/// # \x80?\0\0\0\0\0\0\0\0\x01\0\0\0\x02\0\0\0\0\0\0\0\0\0\0\0\x02\0\0\0\x03\0\0\0S\xFF\xFF\
+/// # \xFF(\0\0\0\0\0\0\0\x05\0paint\0\0\0\0\0\0\0\0\x17\x06\0\0\x06\x06\0\0\x01\0\0\0\0\0\0\
+/// # \0\0\0\0\0\x03\0redT\xFF\xFF\xFFA\0\0\0\0\0\0\0\x03\0red\"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+/// # \0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+/// # \x80?\0\0\0"
+/// #         .to_vec();
+/// use tinker_pdf::three_d::scene::{Budget, Shot, Viewpoint};
+/// use tinker_pdf::three_d::{bitmap, read_scene};
+///
+/// let scene = read_scene(file)?;
+/// let mut shot = Shot::new([64, 64], Viewpoint::fitting(24.0));
+/// shot.background = [0.0, 0.0, 0.4];
+/// let picture = scene.draw(&shot, &mut Budget::new())?;
+/// let image = bitmap(&picture);
+/// let ground = &image.data[..6]; // Three samples of two bytes.
+/// assert!(image.data.chunks_exact(6).any(|pixel| pixel != ground), "it is in the picture");
+/// assert!(image.to_png().is_some_and(|file| file.starts_with(b"\x89PNG")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn bitmap(picture: &scene::Picture) -> Bitmap {
     of_pixels(picture.size, &picture.pixels)
@@ -641,6 +1005,45 @@ pub fn bitmap(picture: &scene::Picture) -> Bitmap {
 /// something, as [`scene::Picture::crowded`] says of a whole one.
 ///
 /// `None` for one that is larger than the picture, or than there is room for.
+///
+/// A large picture of an artwork, drawn a tile at a time:
+///
+/// ```
+/// # let file =
+/// #     b"U3D\0\x18\0\0\0\0\0\0\0\0\0\x03\0\x04\0\0\0X\x02\0\0X\x02\0\0\0\0\0\0j\0\0\0\
+/// # \x14\xFF\xFF\xFF\xA8\0\0\0\0\0\0\0\x05\0sheet\0\0\0\0\0\0\0\0\0\x02\0\0\0\"\xFF\xFF\xFF\
+/// # Y\0\0\0\0\0\0\0\x05\0sheet\x01\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+/// # \x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\
+/// # \x06\0square\x03\0\0\0\0\0\0E\xFF\xFF\xFF\x1E\0\0\0\0\0\0\0\x05\0sheet\x01\0\0\0\x01\0\
+/// # \0\0\x01\0\0\0\x01\0\0\0\x05\0paint\0\01\xFF\xFF\xFFp\0\0\0\0\0\0\0\x06\0square\0\0\0\0\
+/// # \x01\0\0\0\x02\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\
+/// # \0\0\0\0\0\x04\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80?\0\0\x80?\0\0\x80?\0\0\
+/// # \x80?\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0;\xFF\xFF\xFFt\0\0\0\0\0\0\0\x06\0square\
+/// # \0\0\0\0\x02\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x80\xBF\0\0\0\0\0\0\
+/// # \x80\xBF\0\0\x80?\0\0\0\0\0\0\x80\xBF\0\0\x80?\0\0\0\0\0\0\x80?\0\0\x80\xBF\0\0\0\0\0\0\
+/// # \x80?\0\0\0\0\0\0\0\0\x01\0\0\0\x02\0\0\0\0\0\0\0\0\0\0\0\x02\0\0\0\x03\0\0\0S\xFF\xFF\
+/// # \xFF(\0\0\0\0\0\0\0\x05\0paint\0\0\0\0\0\0\0\0\x17\x06\0\0\x06\x06\0\0\x01\0\0\0\0\0\0\
+/// # \0\0\0\0\0\x03\0redT\xFF\xFF\xFFA\0\0\0\0\0\0\0\x03\0red\"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+/// # \0\0\0\x80?\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+/// # \x80?\0\0\0"
+/// #         .to_vec();
+/// use tinker_pdf::three_d::scene::{Budget, Shot, Viewpoint};
+/// use tinker_pdf::three_d::{bitmap, read_scene, window};
+///
+/// let scene = read_scene(file)?;
+/// let shot = Shot::new([64, 64], Viewpoint::fitting(24.0));
+/// let staged = scene.stage(&shot, &mut Budget::new())?;
+/// let mut rows = Vec::new();
+/// for from in [0, 32] {
+///     let (tile, lacks_something) =
+///         window(&staged, [0, from], [64, 32]).ok_or("too large")?;
+///     assert!(!lacks_something);
+///     rows.extend(tile.data);
+/// }
+/// let whole = scene.draw(&shot, &mut Budget::new())?;
+/// assert_eq!(rows, bitmap(&whole).data);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn window(staged: &scene::Staged, from: [u32; 2], size: [u32; 2]) -> Option<(Bitmap, bool)> {
     let ([wide, high], [most_wide, most_high]) = (size, staged.size());
@@ -678,6 +1081,27 @@ impl Page {
     /// Those among the annotations that [`Page::annotation_list`] lists, which says
     /// how many the page has after them ([`crate::AnnotationList::dropped`]);
     /// [`Document::artwork`] reads any one of them.
+    ///
+    /// The pages of a document that have something on them to be turned about:
+    ///
+    /// ```
+    /// # let file = b"%PDF-1.7
+    /// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+    /// # 2 0 obj << /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] >> endobj
+    /// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+    /// # 4 0 obj << /Type /Annot /Subtype /3D /Rect [20 20 120 80] /3DD 5 0 R >> endobj
+    /// # 5 0 obj << /Type /3D /Subtype /U3D /Length 0 >> stream
+    /// #
+    /// # endstream endobj
+    /// # 6 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >> endobj
+    /// # trailer << /Root 1 0 R >>
+    /// # ";
+    /// let document = tinker_pdf::Document::open(&file[..])?;
+    /// let mut pages = document.pages();
+    /// pages.retain(|page| page.artworks().iter().any(|artwork| artwork.interactive));
+    /// assert_eq!(pages.iter().map(|page| page.index()).collect::<Vec<_>>(), [0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn artworks(&self) -> Vec<Artwork> {
         let doc = &*self.doc;
@@ -708,6 +1132,27 @@ impl Page {
 impl Document {
     /// What a 3D annotation shows, or `None` where the reference names no 3D
     /// annotation.
+    ///
+    /// What an annotation shows that somebody clicked, if it is an artwork:
+    ///
+    /// ```
+    /// # let file = b"%PDF-1.7
+    /// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+    /// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+    /// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >> endobj
+    /// # 4 0 obj << /Type /Annot /Subtype /3D /Rect [20 20 120 80] /3DD 5 0 R >> endobj
+    /// # 5 0 obj << /Type /3D /Subtype /U3D /Length 0 >> stream
+    /// #
+    /// # endstream endobj
+    /// # trailer << /Root 1 0 R >>
+    /// # ";
+    /// let document = tinker_pdf::Document::open(&file[..])?;
+    /// let clicked = &document.page(0).ok_or("no page")?.annotations()[0];
+    /// let clicked = clicked.reference.ok_or("it has no object")?;
+    /// let artwork = document.artwork(clicked).ok_or("it is a note")?;
+    /// assert_eq!((artwork.annotation, artwork.view_box[2]), (Some(clicked), 50.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn artwork(&self, annotation: ObjRef) -> Option<Artwork> {
         let doc = &*self.inner;

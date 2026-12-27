@@ -14,6 +14,20 @@ use crate::vector::{LineState, Paint};
 use crate::{BlendMode, DocumentEditor};
 
 /// Content that a filter runs over ([`filter_parts`]).
+///
+/// A page and what it draws besides, each with its own name in a list of what was changed:
+///
+/// ```
+/// use tinker_pdf::content_filter::FilteredPart;
+/// use tinker_pdf::ObjRef;
+///
+/// let name = |part: FilteredPart| match part {
+///     FilteredPart::Page(index) => format!("page {}", index + 1),
+///     FilteredPart::Stream(object) => format!("object {}", object.num),
+/// };
+/// let parts = [FilteredPart::Page(0), FilteredPart::Stream(ObjRef::new(9, 0))];
+/// assert_eq!(parts.map(name), ["page 1", "object 9"]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FilteredPart {
     /// What a page draws itself, by the page's place, as [`Pass::page`] has it.
@@ -24,6 +38,27 @@ pub enum FilteredPart {
 
 /// An operator of a content stream and its operands by themselves: what a
 /// [`ContentOperation`] is.
+///
+/// How often a page uses each operator:
+///
+/// ```
+/// # use std::collections::BTreeMap;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::content_filter::{filter_parts, ContentStep, FilteredPart};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 9 9 re f 9 0 9 9 re f 1 w"));
+/// let mut editor = Document::open(builder.finish())?.editor();
+/// let mut used: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
+/// filter_parts(&mut editor, &[FilteredPart::Page(0)], false, |_, step: ContentStep| {
+///     if !step.operator.is_empty() {
+///         *used.entry(step.operator).or_default() += 1; // It is no more at the end.
+///     }
+///     Vec::new() // Nothing is changed.
+/// });
+/// assert_eq!(used.get(&b"re"[..]), Some(&2));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct ContentStep {
     /// Its place among the operations of its part, the first at 0.
@@ -42,6 +77,29 @@ pub struct ContentStep {
 
 /// The graphics state before an operation, by itself: what a [`ContentState`]
 /// answers with.
+///
+/// The least line that a page draws, as wide as it is on paper:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::content_filter::{filter_parts, FilteredPart, StepState};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"1 w 0 0 m 9 9 l S 0.5 0 0 0.5 0 0 cm 0 9 m 9 0 l S")
+/// # });
+/// let mut editor = Document::open(builder.finish())?.editor();
+/// let on_paper = |state: &StepState| state.line.width * state.matrix[0].hypot(state.matrix[1]);
+/// let mut least = f64::INFINITY;
+/// filter_parts(&mut editor, &[FilteredPart::Page(0)], true, |_, step| {
+///     if let (b"S", Some(state)) = (&step.operator[..], &step.state) {
+///         least = least.min(on_paper(state));
+///     }
+///     Vec::new()
+/// });
+/// assert_eq!(least, 0.5);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct StepState {
     /// [`ContentState::matrix`].
@@ -103,6 +161,32 @@ impl StepState {
 
 /// Something that a filter says of the operation at hand: a call of
 /// [`ContentEdits`].
+///
+/// Every line of a page drawn twice as wide, by what a function says of each operation:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::content_filter::{filter_parts, ContentEdit, FilteredPart, Token};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"1.5 w 0 0 m 9 9 l S"));
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// let done = filter_parts(&mut editor, &[FilteredPart::Page(0)], false, |_, step| {
+///     match (&step.operator[..], &step.operands[..]) {
+///         (b"w", [Token::Number(width)]) => {
+///             let operands = vec![Token::Number(2.0 * width)];
+///             vec![ContentEdit::Write { operands, operator: step.operator }]
+///         }
+///         _ => Vec::new(),
+///     }
+/// });
+/// assert!(done.iter().all(|part| part.is_ok()));
+/// let page = editor.page_ref(0).ok_or("no page")?;
+/// let content = editor.stream_bytes(editor.page_contents(page)[0]).ok_or("it has none")?;
+/// assert!(content.starts_with(b"3 w"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum ContentEdit {
     /// [`ContentEdits::remove`].

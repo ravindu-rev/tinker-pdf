@@ -30,6 +30,27 @@ use crate::{Alignment, Quad, WritingMode};
 
 /// A text one box of a page holds the lines of, as [`PageObjects::paragraphs`]
 /// finds it.
+///
+/// How the paragraphs of a page are set, for a program that is to set more like them:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, Paragraph};
+/// use tinker_pdf::Alignment;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.text(b"F", 12.0, 20.0, 60.0, "A paragraph drawn on two");
+/// #     page.text(b"F", 12.0, 20.0, 46.0, "lines of the page.");
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let first: &Paragraph = page.paragraphs().first().ok_or("it has no text")?;
+/// assert_eq!((first.lines.len(), first.leading), (2, 14.0));
+/// assert_eq!((first.alignment, first.rtl), (Alignment::Left, false));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Paragraph {
@@ -67,6 +88,27 @@ pub struct Paragraph {
 }
 
 /// The element of the structure tree (14.7.2) a [`Paragraph`] is of.
+///
+/// The headings of a page, by what its document says that each paragraph is:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ParagraphElement};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.tagged(b"H1", |page| page.text(b"F", 14.0, 20.0, 70.0, "Tides"));
+/// #     page.tagged(b"P", |page| page.text(b"F", 12.0, 20.0, 40.0, "High water at noon"));
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let is_heading = |element: &ParagraphElement| element.standard_type.starts_with('H');
+/// let headings =
+///     page.paragraphs().iter().filter(|one| one.element.as_ref().is_some_and(is_heading));
+/// assert_eq!(headings.map(|one| one.text.as_str()).collect::<Vec<_>>(), ["Tides"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ParagraphElement {
@@ -79,6 +121,28 @@ pub struct ParagraphElement {
 }
 
 /// One line of a [`Paragraph`]: what stands along one baseline.
+///
+/// Which lines of a paragraph leave more than a third of its width empty:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ParagraphLine};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.text(b"F", 12.0, 20.0, 60.0, "A paragraph drawn on two");
+/// #     page.text(b"F", 12.0, 20.0, 46.0, "lines.");
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let paragraph = page.paragraphs().first().ok_or("it has no text")?;
+/// let width = |line: &ParagraphLine| line.area.lr.0 - line.area.ll.0;
+/// let whole = paragraph.area.lr.0 - paragraph.area.ll.0;
+/// let short = paragraph.lines.iter().filter(|line| width(line) < whole * 2.0 / 3.0);
+/// assert_eq!(short.map(|line| line.text.trim_end()).collect::<Vec<_>>(), ["lines."]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ParagraphLine {
@@ -93,6 +157,27 @@ pub struct ParagraphLine {
 
 /// What one run shows of a [`ParagraphLine`], as far as nothing else is read in
 /// between.
+///
+/// The words of a paragraph that are in bold:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ParagraphRun};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_base_font(b"B", b"Helvetica-Bold");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"BT /F 12 Tf 20 60 Td (High water at ) Tj /B 12 Tf (noon) Tj ET");
+/// # });
+/// # let editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let is_bold =
+///     |run: &&ParagraphRun| run.font.base_font.as_ref().is_some_and(|name| name.contains("Bold"));
+/// let runs = page.paragraphs().iter().flat_map(|one| &one.lines).flat_map(|line| &line.runs);
+/// assert_eq!(runs.filter(is_bold).map(|run| run.text.as_str()).collect::<Vec<_>>(), ["noon"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ParagraphRun {

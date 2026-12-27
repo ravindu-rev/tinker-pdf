@@ -22,6 +22,53 @@ use super::{EditError, Edited, ObjectId, ObjectKind, PageObjects, Paragraph};
 use crate::{Alignment, DocumentEditor, FontMetrics, Quad, WritingMode};
 
 /// The text a paragraph is to have ([`edit_paragraphs`]).
+///
+/// Two paragraphs changed at once, one by its number and one by what it says:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, ParagraphEdit, WhichParagraph};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.tagged(b"H1", |page| page.text(b"F", 14.0, 20.0, 70.0, "Tides"));
+/// #     page.tagged(b"P", |page| page.text(b"F", 12.0, 20.0, 40.0, "High water at noon"));
+/// # });
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let heading = WhichParagraph::At(0);
+/// let edits =
+///     [ParagraphEdit::of(heading, "Tide"), ParagraphEdit::holding("at noon", "High water at 11")];
+/// page_objects::edit_paragraphs(&mut editor, &page, &edits, &[])?;
+/// let page = page_objects::read(&editor, 0)?;
+/// let texts: Vec<&str> = page.paragraphs().iter().map(|one| one.text.as_str()).collect();
+/// assert_eq!(texts, ["Tide", "High water at 11"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A text that is longer than there is room for, given more of it below:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, Quad};
+/// use tinker_pdf::page_objects::{self, EditError, ParagraphEdit};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder
+/// #     .add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 60.0, "High water at noon"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = page_objects::read(&editor, 0)?;
+/// let longer = ParagraphEdit::new(0, "High water at noon and again by midnight");
+/// let refused = page_objects::edit_paragraphs(&mut editor, &page, &[longer.clone()], &[]);
+/// assert!(matches!(refused, Err(EditError::Overflow { paragraph: 0, .. })));
+///
+/// let own = page.paragraphs()[0].area;
+/// let below = Quad { ll: (own.ll.0, 20.0), lr: (own.lr.0, 20.0), ..own };
+/// page_objects::edit_paragraphs(&mut editor, &page, &[longer.in_area(below)], &[])?;
+/// assert!(page_objects::read(&editor, 0)?.paragraphs()[0].lines.len() > 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ParagraphEdit {
@@ -69,6 +116,19 @@ impl ParagraphEdit {
 }
 
 /// Which paragraph of a page a [`ParagraphEdit`] is of.
+///
+/// The paragraph that somebody means, by a number or by some of its words:
+///
+/// ```
+/// use tinker_pdf::page_objects::WhichParagraph;
+///
+/// let which = |typed: &str| match typed.parse::<usize>() {
+///     Ok(number) if number > 0 => WhichParagraph::At(number - 1),
+///     _ => WhichParagraph::Holding(typed.to_string()),
+/// };
+/// assert_eq!(which("3"), WhichParagraph::At(2));
+/// assert_eq!(which("high water"), WhichParagraph::Holding("high water".to_string()));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WhichParagraph {

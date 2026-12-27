@@ -37,6 +37,28 @@ use crate::DocumentEditor;
 /// under its own clips and soft mask, whatever the page has become since; a
 /// transparency group it was drawn inside is left behind, with the alpha, the
 /// blend mode and the soft mask that shaped the group's result.
+///
+/// A seal of one page drawn on another as well, a little to the right of where it was:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::page_objects::{self, Edit, Inserted, ObjectCopy};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 rg 20 20 30 30 re f"));
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let first = page_objects::read(&editor, 0)?;
+/// let seal: ObjectCopy = first.copy(&0.into()).ok_or("it draws nothing")?;
+/// let content = Inserted::Object(seal.under([1.0, 0.0, 0.0, 1.0, 50.0, 0.0]));
+///
+/// let second = page_objects::read(&editor, 1)?;
+/// let at_the_end = second.objects().len().into();
+/// page_objects::apply(&mut editor, &second, &[Edit::Insert { before: at_the_end, content }])?;
+/// let drawn = page_objects::read(&editor, 1)?;
+/// assert_eq!(drawn.objects()[0].bbox, Some((70.0, 20.0, 100.0, 50.0)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct ObjectCopy {
     source: Arc<Source>,
@@ -107,6 +129,26 @@ impl fmt::Debug for ObjectCopy {
 impl PageObjects {
     /// The object `id` names, one inside a form among them, to be drawn again
     /// on any page of the document; `None` where the page draws none there.
+    ///
+    /// A row of the same sign, made of the one that a page has:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::page_objects::{self, Edit, Inserted};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 rg 20 20 30 30 re f"));
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let page = page_objects::read(&editor, 0)?;
+    /// let sign = page.copy(&0.into()).ok_or("it draws nothing")?;
+    /// let row = [40.0, 80.0, 120.0].map(|right| {
+    ///     let content = Inserted::Object(sign.clone().under([1.0, 0.0, 0.0, 1.0, right, 0.0]));
+    ///     Edit::Insert { before: 1.into(), content }
+    /// });
+    /// page_objects::apply(&mut editor, &page, &row)?;
+    /// assert_eq!(page_objects::read(&editor, 0)?.objects().len(), 4);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn copy(&self, id: &ObjectId) -> Option<ObjectCopy> {
         self.object(id)?;

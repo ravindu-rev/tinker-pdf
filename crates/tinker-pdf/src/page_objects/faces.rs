@@ -33,6 +33,21 @@ use crate::resources::PageResources;
 use crate::{DocumentEditor, FontMetrics, LeftReason};
 
 /// What showing a text took that its caller may want to know of.
+///
+/// What to tell whoever wrote a word in a page's text, of the letters that look otherwise:
+///
+/// ```
+/// use tinker_pdf::page_objects::{FaceWarning, ObjectId};
+///
+/// let told = |warning: &FaceWarning| match warning {
+///     FaceWarning::Fallback { text, face, .. } => format!("“{text}” is in {face}."),
+///     FaceWarning::NotDrawn { text, .. } => format!("“{text}” has no letters here."),
+///     _ => format!("Look at {}.", warning.object()),
+/// };
+/// let object = ObjectId::from(2);
+/// let warning = FaceWarning::NotDrawn { object: object.clone(), text: "ك".to_string() };
+/// assert_eq!((told(&warning).as_str(), warning.object()), ("“ك” has no letters here.", &object));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FaceWarning {

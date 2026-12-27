@@ -123,6 +123,38 @@ pub trait ContentFilter {
 }
 
 /// An operator of a content stream and its operands, as they are written.
+///
+/// How much of a page's content is comments and white space, which nobody sees:
+///
+/// ```
+/// use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+///
+/// struct Remarks(usize);
+///
+/// impl ContentFilter for Remarks {
+///     fn reads_state(&self) -> bool {
+///         false // It asks for none, and is run faster.
+///     }
+///
+///     fn operation(&mut self, operation: &ContentOperation<'_>, _: &mut ContentEdits<'_>) {
+///         assert!(operation.is_complete());
+///         let is_a_remark = |line: &&[u8]| line.starts_with(b"%");
+///         let lines = operation.written().split(|&byte| byte == b'\n');
+///         self.0 += lines.filter(is_a_remark).map(<[u8]>::len).sum::<usize>();
+///     }
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"% a sail\n0 0 9 9 re\nf\n% the sea\n9 0 9 9 re f")
+/// # });
+/// let mut editor = Document::open(builder.finish())?.editor();
+/// let mut remarks = Remarks(0);
+/// content_filter::page(&mut editor, 0, &mut remarks)?;
+/// assert_eq!((remarks.0, editor.is_dirty()), (17, false));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct ContentOperation<'a> {
     operation: &'a Operation<'a>,
@@ -168,6 +200,108 @@ impl<'a> ContentOperation<'a> {
 }
 
 /// The graphics state before an operator (8.4, 9.3).
+///
+/// How each text of a page is set, for whoever is to set more like it:
+///
+/// ```
+/// use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+///
+/// struct Settings(Vec<String>);
+///
+/// impl ContentFilter for Settings {
+///     fn operation(&mut self, operation: &ContentOperation<'_>, _: &mut ContentEdits<'_>) {
+///         let (b"Tj", Some(state)) = (operation.operator(), operation.state()) else { return };
+///         let font = String::from_utf8_lossy(state.font().unwrap_or(b"none"));
+///         let spaced = (state.char_spacing(), state.word_spacing());
+///         self.0.push(format!("{font} at {} on {}", state.font_size(), state.leading()));
+///         self.0.push(format!(
+///             "{spaced:?}, {} wide, {} up",
+///             state.horizontal_scale(),
+///             state.rise()
+///         ));
+///     }
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"BT /F 12 Tf 14 TL 1 Tc 2 Tw 80 Tz 3 Ts 20 40 Td (Tides) Tj ET");
+/// # });
+/// let mut editor = Document::open(builder.finish())?.editor();
+/// let mut settings = Settings(Vec::new());
+/// content_filter::page(&mut editor, 0, &mut settings)?;
+/// assert_eq!(settings.0, ["F at 12 on 14", "(1.0, 2.0), 0.8 wide, 3 up"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Where each line of text begins on the page, and which of them nobody sees:
+///
+/// ```
+/// use tinker_pdf::content_filter::TextRenderMode;
+/// use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+///
+/// struct Lines(Vec<(f64, bool)>);
+///
+/// impl ContentFilter for Lines {
+///     fn operation(&mut self, operation: &ContentOperation<'_>, _: &mut ContentEdits<'_>) {
+///         let (b"Tj", Some(state)) = (operation.operator(), operation.state()) else { return };
+///         // The pen has not left the start of its line yet.
+///         if state.text_matrix() == state.line_matrix() {
+///             let y = state.matrix()[5] + state.line_matrix()[5];
+///             self.0.push((y, state.render_mode() == TextRenderMode::Invisible));
+///         }
+///     }
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"BT /F 12 Tf 20 60 Td (High) Tj ( water) Tj 0 -20 Td 3 Tr (04:12) Tj ET");
+/// # });
+/// let mut editor = Document::open(builder.finish())?.editor();
+/// let mut lines = Lines(Vec::new());
+/// content_filter::page(&mut editor, 0, &mut lines)?;
+/// assert_eq!(lines.0, [(60.0, false), (40.0, true)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Whether a page asks more of a printer than one ink, laid on in lines that it can draw:
+///
+/// ```
+/// use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation};
+/// # use tinker_pdf::{BlendMode, Document, DocumentBuilder};
+///
+/// #[derive(Default)]
+/// struct Asks {
+///     colour: bool,
+///     transparency: bool,
+///     thin: bool,
+/// }
+///
+/// impl ContentFilter for Asks {
+///     fn operation(&mut self, operation: &ContentOperation<'_>, _: &mut ContentEdits<'_>) {
+///         let (b"S" | b"f", Some(state)) = (operation.operator(), operation.state()) else {
+///             return;
+///         };
+///         let is_grey = |light: [u8; 3]| light[0] == light[1] && light[1] == light[2];
+///         self.colour |= !is_grey(state.fill().light) || !is_grey(state.stroke().light);
+///         self.transparency |= state.blend() != BlendMode::Normal || state.is_soft_masked();
+///         self.thin |= operation.operator() == b"S" && state.line().width < 0.25;
+///     }
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"0.2 0.3 0.6 rg 0 0 9 9 re f 1 w 0 0 m 9 9 l S")
+/// # });
+/// let mut editor = Document::open(builder.finish())?.editor();
+/// let mut asks = Asks::default();
+/// content_filter::page(&mut editor, 0, &mut asks)?;
+/// assert!(asks.colour && !asks.transparency && !asks.thin);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct ContentState<'a> {
     operation: &'a Operation<'a>,
@@ -286,6 +420,112 @@ impl<'a> ContentState<'a> {
 /// and in that order; [`ContentEdits::keep`] has the operator itself stand among
 /// those, after what was written before the call; and [`ContentEdits::remove`]
 /// has it go with nothing in its place.
+///
+/// What each mark of a watermark program put round its own drawing, taken off a page again, with
+/// what stands between:
+///
+/// ```
+/// use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation, Token};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+///
+/// struct NoWatermark {
+///     is_in_one: bool,
+/// }
+///
+/// impl ContentFilter for NoWatermark {
+///     fn operation(&mut self, operation: &ContentOperation<'_>, edits: &mut ContentEdits<'_>) {
+///         let begins = operation.operands().contains(&Token::Name(b"Watermark".to_vec()));
+///         self.is_in_one |= operation.operator() == b"BDC" && begins;
+///         if self.is_in_one {
+///             edits.remove();
+///             self.is_in_one = operation.operator() != b"EMC";
+///         }
+///     }
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"0 0 9 9 re f /Artifact << /Subtype /Watermark >> BDC 0 0 99 99 re f EMC 1 w");
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// content_filter::page(&mut editor, 0, &mut NoWatermark { is_in_one: false })?;
+/// let page = editor.page_ref(0).ok_or("no page")?;
+/// let content = editor.stream_bytes(editor.page_contents(page)[0]).ok_or("it has none")?;
+/// let words: Vec<_> = content.split(|byte| byte.is_ascii_whitespace()).collect();
+/// assert_eq!(words.concat(), b"0099ref1w");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Each picture of a page in a frame, drawn in one colour that is set once and before all else:
+///
+/// ```
+/// use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation, Token};
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+///
+/// struct Frames {
+///     are_any: bool,
+/// }
+///
+/// impl ContentFilter for Frames {
+///     fn operation(&mut self, operation: &ContentOperation<'_>, edits: &mut ContentEdits<'_>) {
+///         if operation.operator() == b"Do" {
+///             edits.keep(); // The picture, and then the frame over its edge.
+///             edits.write_bytes(b"0.02 w 0 0 1 1 re S");
+///             if !std::mem::replace(&mut self.are_any, true) {
+///                 edits.write_first(&[0.2, 0.3, 0.6].map(Token::Number), b"RG");
+///             }
+///         }
+///     }
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// content_filter::page(&mut editor, 0, &mut Frames { are_any: false })?;
+/// let page = editor.page_ref(0).ok_or("no page")?;
+/// let content = editor.stream_bytes(editor.page_contents(page)[0]).ok_or("it has none")?;
+/// let content = String::from_utf8(content)?;
+/// assert!(content.starts_with("0.2 0.3 0.6 RG"));
+/// assert!(content.contains("0.02 w 0 0 1 1 re S"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A path that nothing paints, which shows only when it ends, taken out from its beginning:
+///
+/// ```
+/// use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation, Place};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+///
+/// #[derive(Default)]
+/// struct NoIdlePaths(Vec<Place>);
+///
+/// impl ContentFilter for NoIdlePaths {
+///     fn operation(&mut self, operation: &ContentOperation<'_>, edits: &mut ContentEdits<'_>) {
+///         match operation.operator() {
+///             b"m" | b"l" | b"c" | b"re" | b"h" => self.0.push(edits.place()),
+///             b"n" => {
+///                 edits.remove();
+///                 self.0.drain(..).for_each(|place| edits.take_back(place));
+///             }
+///             _ => self.0.clear(),
+///         }
+///     }
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 9 9 re f 5 5 m 7 7 l n 1 w"));
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// content_filter::page(&mut editor, 0, &mut NoIdlePaths::default())?;
+/// let page = editor.page_ref(0).ok_or("no page")?;
+/// let content = editor.stream_bytes(editor.page_contents(page)[0]).ok_or("it has none")?;
+/// let words: Vec<_> = content.split(|byte| byte.is_ascii_whitespace()).collect();
+/// assert_eq!(words.concat(), b"0099ref1w");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 pub struct ContentEdits<'e>(&'e mut Edits);
 
@@ -335,6 +575,29 @@ impl ContentEdits<'_> {
 }
 
 /// Why content was not filtered. Nothing of it was written.
+///
+/// Pages that somebody asked for by number, and what is wrong with the last of them:
+///
+/// ```
+/// use tinker_pdf::content_filter::{ContentEdits, ContentFilter, ContentOperation};
+/// use tinker_pdf::content_filter::{FilterError, Pass};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+///
+/// struct Nothing;
+///
+/// impl ContentFilter for Nothing {
+///     fn operation(&mut self, _: &ContentOperation<'_>, _: &mut ContentEdits<'_>) {}
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// let mut editor = Document::open(builder.finish())?.editor();
+/// let mut pass = Pass::new(&mut editor);
+/// assert!(pass.page(0, &mut Nothing)?.written.is_empty());
+/// let refused = pass.page(1, &mut Nothing);
+/// assert_eq!(refused, Err(FilterError::NoSuchPage { page: 1, pages: 1 }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FilterError {
@@ -442,6 +705,49 @@ pub fn page(
 ///
 /// It writes [`MAX_DRAWN_BYTES`] in all: a page or a stream past that is refused as
 /// [`FilterError::TooLarge`] and stays as it was.
+///
+/// Black in the place of every grey, on all the pages and in the head that they share:
+///
+/// ```
+/// use tinker_pdf::content_filter::{ContentEdits, ContentFilter, ContentOperation, Pass, Token};
+/// # use tinker_pdf::{Document, DocumentBuilder, FormXObject, Object};
+///
+/// struct Black;
+///
+/// impl ContentFilter for Black {
+///     fn operation(&mut self, operation: &ContentOperation<'_>, edits: &mut ContentEdits<'_>) {
+///         if operation.operator() == b"g" && operation.operands() != [Token::Number(0.0)] {
+///             edits.write(&[Token::Number(0.0)], b"g");
+///         }
+///     }
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # let head = FormXObject {
+/// #     bbox: [0.0, 80.0, 200.0, 100.0],
+/// #     matrix: None,
+/// #     group: None,
+/// #     content: b"0.5 g 0 80 200 20 re f",
+/// # };
+/// # builder.add_form(b"Head", &head);
+/// # for _ in 0..2 {
+/// #     builder.add_page(200.0, 100.0, |page| {
+/// #         page.raw(b"0.5 g 20 20 60 40 re f");
+/// #         page.form(b"Head");
+/// #     });
+/// # }
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// let Object::Ref(head) = editor.entry_at("/Root/Pages/Kids/0/Resources/XObject/Head")? else {
+///     return Err("the pages have no such head".into());
+/// };
+/// let mut pass = Pass::new(&mut editor);
+/// for page in 0..document.page_count() {
+///     pass.page(page, &mut Black)?;
+/// }
+/// assert_eq!(pass.stream(head, &mut Black)?.written, [head], "once, for both pages");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct Pass<'e> {
     /// The pass as one entry of the editor's journal, for as long as it lasts.
     _entry: Entered,
