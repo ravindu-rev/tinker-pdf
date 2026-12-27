@@ -18,11 +18,11 @@
 //! # What this is not
 //!
 //! Not an interpreter. It tracks the text rendering mode and the selected font
-//! and nothing else: no matrices, no clipping, no colour state. A rule that
-//! needed the current transformation matrix would need
-//! `tinker_pdf_content::interpret` and a `Device`, which is a renderer, and a
-//! validator that rendered every file to answer a question about a name would
-//! be paying for a picture nobody looks at.
+//! and nothing else: no matrices, no clipping, no colour state. Both go on into
+//! a form that is drawn (8.10.1). A rule that needed the current transformation
+//! matrix would need `tinker_pdf_content::interpret` and a `Device`, which is a
+//! renderer, and a validator that rendered every file to answer a question
+//! about a name would be paying for a picture nobody looks at.
 //!
 //! # How far it goes
 //!
@@ -34,6 +34,7 @@
 //! what it was not shown.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use std::sync::Arc;
 use tinker_pdf_content::{Token, Tokenizer, MAX_FORM_DEPTH, MAX_OPERANDS, MAX_SAVED_STATES};
@@ -61,8 +62,8 @@ pub(crate) struct Op<'a> {
     pub(crate) operands: &'a [Token],
     /// The text rendering mode in force.
     pub(crate) mode: f64,
-    /// The resource name the last `Tf` selected.
-    pub(crate) font: Option<&'a [u8]>,
+    /// The font in force, which the stream may have from the one that draws it.
+    font: Option<&'a TextFont<'a>>,
     /// The object whose content this is: the page for a page's own stream,
     /// the form XObject or appearance stream otherwise (ruling 10's object
     /// for a finding about an operator).
@@ -109,6 +110,36 @@ pub(crate) enum Scope {
 /// A resource dictionary, and which one it is.
 type Scoped<'a> = (&'a Dict, Scope);
 
+/// A font that content selected: the name it did it by, and the resources that
+/// have it under that name. They are those of the stream that selected it, and
+/// not those of a form that is drawn with it, which may have another by that
+/// name or none (7.8.3, 8.10.1).
+#[derive(Clone)]
+struct TextFont<'a> {
+    name: Rc<[u8]>,
+    scoped: Option<Scoped<'a>>,
+}
+
+/// Which font it is, for telling whether a form was drawn with it before.
+type FontKey = (Option<Scope>, Rc<[u8]>);
+
+impl TextFont<'_> {
+    fn key(&self) -> FontKey {
+        (self.scoped.map(|(_, scope)| scope), Rc::clone(&self.name))
+    }
+}
+
+/// What of the graphics state is tracked: the text rendering mode and the text
+/// font (9.3.1).
+#[derive(Clone, Default)]
+struct Text<'a> {
+    mode: f64,
+    font: Option<TextFont<'a>>,
+    /// Whether the font is the one the stream began with, or none: nothing in it
+    /// has selected another.
+    is_lent: bool,
+}
+
 impl Op<'_> {
     /// Which dictionary its resources are.
     pub(crate) fn scope(&self) -> Option<Scope> {
@@ -141,7 +172,7 @@ pub(crate) fn walk(doc: &CosDocument, judging: &Judging<'_>, visit: &mut impl Fn
         doc,
         judging,
         page: 0,
-        visited: BTreeSet::new(),
+        visited: BTreeMap::new(),
         deep: BTreeMap::new(),
         xobjects: Known::default(),
         states: Known::default(),
@@ -154,8 +185,11 @@ pub(crate) fn walk(doc: &CosDocument, judging: &Judging<'_>, visit: &mut impl Fn
             break;
         }
     }
-    for ((form, ..), page) in &walker.deep {
-        judging.miss(UnreachedPart::Form, Some(*page), Some(*form));
+    for ((form, font), page) in &walker.deep {
+        // It may have been entered elsewhere, not so deep.
+        if walker.said(form, font).is_none() {
+            judging.miss(UnreachedPart::Form, Some(*page), Some(form.0));
+        }
     }
 }
 
@@ -275,12 +309,40 @@ impl Named {
         category: Name,
         name: &[u8],
     ) -> Option<Which> {
+        self.meet_in(doc, op, op.scoped()?, (category, name))
+    }
+
+    /// Takes in the font that `op` is met with, and says which one it is: what
+    /// the resources of the stream that selected it have under its name, or the
+    /// object that a reserved name a graphics state gave spells
+    /// (`fonts::reserved_reference`). `None` where that is no dictionary.
+    pub(crate) fn meet_font(&mut self, doc: &CosDocument, op: &Op<'_>) -> Option<Which> {
+        let font = op.font?;
+        let met = font
+            .scoped
+            .and_then(|scoped| self.meet_in(doc, op, scoped, (Name::FONT, &font.name)));
+        met.or_else(|| {
+            let object = crate::fonts::reserved_reference(&font.name)?;
+            doc.get(object).ok()?.as_dict()?;
+            self.objects.insert(object);
+            Some(Which::Object(object))
+        })
+    }
+
+    /// [`Named::meet`], in the resources `scoped`.
+    fn meet_in(
+        &mut self,
+        doc: &CosDocument,
+        op: &Op<'_>,
+        scoped: Scoped<'_>,
+        named: (Name, &[u8]),
+    ) -> Option<Which> {
         let Named {
             objects,
             within,
             met,
         } = self;
-        let which = met.of(doc, op, category, name, |entry| {
+        let which = met.within(doc, op.judging, scoped, named, |entry| {
             if let Some(object) = doc.object_named(entry) {
                 doc.get(object).ok()?.as_dict()?;
                 objects.insert(object);
@@ -290,13 +352,6 @@ impl Named {
             Some(Which::Within(within.len() - 1))
         });
         which.copied()
-    }
-
-    /// Takes in the dictionary that is the object `object`.
-    pub(crate) fn meet_object(&mut self, doc: &CosDocument, object: ObjRef) -> Option<Which> {
-        doc.get(object).ok()?.as_dict()?;
-        self.objects.insert(object);
-        Some(Which::Object(object))
     }
 
     /// Every one of them that a dictionary of names has, by each name it has there. The order
@@ -351,8 +406,19 @@ impl Named {
 
 /// A form as it is drawn: by its object, with the resources of whoever draws it
 /// where it has none of its own, and whether text it shows in the mode it is
-/// drawn in is invisible. Drawn so again it says what it said.
+/// drawn in is invisible. Drawn so again it says what it said, but for the text
+/// that it shows in the font it is drawn with ([`Walked`]).
 type Drawn = (ObjRef, Option<Scope>, bool);
+
+/// What is known of a form that was entered.
+#[derive(Default)]
+struct Walked {
+    /// Whether it, or a form that it draws, shows text in the font that it is
+    /// drawn with. Not said before it was gone through.
+    shows_lent: bool,
+    /// The fonts that it was drawn with when it was entered.
+    fonts: BTreeSet<Option<FontKey>>,
+}
 
 struct Walker<'a> {
     doc: &'a CosDocument,
@@ -361,10 +427,10 @@ struct Walker<'a> {
     page: u32,
     /// The forms already entered, so one that invokes itself is walked once
     /// rather than until the depth bound.
-    visited: BTreeSet<Drawn>,
-    /// The forms that were met too deep to be entered and nowhere else yet,
-    /// with the page that each was met on first.
-    deep: BTreeMap<Drawn, u32>,
+    visited: BTreeMap<Drawn, Walked>,
+    /// The forms that were met too deep to be entered, each with the font that it
+    /// was drawn with and the page that it was met on first.
+    deep: BTreeMap<(Drawn, Option<FontKey>), u32>,
     /// The XObjects that are drawn.
     xobjects: Known<XObject>,
     /// The font that each graphics state selects, where it does.
@@ -400,7 +466,8 @@ impl Walker<'_> {
             let (page, part) = (Some(page.index), Some(*part));
             self.judging.miss(UnreachedPart::Stream, page, part);
         }
-        self.stream(&content.bytes, page.reference, resources, 0, 0.0, visit);
+        let text = Text::default();
+        self.stream(&content.bytes, page.reference, resources, 0, text, visit);
 
         // 12.5.5: an annotation's appearance stream is drawn by the reader and
         // is as much a rendering of the file as the page's own content. A
@@ -442,25 +509,35 @@ impl Walker<'_> {
             if !self.judging.looks() {
                 return;
             }
-            self.form(stream, inherited, 0, 0.0, visit);
+            self.form(stream, inherited, 0, &Text::default(), visit);
         }
     }
 
+    /// Whether the form `drawn` shows text in the font that it is drawn with,
+    /// where everything that it says when it is drawn with `font` was said.
+    fn said(&self, drawn: &Drawn, font: &Option<FontKey>) -> Option<bool> {
+        let walked = self.visited.get(drawn)?;
+        let is_said = !walked.shows_lent || walked.fonts.contains(font);
+        is_said.then_some(walked.shows_lent)
+    }
+
     /// One form XObject or appearance stream, with its own resources when it
-    /// has them and the invoking stream's when it does not (7.8.3).
+    /// has them and the invoking stream's when it does not (7.8.3), and with the
+    /// text state that it is drawn in (8.10.1). Whether it shows text in the font
+    /// of that.
     fn form(
         &mut self,
         reference: ObjRef,
         inherited: Option<Scoped<'_>>,
         depth: u32,
-        mode: f64,
+        text: &Text<'_>,
         visit: &mut impl FnMut(&Op<'_>),
-    ) {
+    ) -> bool {
         let Ok(object) = self.doc.get(reference) else {
-            return;
+            return false;
         };
         let Some(stream) = object.as_stream() else {
-            return;
+            return false;
         };
         let mut held = None;
         let own = stream.dict.get(Name::RESOURCES).and_then(|stated| {
@@ -472,24 +549,34 @@ impl Walker<'_> {
             Some((dict, scope))
         });
         let lent = inherited.filter(|_| own.is_none()).map(|(_, scope)| scope);
-        let drawn = (reference, lent, mode == RENDER_MODE_INVISIBLE);
+        let drawn = (reference, lent, text.mode == RENDER_MODE_INVISIBLE);
+        let font = text.font.as_ref().map(TextFont::key);
+        if let Some(shows_lent) = self.said(&drawn, &font) {
+            return shows_lent;
+        }
         if depth > MAX_FORM_DEPTH {
-            let is_known = self.visited.contains(&drawn) || self.deep.contains_key(&drawn);
-            if !is_known && self.judging.looks() {
-                self.deep.insert(drawn, self.page);
+            let deep = (drawn, font);
+            if !self.deep.contains_key(&deep) && self.judging.looks() {
+                self.deep.insert(deep, self.page);
             }
-            return;
+            return false;
         }
-        if self.visited.contains(&drawn) || !self.judging.looks() {
-            return;
+        if !self.judging.looks() {
+            return false;
         }
-        self.visited.insert(drawn);
-        self.deep.remove(&drawn);
+        self.visited.entry(drawn).or_default().fonts.insert(font);
         let page = Some(self.page);
         let Some(bytes) = self.judging.decoded(self.doc, reference, page) else {
-            return;
+            return false;
         };
-        self.stream(&bytes, reference, own.or(inherited), depth, mode, visit);
+        let text = Text {
+            is_lent: true,
+            ..text.clone()
+        };
+        let scoped = own.or(inherited);
+        let shows_lent = self.stream(&bytes, reference, scoped, depth, text, visit);
+        self.visited.entry(drawn).or_default().shows_lent |= shows_lent;
+        shows_lent
     }
 
     /// The XObject that the resources `scoped` have under `name`: a stream, and so
@@ -515,35 +602,41 @@ impl Walker<'_> {
         known.copied()
     }
 
-    /// Tokenizes one content stream, tracking the text state.
+    /// Tokenizes one content stream, tracking the text state from `text` on, and
+    /// says whether it shows text in the font of that.
     ///
-    /// The rendering mode is **carried into a form XObject**, because 8.10.1
-    /// makes a form's content part of the invoking stream's rendering rather
-    /// than a fresh one: a form invoked while mode 3 is in force paints
-    /// nothing either.
-    fn stream(
+    /// The state is **carried into a form XObject**, because 8.10.1 makes a
+    /// form's content part of the invoking stream's rendering rather than a
+    /// fresh one: a form invoked while mode 3 is in force paints nothing
+    /// either, and one that selects no font shows its text in the font that was
+    /// selected where it is drawn.
+    fn stream<'s>(
         &mut self,
         bytes: &[u8],
         container: ObjRef,
-        scoped: Option<Scoped<'_>>,
+        scoped: Option<Scoped<'s>>,
         depth: u32,
-        start_mode: f64,
+        text: Text<'s>,
         visit: &mut impl FnMut(&Op<'_>),
-    ) {
+    ) -> bool {
         let (resources, scope) = scoped.unzip();
+        let selected = |name: &[u8]| TextFont {
+            name: Rc::from(name),
+            scoped,
+        };
 
         let mut tokenizer = Tokenizer::new(bytes);
         let mut operands: Vec<Token> = Vec::new();
-        let mut mode = start_mode;
-        let mut font: Option<Vec<u8>> = None;
+        let mut text = text;
+        let mut shows_lent = false;
         // 8.4.2: `q` and `Q` save and restore the whole graphics state, and
         // 9.3 puts the text font and the text rendering mode in it. As many are
         // open as the interpreter has of one stream.
-        let mut saved: Vec<(f64, Option<Vec<u8>>)> = Vec::new();
+        let mut saved: Vec<Text<'s>> = Vec::new();
 
         while let Some(token) = tokenizer.next_token() {
             if self.judging.is_spent() {
-                return;
+                return shows_lent;
             }
             let Token::Operator(operator) = &token else {
                 operands.push(token);
@@ -553,18 +646,15 @@ impl Walker<'_> {
                 continue;
             };
             match operator.as_slice() {
-                b"q" if saved.len() < MAX_SAVED_STATES => saved.push((mode, font.clone())),
-                b"Q" => {
-                    if let Some((old_mode, old_font)) = saved.pop() {
-                        mode = old_mode;
-                        font = old_font;
-                    }
-                }
+                b"q" if saved.len() < MAX_SAVED_STATES => saved.push(text.clone()),
+                b"Q" => text = saved.pop().unwrap_or(text),
                 b"Tf" => {
                     if let [.., Token::Name(name), Token::Number(_)] = operands.as_slice() {
-                        font = Some(name.clone());
+                        text.font = Some(selected(name));
+                        text.is_lent = false;
                     }
                 }
+                b"Tj" | b"TJ" | b"'" | b"\"" => shows_lent |= text.is_lent,
                 // 8.4.5: a graphics state that sets `/Font [font size]`
                 // selects the text font as `Tf` does, under the name the
                 // interpreter gives it (`fonts::state_font`).
@@ -577,14 +667,15 @@ impl Walker<'_> {
                         };
                         let known = &mut self.states;
                         let known = known.within(self.doc, self.judging, scoped, named, state);
-                        if let Some(Some(selected)) = known {
-                            font = Some(selected.clone());
+                        if let Some(Some(font)) = known {
+                            text.font = Some(selected(font));
+                            text.is_lent = false;
                         }
                     }
                 }
                 b"Tr" => {
                     if let Some(Token::Number(value)) = operands.last() {
-                        mode = *value;
+                        text.mode = *value;
                     }
                 }
                 // 8.9.7: an inline image's data is not tokenizable, so it is
@@ -607,18 +698,20 @@ impl Walker<'_> {
                 resources,
                 operator,
                 operands: &operands,
-                mode,
-                font: font.as_deref(),
+                mode: text.mode,
+                font: text.font.as_ref(),
                 container,
                 drawn,
                 scope,
                 judging: self.judging,
             });
             if let Some(form) = drawn.filter(|drawn| drawn.kind == XObjectKind::Form) {
-                self.form(form.object, scoped, depth + 1, mode, visit);
+                let shows = self.form(form.object, scoped, depth + 1, &text, visit);
+                shows_lent |= shows && text.is_lent;
             }
             operands.clear();
         }
+        shows_lent
     }
 }
 

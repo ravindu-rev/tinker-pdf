@@ -565,6 +565,161 @@ fn a_font_in_place_in_a_forms_resources_is_judged() {
     assert_eq!(found("22 0 R"), [Some(20)]);
 }
 
+impl Fixture {
+    /// This document with `forms`, each the number of an object, what its
+    /// dictionary has besides being a form's, and its content; and with a
+    /// Helvetica that is not embedded, the object 30, and another, the object 31.
+    fn with_forms(&self, forms: &[(u32, &str, &str)]) -> Fixture {
+        let mut fixture = self.clone_shallow();
+        let helvetica = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+        fixture.extra = vec![(30, helvetica.to_vec()), (31, helvetica.to_vec())];
+        for (num, entries, content) in forms {
+            let entries = format!("/Type /XObject /Subtype /Form /BBox [0 0 9 9] {entries}");
+            fixture
+                .extra
+                .push((*num, stream(&entries, content.as_bytes())));
+        }
+        fixture
+    }
+
+    /// The numbers of the fonts that are found not to be embedded, and nothing
+    /// else is found.
+    #[track_caller]
+    fn unembedded(&self) -> Vec<u32> {
+        let mut found: Vec<u32> = self
+            .located()
+            .into_iter()
+            .map(|(kind, object)| {
+                let subtype = "Type1".to_string();
+                assert_eq!(kind, FindingKind::FontNotEmbedded { subtype });
+                object.expect("a font that is an object")
+            })
+            .collect();
+        found.sort_unstable();
+        found
+    }
+}
+
+/// **A form that selects no font shows its text in the font that was selected
+/// where it is drawn** (8.10.1), and that is the font it is judged by: the one
+/// that the resources of whoever draws it have under the name, whatever the
+/// form's own have under it.
+#[test]
+fn a_form_shows_its_text_in_the_font_it_is_drawn_with() {
+    let page = "<< /Font << /F1 5 0 R /H 30 0 R /I 31 0 R >> /XObject << /X 20 0 R >> \
+                /ExtGState << /G << /Font [30 0 R 12] >> >> >>";
+    let found = |content: &str, forms: &[(u32, &str, &str)]| {
+        let mut fixture = conforming().with_forms(forms);
+        fixture.resources = page.to_string();
+        fixture.content = content.to_string();
+        fixture.unembedded()
+    };
+    let own = "/Resources << /Font << /H 5 0 R /F1 5 0 R >> /XObject << /Y 21 0 R >> >>";
+    let shows = "BT (A) Tj ET";
+    for (name, content, forms, fonts) in [
+        (
+            "with the page's resources",
+            "/H 12 Tf /X Do",
+            vec![(20, "", shows)],
+            vec![30],
+        ),
+        (
+            "with resources of its own, which have another by that name",
+            "/H 12 Tf /X Do",
+            vec![(20, own, shows)],
+            vec![30],
+        ),
+        (
+            "by a graphics state",
+            "/G gs /X Do",
+            vec![(20, own, shows)],
+            vec![30],
+        ),
+        (
+            "by way of another form",
+            "/H 12 Tf /X Do",
+            vec![(20, own, "/Y Do"), (21, "/Resources << >>", shows)],
+            vec![30],
+        ),
+        (
+            "once with each of two fonts, and with one of them again",
+            "/H 12 Tf /X Do /I 12 Tf /X Do /H 9 Tf /X Do",
+            vec![(20, own, "/Y Do"), (21, "/Resources << >>", shows)],
+            vec![30, 31],
+        ),
+        (
+            "with what was selected before the state was saved",
+            "/H 12 Tf q /F1 12 Tf Q /X Do",
+            vec![(20, own, shows)],
+            vec![30],
+        ),
+        (
+            "with another once its own is given back",
+            "/H 12 Tf /X Do",
+            vec![(20, own, "q BT /F1 9 Tf (A) Tj ET Q BT (A) Tj ET")],
+            vec![30],
+        ),
+        (
+            "with one that it selects itself, by the name of the page's",
+            "/H 12 Tf /X Do",
+            vec![(20, own, "BT /H 9 Tf (A) Tj ET")],
+            vec![],
+        ),
+        (
+            "with none, which it shows nothing in",
+            "/X Do",
+            vec![(20, own, shows)],
+            vec![],
+        ),
+        (
+            "invisibly",
+            "3 Tr /H 12 Tf /X Do",
+            vec![(20, own, shows)],
+            vec![],
+        ),
+        (
+            "invisibly and then not",
+            "/H 12 Tf 3 Tr /X Do 0 Tr /X Do",
+            vec![(20, own, shows)],
+            vec![30],
+        ),
+        (
+            "with one selected in a form before it, which is over",
+            "/X Do /X Do",
+            vec![(20, own, "BT /F1 9 Tf (A) Tj ET /H 9 Tf")],
+            vec![],
+        ),
+    ] {
+        assert_eq!(found(content, &forms), fonts, "{name}: {content}");
+    }
+
+    // On each of two pages by the font that the page has under the name.
+    let mut fixture = conforming().with_forms(&[(20, own, shows)]);
+    fixture.content = "/N 12 Tf /X Do".to_string();
+    let resources = |font: u32| format!("<< /Font << /N {font} 0 R >> /XObject << /X 20 0 R >> >>");
+    fixture.resources = resources(5);
+    fixture.pages = vec![(40, resources(31)), (41, resources(30))];
+    assert_eq!(fixture.unembedded(), [30, 31]);
+}
+
+/// A form that shows no text in the font that it is drawn with says the same with
+/// every other, and is gone through once: four thousand fonts draw one of a
+/// hundred and fifty thousand operators, which is more than a verdict reads of so
+/// short a file, and it gets to the end of the document.
+#[test]
+fn a_form_that_has_its_own_font_is_read_once_whatever_it_is_drawn_with() {
+    let content = format!("BT /F1 9 Tf (A) Tj ET {}", "n ".repeat(150_000));
+    let own = "/Resources << /Font << /F1 5 0 R >> >>";
+    let mut fixture = conforming().with_forms(&[(20, own, &content)]);
+    let names: String = (0..4_000).map(|n| format!("/N{n} 30 0 R ")).collect();
+    fixture.resources = format!("<< /Font << {names} >> /XObject << /X 20 0 R >> >>");
+    fixture.content = (0..4_000).map(|n| format!("/N{n} 9 Tf /X Do ")).collect();
+    let verdict = Document::open(fixture.build())
+        .expect("it opens")
+        .validate_pdfa();
+    assert_eq!((verdict.findings, verdict.unreached), (vec![], vec![]));
+}
+
 /// A descriptor with no font-file key at all, and the near-miss: a descriptor
 /// whose `/FontFile2` is present and **null**, which one corpus fixture
 /// writes and which is a key present with no program behind it.

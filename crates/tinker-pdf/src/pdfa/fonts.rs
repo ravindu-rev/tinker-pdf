@@ -62,7 +62,7 @@ use tinker_pdf_cos::font::Font;
 use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Resolve};
 
 use super::codes::{Codes, DrawnCodes};
-use super::content::{self, Named, Op, Which};
+use super::content::{self, Named, Op};
 
 use super::{clauses, FindingKind, Flavour, Level, Machinery, Part, Raw, RuleGroup};
 use crate::judged::{Judging, UnreachedPart};
@@ -210,20 +210,9 @@ fn usage(doc: &CosDocument, judging: &Judging<'_>) -> Named {
         if op.mode == content::RENDER_MODE_INVISIBLE {
             return;
         }
-        font_of(doc, op, &mut rendered);
+        rendered.meet_font(doc, op);
     });
     rendered
-}
-
-/// The font `op` shows its text in, taken into `fonts`: what its resources have
-/// under the name in force, or the object that a reserved name a graphics state
-/// gave spells (`fonts::reserved_reference`).
-pub(crate) fn font_of(doc: &CosDocument, op: &Op<'_>, fonts: &mut Named) -> Option<Which> {
-    let name = op.font?;
-    fonts.meet(doc, op, Name::FONT, name).or_else(|| {
-        let object = crate::fonts::reserved_reference(name)?;
-        fonts.meet_object(doc, object)
-    })
 }
 
 // ---- the rules ------------------------------------------------------------

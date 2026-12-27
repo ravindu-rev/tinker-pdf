@@ -114,7 +114,12 @@ at text rendering mode 3 paints nothing. `pdfa/content.rs` walks the page
 contents, the form XObjects they invoke and the appearance streams their
 annotations carry, tracking the rendering mode and the selected font through
 `q` and `Q` — a font a `gs` selects by reference (8.4.5's `/Font`) as a `Tf`
-selects one — and the font and colour groups are visitors over it. An operator
+selects one — and into each form that is drawn (8.10.1). A form that selects no
+font shows its text in the one that is selected where it is drawn, and that is
+the one it is judged by: what the resources of the stream that selected it have
+under the name, whatever the form's own have under it
+(`a_form_shows_its_text_in_the_font_it_is_drawn_with`). The font and colour
+groups are visitors over the walk. An operator
 has the operands the interpreter gives it, every string of a long `TJ` array
 among them. A font or a graphics state may be an object of its own or stand in
 the resource dictionary itself (7.3.10); each dictionary there is is judged once

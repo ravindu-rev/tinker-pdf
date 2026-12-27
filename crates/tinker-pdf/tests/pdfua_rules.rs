@@ -637,6 +637,22 @@ fn a_code_drawn_in_a_graphics_states_font_is_judged() {
     }
 }
 
+/// So they are in a font that a form shows its text in without selecting it:
+/// the one that is selected where the form is drawn (ISO 32000-1 8.10.1).
+#[test]
+fn a_code_that_a_form_draws_in_its_callers_font_is_judged() {
+    let selected = mapped("1", &[(0x41, "FEFF")]).one_finding();
+    for own in ["", "/Resources << /Font << >> >>"] {
+        let mut fixture = mapped("1", &[(0x41, "FEFF")]);
+        fixture.resources = "<< /Font << /F1 5 0 R >> /XObject << /X 23 0 R >> >>".to_string();
+        fixture.content = "/P << /MCID 0 >> BDC /F1 12 Tf /X Do EMC".to_string();
+        let entries = format!("/Type /XObject /Subtype /Form /BBox [0 0 99 99] {own}");
+        let form = stream(&entries, b"BT 10 10 Td (A) Tj ET");
+        fixture.extra.push((23, form));
+        assert_eq!(fixture.one_finding(), selected, "{own}");
+    }
+}
+
 // ---- milestone 2: the PDF/A font group, run for a PDF/UA claim ---------------
 //
 // Each of these is a rule `pdfa_fonts.rs` already holds under ISO 19005's

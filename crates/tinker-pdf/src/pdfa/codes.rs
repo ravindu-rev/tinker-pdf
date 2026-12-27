@@ -16,7 +16,6 @@ use tinker_pdf_content::Token;
 use tinker_pdf_cos::{CosDocument, Dict, ObjRef};
 
 use super::content::{self, Named, Op, Which};
-use super::fonts::font_of;
 use crate::judged::{Judging, UnreachedPart};
 
 /// How many bytes of drawn strings are held before they are split into codes
@@ -59,7 +58,7 @@ impl DrawnCodes {
             if !matches!(op.operator, b"Tj" | b"TJ" | b"'" | b"\"") || !is_shown(op) {
                 return;
             }
-            let Some(which) = font_of(doc, op, &mut gathering.drawn.fonts) else {
+            let Some(which) = gathering.drawn.fonts.meet_font(doc, op) else {
                 return;
             };
             for token in op.operands {
