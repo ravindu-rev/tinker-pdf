@@ -506,6 +506,10 @@ fn call_of(element: &Element, state: &GraphicsState) -> Event {
                         other => panic!("no mask is `{other}`"),
                     },
                     backdrop: element.attr("backdrop").map(colour),
+                    backdrop_ink: element.naturals("backdrop-ink").map(|ink| {
+                        let ink = ink.iter().map(|v| u8::try_from(*v).expect("a byte"));
+                        ink.collect::<Vec<u8>>().try_into().expect("four of them")
+                    }),
                     transfer: table,
                     // One that is made of others stands after them.
                     transfer_function: last.map(|at| {

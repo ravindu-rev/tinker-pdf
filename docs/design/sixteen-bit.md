@@ -210,9 +210,9 @@ trip.
 The renderer opens a group's buffer, a soft mask's group, a tiling cell and
 a mesh's buffer in the 16-bit counterpart of the format it opens today:
 `alpha_format` maps each 16-bit format as it maps its 8-bit one, and
-`group_format` takes the page's depth beside the group's space, so a `/Lab`
-group of a 16-bit page composites in `LabA16` and a `/DeviceCMYK` one in
-`CmykA16`.
+`group_format` takes the page's depth beside the group's space, a soft mask's
+group's too, so a `/Lab` group of a 16-bit page composites in `LabA16` and a
+`/DeviceCMYK` one in `CmykA16`.
 
 - `adopt_backdrop` and `hold_parent` copy two bytes a component;
   `remove_backdrop`'s 11.4.7.2 division, `C − (C0 − C)·(α0/αg − α0)` in

@@ -683,6 +683,7 @@ fn write_mask(out: &mut String, mask: &MaskGroup, bbox: &[PathSegment], is_enter
         form,
         luminosity,
         backdrop,
+        backdrop_ink,
         transfer,
         transfer_function,
     } = mask;
@@ -697,6 +698,9 @@ fn write_mask(out: &mut String, mask: &MaskGroup, bbox: &[PathSegment], is_enter
     attribute(out, "kind", kind);
     if let Some(backdrop) = backdrop {
         attribute(out, "backdrop", hex_colour(*backdrop));
+    }
+    if let Some(ink) = backdrop_ink {
+        naturals(out, "backdrop-ink", ink.map(u64::from));
     }
     attribute(out, "stream", stream);
     matrix(out, "matrix", placed);

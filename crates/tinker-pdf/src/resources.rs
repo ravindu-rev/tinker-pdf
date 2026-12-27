@@ -6235,15 +6235,7 @@ impl FontSource for PageResources {
         } else if !own {
             return None;
         }
-        let byte = |i: usize| {
-            let v = components.get(i).copied().unwrap_or(0.0);
-            if v.is_finite() {
-                (v.clamp(0.0, 1.0) * 255.0).round() as u8
-            } else {
-                0
-            }
-        };
-        Some([byte(0), byte(1), byte(2), byte(3)])
+        Some(own_ink(components))
     }
 
     fn color_family(&self, space: &[u8]) -> tinker_pdf_content::ColorFamily {
@@ -6923,27 +6915,29 @@ impl PageResources {
         // `/BC` is in the group's own colour space, which is `/Group /CS` on
         // `/G`. Without one the components are read by count, which is what
         // every other unnamed space in this engine does.
-        let backdrop = self
-            .doc
-            .resolve_key(mask, self.name(b"BC"))
-            .as_array()
-            .map(|values| {
-                let components: Vec<f64> = values
-                    .iter()
-                    .filter_map(|v| self.doc.resolve(v).as_number())
-                    .collect();
-                let space = self
-                    .doc
-                    .resolve_key(&group_dict, self.name(b"Group"))
-                    .as_dict()
-                    .and_then(|g| g.get(self.name(b"CS")).cloned())
-                    .and_then(|cs| self.group_colour_space(&cs, name, contents));
-                let (r, g, b) = match space {
-                    Some(space) => space.to_rgb(&components),
-                    None => by_component_count(&components),
-                };
-                Rgb { r, g, b }
-            });
+        let components = self.doc.resolve_key(mask, self.name(b"BC"));
+        let components = components.as_array().map(|values| {
+            let number = |value| self.doc.resolve(value).as_number();
+            values.iter().filter_map(number).collect::<Vec<f64>>()
+        });
+        let declared = self.doc.resolve_key(&group_dict, self.name(b"Group"));
+        let declared = declared
+            .as_dict()
+            .and_then(|group| group.get(self.name(b"CS")).cloned());
+        let (backdrop, backdrop_ink) = match components {
+            Some(components) => {
+                let space = declared.and_then(|cs| self.group_colour_space(&cs, name, contents));
+                let space = space.unwrap_or_else(|| space_by_count(components.len()));
+                let (r, g, b) = space.to_rgb(&components);
+                // DeviceCMYK's own ink, as a fill in it has. Of the space as painted: a
+                // default in its place has the components be its own, and gives them light.
+                let is_inked = self.op.proof().is_none_or(|proof| proof.inks());
+                let is_own = is_inked && space == ColorSpace::DeviceCmyk;
+                let ink = is_own.then(|| own_ink(&components));
+                (Some(Rgb { r, g, b }), ink)
+            }
+            None => (None, None),
+        };
 
         // 11.6.5.2: `/TR` is a function, or the name `/Identity`. A name is
         // the identity whatever it says, because the only alternative a
@@ -6962,6 +6956,7 @@ impl PageResources {
                 form,
                 luminosity,
                 backdrop,
+                backdrop_ink,
                 transfer,
                 // Kept beside its table for a mask read at sixteen bits,
                 // which samples it there at 65 536 entries.
@@ -13877,19 +13872,32 @@ impl Remembered {
     }
 }
 
-/// Components read as a colour by how many of them there are.
+/// The space of a colour by how many components it has.
 ///
 /// 11.6.5.2 puts `/BC` in the mask group's own colour space, which a file may
 /// simply not declare. One component is grey, three RGB, four CMYK — the same
 /// reading the interpreter applies to an `sc` whose space it could not
 /// resolve, and the only one available without a declaration.
-fn by_component_count(components: &[f64]) -> (u8, u8, u8) {
-    let space = match components.len() {
+fn space_by_count(count: usize) -> ColorSpace {
+    match count {
         1 => ColorSpace::DeviceGray,
         4 => ColorSpace::DeviceCmyk,
         _ => ColorSpace::DeviceRgb,
+    }
+}
+
+/// The ink that the `components` of a colour in DeviceCMYK are (8.6.4.4), clamped as its
+/// light is.
+fn own_ink(components: &[f64]) -> [u8; 4] {
+    let byte = |i: usize| {
+        let v = components.get(i).copied().unwrap_or(0.0);
+        if v.is_finite() {
+            (v.clamp(0.0, 1.0) * 255.0).round() as u8
+        } else {
+            0
+        }
     };
-    space.to_rgb(components)
+    [byte(0), byte(1), byte(2), byte(3)]
 }
 
 /// A soft mask's `/TR` sampled to 256 entries (11.6.5.2).

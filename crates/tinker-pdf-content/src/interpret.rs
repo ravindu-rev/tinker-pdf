@@ -297,6 +297,13 @@ pub struct MaskGroup {
     /// the shadow appears where the light should be, which reads as a design
     /// choice rather than as a bug. Only meaningful for `/Luminosity`.
     pub backdrop: Option<Rgb>,
+    /// `/BC`'s own ink, cyan, magenta, yellow and black, where the group's space
+    /// is DeviceCMYK, as a fill in it has its own ([`GraphicsState::fill_ink`]): a
+    /// group that composites in ink is over this, and not over what `backdrop`'s
+    /// light makes of ink. `None` in every other space, one that stands in for
+    /// DeviceCMYK by default (8.6.5.6) among them, and where the mask came from a
+    /// command stream, which carries the light alone.
+    pub backdrop_ink: Option<[u8; 4]>,
     /// `/TR`, pre-sampled to 256 entries; `None` is `/Identity`.
     ///
     /// Sampled rather than carried as a function because it is applied per
@@ -5274,6 +5281,7 @@ mod tests {
                         },
                         luminosity: true,
                         backdrop: None,
+                        backdrop_ink: None,
                         transfer: None,
                     }))),
                     ..StateParameters::default()
@@ -5551,6 +5559,7 @@ mod tests {
                     },
                     luminosity: true,
                     backdrop: None,
+                    backdrop_ink: None,
                     transfer: None,
                 }))),
                 ..StateParameters::default()
@@ -8736,6 +8745,7 @@ mod tests {
                         form: kept_form_of(b"1 g 0 0 4 4 re f", 11, None),
                         luminosity: true,
                         backdrop: None,
+                        backdrop_ink: None,
                         transfer: None,
                     }))),
                     ..StateParameters::default()
@@ -9519,6 +9529,7 @@ mod tests {
                         form: kept_form_of(&reported_stream(11), 11, None),
                         luminosity: true,
                         backdrop: None,
+                        backdrop_ink: None,
                         transfer: None,
                     }))),
                     ..StateParameters::default()

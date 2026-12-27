@@ -77,6 +77,7 @@ impl FontSource for Names {
                     form: drawn_as(9, b"5 5 6 6 v S"),
                     luminosity: true,
                     backdrop: None,
+                    backdrop_ink: None,
                     transfer: None,
                     transfer_function: None,
                 }))),

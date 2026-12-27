@@ -1296,7 +1296,8 @@ canvas; a colour naming no colorant of its own — DeviceGray, DeviceRGB, a
 CIE-based or ICC space — is its light turned into ink on the process plates,
 as on `CmykA8`. A stencil tinting a spot composites on its own rather than in
 an image run, which holds light and ink; one tinting the process plates alone
-is that ink, as on `CmykA8`. A soft mask's group renders in `CmykA8` and is
+is that ink, as on `CmykA8`. A soft mask's group renders in the space it declares, or
+in `CmykA8` where it declares none, and is
 read as a mask as on an ink page, every spot in it through its alternate
 (11.7.3). Light becomes ink on the process plates by the black generation and
 undercolour removal in force, as on `CmykA8`. So the process plates of a page
@@ -1638,7 +1639,11 @@ caller who has to know that another reader may draw it otherwise
 `the_group_of_a_soft_mask_and_of_a_page_in_lab_are_named_too`). Under forced colours
 no group has a space of its own, and none is named.
 
-Every space a group can declare has a buffer. ExtGState `/SMask` works in
+Every space a group can declare has a buffer. The group of a soft mask composites in
+the one that it declares too, whatever the page is composited in (11.6.5.2, 11.7.2;
+`blend_modes.rs`: `the_group_of_a_soft_mask_composites_in_its_own_space`), and in the
+page's where it declares none; in ink it is over the ink that `/BC` says
+(`MaskGroup::backdrop_ink`), of which a command stream has the light alone. ExtGState `/SMask` works in
 both kinds — `/Alpha` and `/Luminosity` (11.6.5.2) — with `/BC` read in the
 mask group's own `/Group /CS` and defaulting to black (fully masked, the
 default that does not invert every drop shadow), and `/TR` read as written —
@@ -2818,7 +2823,7 @@ what ends is an element each.
 | `begin-form`, `end-form` | `id`; `name` and whether it was `entered` |
 | `begin-type3-glyph`, `end-type3-glyph` | `font` |
 | `begin-group`, `end-group` | `isolated`, `knockout`, `space`, `entered` |
-| `begin-soft-mask`, `end-soft-mask`, `clear-soft-mask` | `kind`, `backdrop`, `stream`, `matrix`, `form-box`, `box`, `entered`; in it its `group`, `/TR` as a `transfer` table and as its function's definitions, the last of which it is, and the `content` that draws it |
+| `begin-soft-mask`, `end-soft-mask`, `clear-soft-mask` | `kind`, `backdrop`, `backdrop-ink`, `stream`, `matrix`, `form-box`, `box`, `entered`; in it its `group`, `/TR` as a `transfer` table and as its function's definitions, the last of which it is, and the `content` that draws it |
 | `group-budget-spent`, `nested-budget-spent`, `depth-refused`, `recursion-refused` | that the interpreter passed something over |
 | `annotation` | `index` in `/Annots` and `widget`: what follows is its appearance |
 | `state` | the graphics state that every call after it is made in, up to the next one |

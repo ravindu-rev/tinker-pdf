@@ -4076,15 +4076,14 @@ impl<'g> Renderer<'g> {
         }
     }
 
-    /// [`Renderer::group_format_here`] for a group that is composited in the space
-    /// it declares, which is said of `/Lab` ([`RenderWarning::LabGroup`]).
-    fn declared_format(&mut self, space: tinker_pdf_content::GroupSpace) -> PixelFormat {
+    /// Says of a group that is composited in `space` that this is `/Lab`, where it
+    /// is ([`RenderWarning::LabGroup`]).
+    fn name_lab(&mut self, space: tinker_pdf_content::GroupSpace) {
         if space == tinker_pdf_content::GroupSpace::Lab
             && !self.warnings.contains(&RenderWarning::LabGroup)
         {
             self.warnings.push(RenderWarning::LabGroup);
         }
-        self.group_format_here(space)
     }
 
     /// What `paint` puts on the canvas drawn on now: on a plates canvas of a
@@ -5146,7 +5145,10 @@ impl<'g> Renderer<'g> {
         // space it declared: a paint there is black or a lightness, and a
         // trip through ink or Lab and back would round a grey that needs none.
         let format = match group.space {
-            Some(space) if self.forced.is_none() => self.declared_format(space),
+            Some(space) if self.forced.is_none() => {
+                self.name_lab(space);
+                self.group_format_here(space)
+            }
             _ => Self::alpha_format(self.canvas.format),
         };
         // The buffer a whole-page render would have made: the clip's
@@ -5555,14 +5557,17 @@ impl<'g> Renderer<'g> {
         // mask reads its luminosity or its alpha off the process plates' own
         // format, never off spots it would not see.
         //
-        // A group that asks for `/Lab` is composited in it, as a form's is.
-        let lab = tinker_pdf_content::GroupSpace::Lab;
+        // One that declares a space composites in it (11.6.5.2, 11.7.2), as a
+        // form's group does, whatever the page is composited in.
         let declared = mask.form.group.and_then(|group| group.space);
-        let is_lab = declared == Some(lab) && self.forced.is_none();
-        let format = match Self::alpha_format(self.canvas.format) {
-            _ if is_lab => self.declared_format(lab),
-            PixelFormat::Plates { .. } => PixelFormat::CmykA8,
-            format => format,
+        let format = match (declared, Self::alpha_format(self.canvas.format)) {
+            (Some(space), _) if self.forced.is_none() => {
+                self.name_lab(space);
+                group_format(space, self.canvas.format.is_wide())
+            }
+            (_, PixelFormat::Plates { .. }) => PixelFormat::CmykA8,
+            (_, PixelFormat::Plates16 { .. }) => PixelFormat::CmykA16,
+            (_, format) => format,
         };
         // On a 16-bit buffer `/TR` at sixteen bits, and the outside value
         // read off a pixel of the backdrop as the box's own pixels are read,
@@ -5572,21 +5577,27 @@ impl<'g> Renderer<'g> {
         } else {
             None
         };
-        let outside16 = Canvas::new(1, 1, format, background)
+        // What is under the group: in a group of ink, the ink that `/BC` says.
+        let backdrop = |width: u32, height: u32| {
+            let mut canvas = Canvas::new(width, height, format, background);
+            if let Some(ink) = mask.backdrop_ink.filter(|_| mask.luminosity) {
+                canvas.clear_to_ink(ink);
+            }
+            canvas
+        };
+        let outside16 = backdrop(1, 1)
             .to_wide_mask((0, 0), kind, mask.transfer.as_ref(), transfer16.as_deref())
             .data
             .first()
             .copied()
             .unwrap_or(257 * u16::from(outside));
-        // The backdrop's lightness has fewer steps in a byte of Lab than its light has:
-        // it reads outside the box as it does inside, off a pixel of it.
-        let outside = if format.narrow() == PixelFormat::LabA8 {
-            (outside16 >> 8) as u8
-        } else {
-            outside
+        // The backdrop reads outside the box as it does inside, off a pixel of it: a
+        // space may hold it in fewer steps than its light has.
+        let outside = match format.is_wide() {
+            true => outside,
+            false => (outside16 >> 8) as u8,
         };
-        let buffer =
-            self.proofed_buffer(Canvas::new(width, height, format, background).at_origin(x0, y0));
+        let buffer = self.proofed_buffer(backdrop(width, height).at_origin(x0, y0));
         self.count_group_buffer(&buffer);
         self.counts.group_bound_pixels = self
             .counts
@@ -11504,6 +11515,7 @@ mod tests {
                 },
                 luminosity: true,
                 backdrop: None,
+                backdrop_ink: None,
                 transfer: None,
                 transfer_function: None,
             };
@@ -12738,6 +12750,7 @@ mod tests {
                 },
                 luminosity: true,
                 backdrop: None,
+                backdrop_ink: None,
                 transfer: None,
             }),
             bbox: Vec::new(),
@@ -12973,6 +12986,7 @@ mod tests {
                     },
                     luminosity: true,
                     backdrop: None,
+                    backdrop_ink: None,
                     transfer: None,
                 }),
                 bbox: Vec::new(),
@@ -14766,6 +14780,7 @@ mod tests {
             },
             luminosity: true,
             backdrop,
+            backdrop_ink: None,
             transfer: None,
         };
         let group = |isolated| tinker_pdf_content::Group {
@@ -14860,6 +14875,7 @@ mod tests {
             },
             luminosity: true,
             backdrop,
+            backdrop_ink: None,
             transfer: None,
         }
     }
@@ -15531,6 +15547,7 @@ mod forced_colour_tests {
             },
             luminosity: true,
             backdrop: None,
+            backdrop_ink: None,
             transfer: None,
         };
         let draw = |renderer: &mut Renderer<'static>| {
@@ -15589,6 +15606,7 @@ mod forced_colour_tests {
             },
             luminosity: true,
             backdrop: None,
+            backdrop_ink: None,
             transfer: None,
         };
         let draw = |renderer: &mut Renderer<'static>| -> (bool, bool) {
@@ -15771,6 +15789,7 @@ mod snapshot_tests {
             },
             luminosity: true,
             backdrop: None,
+            backdrop_ink: None,
             transfer: None,
         };
         vec![
@@ -16237,6 +16256,7 @@ mod plate_tests {
                         },
                         luminosity: true,
                         backdrop: None,
+                        backdrop_ink: None,
                         transfer: None,
                     }))),
                     ..StateParameters::default()

@@ -1393,8 +1393,13 @@ impl Device for Analyser<'_> {
         // `/TR` for a luminosity mask, zero for an alpha one — the renderer's
         // `outside`, by the same arithmetic.
         let outside = if mask.luminosity {
-            let backdrop = mask.backdrop.unwrap_or(tinker_pdf_content::Rgb::BLACK);
-            let raw = Color::rgb(backdrop.r, backdrop.g, backdrop.b).luminosity();
+            let light = mask.backdrop.unwrap_or(tinker_pdf_content::Rgb::BLACK);
+            let light = mask
+                .backdrop_ink
+                .map_or((light.r, light.g, light.b), |ink| {
+                    tinker_pdf_raster::canvas::cmyk_to_rgb(ink[0], ink[1], ink[2], ink[3])
+                });
+            let raw = Color::rgb(light.0, light.1, light.2).luminosity();
             mask.transfer
                 .as_ref()
                 .map_or(raw, |lut| lut.get(usize::from(raw)).copied().unwrap_or(raw))

@@ -2215,6 +2215,7 @@ mod tests {
                         form: self.form(b"Gp")?,
                         luminosity: true,
                         backdrop: None,
+                        backdrop_ink: None,
                         transfer: None,
                         transfer_function: None,
                     }))),

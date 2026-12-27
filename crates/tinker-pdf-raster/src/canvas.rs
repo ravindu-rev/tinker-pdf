@@ -962,6 +962,23 @@ impl Canvas {
         }
     }
 
+    /// Fills a canvas of ink with `ink`, cyan, magenta, yellow and black, opaque: the
+    /// components as they are, where [`Canvas::clear`] has what a light makes of ink. A
+    /// canvas of any other format stays as it is.
+    pub fn clear_to_ink(&mut self, ink: [u8; 4]) {
+        if self.format.narrow() != PixelFormat::CmykA8 {
+            return;
+        }
+        let [c, m, y, k] = ink;
+        let word = [c, m, y, k, 255];
+        let step = self.format.sample_bytes();
+        for pixel in self.data.chunks_exact_mut(self.format.pixel_bytes()) {
+            for (sample, byte) in pixel.chunks_exact_mut(step).zip(word) {
+                sample.fill(byte);
+            }
+        }
+    }
+
     /// One pixel of `src`, in *this* canvas's storage, with its own alpha.
     ///
     /// When the two canvases store pixels the same way this reads the bytes
@@ -7215,6 +7232,25 @@ mod tests {
             vec![255, 0, 0, 0, 0, 0, 255],
             "light turned into ink"
         );
+    }
+
+    /// A canvas of ink is filled with an ink as it is given, at either depth, and not with
+    /// what its light makes of ink; a canvas of light keeps what it has.
+    #[test]
+    fn an_ink_fills_a_canvas_as_it_is() {
+        let ink = [128, 64, 32, 0];
+        let mut canvas = Canvas::new(2, 2, PixelFormat::CmykA8, Color::BLACK);
+        canvas.clear_to_ink(ink);
+        assert_eq!(canvas.data, [128, 64, 32, 0, 255].repeat(4));
+        let mut wide = Canvas::new(2, 2, PixelFormat::CmykA16, Color::BLACK);
+        wide.clear_to_ink(ink);
+        assert_eq!(wide.data, canvas.widened().data);
+        for format in [PixelFormat::Rgba8, PixelFormat::Gray16, PixelFormat::LabA8] {
+            let light = Canvas::new(2, 2, format, Color::rgb(1, 2, 3));
+            let mut same = light.clone();
+            same.clear_to_ink(ink);
+            assert_eq!(same.data, light.data, "{format:?}");
+        }
     }
 
     /// The test's own `a × b / 255`, rounded half up — never a tie, 255

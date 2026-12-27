@@ -251,6 +251,7 @@ mod tests {
                     form: self.form(group)?,
                     luminosity: true,
                     backdrop: None,
+                    backdrop_ink: None,
                     transfer: None,
                     transfer_function: None,
                 }))),

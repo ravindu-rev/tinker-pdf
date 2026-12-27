@@ -822,7 +822,9 @@ channels, or Lab — and a default has its device space's component count, so a
 remapped group composites in the same buffer through the same boundary
 conversions; the remap would matter only to a group composited through a
 profile. A luminosity mask's `/BC` is converted to light through the space, so
-a default there moves the backdrop the mask is measured against.
+a default there moves the backdrop the mask is measured against. Where no default
+stands in for DeviceCMYK the components are ink, as a fill's are, and a mask's group
+that composites in ink is over them as they are (`MaskGroup::backdrop_ink`).
 
 #### One selection, two answers
 

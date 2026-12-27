@@ -465,3 +465,72 @@ fn a_page_of_forced_colours_has_no_group_in_lab() {
     let bitmap = doc.page(0).expect("a page").render(&options);
     assert!(!names_a_lab_group(&bitmap));
 }
+
+/// The group of a luminosity soft mask composites in its own space (11.6.5.2, 11.7.2),
+/// whatever the page does: half of an ink over another is what the inks come to, and half of a
+/// light over another what the lights do. Each value here is worked out from the two by hand, and
+/// the page that has its own group in the other space shows the same. What the group is over is
+/// what `/BC` says in that space (Table 144): an ink, and not another that shows the same light.
+#[test]
+fn the_group_of_a_soft_mask_composites_in_its_own_space() {
+    // Black through the mask, over white: how much of it is seen is the mask's value.
+    let masked = |page: &str, space: &str, over: &str, drawn: &str| {
+        let state = format!("/SMask << /Type /Mask /S /Luminosity /G 5 0 R {over} >>");
+        let text = grouped(page, "/GS0 gs 0 g 0 0 40 40 re f", space, drawn, &state);
+        let text = String::from_utf8(text).expect("ASCII");
+        let states = "/ExtGState << /Half << /ca 0.5 >> /GS0";
+        let text = text.replacen("/ExtGState << /GS0", states, 1);
+        middle(&render(text.into_bytes())).0
+    };
+    let all = "0 0 40 40 re f";
+    let luminosity = |[r, g, b]: [f64; 3]| 0.3 * r + 0.59 * g + 0.11 * b;
+    let halves = |below: [f64; 4], above: [f64; 4]| {
+        let ink = [0, 1, 2, 3].map(|at| (below[at] + above[at]) / 2.0);
+        luminosity([0, 1, 2].map(|at| (1.0 - ink[at]) * (1.0 - ink[3])))
+    };
+
+    // All of the black ink, and then half of the three others: half of each of the four is left.
+    let of_ink = halves([0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 0.0]);
+    assert!((of_ink - 0.25).abs() < 1e-9);
+    // Half of grey, and then half of red: in light, and not in the inks that they are.
+    let of_light = luminosity([0.75, 0.25, 0.25]);
+    for page in ["", "/DeviceRGB", "/DeviceCMYK", "/DeviceGray"] {
+        for (space, below, above, value) in [
+            ("/DeviceCMYK", "0 0 0 1 k", "1 1 1 0 k", of_ink),
+            ("/DeviceRGB", "0.5 g", "1 0 0 rg", of_light),
+        ] {
+            let drawn = format!("{below} {all} /Half gs {above} {all}");
+            let expected = 255.0 * (1.0 - value);
+            let is = f64::from(masked(page, space, "", &drawn));
+            assert!(
+                (is - expected).abs() <= 2.0,
+                "{space} on {page:?}: {is} for {expected}"
+            );
+        }
+    }
+
+    // Half of each of three inks, whose light is that of half of black, and half of all the cyan
+    // over it. In a group of light it is the light that is halved.
+    let over = "/BC [0.5 0.5 0.5 0]";
+    let drawn = format!("/Half gs 1 0 0 0 k {all}");
+    let of_ink = halves([0.5, 0.5, 0.5, 0.0], [1.0, 0.0, 0.0, 0.0]);
+    let of_light = luminosity([0.25, 0.75, 0.75]);
+    let of_black = halves([0.0, 0.0, 0.0, 0.5], [1.0, 0.0, 0.0, 0.0]);
+    assert!(
+        (of_ink - of_black).abs() > 0.03,
+        "another ink of the same light is another mask"
+    );
+    for page in ["", "/DeviceCMYK"] {
+        for (space, over, value) in [
+            ("/DeviceCMYK", over, of_ink),
+            ("/DeviceRGB", "/BC [0.5 0.5 0.5]", of_light),
+        ] {
+            let expected = 255.0 * (1.0 - value);
+            let is = f64::from(masked(page, space, over, &drawn));
+            assert!(
+                (is - expected).abs() <= 2.0,
+                "{over} on {page:?}: {is} for {expected}"
+            );
+        }
+    }
+}

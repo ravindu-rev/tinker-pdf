@@ -712,6 +712,7 @@ mod tests {
                         },
                         luminosity: true,
                         backdrop: None,
+                        backdrop_ink: None,
                         transfer: None,
                     }))),
                     ..StateParameters::default()

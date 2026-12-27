@@ -1815,3 +1815,45 @@ fn the_twins_the_clause_makes_equal_under_transparency_render_alike() {
         }
     }
 }
+
+/// The group of a soft mask is drawn in the space that it declares, or in ink, and never on
+/// the plates: 11.7.3 has a spot in it be its alternate, so the mask reads the light of that, and
+/// a spot that the page has a plate for is not missed. A page asked for at sixteen bits shows the
+/// same.
+#[test]
+fn a_spot_in_the_group_of_a_soft_mask_is_read_through_its_alternate() {
+    let whole = format!("0 0 {CASE_PAGE} {CASE_PAGE} re f");
+    // Gold's alternate is all the yellow there is, whose light is all but a blue's.
+    let seen = 255 - luma([255, 255, 0]);
+    assert!(
+        (20..40).contains(&seen),
+        "not all of it, and not none: {seen}"
+    );
+    for space in ["", "/CS /DeviceCMYK", "/CS /DeviceRGB"] {
+        let group = format!(
+            "/Type /XObject /Subtype /Form /BBox [0 0 {CASE_PAGE} {CASE_PAGE}] \
+             /Group << /S /Transparency {space} >> {}",
+            form_resources()
+        );
+        let extra = Extra {
+            ext_g_states: "/SL << /SMask << /Type /Mask /S /Luminosity /G 13 0 R >> >>".to_string(),
+            objects: vec![raw_stream(
+                &group,
+                format!("/SG cs 1 scn {whole}").as_bytes(),
+            )],
+            ..Extra::default()
+        };
+        let document = case_page_with(&format!("/SL gs 0 0 0 1 k {whole}"), false, &extra);
+        let page = document.page(0).expect("a page");
+        for format in [PixelFormat::Rgb8, PixelFormat::Rgb16] {
+            let bitmap = page.render(&simulated(format));
+            let Some([first, ..]) = bitmap.data.first_chunk::<2>() else {
+                panic!("a picture");
+            };
+            assert!(
+                first.abs_diff(seen) <= 1,
+                "{space:?} as {format:?}: {first} for {seen}"
+            );
+        }
+    }
+}
