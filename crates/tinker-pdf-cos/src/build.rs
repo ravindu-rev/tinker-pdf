@@ -6932,10 +6932,10 @@ impl PageBuilder {
     /// Paints a shading registered with [`DocumentBuilder::add_shading`] over
     /// the current clip — the `sh` operator (8.7.4.1).
     ///
-    /// `sh` fills the clip, not a shape. Filling a *shape* with a gradient is
-    /// [`PageBuilder::set_fill_pattern`] over a shading pattern, which this
-    /// writer does not emit; the equivalent here is a clip set with `W n`
-    /// through [`PageBuilder::raw`] before the call.
+    /// `sh` fills the clip, not a shape. A *shape* is filled with a gradient by
+    /// [`PageBuilder::set_fill_pattern`] with a pattern that
+    /// [`DocumentBuilder::add_shading_pattern`] registered, or by a clip set
+    /// with `W n` through [`PageBuilder::raw`] before this call.
     ///
     /// A round button, the shading within the circle and nowhere else:
     ///
@@ -6965,6 +6965,9 @@ impl PageBuilder {
 
     /// Sets the non-stroking colour to a tiling pattern registered with
     /// [`DocumentBuilder::add_tiling_pattern`].
+    ///
+    /// A shading pattern registered with [`DocumentBuilder::add_shading_pattern`]
+    /// is set the same way.
     ///
     /// 8.7.3.2: the colour space has to become `/Pattern` before a pattern
     /// name can be an `scn` operand, so both operators are written together —
@@ -7003,6 +7006,8 @@ impl PageBuilder {
     }
 
     /// Sets the **stroking** colour to a tiling pattern — `CS` and `SCN`.
+    ///
+    /// Or to a shading pattern, as [`PageBuilder::set_fill_pattern`] does.
     pub fn set_stroke_pattern(&mut self, resource: &[u8]) -> bool {
         if !holds(&self.resources.patterns, resource) {
             return false;
