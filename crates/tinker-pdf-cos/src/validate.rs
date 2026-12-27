@@ -746,6 +746,17 @@ pub enum DefectKind {
     /// Remedy: have the program that made the document write the stream again:
     /// what it was to hold is not read, by any reader.
     StreamDoesNotDecode,
+
+    // ---- the list of defects ----------------------------------------------
+    /// More defects were found than a list has room for
+    /// ([`crate::limits::ObjectLimits::max_warnings`]). Those before this one
+    /// are the first that were found, and behind them one of each kind, each
+    /// part of the file and each tier that is not among them: every rule that
+    /// is broken is named, and how often is not told.
+    ///
+    /// Remedy: mend what the list names and look again, or open the document
+    /// with a higher limit.
+    DefectCapReached,
 }
 
 impl DefectKind {
@@ -836,7 +847,9 @@ impl DefectKind {
             | DefectKind::FunctionMalformed { .. }
             | DefectKind::PatternMalformed { .. }
             | DefectKind::FontMalformed { .. }
-            | DefectKind::XObjectMalformed { .. } => Tier::Semantics,
+            | DefectKind::XObjectMalformed { .. }
+            // The writer's own are listed one of each kind at least.
+            | DefectKind::DefectCapReached => Tier::Semantics,
         }
     }
 
@@ -927,7 +940,8 @@ impl DefectKind {
             | DefectKind::FunctionMalformed { .. }
             | DefectKind::PatternMalformed { .. }
             | DefectKind::FontMalformed { .. }
-            | DefectKind::XObjectMalformed { .. } => DefectCategory::Document,
+            | DefectKind::XObjectMalformed { .. }
+            | DefectKind::DefectCapReached => DefectCategory::Document,
         }
     }
 
@@ -1003,6 +1017,7 @@ impl DefectKind {
             DefectKind::PatternMalformed { .. } => "pattern-malformed",
             DefectKind::FontMalformed { .. } => "font-malformed",
             DefectKind::XObjectMalformed { .. } => "xobject-malformed",
+            DefectKind::DefectCapReached => "defect-cap-reached",
         }
     }
 }
@@ -1204,6 +1219,7 @@ impl core::fmt::Display for DefectKind {
             DefectKind::PatternMalformed { entry } => write!(f, "the pattern's {entry} (8.7.3)"),
             DefectKind::FontMalformed { entry } => write!(f, "the font's {entry} (9.7)"),
             DefectKind::XObjectMalformed { entry } => write!(f, "the XObject's {entry} (8.8)"),
+            DefectKind::DefectCapReached => f.write_str("more defects were found than are listed"),
         }
     }
 }
@@ -1289,6 +1305,12 @@ pub fn kind_counts(defects: &[Defect]) -> BTreeMap<&'static str, usize> {
 /// An encrypted document should already be authenticated: a stream this
 /// validator cannot decrypt reads as one that does not decode, which is the
 /// honest answer to being handed a locked file.
+///
+/// Of a document with more defects than its limits let be listed
+/// ([`crate::limits::ObjectLimits::max_warnings`]) these are the first, with
+/// one at least of every kind there is, so that [`kind_counts`],
+/// [`category_counts`] and [`tier_counts`] name all that there are, and
+/// [`DefectKind::DefectCapReached`] is the last of them.
 #[must_use]
 pub fn validate(doc: &CosDocument) -> Vec<Defect> {
     let mut v = Validator::of(doc, usize::MAX);
@@ -1588,6 +1610,13 @@ struct Validator<'a> {
     /// The page objects, in page order, as this module's own walk found them.
     /// Annex F's tables are stated per page, so they need the same order.
     pages: Vec<ObjRef>,
+    /// How many defects are listed, beside one of each kind.
+    most_listed: usize,
+    /// The kinds of those that were found, each with its part of the file and
+    /// its tier: a repair's are its warning's.
+    kinds: BTreeSet<(DefectCategory, Tier, &'static str)>,
+    /// Whether more were found than are listed.
+    is_more: bool,
     /// How many entries of the cross-reference are gone through yet.
     room: usize,
     /// Whether there were more of them.
@@ -1703,6 +1732,9 @@ impl Validator<'_> {
             seen_repairs: BTreeSet::new(),
             visited: BTreeSet::new(),
             pages: Vec::new(),
+            most_listed: doc.limits().objects.max_warnings,
+            kinds: BTreeSet::new(),
+            is_more: false,
             room: most,
             is_cut: false,
             waiting: Vec::new(),
@@ -1731,6 +1763,13 @@ impl Validator<'_> {
         self.semantics();
         self.linearization(&sections);
         self.repairs_raised_while_reading(before);
+        if self.is_more {
+            self.out.push(Defect {
+                object: None,
+                offset: None,
+                kind: DefectKind::DefectCapReached,
+            });
+        }
     }
 
     /// Goes on to one more entry of the cross-reference: whether there is room for it.
@@ -1745,6 +1784,12 @@ impl Validator<'_> {
         // The next that has it is told of itself what this one is of itself.
         let at = self.telling.as_ref().and_then(|telling| telling.at);
         self.remember(Told::Defect(object.filter(|_| object != at), kind));
+        let of = (kind.category(), kind.tier(), kind.as_str());
+        let is_first = self.kinds.insert(of);
+        if self.out.len() >= self.most_listed && !is_first {
+            self.is_more = true;
+            return;
+        }
         self.out.push(Defect {
             object,
             offset,
@@ -3427,6 +3472,11 @@ impl Validator<'_> {
         });
         let mut said = 0;
         while let Some(shared) = self.shared.get_mut(&run) {
+            if self.is_more {
+                // None of it would be listed. One of its kind is, since the
+                // first that has it was told.
+                said = shared.told.len();
+            }
             if let Some(told) = shared.told.get(said).cloned() {
                 said += 1;
                 self.steps.scanned = self.steps.scanned.saturating_add(1);
@@ -5093,13 +5143,62 @@ mod tests {
         doc
     }
 
-    /// What is found in `doc`, and what was gone through for it: with what is
-    /// shared gone through again for each that has it, where `is_plain`.
+    /// What is found in `doc`, however much it is, and what was gone through for
+    /// it: with what is shared gone through again for each that has it, where
+    /// `is_plain`.
     fn found(doc: &CosDocument, is_plain: bool) -> (Vec<Defect>, u64) {
         let mut validator = Validator::of(doc, usize::MAX);
         validator.is_plain = is_plain;
+        validator.most_listed = usize::MAX;
         validator.go_through();
         (validator.out, validator.steps.scanned)
+    }
+
+    /// **A list of defects has a bound, says so, and has one of every kind in it**,
+    /// however late that was found: over documents of which any number of defects
+    /// are found, held to every number up to that.
+    #[test]
+    fn a_list_of_defects_that_is_cut_says_so_and_has_every_kind() {
+        let mut cut = 0;
+        for seed in 1..=60 {
+            let doc = of_objects(&Sharing::of(seed).objects());
+            let (all, _) = found(&doc, false);
+            for most in 0..=all.len() + 1 {
+                let mut validator = Validator::of(&doc, usize::MAX);
+                validator.most_listed = most;
+                validator.go_through();
+                let of = |defect: &Defect| {
+                    let kind = defect.kind;
+                    (kind.category(), kind.tier(), kind.as_str())
+                };
+                let mut listed = validator.out;
+                if most >= all.len() {
+                    assert_eq!(listed, all, "{most} of {seed}");
+                    continue;
+                }
+                // The first of them all, and behind those one of each further kind.
+                let first = listed.split_off(most);
+                assert_eq!(listed, all[..most], "{most} of {seed}");
+                let mut kinds: BTreeSet<_> = listed.iter().map(of).collect();
+                let mut is_cut = false;
+                for defect in first {
+                    assert!(!is_cut, "{most} of {seed}: it is the last");
+                    if defect.kind == DefectKind::DefectCapReached {
+                        is_cut = true;
+                        continue;
+                    }
+                    assert!(kinds.insert(of(&defect)), "{most} of {seed}: {defect}");
+                    assert!(all.contains(&defect), "{most} of {seed}: {defect}");
+                }
+                let every: BTreeSet<_> = all.iter().map(of).collect();
+                assert_eq!(kinds, every, "{most} of {seed}");
+                let told =
+                    most + every.len() - all[..most].iter().map(of).collect::<BTreeSet<_>>().len();
+                assert_eq!(is_cut, told < all.len(), "{most} of {seed}");
+                cut += u32::from(is_cut);
+            }
+        }
+        assert!(cut > 500, "{cut}");
     }
 
     /// The next of a row of numbers that is the same in every run (xorshift64*).

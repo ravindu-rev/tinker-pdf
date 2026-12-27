@@ -13,7 +13,6 @@
 //! content to buy nothing. But any number of objects may hold a string that has
 //! no end, which is what is left of the input: what a document keeps of its
 //! objects is bounded for that, in `crate::store`.
-//! content to buy nothing.
 //!
 //! What a document's own bytes are held to while it is read is a field of a value
 //! that the document carries ([`crate::CosDocument::limits`]): [`ObjectLimits`],
@@ -55,9 +54,11 @@ pub const MAX_DASH_ELEMENTS: usize = 512;
 /// scan from turning a hostile dictionary into quadratic work.
 pub const MAX_DICT_ENTRIES: usize = 4096;
 
-/// Maximum warnings a [`crate::warn::WarningSink`] retains. A pathological
-/// file cannot flood memory with its own diagnostics; the cap itself is
-/// reported once, as [`crate::warn::WarningKind::WarningCapReached`].
+/// Maximum warnings a [`crate::warn::WarningSink`] retains, and maximum defects
+/// that [`crate::validate()`] lists. A pathological file cannot flood memory
+/// with its own diagnostics; the cap itself is reported once, as
+/// [`crate::warn::WarningKind::WarningCapReached`] or
+/// [`crate::DefectKind::DefectCapReached`].
 pub const MAX_WARNINGS: usize = 10_000;
 
 /// Maximum blank bytes tolerated between the `stream` keyword and its
@@ -465,8 +466,8 @@ pub struct ObjectLimits {
     pub max_array_len: usize,
     /// Entries kept of one dictionary. See [`MAX_DICT_ENTRIES`].
     pub max_dict_entries: usize,
-    /// Warnings a document keeps; the one that says that there were more is kept at
-    /// any value. See [`MAX_WARNINGS`].
+    /// Warnings a document keeps, and defects that are listed where it is validated; the
+    /// one that says that there were more is kept at any value. See [`MAX_WARNINGS`].
     pub max_warnings: usize,
     /// Cross-reference sections read along `/Prev`. See [`MAX_XREF_CHAIN`].
     pub max_xref_chain: u32,

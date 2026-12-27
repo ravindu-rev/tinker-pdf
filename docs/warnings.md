@@ -555,6 +555,7 @@ The closed set of rules this validator can fail.
 | `StreamLengthUnresolved`<br>`stream-length-unresolved` | 7.3.8.2: `/Length` is absent, or indirect and unresolvable. | Write the file anew with `DocumentEditor::save` or `tpdf repair`, which states the length. |
 | `StreamLengthNotExact`<br>`stream-length-not-exact` | 7.3.8.1: the declared length does not reach `endstream`. | Write the file anew with `DocumentEditor::save` or `tpdf repair`, which states the length. |
 | `StreamDoesNotDecode`<br>`stream-does-not-decode` | 7.4: the filter chain refused the data. | Have the program that made the document write the stream again: what it was to hold is not read, by any reader. |
+| `DefectCapReached`<br>`defect-cap-reached` | More defects were found than a list has room for (`crate::limits::ObjectLimits::max_warnings`). Those before this one are the first that were found, and behind them one of each kind, each part of the file and each tier that is not among them: every rule that is broken is named, and how often is not told. | Mend what the list names and look again, or open the document with a higher limit. |
 
 ### `DestinationError`
 

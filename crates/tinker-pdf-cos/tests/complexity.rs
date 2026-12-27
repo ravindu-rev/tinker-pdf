@@ -18,6 +18,7 @@
 
 use std::sync::{Arc, Weak};
 
+use tinker_pdf_cos::limits::MAX_WARNINGS;
 use tinker_pdf_cos::{
     validate_counted, Accountant, CosDocument, DefectKind, LadderLevel, ObjRef, Object, PdfString,
     SliceSource, Stats, Work,
@@ -874,4 +875,57 @@ fn a_read_the_store_answers_parses_nothing() {
         0,
         "the store answered the second read"
     );
+}
+
+/// `n` pages of one dictionary of `n` things that are no font, as the strict
+/// validator goes over them.
+fn broken_for_each(n: u32) -> Measured {
+    let kids: String = (4..4 + n).map(|num| format!("{num} 0 R ")).collect();
+    let fonts: String = (0..n).map(|nth| format!("/F{nth} 7 ")).collect();
+    let mut bodies = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        format!("<< /Type /Pages /Count {n} /Kids [{kids}] /MediaBox [0 0 9 9] >>"),
+        format!("<< /Font << {fonts} >> /ExtGState << /G << /ca 7 >> >> >>"),
+    ];
+    let page = "<< /Type /Page /Parent 2 0 R /Resources 3 0 R >>";
+    bodies.extend((0..n).map(|_| page.to_string()));
+    let file = classic(&bodies);
+    let doc = CosDocument::open(file.clone()).expect("it opens");
+    let work = Work::new();
+    let defects = validate_counted(&doc, &work);
+    // As many as a document's own warnings, with the first of each kind, and the one that says
+    // that there were more.
+    let kinds = tinker_pdf_cos::kind_counts(&defects);
+    assert!(
+        defects.len() <= MAX_WARNINGS + kinds.len(),
+        "{n}: {}",
+        defects.len()
+    );
+    assert_eq!(
+        defects.last().map(|last| last.kind),
+        Some(DefectKind::DefectCapReached)
+    );
+    let told = [
+        "resource-unresolved",
+        "ext-gstate-malformed",
+        "defect-cap-reached",
+    ];
+    assert!(
+        told.iter().all(|kind| kinds.contains_key(kind)),
+        "{n}: {kinds:?}"
+    );
+    let stats = work.stats();
+    assert!(stats.work() < 12 * file.len() as u64, "{n}: {stats:?}");
+    Measured {
+        stats,
+        objects: Vec::new(),
+    }
+}
+
+/// **What each of the pages would be told is not told without end**: by itself
+/// each of four thousand pages is told of four thousand things that are no font.
+#[test]
+fn defects_that_pages_share_cost_the_validator_work_linear_in_the_file() {
+    let measured = [1_000, 4_000].map(broken_for_each);
+    holds_the_law("told for each page", &measured[0], &measured[1]);
 }

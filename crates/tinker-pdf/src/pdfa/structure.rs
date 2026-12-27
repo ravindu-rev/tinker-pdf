@@ -226,6 +226,8 @@ fn clause_of(kind: DefectKind) -> Option<ClauseTable> {
         | DefectKind::FunctionMalformed { .. }
         | DefectKind::PatternMalformed { .. }
         | DefectKind::FontMalformed { .. }
-        | DefectKind::XObjectMalformed { .. } => None,
+        | DefectKind::XObjectMalformed { .. }
+        // What the list of defects says of itself: one of each kind is before it.
+        | DefectKind::DefectCapReached => None,
     }
 }

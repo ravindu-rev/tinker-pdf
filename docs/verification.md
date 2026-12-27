@@ -944,12 +944,17 @@ what it is *not* allowed to read:
   that comes to the same resources more than once, by way of patterns that
   stand in place where streams belong, is told of them each time, up to 65,536
   times in a document; resources that lead back to themselves are gone into
-  once. It holds every reference in the trailer and in an object that is in use
-  to the generation its object is at (7.3.10), where the reader goes by the
-  number alone. A stream that walk does not reach — in a file the reader opened
-  by scanning, or under an entry that names a byte that is not its object — is
-  still decoded, through the reader's own table, so damage in a stream's data
-  is reported whatever state the tables are in.
+  once. A list has as many defects as the document's limits have it keep
+  warnings (`ObjectLimits::max_warnings`, 10,000 where nobody sets it), with
+  one of each further kind behind them, and then ends in
+  `DefectKind::DefectCapReached`
+  (`a_list_of_defects_that_is_cut_says_so_and_has_every_kind`). It holds every
+  reference in the trailer and in an object that is in use to the generation
+  its object is at (7.3.10), where the reader goes by the number alone. A
+  stream that walk does not reach — in a file the reader opened by scanning, or
+  under an entry that names a byte that is not its object — is still decoded,
+  through the reader's own table, so damage in a stream's data is reported
+  whatever state the tables are in.
 - not as deep as is convenient. It goes through every node of the page tree,
   every item of the outline, and every form, pattern and function that the
   resources of a page lead to, each once and however deep within others it
