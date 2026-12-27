@@ -763,6 +763,29 @@ fn an_updated_file() -> (Vec<u8>, u64) {
     (bytes, table)
 }
 
+/// A file whose streams end where no length says it, each in chunks of its own:
+/// two that have lost their `endstream`, with a text and with a stream behind them,
+/// one whose length lies, and one that holds a file with streams of its own.
+fn a_file_of_lost_ends() -> Vec<u8> {
+    let far = "a line of it\n".repeat(CHUNK_SIZE as usize / 10);
+    let lost = |stated: u32, data: &str| format!("<< /Length {stated} >> stream\n{data}");
+    let inner = format!("1 0 obj << /Length 9 >> stream\n{far}\nendstream endobj\n");
+    let bodies = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Count 0 /Kids [] >>".to_string(),
+        lost(900, "BT (one) Tj ET"),
+        format!("({far})"),
+        format!("{}\nendstream", lost(3, &far)),
+        format!(
+            "{}\nendstream",
+            lost(7, &format!("%PDF-1.7\n{inner}{inner}%%EOF"))
+        ),
+        lost(0, "BT (two) Tj ET"),
+        format!("{}\nendstream", lost(1, "3")),
+    ];
+    by_hand(&bodies.map(String::into_bytes)).0
+}
+
 /// Every kind of file whose parts lie apart, and how each is told by.
 fn files_of_parts() -> Vec<(&'static str, Vec<u8>)> {
     let plain = || WriteOptions {
@@ -794,6 +817,7 @@ fn files_of_parts() -> Vec<(&'static str, Vec<u8>)> {
             saved("linearized, sealed", front(), true),
         ),
         ("updated", an_updated_file().0),
+        ("lost ends", a_file_of_lost_ends()),
     ]
 }
 
@@ -876,6 +900,18 @@ fn opened(source: &Arc<Fed>) -> Result<CosDocument, OpenError> {
 /// it wants, and has asked for nothing that is not in the hole.
 #[test]
 fn what_had_not_arrived_is_remembered_by_nothing() {
+    // What is read of the ends is what a buffer has of them, and not of one another.
+    let of_ends = CosDocument::open(a_file_of_lost_ends()).expect("it opens");
+    let data = |num: u32| {
+        let data = of_ends.stream_raw(ObjRef::new(num, 0)).expect("a stream");
+        String::from_utf8(data).expect("a text")
+    };
+    assert_eq!(
+        [data(3), data(7), data(8)],
+        ["BT (one) Tj ET", "BT (two) Tj ET", "3"]
+    );
+    assert!(data(5).ends_with("a line of it\n") && data(6).ends_with("%%EOF"));
+
     for (label, bytes) in files_of_parts() {
         let len = bytes.len() as u64;
         let buffered = CosDocument::open(bytes.clone()).expect("it opens");
