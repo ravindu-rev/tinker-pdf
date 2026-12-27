@@ -35,6 +35,16 @@ use crate::{
 
 /// The rows of a band when the caller asks for none (zero): at 300 dpi an
 /// A4 page's 3 509 rows in fourteen bands.
+///
+/// How much a program has to hold of a page that is drawn in the bands nobody chose:
+///
+/// ```
+/// use tinker_pdf::DEFAULT_BAND_ROWS;
+///
+/// let (width, height) = (2480usize, 3508usize); // An A4 page at 300 dots an inch.
+/// let band = width * 3 * DEFAULT_BAND_ROWS as usize;
+/// assert!(band * 13 < width * 3 * height);
+/// ```
 pub const DEFAULT_BAND_ROWS: u32 = 256;
 
 /// The most pixels a side of a page rendered in bands may have: 134 217 727,
@@ -46,6 +56,15 @@ pub const DEFAULT_BAND_ROWS: u32 = 256;
 /// drawn whole does past `MAX_PAGE_PIXELS`. It is under PNG's own limit,
 /// `2^31 − 1` (ISO/IEC 15948 11.2.2), and the Netpbm family states none, so
 /// every sink draws one page.
+///
+/// Whether a banner can be drawn at all, before it is begun:
+///
+/// ```
+/// use tinker_pdf::MAX_BANDED_SIDE;
+///
+/// let pixels = |metres: f64, dpi: f64| metres / 0.0254 * dpi;
+/// assert!(pixels(100.0, 1200.0) < f64::from(MAX_BANDED_SIDE));
+/// ```
 pub const MAX_BANDED_SIDE: u32 = (i32::MAX / 16) as u32;
 
 /// **Where a page rendered in bands goes** ([`Page::render_into`]): told the
@@ -56,6 +75,50 @@ pub const MAX_BANDED_SIDE: u32 = (i32::MAX / 16) as u32;
 /// A band's rows are the render's, gone when the call returns: a sink keeps
 /// what it needs of them and nothing else. An error a sink returns stops the
 /// render at once, and the sink is not told [`BandSink::end`].
+///
+/// How dark a large page is, from its bands as they come, none of which is kept:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use std::io;
+///
+/// use tinker_pdf::{Band, BandSink, BandedPage, PixelFormat, RenderOptions};
+///
+/// #[derive(Default)]
+/// struct Darkness {
+///     ink: u64,
+///     row: usize,
+/// }
+///
+/// impl BandSink for Darkness {
+///     fn begin(&mut self, page: &BandedPage) -> io::Result<()> {
+///         self.row = page.width as usize;
+///         Ok(())
+///     }
+///
+///     fn band(&mut self, band: &Band<'_>) -> io::Result<()> {
+///         let rows = band.data.chunks(band.stride).take(band.rows as usize);
+///         self.ink += rows
+///             .flat_map(|row| &row[..self.row])
+///             .map(|&grey| u64::from(255 - grey))
+///             .sum::<u64>();
+///         Ok(())
+///     }
+///
+///     fn end(&mut self) -> io::Result<()> {
+///         Ok(())
+///     }
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 50 100 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let options = RenderOptions { format: PixelFormat::Gray8, ..RenderOptions::default() };
+/// let mut darkness = Darkness::default();
+/// page.render_into(&options, 16, &mut darkness)?;
+/// assert_eq!(darkness.ink, 50 * 100 * 255);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub trait BandSink {
     /// The page the bands will make up.
     ///
@@ -77,6 +140,39 @@ pub trait BandSink {
 /// The page a [`BandSink`] is about to be handed: the view a render with the
 /// same options draws — the page, or the region asked for — and the layout
 /// its bands come in, which is the bitmap's a whole render hands back.
+///
+/// The first lines of a file for a picture whose rows have yet to come:
+///
+/// ```
+/// use std::io::{self, Write};
+///
+/// use tinker_pdf::{Band, BandSink, BandedPage};
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+///
+/// /// A PPM file, of a page that is asked for in its three colours.
+/// struct Ppm(Vec<u8>);
+///
+/// impl BandSink for Ppm {
+///     fn begin(&mut self, page: &BandedPage) -> io::Result<()> {
+///         write!(self.0, "P6\n{} {}\n255\n", page.width, page.height)
+///     }
+/// #     fn band(&mut self, band: &Band<'_>) -> io::Result<()> {
+/// #         self.0.write_all(band.data)
+/// #     }
+/// #     fn end(&mut self) -> io::Result<()> {
+/// #         Ok(())
+/// #     }
+///     // `band` and `end` as they are.
+/// }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let mut file = Ppm(Vec::new());
+/// page.render_into(&RenderOptions::default(), 0, &mut file)?;
+/// assert!(file.0.starts_with(b"P6\n200 100\n255\n"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BandedPage {
@@ -100,6 +196,39 @@ pub struct BandedPage {
 }
 
 /// One band: rows `top .. top + rows` of the page, `stride` bytes apart.
+///
+/// Which rows of a page each band has, for a program that sends them out of order:
+///
+/// ```
+/// # use std::io;
+/// # use tinker_pdf::{BandSink, BandedPage, Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::Band;
+///
+/// # struct Sent(Vec<std::ops::Range<u32>>);
+/// fn rows(band: &Band<'_>) -> std::ops::Range<u32> {
+///     band.top..band.top + band.rows
+/// }
+///
+/// # impl BandSink for Sent {
+/// #     fn begin(&mut self, _: &BandedPage) -> io::Result<()> {
+/// #         Ok(())
+/// #     }
+/// #     fn band(&mut self, band: &Band<'_>) -> io::Result<()> {
+/// #         self.0.push(rows(band));
+/// #         Ok(())
+/// #     }
+/// #     fn end(&mut self) -> io::Result<()> {
+/// #         Ok(())
+/// #     }
+/// # }
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// # let mut sink = Sent(Vec::new());
+/// page.render_into(&RenderOptions::default(), 40, &mut sink)?;
+/// assert_eq!(sink.0, [0..40, 40..80, 80..100]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct Band<'a> {
@@ -116,6 +245,23 @@ pub struct Band<'a> {
 
 /// What a render in bands reports once its sink has had the last band: what
 /// the bitmap of the same render drawn whole carries.
+///
+/// What a render has to say once its last band is out:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{BandedRender, PngSink, RenderOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f /Missing Do"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let mut file = PngSink::new(Vec::new());
+/// let options = RenderOptions { stats: true, ..RenderOptions::default() };
+/// let done: BandedRender = page.render_into(&options, 32, &mut file)?;
+/// assert_eq!(done.warnings.len(), page.render(&options).warnings.len());
+/// assert_eq!(done.stats.map(|stats| stats.pixels_rendered), Some(200 * 100));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct BandedRender {
@@ -156,6 +302,22 @@ impl Page {
     ///
     /// # Errors
     /// The first error the sink returns, which stops the render there.
+    ///
+    /// A page of a large plan as a file, of which no more than a band is held:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// use tinker_pdf::PngSink;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let options = RenderOptions::at_dpi(150.0);
+    /// let mut file = PngSink::new(Vec::new()); // Or one that goes to the disk.
+    /// page.render_into(&options, 64, &mut file)?;
+    /// assert_eq!(Some(file.into_inner()), page.render(&options).to_png());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn render_into(
         &self,
         options: &RenderOptions,
@@ -192,6 +354,24 @@ impl DisplayList {
     ///
     /// # Errors
     /// The first error the sink returns, which stops the render there.
+    ///
+    /// One recording in two sizes, neither of which is held whole:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, PngSink, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let list = page.display_list();
+    /// let mut files = Vec::new();
+    /// for dpi in [72.0, 300.0] {
+    ///     let mut file = PngSink::new(Vec::new());
+    ///     list.render_into(&RenderOptions::at_dpi(dpi), 0, &mut file)?;
+    ///     files.push(file.into_inner());
+    /// }
+    /// assert!(files[0].len() < files[1].len());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn render_into(
         &self,
         options: &RenderOptions,
@@ -498,6 +678,23 @@ fn band_cuts(runs: &[(u32, u32)], view: PixelRegion, rows: u32) -> Vec<u32> {
 /// the writer a row at a time and what each row closes is written to `W` at
 /// once, so the sink holds no more than one write appends, and nothing of a
 /// band but the copy of its rows a conversion makes.
+///
+/// A file written as it is drawn, and what became of the writer it went into:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::{Bitmap, PngSink};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let mut sink = PngSink::new(Vec::new());
+/// page.render_into(&RenderOptions::default(), 10, &mut sink)?;
+/// let file: Vec<u8> = sink.into_inner();
+/// let read = Bitmap::from_png(&file)?;
+/// assert_eq!((read.width, read.height), (200, 100));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct PngSink<W: Write> {
     out: W,
     writer: Option<PngWriter>,

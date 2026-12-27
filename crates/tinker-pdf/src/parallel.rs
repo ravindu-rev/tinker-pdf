@@ -93,6 +93,29 @@ impl Document {
     /// results are alive at once. Where a worker will not start — wasm32, a
     /// host at its thread limit — its pages run here, and the output is the
     /// serial output. Called on a worker, the walk runs there.
+    ///
+    /// How many words each page has, counted on two threads and told in the pages' order:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::Parallelism;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # for text in ["Harbour rules", "No swimming", "Boats keep to the left"] {
+    /// #     builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, text));
+    /// # }
+    /// # let document = Document::open(builder.finish())?;
+    /// let mut words = Vec::new();
+    /// document.walk_pages(
+    ///     0..document.page_count(),
+    ///     Parallelism::Threads(2),
+    ///     |_, page| page.map_or(0, |page| page.text().plain_text().split_whitespace().count()),
+    ///     |index, count| words.push((index, count)),
+    /// );
+    /// assert_eq!(words, [(0, 2), (1, 2), (2, 5)]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn walk_pages<T: Send>(
         &self,
         pages: impl IntoIterator<Item = u32>,
@@ -128,6 +151,28 @@ impl Document {
     /// bitmaps are handed over as their wave is done
     /// ([`Document::walk_pages`]), so a caller that writes each one out and
     /// drops it holds one wave of them.
+    ///
+    /// All of a document as pictures, each written as soon as those before it are:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{Parallelism, RenderOptions};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..4 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # }
+    /// # let document = Document::open(builder.finish())?;
+    /// let options =
+    ///     RenderOptions { parallelism: Parallelism::Threads(2), ..RenderOptions::default() };
+    /// let mut files = Vec::new();
+    /// document.render_pages(0..document.page_count(), &options, |index, page| {
+    ///     let picture = page.and_then(|page| page.to_png());
+    ///     files.push((format!("page-{}.png", index + 1), picture.is_some()));
+    /// });
+    /// assert_eq!((files.len(), &files[3]), (4, &("page-4.png".to_string(), true)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn render_pages(
         &self,
         pages: impl IntoIterator<Item = u32>,
@@ -154,6 +199,30 @@ impl Document {
     /// Each page's text is the one [`Page::text_with`] returns for it, its
     /// warnings included. A caller who wants each page's stats as well walks
     /// [`Page::text_counted`] through [`Document::walk_pages`].
+    ///
+    /// The pages that name somebody:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{Parallelism, TextOptions};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # for text in ["Ada was there", "Nobody was", "So was Ada"] {
+    /// #     builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, text));
+    /// # }
+    /// # let document = Document::open(builder.finish())?;
+    /// let options =
+    ///     TextOptions { parallelism: Parallelism::Threads(2), ..TextOptions::default() };
+    /// let mut found = Vec::new();
+    /// document.text_pages(0..document.page_count(), &options, |index, text| {
+    ///     if text.is_some_and(|text| !text.search("Ada").is_empty()) {
+    ///         found.push(index + 1);
+    ///     }
+    /// });
+    /// assert_eq!(found, [1, 3]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn text_pages(
         &self,
         pages: impl IntoIterator<Item = u32>,

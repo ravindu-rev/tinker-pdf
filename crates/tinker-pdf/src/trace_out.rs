@@ -57,9 +57,40 @@ use crate::{DisplayList, Page};
 
 /// The version of the trace's format, which moves when an element or an
 /// attribute changes its meaning or goes away.
+///
+/// A program that keeps traces to compare them reads those of its own version alone:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, TraceOptions};
+/// use tinker_pdf::TRACE_FORMAT_VERSION;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let kept = page.trace(&TraceOptions::default());
+/// let version = ["version=\"", &TRACE_FORMAT_VERSION.to_string(), "\""].concat();
+/// assert!(kept.contains(&version));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const TRACE_FORMAT_VERSION: u32 = 1;
 
 /// What the trace of a page has ([`Page::trace`]).
+///
+/// A log of what a page draws, and all that is behind each of its lines:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::TraceOptions;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 rg 20 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let mut log = TraceOptions::default();
+/// log.parameters = false;
+/// log.bounds = false;
+/// assert!(page.trace(&log).len() < page.trace(&TraceOptions::default()).len());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TraceOptions {
@@ -97,6 +128,21 @@ impl Page {
     ///
     /// The calls a [`Page::display_list`] of the page holds, from the page's
     /// content as it is read: none is recorded.
+    ///
+    /// Why two pages that look alike are not alike:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, TraceOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 30 re 20 50 60 30 re f"));
+    /// # let document = Document::open(builder.finish())?;
+    /// let traces = document.pages().into_iter().map(|page| page.trace(&TraceOptions::default()));
+    /// let traces: Vec<String> = traces.collect();
+    /// let (one, other) = (traces[0].lines(), traces[1].lines());
+    /// assert!(one.zip(other).any(|(one, other)| one != other), "one of them draws two halves");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn trace(&self, options: &TraceOptions) -> String {
         in_memory(options, |writer| writer.page(self))
@@ -108,6 +154,16 @@ impl DisplayList {
     ///
     /// A list that is not retained ([`DisplayList::is_retained`]) holds no call, so
     /// the page is interpreted for the usage and the layers the list was asked for.
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, TraceOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let options = TraceOptions::default();
+    /// assert_eq!(page.display_list().trace(&options), page.trace(&options));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn trace(&self, options: &TraceOptions) -> String {
         in_memory(options, |writer| writer.list(self))
@@ -128,6 +184,27 @@ fn in_memory(
 /// **The traces of pages, one after another, as one XML document** written into
 /// `W`, each call as it is made: what is held in memory is one of them and the
 /// state it was made in. What it ends as is [`Page::trace`]'s for one page.
+///
+/// All pages of a document in one file, each written as it is read:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{TraceOptions, TraceWriter};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"90 20 60 60 re f"));
+/// # let document = Document::open(builder.finish())?;
+/// let mut writer = TraceWriter::new(TraceOptions::default(), Vec::new());
+/// for page in document.pages() {
+///     writer.page(&page)?;
+/// }
+/// // A page that has been recorded is not read again.
+/// writer.list(&document.page(0).ok_or("no page")?.display_list())?;
+/// let file = String::from_utf8(writer.finish()?)?;
+/// assert_eq!(file.matches("<page ").count(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct TraceWriter<W: Write> {
     options: TraceOptions,
     out: W,

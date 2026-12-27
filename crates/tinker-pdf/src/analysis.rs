@@ -68,6 +68,25 @@ pub(crate) const STROKE_TOLERANCE: f64 = 0.01;
 ///
 /// `#[non_exhaustive]`, so that an answer a later step adds is an addition:
 /// read the fields by name.
+///
+/// Whether a page can be sent to a printer as it is, or has to be flattened first:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ExtGState, RenderOptions};
+/// use tinker_pdf::PageAnalysis;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder
+/// #     .add_ext_gstate(b"Faint", &ExtGState { fill_alpha: Some(0.5), ..ExtGState::default() });
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.set_ext_gstate(b"Faint");
+/// #     page.raw(b"20 20 60 60 re f");
+/// # });
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let analysis: PageAnalysis = page.analysis(&RenderOptions::default());
+/// assert!(analysis.transparency && !analysis.overprint.used());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PageAnalysis {
@@ -88,6 +107,29 @@ pub struct PageAnalysis {
 /// Which of a page's paints are made with overprint on (8.6.7), and under
 /// which mode: what the graphics state says at each paint, never what a
 /// device would do with it.
+///
+/// Black that is printed over the colours under it, as a printer asks of small text:
+///
+/// ```
+/// # use tinker_pdf::{Document, RenderOptions};
+/// use tinker_pdf::Overprint;
+///
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R
+/// #   /Resources << /ExtGState << /Over << /op true /OPM 1 >> >> >> >> endobj
+/// # 4 0 obj << /Length 40 >> stream
+/// # /Over gs 0 0 0 1 k 20 20 60 60 re f
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// # let page = Document::open(&file[..])?.page(0).ok_or("no page")?;
+/// let overprint: Overprint = page.analysis(&RenderOptions::default()).overprint;
+/// assert!(overprint.used());
+/// assert_eq!((overprint.fills, overprint.strokes, overprint.nonzero_mode), (true, false, true));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Overprint {
@@ -113,6 +155,24 @@ impl Overprint {
 }
 
 /// The box a page's marks fill, on the page and in pixels.
+///
+/// A page cut to what is on it, with a margin round that:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, PixelRegion, RenderOptions};
+/// use tinker_pdf::Marks;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let mut options = RenderOptions::default();
+/// let marks: Marks = page.analysis(&options).marks.ok_or("the page is blank")?;
+/// assert_eq!(marks.points, (20.0, 20.0, 80.0, 80.0));
+/// let PixelRegion { x, y, width, height } = marks.pixels;
+/// options.region = Some(PixelRegion::new(x - 5, y - 5, width + 10, height + 10));
+/// assert_eq!(page.render(&options).width, 70);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Marks {
     /// `(x0, y0, x1, y1)` in default user space, `x0 <= x1` and `y0 <= y1`,
@@ -145,6 +205,22 @@ impl Page {
     /// reads; and `scale`, with the clamp [`Page::pixel_size`] applies, for
     /// the box in pixels. The region, the format and the rest change no
     /// answer.
+    ///
+    /// Which pages of a document are blank, without drawing any:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for content in ["20 20 60 60 re f", "", "q Q"] {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(content.as_bytes()));
+    /// # }
+    /// # let document = Document::open(builder.finish())?;
+    /// let mut blank = document.pages();
+    /// blank.retain(|page| page.analysis(&RenderOptions::default()).marks.is_none());
+    /// let blank: Vec<u32> = blank.iter().map(|page| page.index()).collect();
+    /// assert_eq!(blank, [1, 2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn analysis(&self, options: &RenderOptions) -> PageAnalysis {
         list_for(self, options).analysis(options)
@@ -1462,6 +1538,25 @@ impl Device for Analyser<'_> {
 
 /// The thresholds of the grey test (`docs/design/page-analysis.md`, "Colour
 /// or grey"): [`Bitmap::greyness`].
+///
+/// A scan with a speck of red on it, which is no page in colour:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::GreyThresholds;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"0.5 g 20 20 60 60 re f 1 0 0 rg 90 20 2 2 re f")
+/// # });
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let is_grey = |allowed| {
+///     let thresholds = GreyThresholds { allowed, ..GreyThresholds::default() };
+///     page.greyness(&RenderOptions::default(), &thresholds).map(|read| read.grey)
+/// };
+/// assert_eq!((is_grey(0), is_grey(10)), (Some(false), Some(true)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GreyThresholds {
     /// The widest a pixel's components may spread — the largest of its red,
@@ -1483,6 +1578,22 @@ impl Default for GreyThresholds {
 }
 
 /// What the grey test read of a render: [`Bitmap::greyness`].
+///
+/// How much of a page is in colour, for a price by the page:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, GreyThresholds, RenderOptions};
+/// use tinker_pdf::Greyness;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 rg 0 0 50 100 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let bitmap = page.render(&RenderOptions::default());
+/// let read: Greyness = bitmap.greyness(&GreyThresholds::default()).ok_or("no picture")?;
+/// assert!(!read.grey);
+/// assert_eq!(read.coloured * 100 / read.pixels, 25);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Greyness {
@@ -1519,6 +1630,23 @@ impl Bitmap {
     ///
     /// `None` exactly when the bitmap is not a picture, `to_png`'s
     /// condition. Rows are read over `stride`, and no row's padding is.
+    ///
+    /// A page kept in grey where it is in none but greys, and in its colours where it is not:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, GreyThresholds, RenderOptions};
+    /// use tinker_pdf::PixelFormat;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.5 g 20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let mut bitmap = page.render(&RenderOptions::default());
+    /// if bitmap.greyness(&GreyThresholds::default()).is_some_and(|read| read.grey) {
+    ///     bitmap = bitmap.converted(PixelFormat::Gray8, false).ok_or("no picture")?;
+    /// }
+    /// assert_eq!(bitmap.components(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn greyness(&self, thresholds: &GreyThresholds) -> Option<Greyness> {
         if !self.layout().is_picture(self.data.len()) {
@@ -1577,6 +1705,26 @@ impl Page {
     /// caller's scale, since pixels decide — read by [`Bitmap::greyness`].
     /// What a render decides, the test inherits: a hidden layer's colour is
     /// not drawn and a colour an opaque grey paints over is not seen.
+    ///
+    /// Which pages of a document go to the printer that has colours:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, GreyThresholds, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for content in ["0.5 g 20 20 60 60 re f", "1 0 0 rg 20 20 60 60 re f"] {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(content.as_bytes()));
+    /// # }
+    /// # let document = Document::open(builder.finish())?;
+    /// let mut coloured = Vec::new();
+    /// for page in document.pages() {
+    ///     let read = page.greyness(&RenderOptions::default(), &GreyThresholds::default());
+    ///     if !read.ok_or("no picture")?.grey {
+    ///         coloured.push(page.index() + 1);
+    ///     }
+    /// }
+    /// assert_eq!(coloured, [2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn greyness(
         &self,
@@ -1589,6 +1737,19 @@ impl Page {
 
 impl DisplayList {
     /// [`Page::greyness`], from this list's render.
+    ///
+    /// The same at a size where the page's colours have not run into one another, from a recording:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, GreyThresholds, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 rg 20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let list = page.display_list();
+    /// let read = list.greyness(&RenderOptions::at_dpi(150.0), &GreyThresholds::default());
+    /// assert_eq!(read.map(|read| read.grey), Some(false));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn greyness(
         &self,

@@ -82,6 +82,26 @@ const MAX_SPACE_DEPTH: u32 = 8;
 /// four process colorants 8.6.6.4 reserves — `Cyan`, `Magenta`, `Yellow`,
 /// `Black` — nor `/All` or `/None`, nor a process component an `NChannel`
 /// space's `/Process` names.
+///
+/// How many inks a page takes beside the four that a press has:
+///
+/// ```
+/// # use tinker_pdf::{DeviceSpace, Document, DocumentBuilder, Function};
+/// use tinker_pdf::SpotColorant;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # let gold = Function::Exponential { domain: [0.0, 1.0], c0: vec![0.0], c1: vec![0.4], n: 1.0 };
+/// # builder.add_separation_color_space(b"Gold", b"Gold 871", DeviceSpace::Gray, &gold);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.set_fill_tint(b"Gold", &[1.0]);
+/// #     page.raw(b"20 20 60 60 re f");
+/// # });
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let spots: Vec<SpotColorant> = page.spot_colorants();
+/// let names: Vec<_> = spots.iter().map(|spot| String::from_utf8_lossy(&spot.name)).collect();
+/// assert_eq!(names, ["Gold 871"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct SpotColorant {
@@ -143,6 +163,22 @@ impl crate::Page {
     /// each pixel of the whole page — inside [`crate::MAX_PLATE_BYTES`]: the
     /// spots past either, in inventory order, are drawn as composites, and
     /// the render says so ([`RenderWarning::PlatesCapped`]).
+    ///
+    /// The plates of a page, those with nothing on them left out:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, SeparationOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 0.5 k 20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let mut plates = page.separations(&SeparationOptions::default()).plates;
+    /// plates.retain(|plate| plate.tints.iter().any(|&tint| tint > 0));
+    /// let names: Vec<_> =
+    ///     plates.iter().map(|plate| String::from_utf8_lossy(&plate.name)).collect();
+    /// assert_eq!(names, ["Cyan", "Black"]);
+    /// assert!(page.spot_colorants().is_empty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn separations(&self, options: &SeparationOptions) -> Separations {
         let render = &options.render;
@@ -320,6 +356,36 @@ pub(crate) fn process_plan() -> Arc<PlatePlan> {
 
 /// How [`Page::separations`](crate::Page::separations) draws a page's
 /// plates.
+///
+/// A page for a press that has no plate for its gold, which is printed in the four inks then:
+///
+/// ```
+/// # use tinker_pdf::{DeviceSpace, Document, DocumentBuilder, Function};
+/// use tinker_pdf::{PlateUse, SeparationOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # let gold = Function::Exponential {
+/// #     domain: [0.0, 1.0],
+/// #     c0: vec![0.0; 4],
+/// #     c1: vec![0.0, 0.2, 0.7, 0.3],
+/// #     n: 1.0,
+/// # };
+/// # builder.add_separation_color_space(b"Gold", b"Gold", DeviceSpace::Cmyk, &gold);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.set_fill_tint(b"Gold", &[1.0]);
+/// #     page.raw(b"20 20 60 60 re f");
+/// # });
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let four = SeparationOptions {
+///     plates: vec![(b"Gold".to_vec(), PlateUse::Composite)],
+///     ..SeparationOptions::default()
+/// };
+/// assert_eq!(page.separations(&SeparationOptions::default()).plates.len(), 5);
+/// let plates = page.separations(&four).plates;
+/// assert_eq!(plates.len(), 4);
+/// assert!(plates[2].tints.contains(&179), "the yellow that it is seven tenths of");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct SeparationOptions {
     /// The render, as [`crate::Page::render`] takes it: the region, the scale,
@@ -340,6 +406,26 @@ pub struct SeparationOptions {
 }
 
 /// What kind of colorant a [`Plate`] carries.
+///
+/// What a press has to be given for a page beside its own four inks:
+///
+/// ```
+/// # use tinker_pdf::{DeviceSpace, Document, DocumentBuilder, Function, SeparationOptions};
+/// use tinker_pdf::PlateKind;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # let gold = Function::Exponential { domain: [0.0, 1.0], c0: vec![0.0], c1: vec![0.4], n: 1.0 };
+/// # builder.add_separation_color_space(b"Gold", b"Gold", DeviceSpace::Gray, &gold);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.set_fill_tint(b"Gold", &[1.0]);
+/// #     page.raw(b"20 20 60 60 re f");
+/// # });
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let plates = page.separations(&SeparationOptions::default()).plates;
+/// let spots = plates.iter().filter(|plate| plate.kind == PlateKind::Spot);
+/// assert_eq!((spots.count(), plates.len()), (1, 5));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PlateKind {
     /// One of the four process colorants of a CMYK device, which 8.6.6.4
@@ -354,6 +440,19 @@ pub enum PlateKind {
 ///
 /// Not a [`crate::Bitmap`]: a one-channel bitmap reads as grey, which is
 /// light, and a plate read as grey is its own negative.
+///
+/// How much of an ink a page takes, as a share of its paper:
+///
+/// ```
+/// use tinker_pdf::{Plate, PlateKind};
+///
+/// let share = |plate: &Plate| {
+///     let ink: u64 = plate.tints.iter().map(|&tint| u64::from(tint)).sum();
+///     ink as f64 / (255.0 * plate.tints.len() as f64)
+/// };
+/// let half = Plate::new(b"Varnish".to_vec(), PlateKind::Spot, vec![255, 255, 0, 0]);
+/// assert_eq!(share(&half), 0.5);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Plate {
@@ -376,6 +475,24 @@ impl Plate {
 }
 
 /// A page's separations, behind [`Page::separations`](crate::Page::separations).
+///
+/// The plates of a page with one more, for a varnish that covers all of it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, SeparationOptions};
+/// use tinker_pdf::{Plate, PlateKind, Separations};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 0 1 k 20 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let drawn = page.separations(&SeparationOptions::default());
+/// let all_over = vec![255; (drawn.width * drawn.height) as usize];
+/// let mut plates = drawn.plates;
+/// plates.push(Plate::new(b"Varnish".to_vec(), PlateKind::Spot, all_over));
+/// let sheet = Separations::new(drawn.width, drawn.height, plates);
+/// assert_eq!((sheet.plates.len(), sheet.width), (5, 200));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Separations {

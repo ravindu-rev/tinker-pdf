@@ -108,6 +108,26 @@ use crate::Page;
 /// listed, with no samples and [`Self::refused`] saying why (ruling 2); one
 /// that decoded only with a leniency says which in [`Self::warnings`]
 /// (ruling 10).
+///
+/// What there is to say of each picture on a page:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::{ImageSpace, PageImage, SampleCodec};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(
+/// #     b"Im",
+/// #     &ImageData::Rgb8 { width: 2, height: 1, data: &[255, 0, 0, 0, 0, 255] },
+/// # );
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 30.0));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let image: PageImage = page.images().remove(0);
+/// assert_eq!((image.width, image.height, image.codec), (2, 1, SampleCodec::Stream));
+/// assert_eq!(image.sample_space(), Some(&ImageSpace::DeviceRgb));
+/// assert_eq!(image.samples, [255, 0, 0, 0, 0, 255]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PageImage {
@@ -277,6 +297,22 @@ impl PageImage {
 /// where `cdef` says they were multiplied, as `/Decode` is not applied to
 /// them, and it is not applied as a mask. [`ImageOpacity::premultiplied`] and
 /// [`ImageOpacity::smask_in_data`] say what a reader does with it.
+///
+/// Whether a picture brings its own transparency, for a program that has to keep it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::ImageOpacity;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 30.0));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let is_clear = |opacity: &ImageOpacity| opacity.samples.iter().any(|&sample| sample < 255);
+/// let image = page.images().remove(0);
+/// assert!(!image.opacity.as_ref().is_some_and(is_clear), "only a JPEG 2000 image can");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ImageOpacity {
@@ -294,6 +330,22 @@ pub struct ImageOpacity {
 }
 
 /// What drew a placement of a [`PageImage`] ([`PageImage::paths`]).
+///
+/// Which of a page's pictures are its own, and which were put on it with a note:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::ImagePath;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 30.0));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let images = page.images();
+/// let own = images.iter().filter(|image| image.paths.contains(&ImagePath::Content));
+/// assert_eq!(own.count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ImagePath {
@@ -340,6 +392,22 @@ pub enum ImagePath {
 }
 
 /// Which decoder produced a [`PageImage`]'s samples.
+///
+/// Which pictures of a page were scanned as a fax is, and can be read by a program for that:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::SampleCodec;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 30.0));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let is_a_scan =
+///     |codec: SampleCodec| matches!(codec, SampleCodec::CcittFax | SampleCodec::Jbig2);
+/// assert_eq!(page.images().iter().filter(|image| is_a_scan(image.codec)).count(), 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SampleCodec {
@@ -359,6 +427,24 @@ pub enum SampleCodec {
 /// A colour space as an image states it (8.6), with what an extractor needs
 /// to interpret its samples — the names, the profile, the palette — and
 /// nothing evaluated.
+///
+/// What a sample of a picture is, for a program that writes pictures of its own:
+///
+/// ```
+/// use tinker_pdf::ImageSpace;
+///
+/// let told = |space: &ImageSpace| match space {
+///     ImageSpace::Indexed { base, .. } => {
+///         format!("one of a palette, of {:?} values", base.components())
+///     }
+///     ImageSpace::Separation { colorant, .. } => String::from_utf8_lossy(colorant).into_owned(),
+///     other => format!("{:?} values", other.components()),
+/// };
+/// let base = Box::new(ImageSpace::DeviceRgb);
+/// let palette = ImageSpace::Indexed { base, high: 1, lookup: vec![255, 255, 255, 200, 30, 30] };
+/// assert_eq!(told(&palette), "one of a palette, of Some(3) values");
+/// assert_eq!(palette.components(), Some(1));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ImageSpace {
@@ -457,6 +543,37 @@ impl ImageSpace {
 }
 
 /// An image's `/Mask` (8.9.6).
+///
+/// A picture whose white is to be left out, by the colour that its document says is not drawn:
+///
+/// ```
+/// # use tinker_pdf::{CompressedImage, Document, DocumentBuilder, ImageColorSpace};
+/// # use tinker_pdf::ImageData;
+/// use tinker_pdf::ImageMask;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # let image = CompressedImage {
+/// #     width: 2,
+/// #     height: 1,
+/// #     bits_per_component: 8,
+/// #     color_space: ImageColorSpace::DeviceGray,
+/// #     filter: None,
+/// #     data: &[90, 255],
+/// #     color_key_mask: Some(&[(255, 255)]),
+/// #     soft_mask: None,
+/// # };
+/// # builder.add_image(b"Im", &ImageData::Compressed(image));
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 30.0));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let image = page.images().remove(0);
+/// let Some(ImageMask::ColorKey(ranges)) = &image.mask else {
+///     return Err("all of it is drawn".into());
+/// };
+/// let clear = image.samples.iter().map(|&sample| u32::from(sample));
+/// let clear = clear.filter(|sample| (ranges[0].0..=ranges[0].1).contains(sample));
+/// assert_eq!(clear.count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ImageMask {
@@ -855,6 +972,28 @@ impl Page {
     /// An image the page's configuration hides — an `/OC` it is drawn under,
     /// or its own — is listed like any other: the list is of what the page's
     /// content draws, not of what a viewer shows.
+    ///
+    /// How large the pictures of a page are together, before a program holds them all:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_image(
+    /// #     b"Im",
+    /// #     &ImageData::Gray8 { width: 2, height: 2, data: &[0, 90, 180, 255] },
+    /// # );
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.image(b"Im", 20.0, 20.0, 60.0, 60.0);
+    /// #     page.image(b"Im", 90.0, 20.0, 60.0, 60.0);
+    /// # });
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let (images, stats) = page.images_counted();
+    /// assert_eq!((images.len(), stats.images_decoded), (1, 1), "it is one, wherever it is drawn");
+    /// // Where each of them is, without reading it.
+    /// assert_eq!(page.image_blocks().len(), 2);
+    /// assert_eq!(page.images().len(), images.len());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn images(&self) -> Vec<PageImage> {
         self.images_in(None)
@@ -1030,6 +1169,24 @@ impl Page {
     /// stream and globals no file frames; [`ImageFileRefusal::Space`] for a
     /// space a PNG cannot carry unconverted; and [`ImageFileRefusal::Png`]
     /// for samples no PNG describes.
+    ///
+    /// The pictures of a page as files, by a name for each:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+    /// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 30.0));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let mut names = Vec::new();
+    /// for (number, file) in page.image_files().into_iter().enumerate() {
+    ///     let file = file?;
+    ///     names.push(format!("image-{}.{}", number + 1, file.kind.extension()));
+    /// }
+    /// assert_eq!(names, ["image-1.png"]);
+    /// assert!(page.image_file(0)?.bytes.starts_with(b"\x89PNG"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn image_file(&self, position: usize) -> Result<ImageFile, ImageFileRefusal> {
         self.listing(None, true).file(position)
     }
@@ -1049,6 +1206,25 @@ impl Page {
 
 /// An image a page draws, handed back as a file a reader opens:
 /// [`Page::image_file`].
+///
+/// A picture out of a document, and what of it a file cannot say:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, PictureFile};
+/// use tinker_pdf::{ImageFile, ImageFileKind};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+/// # let picture = std::fs::read(path)?;
+/// # let picture = PictureFile::read(&picture)?.picture(0)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &picture.image());
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let file: ImageFile = page.image_file(0)?;
+/// assert_eq!(file.kind, ImageFileKind::Png);
+/// assert!(file.not_carried.is_empty(), "it is all there is of it");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ImageFile {
@@ -1064,6 +1240,16 @@ pub struct ImageFile {
 }
 
 /// What kind of file an [`ImageFile`] is.
+///
+/// Which files of a document's pictures the web shows as they are:
+///
+/// ```
+/// use tinker_pdf::ImageFileKind;
+///
+/// let is_shown = |kind: ImageFileKind| matches!(kind, ImageFileKind::Jpeg | ImageFileKind::Png);
+/// assert!(is_shown(ImageFileKind::Jpeg) && !is_shown(ImageFileKind::Jbig2));
+/// assert_eq!(ImageFileKind::Tiff.extension(), "tif");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ImageFileKind {
@@ -1108,6 +1294,19 @@ impl ImageFileKind {
 ///
 /// Remedy: none is needed where the picture looks as it should. To have it as
 /// the page shows it, render the part of the page that it is on.
+///
+/// Whether a picture looks in its file as it does on its page:
+///
+/// ```
+/// use tinker_pdf::NotCarried;
+///
+/// let looks_alike = |missing: &[NotCarried]| {
+///     let harmless = [NotCarried::Calibration, NotCarried::ColorTransform];
+///     missing.iter().all(|one| harmless.contains(one))
+/// };
+/// assert!(looks_alike(&[NotCarried::Calibration]));
+/// assert!(!looks_alike(&[NotCarried::SoftMask]), "it is clear in part on the page");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum NotCarried {
@@ -1153,6 +1352,25 @@ pub enum NotCarried {
 }
 
 /// Why [`Page::image_file`] hands back no file.
+///
+/// A picture asked for by a number that somebody typed:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::ImageFileRefusal;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 30.0));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let told = match page.image_file(4) {
+///     Err(ImageFileRefusal::NoSuchImage { count, .. }) => format!("There are {count} pictures."),
+///     Err(other) => format!("This one cannot be taken out: {other}."),
+///     Ok(file) => format!("{} bytes.", file.bytes.len()),
+/// };
+/// assert_eq!(told, "There are 1 pictures.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ImageFileRefusal {

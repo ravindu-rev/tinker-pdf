@@ -24,6 +24,24 @@ use crate::{Page, RenderOptions, RenderWarning};
 ///
 /// Built once and shared: a copy is the same compiled proof, each intent's
 /// output direction compiled the first time a colour asks for it.
+///
+/// What a page will look like from another device, its paper white as the screen is:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, SRGB_PROFILE};
+/// use tinker_pdf::{ProofDisplay, SoftProof};
+///
+/// # let profile = SRGB_PROFILE;
+/// let proof = SoftProof::new(profile, ProofDisplay::Relative)?;
+/// assert_eq!((proof.channels(), proof.display()), (3, ProofDisplay::Relative));
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.2 0.3 0.6 rg 0 0 100 100 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let options = RenderOptions { proof: Some(proof), ..RenderOptions::default() };
+/// let proofed = page.render(&options);
+/// assert_eq!(proofed.data[597..600], [255, 255, 255]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, PartialEq)]
 pub struct SoftProof {
     proof: Arc<Proof>,
@@ -76,6 +94,25 @@ impl SoftProof {
 /// ([`crate::RenderOptions::proof_intent`]; `docs/design/icc.md`, "Which
 /// output intent proofs a page"): the workflow whose intent proofs it, and
 /// what the proof shows the device's paper as.
+///
+/// A page as the press will print it that its own document names, on paper of its own colour:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{IntentProof, ProofDisplay, RenderOptions, RenderWarning};
+///
+/// let mut press = IntentProof::default();
+/// press.subtype = Some("GTS_PDFX".to_string());
+/// press.display = ProofDisplay::Paper;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let options = RenderOptions { proof_intent: Some(press), ..RenderOptions::default() };
+/// // This one names none, and is drawn as it is.
+/// let unproofed = page.render(&options).warnings;
+/// assert!(matches!(unproofed[..], [RenderWarning::ProofUnavailable { .. }]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct IntentProof {
     /// The workflow's output intent subtype, as an intent's `/S` names it —

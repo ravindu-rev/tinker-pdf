@@ -52,6 +52,19 @@ const VENDOR: usize = 1088;
 
 /// What a sample of a page's bitmap is: the header's `ColorSpace` (4.3.1.4,
 /// Table 3).
+///
+/// Whether what a printer lists asks for inks or for light:
+///
+/// ```
+/// use tinker_pdf::{PwgColorSpace, PwgType};
+///
+/// let is_of_ink = |keyword: &str| {
+///     let samples = PwgType::from_keyword(keyword)?;
+///     let is_ink = |space| matches!(space, PwgColorSpace::Black | PwgColorSpace::Cmyk);
+///     Some(is_ink(samples.color_space) || matches!(samples.color_space, PwgColorSpace::Device(_)))
+/// };
+/// assert_eq!(["srgb_8", "cmyk_8", "nothing_9"].map(is_of_ink), [Some(false), Some(true), None]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PwgColorSpace {
@@ -107,6 +120,17 @@ impl PwgColorSpace {
 
 /// The colour space and the depth of a page's samples: one of the pairs a
 /// printer lists in `pwg-raster-document-type-supported` (5.1.3, Table 12).
+///
+/// The best of what a printer takes that a program has pages for:
+///
+/// ```
+/// use tinker_pdf::{PixelFormat, PwgType};
+///
+/// let listed = ["sgray_1", "sgray_8", "srgb_8", "device4_8"]; // As the printer says it.
+/// let types = listed.iter().filter_map(|keyword| PwgType::from_keyword(keyword));
+/// let colour = types.into_iter().find(|of| of.pixel_format() == Some(PixelFormat::Rgb8));
+/// assert_eq!(colour.and_then(PwgType::keyword).as_deref(), Some("srgb_8"));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PwgType {
     /// What a sample is.
@@ -211,6 +235,18 @@ impl PwgType {
 
 /// When a printer does a thing that finishes a page: the header's `CutMedia`
 /// and `Jog` (4.3.1.14, Table 8).
+///
+/// A roll of labels, cut when the last of them is out:
+///
+/// ```
+/// use tinker_pdf::{PwgPage, PwgType, PwgWhen};
+///
+/// let mut label = PwgPage::new(PwgType::from_keyword("sgray_8").ok_or("no such type")?, 300);
+/// assert_eq!(label.cut_media, PwgWhen::Never);
+/// label.cut_media = PwgWhen::AfterJob;
+/// # assert_ne!(label, PwgPage::new(label.samples, 300));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PwgWhen {
     /// Never.
@@ -228,6 +264,20 @@ pub enum PwgWhen {
 
 /// The sides of a sheet that are printed on: the header's `Duplex` and
 /// `Tumble` (4.3.3.2, Table 10).
+///
+/// The sides that a job asks for, by the words of the protocol that it came by:
+///
+/// ```
+/// use tinker_pdf::PwgSides;
+///
+/// let sides = |keyword: &str| match keyword {
+///     "two-sided-long-edge" => PwgSides::TwoSidedLongEdge,
+///     "two-sided-short-edge" => PwgSides::TwoSidedShortEdge,
+///     _ => PwgSides::OneSided,
+/// };
+/// assert_eq!(sides("two-sided-short-edge"), PwgSides::TwoSidedShortEdge);
+/// assert_eq!(sides("one-sided"), PwgSides::default());
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PwgSides {
     /// One side.
@@ -243,6 +293,30 @@ pub enum PwgSides {
 /// `pwg-raster-document-sheet-back` (5.1.1). With [`PwgSides`] it decides the
 /// header's `CrossFeedTransform` and `FeedTransform` (4.3.2.8, Table 9), and
 /// the bitmap is turned round so.
+///
+/// A sheet of two pages for a printer that takes the back of it upside down:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, PixelFormat, PwgRaster, RenderOptions};
+/// use tinker_pdf::{PwgPage, PwgSheetBack, PwgSides, PwgType};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 100 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// # let options = RenderOptions { format: PixelFormat::Gray8, ..RenderOptions::default() };
+/// # let page = page.render(&options);
+/// let mut front = PwgPage::new(PwgType::from_keyword("sgray_8").ok_or("no such type")?, 72);
+/// front.sides = PwgSides::TwoSidedLongEdge;
+/// let mut back = front.clone();
+/// back.back = Some(PwgSheetBack::Rotated);
+///
+/// let mut sheet = PwgRaster::new(2);
+/// sheet.add(&page, &front)?;
+/// let first = sheet.take();
+/// sheet.add(&page, &back)?;
+/// assert_ne!(sheet.finish()?, first, "the same page, turned round");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PwgSheetBack {
     /// `normal`: as a front.
@@ -260,6 +334,26 @@ pub enum PwgSheetBack {
 
 /// The edge of the paper that goes into the printer first: the header's
 /// `LeadingEdge` (4.3.2.3, Table 4). A bitmap's first row lies along it.
+///
+/// A page that is wider than it is long, which goes in by its long edge:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, PixelFormat, PwgRaster, RenderOptions};
+/// use tinker_pdf::{PwgEdge, PwgError, PwgPage, PwgType};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// # let options = RenderOptions { format: PixelFormat::Gray8, ..RenderOptions::default() };
+/// # let bitmap = page.render(&options);
+/// let mut page = PwgPage::new(PwgType::from_keyword("sgray_8").ok_or("no such type")?, 72);
+/// page.leading_edge = Some(PwgEdge::ShortEdgeFirst);
+/// let refused = PwgRaster::new(1).add(&bitmap, &page);
+/// assert_eq!(refused, Err(PwgError::LeadingEdge(PwgEdge::ShortEdgeFirst)));
+/// page.leading_edge = Some(PwgEdge::LongEdgeFirst);
+/// PwgRaster::new(1).add(&bitmap, &page)?;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PwgEdge {
     /// The short one.
@@ -270,6 +364,20 @@ pub enum PwgEdge {
 
 /// Where the paper comes from: the header's `MediaPosition` (4.3.1.7,
 /// Table 5).
+///
+/// The tray that a person chose, of those that the standard names and those that it numbers:
+///
+/// ```
+/// use tinker_pdf::PwgMediaPosition;
+///
+/// let position = |tray: &str| match tray.strip_prefix("tray-").map(str::parse) {
+///     Some(Ok(number)) => PwgMediaPosition::Tray(number),
+///     _ if tray == "envelope" => PwgMediaPosition::Envelope,
+///     _ => PwgMediaPosition::Auto,
+/// };
+/// assert_eq!(position("tray-3"), PwgMediaPosition::Tray(3));
+/// assert_eq!(position("whichever"), PwgMediaPosition::default());
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PwgMediaPosition {
@@ -354,6 +462,19 @@ impl PwgMediaPosition {
 
 /// Which way up a page is read: the header's `Orientation` (4.3.1.8,
 /// Table 6).
+///
+/// A slide, which is read with its long side at the top:
+///
+/// ```
+/// use tinker_pdf::PwgOrientation;
+///
+/// let orientation = |width: u32, height: u32| match width > height {
+///     true => PwgOrientation::Landscape,
+///     false => PwgOrientation::Portrait,
+/// };
+/// assert_eq!(orientation(1600, 900), PwgOrientation::Landscape);
+/// assert_eq!(orientation(2480, 3508), PwgOrientation::default());
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PwgOrientation {
     /// As it lies.
@@ -369,6 +490,22 @@ pub enum PwgOrientation {
 
 /// How well a page is printed: the header's `PrintQuality` (4.3.1.9,
 /// Table 7).
+///
+/// A draft for whoever only wants to see where the lines end:
+///
+/// ```
+/// use tinker_pdf::{PwgPage, PwgQuality, PwgType};
+///
+/// let page = |is_draft: bool| -> Option<PwgPage> {
+///     let resolution = if is_draft { 150 } else { 600 };
+///     let mut page = PwgPage::new(PwgType::from_keyword("sgray_8")?, resolution);
+///     page.quality = if is_draft { PwgQuality::Draft } else { PwgQuality::High };
+///     Some(page)
+/// };
+/// let draft = page(true).ok_or("no such type")?;
+/// assert_eq!((draft.quality, draft.feed_resolution), (PwgQuality::Draft, 150));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PwgQuality {
     /// As the printer does by itself.
@@ -384,6 +521,29 @@ pub enum PwgQuality {
 
 /// The part of a page that has something on it: the header's `ImageBoxLeft`,
 /// `ImageBoxTop`, `ImageBoxRight` and `ImageBoxBottom` (4.3.2.9).
+///
+/// A page with a stamp in its corner, for a printer that goes no farther than there is something
+/// to print:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, PixelFormat, RenderOptions};
+/// use tinker_pdf::{PwgImageBox, PwgPage, PwgRaster, PwgType};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 80 20 20 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// # let options = RenderOptions { format: PixelFormat::Gray8, ..RenderOptions::default() };
+/// # let bitmap = page.render(&options);
+/// let written = |image_box| -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+///     let mut page = PwgPage::new(PwgType::from_keyword("sgray_8").ok_or("no such type")?, 72);
+///     page.image_box = image_box;
+///     let mut stream = PwgRaster::new(1);
+///     stream.add(&bitmap, &page)?;
+///     Ok(stream.finish()?)
+/// };
+/// assert_ne!(written(PwgImageBox::Measured)?, written(PwgImageBox::Unknown)?);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PwgImageBox {
@@ -400,6 +560,25 @@ pub enum PwgImageBox {
 
 /// What a vendor of printers puts into a header: `VendorIdentifier`,
 /// `VendorLength` and `VendorData` (4.3.2.11).
+///
+/// What a printer's own driver tells it beside what the standard has, and no more of it than
+/// there is room for:
+///
+/// ```
+/// # use tinker_pdf::{Bitmap, Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::{PwgError, PwgPage, PwgRaster, PwgType, PwgVendor};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// # let bitmap: Bitmap = page.render(&RenderOptions::default());
+/// let mut page = PwgPage::new(PwgType::from_keyword("srgb_8").ok_or("no such type")?, 72);
+/// page.vendor = Some(PwgVendor { identifier: 0x04B8, data: vec![1; 16] });
+/// PwgRaster::new(1).add(&bitmap, &page)?;
+/// page.vendor = Some(PwgVendor { identifier: 0x04B8, data: vec![1; 2000] });
+/// assert_eq!(PwgRaster::new(1).add(&bitmap, &page), Err(PwgError::VendorData(2000)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PwgVendor {
     /// The vendor's number, as the USB's.
@@ -416,6 +595,21 @@ pub struct PwgVendor {
 /// [`PwgPage::new`] has every field at what the standard calls the default, so
 /// that the printer or the job decides. What a field says of the bitmap itself
 /// is checked against it when the page is written.
+///
+/// Two copies on heavy paper, printed on both sides:
+///
+/// ```
+/// use tinker_pdf::{PwgPage, PwgSides, PwgType};
+///
+/// let samples = PwgType::from_keyword("srgb_8").ok_or("no such type")?;
+/// let mut page = PwgPage::new(samples, 600);
+/// page.copies = 2;
+/// page.sides = PwgSides::TwoSidedLongEdge;
+/// page.page_size_name = "iso_a4_210x297mm".to_string();
+/// page.media_weight = 160;
+/// assert_eq!((page.cross_feed_resolution, page.feed_resolution), (600, 600));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PwgPage {
@@ -528,6 +722,28 @@ impl PwgPage {
 
 /// Why a page was not written into a stream of PWG Raster, or a stream not
 /// finished. Nothing of the page is in the stream.
+///
+/// What a page has to be for the stream that a printer was promised:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::{PwgError, PwgPage, PwgRaster, PwgType};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// # let bitmap = page.render(&RenderOptions::default());
+/// let page = PwgPage::new(PwgType::from_keyword("srgb_8").ok_or("no such type")?, 72);
+/// let mut stream = PwgRaster::new(2);
+/// stream.add(&bitmap, &page)?;
+/// let told = match stream.finish() {
+///     Err(PwgError::Pages { stated, written }) => format!("{written} of {stated} pages"),
+///     Err(other) => other.to_string(),
+///     Ok(_) => "done".to_string(),
+/// };
+/// assert_eq!(told, "1 of 2 pages");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum PwgError {
@@ -1552,6 +1768,29 @@ impl PwgRaster {
     ///
     /// # Errors
     /// As [`PwgRaster::add`]; any other type is one the page isn't of.
+    ///
+    /// A long document for a printer that has black alone, sent as it is made:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, PwgPage, PwgRaster, PwgType, RenderOptions};
+    /// use tinker_pdf::Screening;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.5 g 0 0 100 100 re f"));
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 100 re f"));
+    /// # let document = Document::open(builder.finish())?;
+    /// # let mut printer: Vec<u8> = Vec::new();
+    /// let page = PwgPage::new(PwgType::from_keyword("black_1").ok_or("no such type")?, 72);
+    /// let mut stream = PwgRaster::new(document.page_count());
+    /// for one in document.pages() {
+    ///     let bits = one.render_bilevel(&RenderOptions::default(), Screening::ErrorDiffusion);
+    ///     stream.add_bilevel(&bits, &page)?;
+    ///     printer.extend(stream.take());
+    /// }
+    /// printer.extend(stream.finish()?);
+    /// assert!(printer.starts_with(b"RaS2"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_bilevel(&mut self, bilevel: &Bilevel, page: &PwgPage) -> Result<(), PwgError> {
         let checked = Checked::new(page, bilevel.width, bilevel.height)?;
         if page.samples.bits_per_color != 1 {
@@ -1576,6 +1815,23 @@ impl PwgRaster {
     ///
     /// # Errors
     /// As [`PwgRaster::add`]; and for plates the type doesn't say.
+    ///
+    /// A page for a printer that takes plates, one for each of its four inks:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, PwgPage, PwgRaster, PwgType};
+    /// use tinker_pdf::SeparationOptions;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 0 k 0 0 100 100 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let plates = page.separations(&SeparationOptions::default());
+    /// let samples = PwgType::from_keyword("cmyk_8").ok_or("no such type")?;
+    /// let mut stream = PwgRaster::new(1);
+    /// stream.add_separations(&plates, &PwgPage::new(samples, 72))?;
+    /// assert!(stream.finish()?.starts_with(b"RaS2"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_separations(
         &mut self,
         separations: &Separations,
@@ -1681,6 +1937,31 @@ impl PwgRaster {
 ///
 /// An error of [`PwgError`]'s is an [`io::Error`] of kind `InvalidInput` that
 /// holds it, returned as the page begins, before anything of it is written.
+///
+/// Two large pages sent as they are drawn, the second of them on the back of the first:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, PixelFormat, PwgType, RenderOptions};
+/// use tinker_pdf::{PwgPage, PwgSheetBack, PwgSides, PwgSink};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"90 20 60 60 re f"));
+/// # let document = Document::open(builder.finish())?;
+/// # let options = RenderOptions { format: PixelFormat::Gray8, ..RenderOptions::default() };
+/// # let printer = Vec::new();
+/// let mut front = PwgPage::new(PwgType::from_keyword("sgray_8").ok_or("no such type")?, 72);
+/// front.sides = PwgSides::TwoSidedLongEdge;
+/// let mut back = front.clone();
+/// back.back = Some(PwgSheetBack::Normal);
+///
+/// let mut sink = PwgSink::new(2, front, printer);
+/// document.page(0).ok_or("no page")?.render_into(&options, 0, &mut sink)?;
+/// sink.describe(back);
+/// document.page(1).ok_or("no page")?.render_into(&options, 0, &mut sink)?;
+/// assert!(sink.finish()?.starts_with(b"RaS2"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct PwgSink<W: Write> {
     page: PwgPage,
     total: u32,

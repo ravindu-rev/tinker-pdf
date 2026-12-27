@@ -41,6 +41,25 @@ use crate::Document;
 
 /// An image XObject's samples as its codec coded them, in the image's own
 /// colour space ([`Document::image_samples`]).
+///
+/// A picture of a document as it is kept there, and what is needed to read it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::{ImageSamples, ImageSpace};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 2, height: 2, data: &[0, 90, 180, 255] });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+/// # let document = Document::open(builder.finish())?;
+/// let image = document.page(0).ok_or("no page")?.images().remove(0);
+/// let image = image.reference.ok_or("it is in the page itself")?;
+/// let samples: ImageSamples = document.image_samples(image)?;
+/// assert_eq!((samples.width, samples.bits_per_component), (2, 8));
+/// assert_eq!(samples.color_space, Some(ImageSpace::DeviceGray));
+/// assert_eq!(samples.samples, [0, 90, 180, 255]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ImageSamples {
@@ -89,6 +108,20 @@ pub struct ImageSamples {
 }
 
 /// Why [`Document::image_samples`] hands back no samples.
+///
+/// What there is to say of an object that is asked for as a picture and is none:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::SampleRefusal;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 9 9 re f"));
+/// # let document = Document::open(builder.finish())?;
+/// let catalog = document.cos().trailer().get_ref(tinker_pdf::Name::ROOT).ok_or("it has none")?;
+/// assert_eq!(document.image_samples(catalog).err(), Some(SampleRefusal::NotAnImage));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SampleRefusal {
@@ -209,6 +242,26 @@ impl Document {
     ///
     /// [`SampleRefusal`], by reason, for an image whose samples, space or
     /// geometry a writer would have to guess at.
+    ///
+    /// How many of a document's pictures could be kept in fewer bits, since they have few colours:
+    ///
+    /// ```
+    /// # use std::collections::BTreeSet;
+    /// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder
+    /// #     .add_image(b"Im", &ImageData::Gray8 { width: 4, height: 1, data: &[0, 255, 0, 255] });
+    /// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+    /// # let document = Document::open(builder.finish())?;
+    /// let mut few = 0;
+    /// for image in document.page(0).ok_or("no page")?.images() {
+    ///     let Some(image) = image.reference else { continue };
+    ///     let samples = document.image_samples(image)?.samples;
+    ///     few += usize::from(samples.iter().collect::<BTreeSet<_>>().len() <= 2);
+    /// }
+    /// assert_eq!(few, 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn image_samples(&self, image: ObjRef) -> Result<ImageSamples, SampleRefusal> {
         let reader = PageResources::unscoped(&self.inner, Operation::new(None));
         reader.image_samples_if(image, |_| Ok(()))

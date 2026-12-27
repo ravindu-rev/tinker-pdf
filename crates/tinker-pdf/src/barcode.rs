@@ -18,10 +18,8 @@
 //! builder.add_base_font(b"F1", b"Helvetica");
 //! builder.add_page(612.0, 792.0, |page| {
 //!     let (width, _) = barcode::extent(&symbol, &style);
-//!     barcode::draw(page, &symbol, 576.0 - width, 36.0, &style);
+//!     assert!(barcode::draw(page, &symbol, 576.0 - width, 36.0, &style));
 //! });
-//! let pdf = builder.finish();
-//! # let _ = pdf;
 //! # Ok::<(), barcode::BarcodeError>(())
 //! ```
 
@@ -68,6 +66,25 @@ impl Default for SymbolStyle<'_> {
 }
 
 /// What a symbol is filled with.
+///
+/// A code in the colour that the page is filling with, the blue of a letter's head:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::barcode::{self, SymbolInk, SymbolStyle};
+///
+/// let symbol = barcode::intelligent_mail("01234567094987654321", "01234567891")?;
+/// let style = SymbolStyle { ink: SymbolInk::Page, ..SymbolStyle::default() };
+/// # let mut builder = DocumentBuilder::new();
+/// builder.add_page(300.0, 100.0, |page| {
+///     page.set_fill_rgb(0.0, 0.0, 0.6);
+///     assert!(barcode::draw(page, &symbol, 20.0, 40.0, &style));
+/// });
+/// let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let picture = page.render(&RenderOptions::at_dpi(288.0));
+/// assert!(picture.data.chunks_exact(3).any(|pixel| pixel == [0, 0, 153]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SymbolInk {
     /// Black, whatever the page is filling with.

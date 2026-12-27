@@ -166,6 +166,23 @@ mod masks;
 use masks::{Drawing, Held, Keeping, MaskEntry};
 
 /// How a page is written as SVG. See [`Page::to_svg`].
+///
+/// A page for the web, without the notes that are on it, and in no more than a megabyte:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::SvgOptions;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let mut options = SvgOptions::default();
+/// options.annotations = false;
+/// options.max_bytes = 1 << 20;
+/// let svg = page.to_svg(&options);
+/// assert!(svg.markup.len() < options.max_bytes && svg.warnings.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct SvgOptions {
@@ -216,6 +233,16 @@ impl Default for SvgOptions {
 /// stops, says so ([`SvgWarning::Truncated`]) and hands back the well-formed
 /// document it has.
 ///
+/// A larger number is read as this one, so a program that asks for more says what it gets:
+///
+/// ```
+/// use tinker_pdf::MAX_SVG_BYTES;
+///
+/// let asked_for = 1usize << 30;
+/// let told = format!("At most {} MB a page.", asked_for.min(MAX_SVG_BYTES) >> 20);
+/// assert_eq!(told, "At most 256 MB a page.");
+/// ```
+///
 /// | | Bytes of markup |
 /// | --- | --- |
 /// | The most any fixture in this repository spends | 266 127 |
@@ -263,6 +290,22 @@ fn budget(options: &SvgOptions) -> usize {
 }
 
 /// A page as SVG 1.1.
+///
+/// A page in the middle of another page of the web, at the size that it is:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{Svg, SvgOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let svg: Svg = page.to_svg(&SvgOptions::default());
+/// let at = svg.markup.find("<svg").ok_or("it is no drawing")?;
+/// let html = format!("<div style=\"width: {}pt\">{}</div>", svg.width, &svg.markup[at..]);
+/// assert!(html.starts_with("<div style=\"width: 200pt\"><svg "));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Svg {
     /// The document, UTF-8.
@@ -282,6 +325,36 @@ pub struct Svg {
 /// Deduplicated: each distinct warning once per page, however many times the
 /// page asked — and each names the object it touched (ruling 10), so two
 /// shadings rasterised are two warnings and a caller can tell which.
+///
+/// What of a page is a picture in its drawing, and is not as sharp as the rest when it is
+/// looked at closely:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, SvgOptions, TilingPattern, TilingType};
+/// use tinker_pdf::{Rasterised, SvgWarning};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # let dots = TilingPattern {
+/// #     bbox: [0.0, 0.0, 4.0, 4.0],
+/// #     x_step: 4.0,
+/// #     y_step: 4.0,
+/// #     matrix: None,
+/// #     tiling_type: TilingType::ConstantSpacing,
+/// #     content: b"1 1 2 2 re f",
+/// # };
+/// # builder.add_tiling_pattern(b"Dots", &dots);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.set_fill_pattern(b"Dots");
+/// #     page.raw(b"20 20 60 60 re f");
+/// # });
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let svg = page.to_svg(&SvgOptions::default());
+/// let is_a_pattern = |warning: &SvgWarning| {
+///     matches!(warning, SvgWarning::Rasterised { what: Rasterised::TilingPattern, .. })
+/// };
+/// assert_eq!(svg.warnings.iter().filter(|warning| is_a_pattern(warning)).count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum SvgWarning {
@@ -363,6 +436,21 @@ pub enum SvgWarning {
 }
 
 /// What [`SvgWarning::Rasterised`] rasterised.
+///
+/// What to tell somebody of a drawing that is part picture:
+///
+/// ```
+/// use tinker_pdf::Rasterised;
+///
+/// let told = |what: Rasterised| match what {
+///     Rasterised::Shading => "a blend of colours",
+///     Rasterised::TilingPattern => "a pattern",
+///     Rasterised::PatternedStroke => "a line drawn in a pattern",
+///     Rasterised::PatternedStencil => "a stencil filled with a pattern",
+///     _ => "a part of it",
+/// };
+/// assert_eq!(told(Rasterised::Shading), "a blend of colours");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Rasterised {
@@ -386,6 +474,17 @@ impl Page {
     /// Records the page as [`Page::display_list`] does and writes the
     /// recording; a caller that already holds a list calls
     /// [`DisplayList::to_svg`] and interprets nothing.
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, SvgOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 rg 20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let svg = page.to_svg(&SvgOptions::default());
+    /// assert_eq!((svg.width, svg.height), (200.0, 100.0));
+    /// assert!(svg.markup.contains("<path ") && svg.markup.ends_with("</svg>\n"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn to_svg(&self, options: &SvgOptions) -> Svg {
         self.display_list().to_svg(options)
@@ -400,6 +499,20 @@ impl DisplayList {
     /// directly, as [`Page::render`] interprets it into the renderer; and so
     /// is one recorded for a usage ([`DisplayList::usage`]), whose calls carry
     /// that usage's optional-content states where SVG draws no usage's.
+    ///
+    /// A drawing beside the picture of a page, both of one recording:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, SvgOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let list = page.display_list();
+    /// let (svg, bitmap) =
+    ///     (list.to_svg(&SvgOptions::default()), list.render(&RenderOptions::default()));
+    /// assert_eq!((svg.width, svg.height), (f64::from(bitmap.width), f64::from(bitmap.height)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn to_svg(&self, options: &SvgOptions) -> Svg {
         let page = self.page();

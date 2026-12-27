@@ -80,6 +80,26 @@ impl Artwork {
     /// Page `index` of `document`, as large as it is shown. `None` past the
     /// last page, for a document still locked by its password, and where what
     /// says how large it is has not arrived.
+    ///
+    /// A page of one document as a picture on a page of another:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::Artwork;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # let plan = Document::open(builder.finish())?;
+    /// let picture = Artwork::page(&plan, 0).ok_or("it has no such page")?;
+    /// let (width, height) = picture.size();
+    /// let mut report = DocumentBuilder::new();
+    /// assert!(picture.add_to(&mut report, b"Plan"));
+    /// report.add_page(612.0, 792.0, |page| {
+    ///     page.image(b"Plan", 72.0, 600.0, width / 2.0, height / 2.0)
+    /// });
+    /// assert!(Artwork::page(&plan, 1).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn page(document: &Document, index: u32) -> Option<Artwork> {
         document.readable().ok()?;
@@ -101,6 +121,19 @@ impl Artwork {
 
     /// What reading it met, for an SVG and for a page of a document made from
     /// another format; `None` for a page of a PDF.
+    ///
+    /// Whether a logo is drawn as whoever drew it meant it to be:
+    ///
+    /// ```
+    /// use tinker_pdf::Artwork;
+    ///
+    /// let logo = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">
+    ///   <circle cx="10" cy="10" r="8" fill="#c22"/></svg>"##;
+    /// let logo = Artwork::svg(logo.as_bytes()).ok_or("it is no SVG")?;
+    /// let report = logo.report().ok_or("it was a PDF")?;
+    /// assert!(report.warnings().is_empty(), "nothing of it was left out");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn report(&self) -> Option<&ArchiveReport> {
         self.report.as_deref()

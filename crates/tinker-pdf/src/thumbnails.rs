@@ -56,6 +56,21 @@ impl ThumbnailOptions {
     /// What `page` is rendered with for its thumbnail: a render as any other, at
     /// the scale that has the longer side of the page be
     /// [`ThumbnailOptions::longest`] pixels, over white and in `Rgb8` or `Gray8`.
+    ///
+    /// A small grey picture of a page that no document is to carry:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, PixelFormat};
+    /// use tinker_pdf::thumbnails::ThumbnailOptions;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let options = ThumbnailOptions { longest: 64, gray: true };
+    /// let small = page.render(&options.render_options(&page));
+    /// assert_eq!((small.width, small.height, small.format), (64, 32, PixelFormat::Gray8));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn render_options(&self, page: &Page) -> RenderOptions {
         let (width, height) = page.size();
@@ -78,6 +93,24 @@ impl ThumbnailOptions {
 }
 
 /// A thumbnail [`embed`] put in a document.
+///
+/// A thumbnail for every page, and a word about those that do not look as their pages do:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::thumbnails::{embed, Embedded, ThumbnailOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// let pages: Vec<u32> = (0..document.page_count()).collect();
+/// let made: Vec<Embedded> = embed(&document, &mut editor, &pages, &ThumbnailOptions::default())?;
+/// let doubtful = made.iter().filter(|one| !one.warnings.is_empty()).map(|one| one.page + 1);
+/// assert_eq!((made.len(), doubtful.count()), (2, 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Embedded {
     /// The page it is of, counted from zero.
@@ -89,6 +122,22 @@ pub struct Embedded {
 }
 
 /// Why no thumbnail was embedded. Nothing was changed.
+///
+/// A page that somebody asked for and the document does not have:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::thumbnails::{embed, ThumbnailError, ThumbnailOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// let refused = embed(&document, &mut editor, &[0, 7], &ThumbnailOptions::default());
+/// assert!(matches!(refused, Err(ThumbnailError::NoSuchPage { page: 7, pages: 1 })));
+/// assert!(!editor.is_dirty(), "the first page was given none either");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ThumbnailError {
@@ -187,6 +236,23 @@ impl Page {
     ///
     /// [`SampleRefusal`] for one whose samples cannot be had whole, or that has
     /// more pixels than a page is rendered in.
+    ///
+    /// What to show of a page in a strip of them: what the document has for it, or a drawing of it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::thumbnails::ThumbnailOptions;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let small = match page.thumbnail() {
+    ///     Ok(Some(small)) => small,
+    ///     _ => page.render(&ThumbnailOptions::default().render_options(&page)),
+    /// };
+    /// assert_eq!((small.width, small.height), (128, 64));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn thumbnail(&self) -> Result<Option<Bitmap>, SampleRefusal> {
         let Some(image) = pages::thumbnail(&*self.doc, self.inner.reference) else {
             return Ok(None);

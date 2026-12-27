@@ -17,6 +17,28 @@ use tinker_pdf_color::icc::{Destination, DestinationError, Intent};
 /// direction at relative colorimetric, the default intent.
 ///
 /// Built once and shared: a copy is the same compiled destination.
+///
+/// A page in the colours of one screen, for a program that shows them as they are:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, SRGB_PROFILE};
+/// use tinker_pdf::{BitmapSpace, IccDestination};
+///
+/// # let profile = SRGB_PROFILE;
+/// let screen = IccDestination::new(profile)?;
+/// assert_eq!((screen.channels(), &screen.data_space()), (3, b"RGB "));
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 rg 0 0 200 100 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let options = RenderOptions { destination: Some(screen.clone()), ..RenderOptions::default() };
+/// let bitmap = page.render(&options);
+/// let BitmapSpace::Device { profile: of, .. } = &bitmap.space else {
+///     return Err("these are not the screen's own".into());
+/// };
+/// assert_eq!(**of, *screen.profile());
+/// assert!(IccDestination::new(b"no profile").is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, PartialEq)]
 pub struct IccDestination {
     destination: Arc<Destination>,

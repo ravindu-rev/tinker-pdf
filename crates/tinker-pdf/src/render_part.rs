@@ -51,6 +51,24 @@ use crate::three_d::ArtworkRendering;
 use crate::{annots, resources, Bitmap, Page, RenderOptions};
 
 /// Why [`Page::render_form`] or [`Page::render_annotation`] drew nothing.
+///
+/// What there is instead of the picture of a note, in a list of a page's notes:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::RenderPartError;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let told = match page.render_annotation(3, &RenderOptions::default()) {
+///     Ok(picture) => format!("{} by {} pixels", picture.width, picture.height),
+///     Err(RenderPartError::AnnotationNotDrawn { why, .. }) => format!("Nothing: {why}."),
+///     Err(other) => format!("No picture: {other}."),
+/// };
+/// assert_eq!(told, "No picture: no annotation at index 3: the page has 0.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RenderPartError {
@@ -104,6 +122,30 @@ pub enum RenderPartError {
 /// in every usage, `Invisible` on a subtype ISO 32000 does not define in every
 /// usage, `NotPrinted` in a print render, `NoView` in any other, and
 /// `OptionalContentOff` under the states the render's usage gives.
+///
+/// A note that is only for the screen, asked for as it will be printed:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::{NotDrawn, RenderPartError, Usage};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let mut note = Annotation::square((20.0, 20.0, 80.0, 80.0));
+/// # note.colour = Some(vec![0.0, 0.0, 1.0]);
+/// # note.flags = note.flags.with_print(false);
+/// # annotate::add(&mut editor, 0, &note)?;
+/// # let page = Document::open(editor.save(&Default::default()))?.page(0).ok_or("no page")?;
+/// let printed = RenderOptions { usage: Some(Usage::Print), ..RenderOptions::default() };
+/// let why = match page.render_annotation(0, &printed) {
+///     Err(RenderPartError::AnnotationNotDrawn { why, .. }) => Some(why),
+///     _ => None,
+/// };
+/// assert_eq!(why, Some(NotDrawn::NotPrinted));
+/// assert!(page.render_annotation(0, &RenderOptions::default()).is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NotDrawn {
@@ -258,6 +300,28 @@ impl Page {
     ///
     /// [`RenderPartError::NoSuchXObject`], [`RenderPartError::NotAForm`] with
     /// its `/Subtype`, or [`RenderPartError::UnreadableForm`].
+    ///
+    /// A drawing that a page is made of, by the name that the page has for it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, FormXObject, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # let seal = FormXObject {
+    /// #     bbox: [20.0, 20.0, 60.0, 80.0],
+    /// #     matrix: None,
+    /// #     group: None,
+    /// #     content: b"0 0 200 100 re f",
+    /// # };
+    /// # builder.add_form(b"Seal", &seal);
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.form(b"Seal");
+    /// # });
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let seal = page.render_form(b"Seal", &RenderOptions::default())?;
+    /// assert_eq!((seal.width, seal.height), (40, 60), "as large as its own box");
+    /// assert!(page.render_form(b"Signature", &RenderOptions::default()).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn render_form(
         &self,
         name: &[u8],
@@ -331,6 +395,30 @@ impl Page {
     /// [`RenderPartError::NoSuchAnnotation`] for an index past the list, and
     /// [`RenderPartError::AnnotationNotDrawn`] with the [`NotDrawn`] reason for
     /// an entry that exists and draws nothing.
+    ///
+    /// Each note of a page as a small picture, to be listed beside it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # for mut note in [
+    /// #     Annotation::square((20.0, 20.0, 80.0, 60.0)),
+    /// #     Annotation::circle((90.0, 20.0, 120.0, 50.0)),
+    /// # ] {
+    /// #     note.colour = Some(vec![0.0, 0.0, 1.0]);
+    /// #     annotate::add(&mut editor, 0, &note)?;
+    /// # }
+    /// # let page = Document::open(editor.save(&Default::default()))?.page(0).ok_or("no page")?;
+    /// let mut sizes = Vec::new();
+    /// for index in 0..page.annotations().len() {
+    ///     let picture = page.render_annotation(index, &RenderOptions::default())?;
+    ///     sizes.push((picture.width, picture.height));
+    /// }
+    /// assert_eq!(sizes, [(60, 40), (30, 30)]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn render_annotation(
         &self,
         index: usize,
@@ -358,6 +446,32 @@ impl Page {
     /// # Errors
     ///
     /// As [`Page::render_annotation`].
+    ///
+    /// What a button looks like while the pointer is over it, which is as it always looks where it
+    /// has nothing for that:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, RenderOptions};
+    /// use tinker_pdf::AppearanceKind;
+    ///
+    /// # let mut lit = DocumentBuilder::new();
+    /// # lit.add_page(60.0, 40.0, |page| page.raw(b"1 0.8 0 rg 0 0 60 40 re f"));
+    /// # let lit = Document::open(lit.finish())?.page(0).ok_or("no page")?.display_list();
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let mut button = Annotation::square((20.0, 20.0, 80.0, 60.0));
+    /// # button.colour = Some(vec![0.0, 0.0, 1.0]);
+    /// # let button = annotate::add(&mut editor, 0, &button)?;
+    /// # annotate::set_appearance(&mut editor, button, AppearanceKind::Rollover, None, &lit)?;
+    /// # let page = Document::open(editor.save(&Default::default()))?.page(0).ok_or("no page")?;
+    /// let shown = |kind| page.render_annotation_appearance(0, kind, &RenderOptions::default());
+    /// let always = page.render_annotation(0, &RenderOptions::default())?;
+    /// assert_eq!(shown(AppearanceKind::Normal)?.data, always.data);
+    /// assert_ne!(shown(AppearanceKind::Rollover)?.data, always.data);
+    /// assert_eq!(shown(AppearanceKind::Down)?.data, always.data, "it has none for this");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn render_annotation_appearance(
         &self,
         index: usize,
@@ -462,6 +576,25 @@ impl Page {
     /// [`Page::render_annotation`]'s: [`RenderPartError::NoSuchAnnotation`]
     /// for an index past the list, and [`RenderPartError::AnnotationNotDrawn`]
     /// with the [`NotDrawn`] reason for an entry that draws nothing.
+    ///
+    /// What was written into the boxes on a page, as they show it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let paper = (20.0, 20.0, 180.0, 60.0);
+    /// # annotate::add(&mut editor, 0, &Annotation::free_text(paper, "Paid", "/Helv 12 Tf 0 g"))?;
+    /// # let page = Document::open(editor.save(&Default::default()))?.page(0).ok_or("no page")?;
+    /// let boxes = page.annotations().len();
+    /// let mut lines = Vec::new();
+    /// for index in 0..boxes {
+    ///     lines.push(page.annotation_text(index)?.plain_text().trim().to_string());
+    /// }
+    /// assert_eq!(lines, ["Paid"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn annotation_text(&self, index: usize) -> Result<TextPage, RenderPartError> {
         let entries = self.annots_entries();
         let annotation = Listed {

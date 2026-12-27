@@ -28,6 +28,27 @@ use crate::{Band, BandSink, BandedPage, Bilevel, Bitmap, BitmapSpace, PixelForma
 
 /// A member of the Netpbm family ([`Bitmap::to_netpbm`]): the raw form of
 /// each, a byte a sample.
+///
+/// The member of the family that has room for what a picture is:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::{Bitmap, NetpbmKind, PixelFormat, Screening};
+///
+/// let kind = |bitmap: &Bitmap| match bitmap.format {
+///     _ if bitmap.is_monochrome() == Some(true) => NetpbmKind::Pbm(Screening::OrderedDither),
+///     PixelFormat::Gray8 => NetpbmKind::Pgm,
+///     PixelFormat::Rgb8 => NetpbmKind::Ppm,
+///     _ => NetpbmKind::Pam,
+/// };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"1 0 0 rg 20 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let bitmap = page.render(&RenderOptions::default());
+/// let file = bitmap.to_netpbm(kind(&bitmap)).ok_or("no picture")?;
+/// assert!(file.starts_with(b"P6\n200 100\n255\n"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NetpbmKind {
@@ -96,6 +117,23 @@ impl Bitmap {
     /// `None` also exactly where [`Bitmap::to_png`] answers it for a bitmap
     /// that is not a picture, and for a result whose bytes cannot be
     /// allocated. [`Bilevel::to_pbm`] writes a 1-bit page.
+    ///
+    /// A page for a program that reads greys and no more:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// use tinker_pdf::NetpbmKind;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 100 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let file =
+    ///     page.render(&RenderOptions::default()).to_netpbm(NetpbmKind::Pgm).ok_or("empty")?;
+    /// let (header, greys) = file.split_at(file.len() - 200 * 100);
+    /// assert_eq!(header, b"P5\n200 100\n255\n");
+    /// assert_eq!((greys[0], greys[199]), (0, 255));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn to_netpbm(&self, kind: NetpbmKind) -> Option<Vec<u8>> {
         let layout = self.layout();
@@ -119,6 +157,16 @@ impl Bilevel {
     /// the bits past the width in each row's last byte clear. `None` for a
     /// bilevel that is no picture: no pixels, a stride shorter than a row, or
     /// rows its data is short of.
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, Screening};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(16.0, 2.0, |page| page.raw(b"0 0 8 2 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let page = page.render_bilevel(&RenderOptions::default(), Screening::OrderedDither);
+    /// assert_eq!(page.to_pbm().as_deref(), Some(&b"P4\n16 2\n\xFF\0\xFF\0"[..]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn to_pbm(&self) -> Option<Vec<u8>> {
         netpbm_encode(&NetpbmSource {
@@ -153,6 +201,23 @@ impl Bilevel {
 /// A band is made and written a row at a time, so what it keeps is one row
 /// where it converts, and between bands the halftone's state alone
 /// (`docs/design/banded-output.md`, "Netpbm in bands").
+///
+/// A large page handed to another program as it is drawn:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::{NetpbmKind, NetpbmSink};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// # let pipe = Vec::new();
+/// let mut sink = NetpbmSink::new(NetpbmKind::Ppm, pipe);
+/// page.render_into(&RenderOptions::default(), 16, &mut sink)?;
+/// let whole = page.render(&RenderOptions::default()).to_netpbm(NetpbmKind::Ppm);
+/// assert_eq!(Some(sink.into_inner()), whole);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct NetpbmSink<W: Write> {
     kind: NetpbmKind,
     out: W,

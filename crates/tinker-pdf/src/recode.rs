@@ -175,6 +175,29 @@ use crate::samples::{ImageSamples, SampleRefusal};
 use crate::Parallelism;
 
 /// What a save does to the document's images. See [`crate::write::SaveOptions::images`].
+///
+/// A scanned document made small enough to be sent, and what became of its pictures:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData, JpegPreset};
+/// use tinker_pdf::write::{save, SaveOptions};
+/// use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding, JpegTables};
+///
+/// # let noise: Vec<u8> =
+/// #     (0u32..64 * 64).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 64, height: 64, data: &noise });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+/// # let document = Document::open(builder.finish())?;
+/// let jpeg = ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexK));
+/// let mut options = SaveOptions::default();
+/// assert_eq!(options.images, ImagePolicy::Keep, "a save leaves them as they are");
+/// options.images = ImagePolicy::Recode(ImageRecoding::new(jpeg, BilevelCodec::CcittG4));
+/// let saved = save(&mut document.editor(), &options);
+/// let report = saved.images.report().ok_or("no picture was looked at")?;
+/// assert!(report.bytes_after() < report.bytes_before());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum ImagePolicy {
     /// Write every image stream through exactly as the file stored it. **The
@@ -187,6 +210,35 @@ pub enum ImagePolicy {
 
 /// How each kind of image is coded, and at what resolution. See this module's
 /// documentation.
+///
+/// Pictures for a screen: at most 96 pixels to an inch where they are largest, the sharp way,
+/// and those left alone that would hardly get smaller:
+///
+/// ```
+/// # use tinker_pdf::write::{save, SaveOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData, JpegPreset, JpegTables};
+/// use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding};
+/// use tinker_pdf::{MeasuredAt, Resampling};
+///
+/// # let noise: Vec<u8> =
+/// #     (0u32..64 * 64).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 64, height: 64, data: &noise });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 24.0, 24.0));
+/// # let document = Document::open(builder.finish())?;
+/// # let jpeg = ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexK));
+/// let recoding = ImageRecoding::new(jpeg, BilevelCodec::Keep)
+///     .with_max_ppi(96.0)
+///     .with_measured_at(MeasuredAt::Largest)
+///     .with_threshold_ppi(120.0)
+///     .with_resampling(Resampling::Bicubic);
+/// let options = SaveOptions { images: ImagePolicy::Recode(recoding), ..SaveOptions::default() };
+/// let saved = save(&mut document.editor(), &options);
+/// let report = saved.images.report().ok_or("no picture was looked at")?;
+/// // Drawn at a third of an inch, it had 192 of them to an inch.
+/// assert_eq!((report.recoded[0].size, report.recoded[0].resized), ((64, 64), (32, 32)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ImageRecoding {
@@ -220,6 +272,35 @@ pub struct ImageRecoding {
 
 /// Which of the sizes an image is drawn at says how fine it is. An axis is
 /// measured by itself, so that two placements may each say it of one.
+///
+/// A picture that is a small one on the cover and fills a page inside, kept fine enough for
+/// the page:
+///
+/// ```
+/// # use tinker_pdf::write::{save, SaveOptions};
+/// # use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding};
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData, JpegPreset, JpegTables};
+/// use tinker_pdf::MeasuredAt;
+///
+/// # let noise: Vec<u8> =
+/// #     (0u32..64 * 64).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 64, height: 64, data: &noise });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 16.0, 16.0));
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 32.0, 32.0));
+/// # let document = Document::open(builder.finish())?;
+/// # let jpeg = ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexK));
+/// let width_at = |measured: MeasuredAt| {
+///     let recoding = ImageRecoding::new(jpeg, BilevelCodec::Keep).with_max_ppi(72.0);
+///     let images = ImagePolicy::Recode(recoding.with_measured_at(measured));
+///     let options = SaveOptions { images, ..SaveOptions::default() };
+///     let saved = save(&mut document.editor(), &options);
+///     saved.images.report().map(|report| report.recoded[0].resized.0)
+/// };
+/// assert_eq!(width_at(MeasuredAt::Largest), Some(32));
+/// assert_eq!(width_at(MeasuredAt::Smallest), Some(16), "for the cover alone");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MeasuredAt {
@@ -246,6 +327,34 @@ impl MeasuredAt {
 /// How an image is brought to the resolution [`ImageRecoding::max_ppi`] asks
 /// for. Each new sample is a weighted mean of the old ones about it, a
 /// component at a time, computed in integers and rounded once.
+///
+/// How near each way comes to the resolution that is asked for:
+///
+/// ```
+/// # use tinker_pdf::write::{save, SaveOptions};
+/// # use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding};
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData, JpegPreset, JpegTables};
+/// use tinker_pdf::Resampling;
+///
+/// # let noise: Vec<u8> =
+/// #     (0u32..60 * 60).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 60, height: 60, data: &noise });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 36.0, 36.0));
+/// # let document = Document::open(builder.finish())?;
+/// # let jpeg = ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexK));
+/// let width_by = |resampling: Resampling| {
+///     let recoding = ImageRecoding::new(jpeg, BilevelCodec::Keep).with_max_ppi(90.0);
+///     let images = ImagePolicy::Recode(recoding.with_resampling(resampling));
+///     let options = SaveOptions { images, ..SaveOptions::default() };
+///     let saved = save(&mut document.editor(), &options);
+///     saved.images.report().map(|report| report.recoded[0].resized.0)
+/// };
+/// // It is drawn half an inch wide: 90 to an inch are 45 of them.
+/// assert_eq!(width_by(Resampling::Average), Some(45));
+/// assert_eq!(width_by(Resampling::Box), Some(30), "each the mean of four whole samples");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Resampling {
@@ -289,6 +398,35 @@ impl ImageRecoding {
     }
 
     /// The same, a JPEG coded with `huffman`'s tables.
+    ///
+    /// The same picture in fewer bytes, for a program that has the time to count its codes first:
+    ///
+    /// ```
+    /// # use tinker_pdf::write::{save, SaveOptions};
+    /// # use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding};
+    /// # use tinker_pdf::{Document, DocumentBuilder, ImageData, JpegPreset, JpegTables};
+    /// use tinker_pdf::{JpegHuffman, JpegProcess};
+    ///
+    /// # let noise: Vec<u8> =
+    /// #     (0u32..64 * 64).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_image(b"Im", &ImageData::Gray8 { width: 64, height: 64, data: &noise });
+    /// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+    /// # let document = Document::open(builder.finish())?;
+    /// # let jpeg = ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexK));
+    /// let bytes = |recoding: ImageRecoding| {
+    ///     let images = ImagePolicy::Recode(recoding);
+    ///     let options = SaveOptions { images, ..SaveOptions::default() };
+    ///     let saved = save(&mut document.editor(), &options);
+    ///     saved.images.report().map(|report| report.recoded[0].after)
+    /// };
+    /// let plain = ImageRecoding::new(jpeg, BilevelCodec::Keep);
+    /// let counted = plain.clone().with_jpeg_huffman(JpegHuffman::Optimised);
+    /// assert!(bytes(counted.clone()) < bytes(plain));
+    /// // As a page in a browser shows it: roughly first, and then all of it.
+    /// assert!(bytes(counted.with_jpeg_process(JpegProcess::Progressive)).is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn with_jpeg_huffman(mut self, huffman: JpegHuffman) -> ImageRecoding {
         self.jpeg_huffman = huffman;
@@ -327,6 +465,19 @@ impl ImageRecoding {
 }
 
 /// How a continuous-tone image is coded.
+///
+/// Photographs for whoever wants no bit of them changed, and for whoever wants them small:
+///
+/// ```
+/// use tinker_pdf::{ContinuousCodec, JpegPreset, JpegTables};
+///
+/// let codec = |is_archive: bool| match is_archive {
+///     true => ContinuousCodec::Flate,
+///     false => ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexK)),
+/// };
+/// assert_eq!(codec(true), ContinuousCodec::Flate);
+/// assert!(matches!(codec(false), ContinuousCodec::Jpeg(tables) if !tables.subsampled));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ContinuousCodec {
@@ -345,6 +496,18 @@ pub enum ContinuousCodec {
 /// Natural row-major order, **not** zig-zag (the encoder applies B.2.4.1's
 /// zig-zag in the DQT segment); every element must be 1 to 255. A grey image
 /// uses `luminance` alone.
+///
+/// Tables of a program's own, the preset's with the colours kept as well as the light is, and
+/// half as many of them:
+///
+/// ```
+/// use tinker_pdf::{ContinuousCodec, JpegPreset, JpegTables};
+///
+/// let preset = JpegTables::preset(JpegPreset::AnnexKHalved);
+/// let tables = JpegTables { chrominance: preset.luminance, subsampled: true, ..preset };
+/// assert_eq!(tables.luminance, tables.chrominance);
+/// assert_ne!(ContinuousCodec::Jpeg(tables), ContinuousCodec::Jpeg(preset));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JpegTables {
     /// The table for `Y`, or for the one component of a grey image.
@@ -370,6 +533,43 @@ impl JpegTables {
 }
 
 /// How a bilevel image is coded. Every coding is lossless.
+///
+/// The smallest that a page of text in one ink can be, for a document that is kept for long:
+///
+/// ```
+/// # use tinker_pdf::write::{save, SaveOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding};
+///
+/// # let mut rows = vec![0xFFu8; 64 * 8];
+/// # for row in rows.chunks_mut(8).filter(|row| row.len() == 8).step_by(3) {
+/// #     row[2..6].fill(0x5A);
+/// # }
+/// # let mut builder = DocumentBuilder::new();
+/// # let page = tinker_pdf::CompressedImage {
+/// #     width: 64,
+/// #     height: 64,
+/// #     bits_per_component: 1,
+/// #     color_space: tinker_pdf::ImageColorSpace::DeviceGray,
+/// #     filter: None,
+/// #     data: &rows,
+/// #     color_key_mask: None,
+/// #     soft_mask: None,
+/// # };
+/// # builder.add_image(b"Im", &ImageData::Compressed(page));
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+/// # let document = Document::open(builder.finish())?;
+/// let bytes = |bilevel: BilevelCodec| {
+///     let recoding = ImageRecoding::new(ContinuousCodec::Keep, bilevel);
+///     let images = ImagePolicy::Recode(recoding);
+///     let saved = save(&mut document.editor(), &SaveOptions { images, ..SaveOptions::default() });
+///     saved.images.report().map(|report| report.bytes_after()).unwrap_or(usize::MAX)
+/// };
+/// let ways = [BilevelCodec::CcittG4, BilevelCodec::Jbig2Generic, BilevelCodec::Jbig2Symbols];
+/// let smallest = ways.into_iter().min_by_key(|&way| bytes(way)).ok_or("there is no way")?;
+/// assert!(bytes(smallest) < bytes(BilevelCodec::Keep));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BilevelCodec {
@@ -391,6 +591,22 @@ pub enum BilevelCodec {
 }
 
 /// The coding an image carries after the pass.
+///
+/// What a list of a document's pictures says each of them is now:
+///
+/// ```
+/// use tinker_pdf::ImageCoding;
+///
+/// let told = |coding: ImageCoding| match coding {
+///     ImageCoding::Jpeg => "a photograph, nearly as it was",
+///     ImageCoding::CcittG4 | ImageCoding::Jbig2Generic | ImageCoding::Jbig2Symbols => {
+///         "black and white, just as it was"
+///     }
+///     _ => "just as it was",
+/// };
+/// assert_eq!(told(ImageCoding::Flate), "just as it was");
+/// assert_ne!(told(ImageCoding::Jpeg), told(ImageCoding::CcittG4));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ImageCoding {
@@ -408,6 +624,25 @@ pub enum ImageCoding {
 }
 
 /// Why an image was left as the file stored it, or kept its resolution.
+///
+/// Which of the pictures that were left as they were could be looked at again, and which are as
+/// they should be:
+///
+/// ```
+/// use tinker_pdf::UntouchedImageReason;
+///
+/// let is_a_fault = |reason: &UntouchedImageReason| {
+///     matches!(
+///         reason,
+///         UntouchedImageReason::Undecodable
+///             | UntouchedImageReason::Codec { .. }
+///             | UntouchedImageReason::Damaged { .. }
+///     )
+/// };
+/// let damaged = UntouchedImageReason::Damaged { warnings: vec!["Truncated".to_string()] };
+/// assert!(is_a_fault(&damaged) && !is_a_fault(&UntouchedImageReason::NotSmaller));
+/// assert_eq!(damaged.to_string(), "it is damaged: Truncated");
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum UntouchedImageReason {
@@ -634,6 +869,34 @@ impl From<SampleRefusal> for UntouchedImageReason {
 }
 
 /// One image the pass rewrote.
+///
+/// How much each picture of a document gave, the one that gave most first:
+///
+/// ```
+/// # use tinker_pdf::write::{save, SaveOptions};
+/// # use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding, JpegPreset};
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData, JpegTables};
+/// use tinker_pdf::Recoded;
+///
+/// # let noise: Vec<u8> =
+/// #     (0u32..64 * 64).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"A", &ImageData::Gray8 { width: 32, height: 32, data: &noise[..1024] });
+/// # builder.add_image(b"B", &ImageData::Gray8 { width: 64, height: 64, data: &noise });
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.image(b"A", 20.0, 20.0, 60.0, 60.0);
+/// #     page.image(b"B", 90.0, 20.0, 60.0, 60.0);
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// # let jpeg = ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexK));
+/// # let images = ImagePolicy::Recode(ImageRecoding::new(jpeg, BilevelCodec::Keep));
+/// # let saved = save(&mut document.editor(), &SaveOptions { images, ..SaveOptions::default() });
+/// # let report = saved.images.report().ok_or("no picture was looked at")?;
+/// let mut recoded: Vec<Recoded> = report.recoded.clone();
+/// recoded.sort_by_key(|one| one.after as isize - one.before as isize);
+/// assert_eq!(recoded.iter().map(|one| one.size.0).collect::<Vec<_>>(), [64, 32]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Recoded {
     /// The image XObject.
@@ -663,6 +926,28 @@ pub struct Recoded {
 }
 
 /// One image written through as the file stored it.
+///
+/// A line for each picture that a save left as it was:
+///
+/// ```
+/// # use tinker_pdf::write::{save, SaveOptions};
+/// # use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding};
+/// # use tinker_pdf::{Document, DocumentBuilder, ImageData};
+/// use tinker_pdf::{UntouchedImage, UntouchedImageReason};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_image(b"Im", &ImageData::Gray8 { width: 2, height: 1, data: &[0, 255] });
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+/// # let document = Document::open(builder.finish())?;
+/// # let recoding = ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::CcittG4);
+/// # let images = ImagePolicy::Recode(recoding);
+/// # let saved = save(&mut document.editor(), &SaveOptions { images, ..SaveOptions::default() });
+/// # let report = saved.images.report().ok_or("no picture was looked at")?;
+/// let left: &UntouchedImage = report.untouched.first().ok_or("none was left")?;
+/// assert_eq!(left.reason, UntouchedImageReason::NotAsked);
+/// assert!(left.to_string().ends_with("the policy asks nothing of it"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct UntouchedImage {
     /// The image XObject.
@@ -684,6 +969,18 @@ impl core::fmt::Display for UntouchedImage {
 }
 
 /// What an image pass did, every image in object order.
+///
+/// What to say of a document that was made smaller, or could not be:
+///
+/// ```
+/// use tinker_pdf::ImageReport;
+///
+/// let told = |report: &ImageReport| match report.bytes_before() - report.bytes_after() {
+///     0 => "Its pictures are as small as they get.".to_string(),
+///     saved => format!("{} of its pictures gave {saved} bytes.", report.recoded.len()),
+/// };
+/// assert_eq!(told(&ImageReport::default()), "Its pictures are as small as they get.");
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ImageReport {
     /// Every image rewritten.

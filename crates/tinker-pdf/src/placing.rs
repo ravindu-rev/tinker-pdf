@@ -4,6 +4,27 @@
 use tinker_pdf_cos::{DestKind, Target};
 
 /// How large something is on a page.
+///
+/// Two pages on a sheet, each as large as it is by itself rather than as large as fits:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::geometry::PaperSize;
+/// use tinker_pdf::impose::{Grid, Scale};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// let mut grid = Grid::n_up(2, PaperSize::A4);
+/// let fitted = grid.sheets(&document, &[0, 1])?;
+/// grid.scale = Scale::Times(1.0);
+/// let as_it_is = grid.sheets(&document, &[0, 1])?;
+/// let size = |matrix: [f64; 6]| matrix[0].hypot(matrix[1]);
+/// assert_eq!(size(as_it_is[0].pages[0].matrix), 1.0);
+/// assert!(size(fitted[0].pages[0].matrix) > 1.9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Scale {
     /// So many times as large as it is by itself: a text as its style has it,

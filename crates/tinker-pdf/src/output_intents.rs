@@ -57,6 +57,18 @@ pub use inks::SpectralData;
 /// The three zeros are facts about what those paths write: none of them
 /// writes an output intent unless it is asked for an archival profile, and
 /// then one, whose strings are a condition's name and a sentence.
+///
+/// A document whose list was cut says so in its last intent, and this is what it was cut at:
+///
+/// ```
+/// use tinker_pdf::{OutputIntent, MAX_OUTPUT_INTENT_BYTES};
+///
+/// let told = |intents: &[OutputIntent]| match intents.iter().any(|intent| intent.incomplete) {
+///     true => format!("More than {} MB of them.", MAX_OUTPUT_INTENT_BYTES >> 20),
+///     false => format!("{} of them.", intents.len()),
+/// };
+/// assert_eq!(told(&[]), "0 of them.");
+/// ```
 pub const MAX_OUTPUT_INTENT_BYTES: usize = 64 << 20;
 
 /// One output intent dictionary (ISO 32000-1 14.11.5 Table 365).
@@ -64,6 +76,32 @@ pub const MAX_OUTPUT_INTENT_BYTES: usize = 64 << 20;
 /// Every field is what the dictionary says, or `None` where it says nothing
 /// usable; nothing is defaulted, because an intent missing its required
 /// `/OutputConditionIdentifier` and one stating it are different files.
+///
+/// What a document is made to be printed on:
+///
+/// ```
+/// # use tinker_pdf::{ArchivalLevel, ArchivalPart, ArchivalProfile, DeviceSpace, Document};
+/// # use tinker_pdf::{DocumentBuilder, SRGB_PROFILE};
+/// use tinker_pdf::OutputIntent;
+///
+/// # let mut builder = DocumentBuilder::archival(ArchivalProfile {
+/// #     part: ArchivalPart::Two,
+/// #     level: Some(ArchivalLevel::B),
+/// #     destination_profile: SRGB_PROFILE.to_vec(),
+/// #     destination_space: DeviceSpace::Rgb,
+/// #     output_condition: "sRGB".to_string(),
+/// #     language: None,
+/// # });
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// let document = Document::open(builder.finish())?;
+/// let intents: Vec<OutputIntent> = document.output_intents();
+/// let intent = intents.first().ok_or("it does not say")?;
+/// assert_eq!(intent.subtype.as_deref(), Some("GTS_PDFA1"));
+/// assert_eq!(intent.output_condition_identifier.as_deref(), Some("sRGB"));
+/// let profile = intent.destination_profile.ok_or("it only names it")?;
+/// assert_eq!(document.cos().stream_decoded(profile)?, SRGB_PROFILE);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OutputIntent {
@@ -108,6 +146,15 @@ impl Document {
     /// The document-wide intents: what every page's colours are meant for,
     /// unless a page says otherwise ([`Page::output_intents`]). An entry that
     /// is not a dictionary is skipped; empty when the catalog has none.
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// let document = Document::open(builder.finish())?;
+    /// assert!(document.output_intents().is_empty(), "it is for whatever it is shown on");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn output_intents(&self) -> Vec<OutputIntent> {
         let doc = &self.inner;
@@ -130,6 +177,25 @@ impl Page {
     /// the two combine when they name different subtypes is not in a source
     /// this build could read, so the two lists are handed back as written and
     /// the combination is the caller's.
+    ///
+    /// A cover that is printed on other paper than the pages in it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{DeviceSpace, Document, DocumentBuilder, NewOutputIntent, SRGB_PROFILE};
+    /// # let mut builder = DocumentBuilder::with_version(2, 0);
+    /// # let coated = NewOutputIntent::new(b"GTS_PDFX", "FOGRA51")
+    /// #     .profile(SRGB_PROFILE.to_vec(), DeviceSpace::Rgb);
+    /// # builder.add_page(200.0, 100.0, |page| assert!(page.output_intent(coated)));
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// let document = Document::open(builder.finish())?;
+    /// let mut conditions = Vec::new();
+    /// for page in document.pages() {
+    ///     let intent = page.output_intents().into_iter().next();
+    ///     conditions.push(intent.and_then(|intent| intent.output_condition_identifier));
+    /// }
+    /// assert_eq!(conditions, [Some("FOGRA51".to_string()), None]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn output_intents(&self) -> Vec<OutputIntent> {
         let doc = &self.doc;

@@ -144,6 +144,25 @@ use crate::{
 /// its annotations' appearances, and the resources a replay resolves names
 /// in — so it is as large as the page's drawing, not as large as a bitmap of
 /// it, and it does not borrow the [`crate::Document`].
+///
+/// A page that is drawn anew at each turn of a wheel, and interpreted once for all of them:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{DisplayList, RenderOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.2 0.3 0.6 rg 20 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let list: DisplayList = page.display_list();
+/// for dpi in [72.0, 96.0, 144.0] {
+///     let options = RenderOptions::at_dpi(dpi);
+///     assert_eq!(list.render(&options).data, page.render(&options).data);
+/// }
+/// assert!(list.is_retained() && !list.is_empty());
+/// assert_eq!((list.page_index(), list.len()), (0, 1), "it fills one path");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct DisplayList {
     page: Page,
     resources: PageResources,
@@ -233,6 +252,21 @@ impl Page {
     /// The list is recorded for no usage: it replays a render naming none
     /// ([`RenderOptions::usage`]), and draws one naming a usage the direct
     /// way. [`Page::display_list_for`] records for a usage.
+    ///
+    /// A page drawn at two sizes, and interpreted once:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let list = page.display_list();
+    /// let small = list.render(&RenderOptions::at_dpi(36.0));
+    /// let large = list.render(&RenderOptions::at_dpi(144.0));
+    /// assert_eq!((small.width, large.width), (100, 400));
+    /// assert_eq!(large.data, page.render(&RenderOptions::at_dpi(144.0)).data);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn display_list(&self) -> DisplayList {
         self.display_list_for(None)
@@ -257,6 +291,30 @@ impl Page {
     /// same states — and draws the direct way otherwise; [`Page::to_svg`]
     /// draws `/D`'s, so a list recorded under another writes SVG by
     /// interpreting the page again.
+    ///
+    /// A viewer that keeps the layers as its reader has set them, and a print that has them all:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{LayerOptions, Usage};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # let notes = builder.add_layer("Notes", true).ok_or("no layers")?;
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.optional(notes, |page| page.raw(b"20 20 60 60 re f"));
+    /// # });
+    /// # let document = Document::open(builder.finish())?;
+    /// # let page = document.page(0).ok_or("no page")?;
+    /// let notes = document.layers()[0].reference;
+    /// let layers = LayerOptions { overrides: vec![(notes, false)], ..LayerOptions::default() };
+    /// let shown = page.display_list_with(Some(Usage::View), &layers);
+    /// assert_eq!((shown.usage(), shown.layers()), (Some(Usage::View), &layers));
+    ///
+    /// let printed = page.display_list_for(Some(Usage::Print));
+    /// assert_eq!(printed.usage(), Some(Usage::Print));
+    /// assert_eq!(printed.layers(), page.display_list().layers(), "as the document has them");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn display_list_with(&self, usage: Option<Usage>, layers: &LayerOptions) -> DisplayList {
         self.display_list_at(usage, layers, 1.0, false, None)
@@ -379,6 +437,23 @@ impl Page {
 impl Page {
     /// The page's drawing as a command stream (`docs/design/command-stream.md`):
     /// its display list's ([`DisplayList::command_stream`]), for no usage.
+    ///
+    /// A page drawn by a program that has no document, from what one that has it sent:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// use tinker_pdf::CommandStream;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.2 0.3 0.6 rg 20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let sent: Vec<u8> = page.command_stream();
+    ///
+    /// let received = CommandStream::parse(&sent)?;
+    /// let options = RenderOptions::at_dpi(144.0);
+    /// assert_eq!(received.render(&options).data, page.render(&options).data);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn command_stream(&self) -> Vec<u8> {
         self.display_list().command_stream()
@@ -387,6 +462,30 @@ impl Page {
     /// The page's fills, strokes and clips as data
     /// (`docs/design/vector-data.md`): its display list's
     /// ([`DisplayList::vector_data`]), recorded for no usage.
+    ///
+    /// How many lines there are on a plan, and how long they are together:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{ItemKind, PathSegment, VectorOptions};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 m 80 20 l S 20 40 m 60 40 l S"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let mut lengths = Vec::new();
+    /// for item in page.vector_data(&VectorOptions::default()).items {
+    ///     if item.kind != ItemKind::Stroke {
+    ///         continue;
+    ///     }
+    ///     if let [PathSegment::MoveTo { x, y }, PathSegment::LineTo { x: x1, y: y1 }] =
+    ///         item.segments[..]
+    ///     {
+    ///         lengths.push((x1 - x).hypot(y1 - y));
+    ///     }
+    /// }
+    /// assert_eq!((lengths.len(), lengths.iter().sum::<f64>()), (2, 100.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn vector_data(&self, options: &VectorOptions) -> VectorPage {
         self.display_list().vector_data(options)
@@ -1042,6 +1141,22 @@ impl DisplayList {
     /// are answered by the page's list for that usage, whose
     /// optional-content states hide what that usage hides, as
     /// [`DisplayList::render`] draws them the direct way.
+    ///
+    /// What is asked of one recording beside its picture: where its marks are, its shapes, and the
+    /// bytes of it for another program:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, VectorOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let list = page.display_list();
+    /// let analysis = list.analysis(&RenderOptions::default());
+    /// assert_eq!(analysis.marks.map(|marks| marks.points), Some((20.0, 20.0, 80.0, 80.0)));
+    /// assert_eq!(list.vector_data(&VectorOptions::default()).items.len(), 1);
+    /// assert_eq!(list.command_stream(), page.command_stream());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn analysis(&self, options: &RenderOptions) -> crate::PageAnalysis {
         crate::analysis::analyse(self, options)
@@ -1064,6 +1179,25 @@ impl DisplayList {
     /// ([`Page::display_list_with`]), the default for
     /// [`Page::display_list`]'s and [`Page::display_list_for`]'s: the
     /// configuration and overrides whose states its calls carry.
+    ///
+    /// Whether a recording is of what is asked for now, or the page is to be recorded again:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{LayerOptions, Usage};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let mut list = page.display_list_for(Some(Usage::View));
+    /// let usage = Some(Usage::View);
+    /// let layers = LayerOptions { language: Some("de".to_string()), ..LayerOptions::default() };
+    /// if (list.usage(), list.layers()) != (usage, &layers) {
+    ///     list = page.display_list_with(usage, &layers);
+    /// }
+    /// assert_eq!(list.layers().language.as_deref(), Some("de"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn layers(&self) -> &LayerOptions {
         &self.layers
@@ -1630,6 +1764,25 @@ impl core::fmt::Debug for DisplayList {
 /// annotation `/NoZoom` or `/NoRotate` moves in the render one — of the
 /// parts the options draw; a list that is not retained, or a render the
 /// list draws the direct way, counts one, the page.
+///
+/// A bar that fills as a page is drawn:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::Progress;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(&b"20 20 60 60 re f\n".repeat(100)));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let percent = |progress: Progress| progress.done * 100 / progress.total.max(1);
+/// let mut render = page.render_progressively(&RenderOptions::default());
+/// let mut bar = vec![percent(render.progress())];
+/// while !render.is_finished() {
+///     bar.push(percent(render.step(25)));
+/// }
+/// assert_eq!(bar, [0, 25, 50, 75, 100]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Progress {
     /// The events drawn or passed so far.
@@ -1652,6 +1805,29 @@ pub struct Progress {
 /// dropped like any value. A host that stops wanting the page stops stepping
 /// and drops it; [`RenderOptions::cancel`] stops it as it stops a direct
 /// render.
+///
+/// A page that takes long, shown as far as it is between one key and the next:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{ProgressiveRender, RenderOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(&b"20 20 60 60 re f\n".repeat(100)));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let options = RenderOptions::default();
+/// let mut render: ProgressiveRender = page.render_progressively(&options);
+/// let mut shown = Vec::new();
+/// while !render.is_finished() {
+///     let progress = render.step(40);
+///     assert_eq!(progress, render.progress());
+///     shown.push(render.partial());
+/// }
+/// assert_eq!(shown.len(), 3);
+/// // It ends as the page is that is drawn at once.
+/// assert_eq!(render.finish().data, page.render(&options).data);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct ProgressiveRender {
     state: Progressive,
 }
@@ -1729,6 +1905,21 @@ impl DisplayList {
     /// overprint where the list records no colorants, is stepped over the
     /// recording [`DisplayList::render`] replays for it, or under the
     /// no-cache hint drawn whole.
+    ///
+    /// A second look at a page that has been recorded, begun and given up as the reader goes on:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(&b"20 20 60 60 re f\n".repeat(100)));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let list = page.display_list();
+    /// let mut nearer = list.render_progressively(&RenderOptions::at_dpi(288.0));
+    /// let progress = nearer.step(10);
+    /// assert!(progress.done < progress.total);
+    /// drop(nearer);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn render_progressively(&self, options: &RenderOptions) -> ProgressiveRender {
         let serial = RenderOptions {
@@ -1789,6 +1980,25 @@ impl Page {
     /// Records the page's display list as [`Page::render`] would draw it with
     /// `options` and starts a progressive render of it
     /// ([`DisplayList::render_progressively`]): the same render.
+    ///
+    /// A page drawn between other work, and stopped as soon as it is wanted no more:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{CancelToken, RenderOptions};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(&b"20 20 60 60 re f\n".repeat(100)));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let stop = CancelToken::new();
+    /// let options = RenderOptions { cancel: Some(stop.clone()), ..RenderOptions::default() };
+    /// let mut render = page.render_progressively(&options);
+    /// render.step(10);
+    /// stop.cancel();
+    /// let _ = render.step(10);
+    /// assert!(render.is_finished());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn render_progressively(&self, options: &RenderOptions) -> ProgressiveRender {
         let proofed = self.proofed(options);

@@ -46,6 +46,37 @@ use crate::host_resources::{HostRefusal, HostResources, ResourceName, ResourcePr
 use crate::Document;
 
 /// What a save does with the streams whose bytes are in other files.
+///
+/// A document whose pictures lie in files beside it, made into one that can be sent:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf::{Document, ResourceName, ResourceProvider};
+/// use tinker_pdf::write::{save, ExternalFiles, ExternalStreams, SaveOptions};
+///
+/// # struct Folder;
+/// # impl ResourceProvider for Folder {
+/// #     fn resource(&self, name: &ResourceName) -> Option<Vec<u8>> {
+/// #         (name.as_str() == "stamp.txt").then(|| b"20 20 60 60 re f".to_vec())
+/// #     }
+/// # }
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >> endobj
+/// # 4 0 obj << /Length 0 /F (stamp.txt) >> stream
+/// #
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// let document = Document::open(&file[..])?;
+/// let mut options = SaveOptions::default();
+/// assert!(matches!(options.external, ExternalStreams::Keep), "it goes on naming them");
+/// options.external = ExternalStreams::Internalise(ExternalFiles::new(Arc::new(Folder)));
+/// let report = save(&mut document.editor(), &options).external.ok_or("nothing was asked")?;
+/// assert!(report.is_self_contained());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default)]
 pub enum ExternalStreams {
     /// Write each as the document has it, its bytes where they are. **The
@@ -57,6 +88,46 @@ pub enum ExternalStreams {
 }
 
 /// The files a document's external streams name, as its host answers for them.
+///
+/// The files that a document names, from where the document itself was found:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf::{Document, ResourceProvider};
+/// use tinker_pdf::write::ExternalFiles;
+/// use tinker_pdf::ResourceName;
+///
+/// /// What is served from this address, each file by its whole URL.
+/// struct Library;
+///
+/// impl ResourceProvider for Library {
+///     fn resource(&self, name: &ResourceName) -> Option<Vec<u8>> {
+///         let url = "https://example.com/harbour/stamp.txt";
+///         (*name == ResourceName::Url(url.to_string())).then(|| b"0 0 9 9 re f".to_vec())
+///     }
+/// }
+///
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >> endobj
+/// # 4 0 obj << /Length 0 /F (stamp.txt) >> stream
+/// #
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// # let document = Document::open(&file[..])?;
+/// # let mut options = tinker_pdf::write::SaveOptions::default();
+/// let files = ExternalFiles::at(Arc::new(Library), "https://example.com/harbour/rules.pdf");
+/// let files = files.ok_or("this is no address")?;
+/// # options.external = tinker_pdf::write::ExternalStreams::Internalise(files);
+/// # let saved = tinker_pdf::write::save(&mut document.editor(), &options);
+/// # assert!(saved.external.ok_or("nothing was asked")?.is_self_contained());
+/// assert!(ExternalFiles::at(Arc::new(Library), "../rules.pdf").is_none());
+/// // For a document that lies at the root of what is served.
+/// let _at_the_root = ExternalFiles::new(Arc::new(Library));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct ExternalFiles {
     provider: Arc<dyn ResourceProvider>,
@@ -105,6 +176,25 @@ impl core::fmt::Debug for ExternalFiles {
 
 /// What became of the streams whose bytes were in other files, reported by
 /// [`crate::write::save`] as [`crate::write::Saved::external`].
+///
+/// Which files a document still needs beside it, for whoever is to send it:
+///
+/// ```
+/// use tinker_pdf::write::{ExternalRefusal, ExternalReport, LeftExternal};
+/// use tinker_pdf::{ObjRef, ResourceName};
+///
+/// let needs = |report: &ExternalReport| -> Vec<String> {
+///     let name = |left: &LeftExternal| match &left.refusal {
+///         ExternalRefusal::Missing { name } => name.as_str().to_string(),
+///         other => other.to_string(),
+///     };
+///     report.left.iter().map(name).collect()
+/// };
+/// let missing = ExternalRefusal::Missing { name: ResourceName::Beside("map.jpg".to_string()) };
+/// let left = LeftExternal { stream: ObjRef::new(7, 0), refusal: missing };
+/// let report = ExternalReport { left: vec![left], ..ExternalReport::default() };
+/// assert_eq!((needs(&report), report.is_self_contained()), (vec!["map.jpg".to_string()], false));
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExternalReport {
     /// Every one written with its bytes, in object order.
@@ -122,6 +212,41 @@ impl ExternalReport {
 }
 
 /// A stream written with the bytes of the file it named.
+///
+/// How much each file added to the document that it was taken into:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf::{Document, ResourceProvider};
+/// use tinker_pdf::write::{ExternalFile, InternalisedStream};
+/// use tinker_pdf::ResourceName;
+///
+/// # struct Folder;
+/// # impl ResourceProvider for Folder {
+/// #     fn resource(&self, _: &ResourceName) -> Option<Vec<u8>> {
+/// #         Some(b"20 20 60 60 re f".to_vec())
+/// #     }
+/// # }
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >> endobj
+/// # 4 0 obj << /Length 0 /F (stamp.txt) >> stream
+/// #
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// # let document = Document::open(&file[..])?;
+/// # let mut options = tinker_pdf::write::SaveOptions::default();
+/// # let files = tinker_pdf::write::ExternalFiles::new(Arc::new(Folder));
+/// # options.external = tinker_pdf::write::ExternalStreams::Internalise(files);
+/// # let saved = tinker_pdf::write::save(&mut document.editor(), &options);
+/// let report = saved.external.ok_or("it was not asked to take any in")?;
+/// let taken: &InternalisedStream = report.internalised.first().ok_or("none was")?;
+/// assert_eq!(taken.bytes, 16);
+/// assert_eq!(taken.file, ExternalFile::Host(ResourceName::Beside("stamp.txt".to_string())));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternalisedStream {
     /// The stream.
@@ -133,6 +258,21 @@ pub struct InternalisedStream {
 }
 
 /// Where the bytes of an external stream came from.
+///
+/// Whether a file came with the document or from where the document lies:
+///
+/// ```
+/// use tinker_pdf::write::ExternalFile;
+/// use tinker_pdf::{ObjRef, ResourceName};
+///
+/// let told = |file: &ExternalFile| match file {
+///     ExternalFile::Embedded(_) => "it was in the document already".to_string(),
+///     ExternalFile::Host(name) => format!("it was {}", name.as_str()),
+/// };
+/// let beside = ExternalFile::Host(ResourceName::Beside("img/map.jpg".to_string()));
+/// assert_eq!(told(&beside), "it was img/map.jpg");
+/// assert_ne!(told(&ExternalFile::Embedded(ObjRef::new(9, 0))), told(&beside));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExternalFile {
     /// The document, whose specification of the file embeds it (7.11.4) in this
@@ -143,6 +283,15 @@ pub enum ExternalFile {
 }
 
 /// A stream left in another file.
+///
+/// ```
+/// use tinker_pdf::write::{ExternalRefusal, LeftExternal};
+/// use tinker_pdf::ObjRef;
+///
+/// let left = LeftExternal { stream: ObjRef::new(7, 0), refusal: ExternalRefusal::Unnamed };
+/// let line = format!("object {}: {}", left.stream.num, left.refusal);
+/// assert!(line.starts_with("object 7: "));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LeftExternal {
     /// The stream.
@@ -152,6 +301,18 @@ pub struct LeftExternal {
 }
 
 /// Why a stream was left in another file.
+///
+/// Whether it is worth asking for a file again:
+///
+/// ```
+/// use tinker_pdf::write::ExternalRefusal;
+/// use tinker_pdf::ResourceName;
+///
+/// let ask_again = |refusal: &ExternalRefusal| matches!(refusal, ExternalRefusal::Missing { .. });
+/// let name = ResourceName::Beside("map.jpg".to_string());
+/// assert!(ask_again(&ExternalRefusal::Missing { name }));
+/// assert!(!ask_again(&ExternalRefusal::Unnamed), "there is nothing to ask for");
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ExternalRefusal {

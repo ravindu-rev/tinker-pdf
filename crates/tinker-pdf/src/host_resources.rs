@@ -111,6 +111,24 @@ impl<F: Fn(&ResourceName) -> Option<Vec<u8>> + Send + Sync> ResourceProvider for
 
 /// What a document asks its host for: a reference it wrote, resolved and in
 /// its normal form ([`crate::host_resources`]).
+///
+/// A host that answers from a folder and never from a network, however it is asked:
+///
+/// ```
+/// use std::path::{Path, PathBuf};
+/// use tinker_pdf::ResourceName;
+///
+/// let file = |folder: &Path, name: &ResourceName| -> Option<PathBuf> {
+///     match name {
+///         ResourceName::Beside(path) => Some(folder.join(path)), // It never climbs out.
+///         _ => None,                                             // It is on a network.
+///     }
+/// };
+/// let picture = ResourceName::Beside("img/seal.png".to_string());
+/// assert_eq!(picture.as_str(), "img/seal.png");
+/// assert_eq!(file(Path::new("/srv/notes"), &picture), Some("/srv/notes/img/seal.png".into()));
+/// assert_eq!(file(Path::new("/srv"), &ResourceName::Url("https://example.com/a".into())), None);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum ResourceName {
@@ -144,6 +162,18 @@ impl core::fmt::Display for ResourceName {
 
 /// What came of the names a document asked its host for
 /// ([`crate::ArchiveReport::host_tally`]).
+///
+/// Whether a page looks as it was meant to, or something of it did not come:
+///
+/// ```
+/// use tinker_pdf::HostTally;
+///
+/// let is_whole = |tally: &HostTally| tally.unanswered == 0 && tally.refused == 0;
+/// let mut tally = HostTally::default();
+/// assert!(is_whole(&tally), "it named nothing");
+/// tally.unanswered += 1;
+/// assert!(!is_whole(&tally));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct HostTally {
@@ -159,6 +189,18 @@ pub struct HostTally {
 }
 
 /// Why a resource a document named was not taken from its host.
+///
+/// What to say of a picture that a page is without, though it is there:
+///
+/// ```
+/// use tinker_pdf::HostRefusal;
+///
+/// let told = |refusal: &HostRefusal| match refusal {
+///     HostRefusal::TooLarge { bytes } => format!("It has {} MB.", bytes >> 20),
+///     other => format!("It was left out: {other}."),
+/// };
+/// assert_eq!(told(&HostRefusal::TooLarge { bytes: 900 << 20 }), "It has 900 MB.");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum HostRefusal {
@@ -263,6 +305,34 @@ impl HostResources {
     /// What `provider` answers for a document that lies at `address`, as
     /// [`crate::OpenOptions::address`] says; `None` where `address` is no
     /// address.
+    ///
+    /// A page read from a folder further down, whose picture lies beside it there:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf::{DocumentBuilder, FromHtml, PageBox, ResourceProvider};
+    /// use tinker_pdf::{HostResources, ResourceName};
+    ///
+    /// /// It has the one picture.
+    /// struct Site;
+    ///
+    /// impl ResourceProvider for Site {
+    ///     fn resource(&self, name: &ResourceName) -> Option<Vec<u8>> {
+    ///         (name.as_str() == "2024/may/seal.svg").then(|| {
+    ///             br#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>"#.to_vec()
+    ///         })
+    ///     }
+    /// }
+    ///
+    /// let mut resources =
+    ///     HostResources::at(Arc::new(Site), "2024/may/rules.html").ok_or("no address")?;
+    /// let markup = r#"<p>A note.</p><img src="seal.svg">"#;
+    /// let page = PageBox::new(300.0, 200.0);
+    /// let (_builder, _report) =
+    ///     DocumentBuilder::from_html_with(markup, "", page, &mut resources)?;
+    /// assert_eq!((resources.tally().answered, resources.refusals().len()), (1, 0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn at(provider: Arc<dyn ResourceProvider>, address: &str) -> Option<HostResources> {
         Some(HostResources {

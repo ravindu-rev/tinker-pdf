@@ -109,6 +109,22 @@ use crate::three_d::on_page::{ArtworkKey, Ready};
 /// reduction is taken is a function of the image, its drawn size and the
 /// budget, never of what the document holds. An image no reduction fits is
 /// decoded as with no budget, and not kept.
+///
+/// As much of a machine's memory for one document as its user has given:
+///
+/// ```
+/// # use tinker_pdf::DocumentBuilder;
+/// use tinker_pdf::{CacheLimits, Document, OpenOptions};
+///
+/// let megabytes = 64; // From the program's own settings.
+/// let limits = CacheLimits::new(megabytes << 20);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let bytes = builder.finish();
+/// let document = Document::open_with(bytes, &OpenOptions::default().with_cache_limits(limits))?;
+/// assert_eq!(document.cache_limits().map(|limits| limits.bytes), Some(64 * 1024 * 1024));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CacheLimits {
     /// The most bytes the document keeps at once, each entry and each parsed

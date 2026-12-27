@@ -26,6 +26,30 @@ use crate::resources::{Operation, PageResources};
 const TINTS: usize = 256;
 
 /// What light an ink sends back ([`OutputIntent::spectral_data`]): a file that measures it.
+///
+/// The measurements of an ink that came with a document, for a program that mixes it:
+///
+/// ```
+/// # use tinker_pdf::Document;
+/// use tinker_pdf::SpectralData;
+///
+/// # let file = b"%PDF-2.0
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX
+/// #   /OutputConditionIdentifier (FOGRA51) /SpectralData << /Gold 4 0 R >> >>] >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >> endobj
+/// # 4 0 obj << /Length 9 >> stream
+/// # measured.
+/// # endstream endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// let document = Document::open(&file[..])?;
+/// let intent = document.output_intents().into_iter().next().ok_or("it has none")?;
+/// let gold: &SpectralData = intent.spectral_data.first().ok_or("nothing was measured")?;
+/// assert_eq!(gold.colorant, "Gold");
+/// assert_eq!(document.cos().stream_decoded(gold.stream)?, b"measured.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpectralData {
     /// The ink.

@@ -66,6 +66,26 @@ pub use tinker_pdf_content::commands::{
 ///
 /// Written by [`crate::DisplayList::command_stream`] and
 /// [`crate::Page::command_stream`]; read by [`CommandStream::parse`].
+///
+/// A page that is kept beside its document, and what can be told of it without that:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::CommandStream;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.2 0.3 0.6 rg 20 20 60 60 re f"));
+/// # let document = Document::open(builder.finish())?;
+/// # let kept = document.page(1).ok_or("no page")?.command_stream();
+/// let page = CommandStream::parse(&kept)?;
+/// assert_eq!((page.page_index(), page.size(), page.usage()), (1, (200.0, 100.0), None));
+/// let options = RenderOptions::at_dpi(144.0);
+/// let bitmap = page.render(&options);
+/// assert_eq!((bitmap.width, bitmap.height), page.pixel_size(&options));
+/// assert_eq!(page.to_bytes(), kept);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct CommandStream {
     stream: Arc<Replayable>,
 }
@@ -90,6 +110,22 @@ impl CommandStream {
     /// # Errors
     ///
     /// As [`CommandStream::parse`].
+    ///
+    /// A stream from somebody else, held to less than one of the program's own:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{CommandBudgets, CommandStream};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(&b"20 20 60 60 re f\n".repeat(50)));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// # let received = page.command_stream();
+    /// let small = CommandBudgets { records: 20, ..CommandBudgets::DEFAULT };
+    /// assert!(CommandStream::parse_with(&received, &small).is_err());
+    /// assert!(CommandStream::parse(&received).is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn parse_with(
         bytes: &[u8],
         budgets: &CommandBudgets,
@@ -108,6 +144,30 @@ impl CommandStream {
     /// # Errors
     ///
     /// As [`CommandStream::parse`], of the stream the records write.
+    ///
+    /// A drawing without the last thing that it draws:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// use tinker_pdf::{CommandKind, CommandStream, COMMAND_STREAM_MAJOR};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f 90 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let stream = CommandStream::parse(&page.command_stream())?;
+    /// assert_eq!(stream.version().0, COMMAND_STREAM_MAJOR);
+    /// let mut records = stream.records().to_vec();
+    /// let is_a_fill = |kind: u32| kind == CommandKind::FillPath.number();
+    /// let last =
+    ///     records.iter().rposition(|record| is_a_fill(record.kind)).ok_or("it draws nothing")?;
+    /// records.remove(last);
+    ///
+    /// let without = CommandStream::from_records(&records)?.render(&RenderOptions::default());
+    /// let black =
+    ///     |bitmap: &tinker_pdf::Bitmap| bitmap.data.iter().filter(|&&byte| byte == 0).count();
+    /// assert_eq!(2 * black(&without), black(&page.render(&RenderOptions::default())));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn from_records(records: &[CommandRecord]) -> Result<CommandStream, CommandStreamError> {
         CommandStream::parse(&write_stream(records))
     }

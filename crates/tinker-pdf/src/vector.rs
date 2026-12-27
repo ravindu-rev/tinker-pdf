@@ -131,6 +131,22 @@ use crate::{BlendMode, MaskKind};
 ///
 /// The display list's own budget (`tinker_pdf_render::MAX_DISPLAY_LIST_BYTES`),
 /// which a page's items are a part of when the list retains it.
+///
+/// A program that has less room than a page may take by default:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{VectorOptions, MAX_VECTOR_BYTES};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// assert_eq!(VectorOptions::default().max_bytes, MAX_VECTOR_BYTES);
+/// let max_bytes = MAX_VECTOR_BYTES / 64;
+/// let read = page.vector_data(&VectorOptions { max_bytes, ..VectorOptions::default() });
+/// assert!(read.warnings.is_empty(), "it had room for them all");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_VECTOR_BYTES: usize = 64 << 20;
 
 /// What an item costs beside its segments, dashes and lists.
@@ -148,6 +164,20 @@ const SCOPE_BYTES: usize = 64;
 
 /// How [`crate::Page::vector_data`] and [`crate::DisplayList::vector_data`]
 /// read a page.
+///
+/// What is drawn on a page, and what somebody has drawn over it since:
+///
+/// ```
+/// # use tinker_pdf::Document;
+/// use tinker_pdf::VectorOptions;
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/annotations.pdf");
+/// # let page = Document::open(std::fs::read(path)?)?.page(0).ok_or("no page")?;
+/// let own = VectorOptions::default();
+/// let with_marks = VectorOptions { annotations: true, ..own };
+/// assert!(page.vector_data(&own).items.len() < page.vector_data(&with_marks).items.len());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VectorOptions {
     /// Whether the page's annotations are read, after its content, as a render
@@ -173,6 +203,23 @@ impl Default for VectorOptions {
 }
 
 /// What an item paints.
+///
+/// What is drawn on a page and what only bounds it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VectorOptions};
+/// use tinker_pdf::ItemKind;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"0 0 90 90 re W n 20 20 99 60 re B 9 9 9 9 re f")
+/// # });
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let items = page.vector_data(&VectorOptions::default()).items;
+/// let kinds: Vec<ItemKind> = items.iter().map(|item| item.kind).collect();
+/// assert_eq!(kinds, [ItemKind::Clip, ItemKind::FillStroke, ItemKind::Fill]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ItemKind {
     /// A fill (8.5.3.3).
@@ -188,6 +235,25 @@ pub enum ItemKind {
 }
 
 /// A fill's or a stroke's paint, as the state at the paint holds it.
+///
+/// The colours of a chart, as a screen shows them, and which of them were said in inks:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VectorOptions};
+/// use tinker_pdf::{ColorFamily, Paint};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"1 0 0 rg 9 9 9 9 re f 0 1 1 0 k 29 9 9 9 re f")
+/// # });
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let items = page.vector_data(&VectorOptions::default()).items;
+/// let paints: Vec<Paint> = items.into_iter().filter_map(|item| item.fill).collect();
+/// assert!(paints.iter().all(|paint| paint.light == [255, 0, 0]));
+/// let families: Vec<ColorFamily> = paints.iter().map(|paint| paint.family).collect();
+/// assert_eq!(families, [ColorFamily::Rgb, ColorFamily::Cmyk]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Paint {
     /// The colour as light, `GraphicsState::fill_color` or `stroke_color`.
@@ -208,6 +274,22 @@ pub struct Paint {
 }
 
 /// A stroke's line parameters, in the user space of the paint (8.4.3).
+///
+/// Which lines of a plan are dashed:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VectorOptions};
+/// use tinker_pdf::LineState;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"9 9 m 90 9 l S [4 2] 0 d 9 29 m 90 29 l S"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let items = page.vector_data(&VectorOptions::default()).items;
+/// let lines: Vec<LineState> = items.into_iter().filter_map(|item| item.line).collect();
+/// let dashed: Vec<bool> = lines.iter().map(|line| !line.dashes.is_empty()).collect();
+/// assert_eq!(dashed, [false, true]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineState {
     /// `w`.
@@ -225,6 +307,25 @@ pub struct LineState {
 }
 
 /// One fill, stroke, fill and stroke, or clip the page records.
+///
+/// How thick a line is on the page, which a matrix before it made half as thick as it says:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VectorOptions};
+/// use tinker_pdf::PathItem;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.5 0 0 0.5 0 0 cm 4 w 20 20 m 180 20 l S"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let line: PathItem = page.vector_data(&VectorOptions::default()).items.remove(0);
+/// assert_eq!(
+///     (line.line.as_ref().map(|line| line.width), line.page_width()),
+///     (Some(4.0), Some(2.0))
+/// );
+/// // What it covers, with half of that on every side.
+/// assert_eq!(line.bbox, Some((9.0, 9.0, 91.0, 11.0)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct PathItem {
     /// What it paints.
@@ -287,6 +388,31 @@ pub(crate) fn page_width(line: &LineState, ctm: &[f64; 6]) -> Option<f64> {
 }
 
 /// A scope the page opened, which encloses the items painted inside it.
+///
+/// Which layer hides a shape that a page has and does not show:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VectorOptions};
+/// use tinker_pdf::VectorScope;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # let notes = builder.add_layer("Notes", false).ok_or("no layers")?;
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"9 9 9 9 re f");
+/// #     page.optional(notes, |page| page.raw(b"29 9 9 9 re f"));
+/// # });
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let read = page.vector_data(&VectorOptions::default());
+/// let hidden_by = |item: usize| {
+///     let mut scopes = read.items[item].scopes.iter().map(|&scope| &read.scopes[scope]);
+///     scopes.find_map(|scope| match scope {
+///         VectorScope::Marked { layer: Some(name), .. } => Some(name.as_str()),
+///         _ => None,
+///     })
+/// };
+/// assert_eq!((hidden_by(0), hidden_by(1)), (None, Some("Notes")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum VectorScope {
@@ -358,6 +484,23 @@ pub enum VectorScope {
 /// What reading a page's items had to tolerate (ruling 10).
 ///
 /// Remedy: raise `VectorOptions::max_bytes`, or read a part of the page.
+///
+/// A page that has more shapes than there was room for:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VectorOptions};
+/// use tinker_pdf::VectorWarning;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(&b"9 9 9 9 re f\n".repeat(100)));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let read = page.vector_data(&VectorOptions { max_bytes: 4096, ..VectorOptions::default() });
+/// let [VectorWarning::Truncated { kept, painted }] = read.warnings[..] else {
+///     return Err("all of them fit".into());
+/// };
+/// assert_eq!((kept, painted), (read.items.len(), 100));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VectorWarning {
@@ -372,6 +515,23 @@ pub enum VectorWarning {
 }
 
 /// A page's fills, strokes and clips as data.
+///
+/// The figures of a page, each made of as many shapes as it has:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VectorOptions};
+/// use tinker_pdf::VectorPage;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(b"9 9 9 9 re f 20 9 9 9 re f 150 60 30 30 re f");
+/// # });
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let read: VectorPage = page.vector_data(&VectorOptions::default());
+/// let shapes: Vec<usize> = read.drawings.iter().map(|figure| figure.items.len()).collect();
+/// assert_eq!(shapes, [2, 1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VectorPage {
     /// The items, in the order painted.
@@ -386,6 +546,25 @@ pub struct VectorPage {
 }
 
 /// Items a reader sees as one figure: [`VectorPage::drawings`].
+///
+/// A figure of a page as a picture by itself:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, PixelRegion, RenderOptions, VectorOptions};
+/// use tinker_pdf::Drawing;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"120 20 60 60 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let figure: Drawing = page.vector_data(&VectorOptions::default()).drawings.remove(0);
+/// let (left, bottom, right, top) = figure.bbox;
+/// let (x, y) = page.user_to_view(left, top, 72.0);
+/// let size = ((right - left) as u32, (top - bottom) as u32);
+/// let region = Some(PixelRegion::new(x as u32, y as u32, size.0, size.1));
+/// let picture = page.render(&RenderOptions { region, ..RenderOptions::default() });
+/// assert_eq!((picture.width, picture.is_unicolour()), (60, Some(true)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drawing {
     /// Its items, by their indices in [`VectorPage::items`], in item order.
@@ -401,11 +580,49 @@ pub struct Drawing {
 /// callout — stand a few units apart, and two figures by at least a margin,
 /// a line of text and more, so boxes up to twice this apart join and a figure
 /// a line of body text away from its neighbour does not.
+///
+/// Two shapes are one figure where they are no farther apart than the padding of both:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VectorOptions};
+/// use tinker_pdf::DRAWING_PADDING;
+///
+/// let figures = |gap: f64| {
+///     let mut builder = DocumentBuilder::new();
+///     builder.add_page(200.0, 100.0, |page| {
+///         page.raw(b"20 20 30 30 re f");
+///         page.fill_rect(50.0 + gap, 20.0, 30.0, 30.0, 0.0);
+///     });
+///     let page = Document::open(builder.finish()).ok()?.page(0)?;
+///     Some(page.vector_data(&VectorOptions::default()).drawings.len())
+/// };
+/// assert_eq!(figures(2.0 * DRAWING_PADDING - 1.0), Some(1));
+/// assert_eq!(figures(2.0 * DRAWING_PADDING + 1.0), Some(2));
+/// ```
 pub const DRAWING_PADDING: f64 = 3.0;
 
 /// The share of the crop box's width and of its height an item's padded box
 /// covers, holding the crop box's centre, for it to be a page frame — a
 /// border or a background — which joins no other item into a drawing.
+///
+/// The line round a page joins nothing that is within it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VectorOptions};
+/// use tinker_pdf::FRAME_SHARE;
+///
+/// let (width, height) = (200.0, 100.0);
+/// let share = FRAME_SHARE + 0.1; // A frame, since it goes round more than this of the page.
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(width, height, |page| {
+///     let (w, h) = (width * share, height * share);
+///     let (x, y) = ((width - w) / 2.0, (height - h) / 2.0);
+///     page.raw(format!("{x} {y} {w} {h} re S 90 40 20 20 re f").as_bytes());
+/// });
+/// let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// assert_eq!(page.vector_data(&VectorOptions::default()).drawings.len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const FRAME_SHARE: f64 = 0.8;
 
 /// The facade's blend mode for the interpreter's, which names the same

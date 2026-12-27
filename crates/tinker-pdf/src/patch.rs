@@ -29,6 +29,20 @@ use crate::{frame_region, handed_back, Bitmap, Document, Page, RenderOptions, St
 /// Why [`crate::write::Appended::patch`] rendered the page whole rather than
 /// the rectangle its update changed. Each is a test of the page, the update
 /// or the bitmap handed in, and nothing else renders the page whole.
+///
+/// What to say in a log of edits that are shown as they are made, and are slow to show:
+///
+/// ```
+/// use tinker_pdf::PatchFallback;
+///
+/// let why = |fallback: PatchFallback| match fallback {
+///     PatchFallback::OtherPage => "there is another page there now",
+///     PatchFallback::ContentChanged => "more than a note of it was changed",
+///     PatchFallback::Mismatch => "the picture that was kept is of another size",
+///     _ => "it could not be told what was changed",
+/// };
+/// assert_eq!(why(PatchFallback::ContentChanged), "more than a note of it was changed");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PatchFallback {
@@ -60,6 +74,29 @@ pub enum PatchFallback {
 }
 
 /// What [`crate::write::Appended::patch`] did to the bitmap it was handed.
+///
+/// A note that is put on a page while the page is shown, drawn into the picture there is:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::write::{append, AppendOptions};
+/// use tinker_pdf::{annotate, Annotation, Patch};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.5 g 20 20 60 60 re f"));
+/// # let document = Document::open(builder.finish())?;
+/// # let options = RenderOptions::default();
+/// let mut shown = document.page(0).ok_or("no page")?.render(&options);
+/// let mut editor = document.editor();
+/// let note = Annotation::text((90.0, 40.0, 110.0, 60.0), "Check this figure.");
+/// annotate::add(&mut editor, 0, &note)?;
+/// let appended = append(&document, &editor, &AppendOptions::default())?;
+/// let done: Patch = appended.patch(0, &mut shown, &options).ok_or("no page")?;
+/// assert_eq!(done.fallback, None, "the rest of the page is not drawn again");
+/// let anew = appended.document.page(0).ok_or("no page")?.render(&options);
+/// assert_eq!(shown.data, anew.data);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Patch {

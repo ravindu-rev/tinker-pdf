@@ -24,6 +24,25 @@ use crate::{
 };
 
 /// A page rendered to one bit a pixel ([`Page::render_bilevel`]).
+///
+/// A page for a printer that has black and nothing else:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::{Bilevel, Screening};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.5 g 0 0 100 100 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let options = RenderOptions::default();
+/// let page: Bilevel = page.render_bilevel(&options, Screening::OrderedDither);
+/// assert_eq!((page.width, page.stride), (200, 25));
+/// // Half of the page is grey, of which half of the pixels are black.
+/// let black: u32 = page.data.iter().map(|byte| byte.count_ones()).sum();
+/// assert!((4500..5500).contains(&black));
+/// assert!(page.to_png().is_some_and(|file| file.starts_with(b"\x89PNG")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct Bilevel {
     /// Width in pixels.
@@ -44,6 +63,25 @@ pub struct Bilevel {
 }
 
 /// How a 1-bit render decides each pixel.
+///
+/// A grey by the even pattern of a screen and by one that no eye makes a pattern of, each of
+/// which has as much black:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+/// use tinker_pdf::Screening;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.75 g 0 0 200 100 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let black = |screening: Screening| -> u32 {
+///     let page = page.render_bilevel(&RenderOptions::default(), screening);
+///     page.data.iter().map(|byte| byte.count_ones()).sum()
+/// };
+/// let (even, spread) = (black(Screening::OrderedDither), black(Screening::ErrorDiffusion));
+/// assert!(even.abs_diff(spread) < 200 && (4800..5200).contains(&even));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Screening {
@@ -128,6 +166,19 @@ impl Page {
     /// first row across its full width down to the region's last row and
     /// keeps the region's window, so a region at the foot of the page costs
     /// the page above it.
+    ///
+    /// A page for a fax, by the screens that the document itself asks for:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, Screening};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 100 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let fax = page.render_bilevel(&RenderOptions::at_dpi(204.0), Screening::Halftones);
+    /// assert_eq!(fax.width, 567);
+    /// assert_eq!((fax.data[0], fax.data[fax.stride - 2]), (0xFF, 0), "black at its left alone");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn render_bilevel(&self, options: &RenderOptions, screening: Screening) -> Bilevel {
         let base = colour_render(options);
@@ -151,6 +202,21 @@ impl Page {
 impl DisplayList {
     /// [`Page::render_bilevel`] from the recording: the same bits, its grey
     /// drawn as [`DisplayList::render`] draws a page.
+    ///
+    /// Both of the resolutions that a fax may have, from one recording:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, Screening};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 100 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let list = page.display_list();
+    /// let widths = [204.0, 408.0].map(|dpi| {
+    ///     list.render_bilevel(&RenderOptions::at_dpi(dpi), Screening::ErrorDiffusion).width
+    /// });
+    /// assert_eq!(widths, [567, 1134]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn render_bilevel(&self, options: &RenderOptions, screening: Screening) -> Bilevel {
         let base = colour_render(options);
