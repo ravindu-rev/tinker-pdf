@@ -213,7 +213,17 @@ export type ArchiveWarning =
    * past it would be written and then dropped on read, and its elements
    * would read as types no standard defines.
    */
-  | { kind: "element_names_unmapped"; item: string; names: number };
+  | { kind: "element_names_unmapped"; item: string; names: number }
+  /**
+   * An animated GIF or WebP that was opened by itself, of which each frame is
+   * a page, has more frames than there are pages. A bound came first: on the
+   * pages of a document (`MAX_CBZ_PAGES`), on its size
+   * (`MAX_SYNTHESISED_PDF`), on the samples of an animation's frames together
+   * (`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`), or on those of one picture,
+   * where the canvas that the frames are put on is past it. The pages before
+   * the bound are all there, so the document is one that stops short.
+   */
+  | { kind: "frames_left_out"; frames: number };
 /** What this crate could not honour, said out loud. */
 export type BoxLayoutWarning =
   /**

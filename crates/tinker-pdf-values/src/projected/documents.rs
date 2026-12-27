@@ -1467,3 +1467,169 @@ impl<'a> Make<'a> for tinker_pdf::DefectCategory {
         })
     }
 }
+
+impl Take for tinker_pdf::EncryptionCipher {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::EncryptionCipher::None => 0,
+            tinker_pdf::EncryptionCipher::Rc4 => 1,
+            tinker_pdf::EncryptionCipher::Aes128 => 2,
+            tinker_pdf::EncryptionCipher::Aes256 => 3,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1372, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::EncryptionCipher {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1372, "a EncryptionCipher")? {
+            0 => tinker_pdf::EncryptionCipher::None,
+            1 => tinker_pdf::EncryptionCipher::Rc4,
+            2 => tinker_pdf::EncryptionCipher::Aes128,
+            3 => tinker_pdf::EncryptionCipher::Aes256,
+            other => return Err(no_arm(other, "a EncryptionCipher")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::EncryptionReport {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1373,
+            arm: 0,
+            fields: vec![
+                Take::take(self.handler, cx),
+                Take::take(self.sub_filter, cx),
+                Take::take(self.version, cx),
+                Take::take(self.revision, cx),
+                Take::take(self.key_bits, cx),
+                Take::take(self.streams, cx),
+                Take::take(self.strings, cx),
+                Take::take(self.files, cx),
+                Take::take(self.metadata, cx),
+                Take::take(self.permissions, cx),
+                Take::take(self.opened_by, cx),
+            ],
+        }
+    }
+}
+
+impl Take for tinker_pdf::FileKeyError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::FileKeyError::NotEncrypted => (0, vec![]),
+            tinker_pdf::FileKeyError::UnsupportedAlgorithm { version: a0 } => {
+                (1, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::FileKeyError::WrongLength {
+                expected: a0,
+                found: a1,
+            } => (2, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::FileKeyError::WrongKey => (3, vec![]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1375,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::FileKeyError {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1375, "a FileKeyError")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::FileKeyError::NotEncrypted
+            }
+            1 => {
+                over(fields, 1)?;
+                tinker_pdf::FileKeyError::UnsupportedAlgorithm {
+                    version: field(fields, 0, "version", cx, None)?,
+                }
+            }
+            2 => {
+                over(fields, 2)?;
+                tinker_pdf::FileKeyError::WrongLength {
+                    expected: field(fields, 0, "expected", cx, None)?,
+                    found: field(fields, 1, "found", cx, None)?,
+                }
+            }
+            3 => {
+                over(fields, 0)?;
+                tinker_pdf::FileKeyError::WrongKey
+            }
+            other => return Err(no_arm(other, "a FileKeyError")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::OpenedBy {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::OpenedBy::UserPassword(a0) => (0, vec![Take::take(a0, cx)]),
+            tinker_pdf::OpenedBy::OwnerPassword(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::OpenedBy::Recipient => (2, vec![]),
+            tinker_pdf::OpenedBy::FileKey => (3, vec![]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1379,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::OpenedBy {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1379, "a OpenedBy")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 1)?;
+                tinker_pdf::OpenedBy::UserPassword(field(fields, 0, "value", cx, None)?)
+            }
+            1 => {
+                over(fields, 1)?;
+                tinker_pdf::OpenedBy::OwnerPassword(field(fields, 0, "value", cx, None)?)
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::OpenedBy::Recipient
+            }
+            3 => {
+                over(fields, 0)?;
+                tinker_pdf::OpenedBy::FileKey
+            }
+            other => return Err(no_arm(other, "a OpenedBy")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::PasswordEncoding {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::PasswordEncoding::Utf8 => 0,
+            tinker_pdf::PasswordEncoding::PdfDoc => 1,
+            tinker_pdf::PasswordEncoding::WinAnsi => 2,
+            tinker_pdf::PasswordEncoding::MacRoman => 3,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1380, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PasswordEncoding {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1380, "a PasswordEncoding")? {
+            0 => tinker_pdf::PasswordEncoding::Utf8,
+            1 => tinker_pdf::PasswordEncoding::PdfDoc,
+            2 => tinker_pdf::PasswordEncoding::WinAnsi,
+            3 => tinker_pdf::PasswordEncoding::MacRoman,
+            other => return Err(no_arm(other, "a PasswordEncoding")),
+        })
+    }
+}

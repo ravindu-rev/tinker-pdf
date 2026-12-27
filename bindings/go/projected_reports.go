@@ -59,7 +59,7 @@ func (v *ArchiveReport) write(w *blockWriter) {
 
 // ArchiveWarning: What synthesising a document from an archive tolerated (ruling 10).
 //
-// It is one of ArchiveWarningZip, ArchiveWarningTar, ArchiveWarningSevenZip, ArchiveWarningRar, ArchiveWarningPlaceholderPage, ArchiveWarningDegradedImage, ArchiveWarningComicInfo, ArchiveWarningXpsPage, ArchiveWarningXpsElement, ArchiveWarningOcf, ArchiveWarningPackage, ArchiveWarningUnwritableTextRun, ArchiveWarningSpinePage, ArchiveWarningUnimplementedFeature, ArchiveWarningUnusableOption, ArchiveWarningFontsAttachedAfterPagination, ArchiveWarningMarkup, ArchiveWarningSvg, ArchiveWarningSvgImageUnresolved, ArchiveWarningImageNotDrawn, ArchiveWarningBackgroundImageNotDrawn, ArchiveWarningStylesheetUnresolved, ArchiveWarningStylesheetRefused, ArchiveWarningHostResourceRefused, ArchiveWarningTranslation, ArchiveWarningUnimplementedProperty, ArchiveWarningLayout, ArchiveWarningUnrepresentedCharacters, ArchiveWarningUncoveredCharacters, ArchiveWarningFontFace, ArchiveWarningFixedLayoutWithoutViewport, ArchiveWarningFixedLayoutContentClipped, ArchiveWarningOutlineUnwritable, ArchiveWarningLanguageTagIgnored, ArchiveWarningElementNamesUnmapped.
+// It is one of ArchiveWarningZip, ArchiveWarningTar, ArchiveWarningSevenZip, ArchiveWarningRar, ArchiveWarningPlaceholderPage, ArchiveWarningDegradedImage, ArchiveWarningComicInfo, ArchiveWarningXpsPage, ArchiveWarningXpsElement, ArchiveWarningOcf, ArchiveWarningPackage, ArchiveWarningUnwritableTextRun, ArchiveWarningSpinePage, ArchiveWarningUnimplementedFeature, ArchiveWarningUnusableOption, ArchiveWarningFontsAttachedAfterPagination, ArchiveWarningMarkup, ArchiveWarningSvg, ArchiveWarningSvgImageUnresolved, ArchiveWarningImageNotDrawn, ArchiveWarningBackgroundImageNotDrawn, ArchiveWarningStylesheetUnresolved, ArchiveWarningStylesheetRefused, ArchiveWarningHostResourceRefused, ArchiveWarningTranslation, ArchiveWarningUnimplementedProperty, ArchiveWarningLayout, ArchiveWarningUnrepresentedCharacters, ArchiveWarningUncoveredCharacters, ArchiveWarningFontFace, ArchiveWarningFixedLayoutWithoutViewport, ArchiveWarningFixedLayoutContentClipped, ArchiveWarningOutlineUnwritable, ArchiveWarningLanguageTagIgnored, ArchiveWarningElementNamesUnmapped, ArchiveWarningFramesLeftOut.
 type ArchiveWarning interface {
 	Value
 	isArchiveWarning()
@@ -655,6 +655,25 @@ func (v ArchiveWarningElementNamesUnmapped) write(w *blockWriter) {
 	w.uint(v.Names)
 }
 
+// ArchiveWarningFramesLeftOut: An animated GIF or WebP that was opened by itself, of which each frame is
+// a page, has more frames than there are pages. A bound came first: on the
+// pages of a document (`MAX_CBZ_PAGES`), on its size
+// (`MAX_SYNTHESISED_PDF`), on the samples of an animation's frames together
+// (`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`), or on those of one picture,
+// where the canvas that the frames are put on is past it. The pages before
+// the bound are all there, so the document is one that stops short.
+type ArchiveWarningFramesLeftOut struct {
+	// Frames: How many frames are on no page.
+	Frames uint64
+}
+
+func (ArchiveWarningFramesLeftOut) isArchiveWarning() {}
+
+func (v ArchiveWarningFramesLeftOut) write(w *blockWriter) {
+	w.record(338, 35, 1)
+	w.uint(v.Frames)
+}
+
 func readArchiveWarning(r *blockReader) ArchiveWarning {
 	arm, fields := r.arms(338)
 	switch arm {
@@ -797,6 +816,10 @@ func readArchiveWarning(r *blockReader) ArchiveWarning {
 	case 34:
 		v := ArchiveWarningElementNamesUnmapped{Item: r.text(), Names: readUint[uint64](r)}
 		r.skip(fields - 2)
+		return v
+	case 35:
+		v := ArchiveWarningFramesLeftOut{Frames: readUint[uint64](r)}
+		r.skip(fields - 1)
 		return v
 	}
 	panic(r.unknown("ArchiveWarning", arm))

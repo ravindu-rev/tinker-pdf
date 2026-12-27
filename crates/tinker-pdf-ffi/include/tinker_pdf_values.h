@@ -1393,6 +1393,52 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_FINDINGS = 1369,
   TPDF_TYPE_FOUND = 1370,
   TPDF_TYPE_LABELS = 1371,
+  TPDF_TYPE_ENCRYPTION_CIPHER = 1372,
+  TPDF_TYPE_ENCRYPTION_REPORT = 1373,
+  TPDF_TYPE_ENCRYPTION_WEAKNESS = 1374,
+  TPDF_TYPE_FILE_KEY_ERROR = 1375,
+  TPDF_TYPE_LEGACY_CIPHER = 1376,
+  TPDF_TYPE_LEGACY_ENCRYPTION = 1377,
+  TPDF_TYPE_LEGACY_PASSWORD_ERROR = 1378,
+  TPDF_TYPE_OPENED_BY = 1379,
+  TPDF_TYPE_PASSWORD_ENCODING = 1380,
+  TPDF_TYPE_EXTH_RECORD = 1381,
+  TPDF_TYPE_MOBI_BOOK = 1382,
+  TPDF_TYPE_MOBI_ERROR = 1383,
+  TPDF_TYPE_MOBI_HEADER = 1384,
+  TPDF_TYPE_PALM_DATABASE = 1385,
+  TPDF_TYPE_PALM_RECORD = 1386,
+  TPDF_TYPE_TEXT_COMPRESSION = 1387,
+  TPDF_TYPE_MOBI_TEXT_ENCODING = 1388,
+  TPDF_TYPE_TEXT_HEADER = 1389,
+  TPDF_TYPE_OFD_ATTRIBUTE = 1390,
+  TPDF_TYPE_OFD_BOX = 1391,
+  TPDF_TYPE_OFD_COLOR_SPACE = 1392,
+  TPDF_TYPE_OFD_COLOR_SPACE_KIND = 1393,
+  TPDF_TYPE_OFD_CUSTOM_DATA = 1394,
+  TPDF_TYPE_OFD_DOCUMENT = 1395,
+  TPDF_TYPE_OFD_DOCUMENT_ENTRY = 1396,
+  TPDF_TYPE_OFD_DRAW_PARAM = 1397,
+  TPDF_TYPE_OFD_ELEMENT = 1398,
+  TPDF_TYPE_OFD_ERROR = 1399,
+  TPDF_TYPE_OFD_FONT = 1400,
+  TPDF_TYPE_OFD_INFO = 1401,
+  TPDF_TYPE_OFD_LAYER = 1402,
+  TPDF_TYPE_OFD_MEDIUM = 1403,
+  TPDF_TYPE_OFD_MEDIUM_KIND = 1404,
+  TPDF_TYPE_OFD_OBJECT = 1405,
+  TPDF_TYPE_OFD_OBJECT_KIND = 1406,
+  TPDF_TYPE_OFD_ORDER = 1407,
+  TPDF_TYPE_OFD_PACKAGE = 1408,
+  TPDF_TYPE_OFD_PAGE = 1409,
+  TPDF_TYPE_OFD_PAGE_AREA = 1410,
+  TPDF_TYPE_OFD_PAGE_ENTRY = 1411,
+  TPDF_TYPE_OFD_RESOURCES = 1412,
+  TPDF_TYPE_OFD_TEMPLATE = 1413,
+  TPDF_TYPE_OFD_TEMPLATE_USE = 1414,
+  TPDF_TYPE_OFD_UNIT = 1415,
+  TPDF_TYPE_OFD_UNKNOWN = 1416,
+  TPDF_TYPE_OFD_WARNING = 1417,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -1425,7 +1471,6 @@ typedef TpdfValue TpdfCompressedImage;
 typedef TpdfValue TpdfContentTextError;
 typedef TpdfValue TpdfContentTextProblem;
 typedef TpdfValue TpdfDestinationError;
-typedef TpdfValue TpdfEncryptionValue;
 typedef TpdfValue TpdfIccError;
 typedef TpdfValue TpdfImageFilter;
 typedef TpdfValue TpdfImagePagesError;
@@ -1856,6 +1901,20 @@ typedef TpdfValue TpdfExtendError;
 typedef TpdfValue TpdfGzipError;
 typedef TpdfValue TpdfGzipRefusal;
 typedef TpdfValue TpdfFound;
+typedef TpdfValue TpdfFileKeyError;
+typedef TpdfValue TpdfLegacyPasswordError;
+typedef TpdfValue TpdfOpenedBy;
+typedef TpdfValue TpdfMobiError;
+typedef TpdfValue TpdfPalmRecord;
+typedef TpdfValue TpdfOfdBox;
+typedef TpdfValue TpdfOfdColorSpaceKind;
+typedef TpdfValue TpdfOfdError;
+typedef TpdfValue TpdfOfdLayer;
+typedef TpdfValue TpdfOfdMediumKind;
+typedef TpdfValue TpdfOfdObject;
+typedef TpdfValue TpdfOfdUnit;
+typedef TpdfValue TpdfOfdUnknown;
+typedef TpdfValue TpdfOfdWarning;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -9962,7 +10021,10 @@ static inline int tpdf_write_options_value_original_numbers(const TpdfWriteOptio
 /* End the line that the data of a stream ends on before `endstream`, in every stream the save writes, its containers and its cross-reference stream among them. On by default, as 7.3.8.1 has it that there should be an end of line there and ISO 19005 that there has to be. */
 static inline int tpdf_write_options_value_newline_before_endstream(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 19)); }
 
-static inline TpdfWriteOptionsValue *tpdf_write_options_value_new(int mode, int linearize, TpdfValue *version, int object_streams, int compress, TpdfStreamCoding *coding, int effort, int undo_filters, TpdfStreamRoles *roles, int syntax, int armour, int verbatim_metadata, int identifier, TpdfEncryptionValue *encryption, int garbage_collect, int deduplicate_streams, TpdfParallelism *parallelism, int keep_object_streams, int original_numbers, int newline_before_endstream) {
+/* Encrypt on save as the revisions before 6 do, for readers that know no newer one: in place of `WriteOptions::encryption` where both are asked for. */
+static inline const TpdfValue *tpdf_write_options_value_legacy_encryption(const TpdfWriteOptionsValue *of) { return tpdf_value_at(of, 20); }
+
+static inline TpdfWriteOptionsValue *tpdf_write_options_value_new(int mode, int linearize, TpdfValue *version, int object_streams, int compress, TpdfStreamCoding *coding, int effort, int undo_filters, TpdfStreamRoles *roles, int syntax, int armour, int verbatim_metadata, int identifier, TpdfEncryptionValue *encryption, int garbage_collect, int deduplicate_streams, TpdfParallelism *parallelism, int keep_object_streams, int original_numbers, int newline_before_endstream, TpdfValue *legacy_encryption) {
   TpdfWriteOptionsValue *of = tpdf_value_new_record(197, 0);
   tpdf_value_push(of, tpdf_value_new_arm(196, (uint16_t)mode));
   tpdf_value_push(of, tpdf_value_new_bool(linearize));
@@ -9984,6 +10046,7 @@ static inline TpdfWriteOptionsValue *tpdf_write_options_value_new(int mode, int 
   tpdf_value_push(of, tpdf_value_new_bool(keep_object_streams));
   tpdf_value_push(of, tpdf_value_new_bool(original_numbers));
   tpdf_value_push(of, tpdf_value_new_bool(newline_before_endstream));
+  tpdf_value_push(of, legacy_encryption);
   return of;
 }
 static inline void tpdf_write_options_value_set_mode(TpdfWriteOptionsValue *of, int mode) { tpdf_value_set(of, 0, tpdf_value_new_arm(196, (uint16_t)mode)); }
@@ -10006,6 +10069,7 @@ static inline void tpdf_write_options_value_set_parallelism(TpdfWriteOptionsValu
 static inline void tpdf_write_options_value_set_keep_object_streams(TpdfWriteOptionsValue *of, int keep_object_streams) { tpdf_value_set(of, 17, tpdf_value_new_bool(keep_object_streams)); }
 static inline void tpdf_write_options_value_set_original_numbers(TpdfWriteOptionsValue *of, int original_numbers) { tpdf_value_set(of, 18, tpdf_value_new_bool(original_numbers)); }
 static inline void tpdf_write_options_value_set_newline_before_endstream(TpdfWriteOptionsValue *of, int newline_before_endstream) { tpdf_value_set(of, 19, tpdf_value_new_bool(newline_before_endstream)); }
+static inline void tpdf_write_options_value_set_legacy_encryption(TpdfWriteOptionsValue *of, TpdfValue *legacy_encryption) { tpdf_value_set(of, 20, legacy_encryption); }
 
 /* ---- three_d::ArtworkRendering.
  * Whether a render draws the artwork of a 3D annotation or the annotation's
@@ -14190,6 +14254,8 @@ typedef enum TpdfArchiveWarningKind {
   TPDF_ARCHIVE_WARNING_LANGUAGE_TAG_IGNORED = 33,
   /* Element names this build wrote as their standard structure type rather than as themselves, because the document's `/RoleMap` (ISO 32000-1 14.7.3) already held `MAX_DICT_ENTRIES` names — the most entries of one dictionary this engine's reader keeps, so a mapping past it would be written and then dropped on read, and its elements would read as types no standard defines. */
   TPDF_ARCHIVE_WARNING_ELEMENT_NAMES_UNMAPPED = 34,
+  /* An animated GIF or WebP that was opened by itself, of which each frame is a page, has more frames than there are pages. A bound came first: on the pages of a document (`MAX_CBZ_PAGES`), on its size (`MAX_SYNTHESISED_PDF`), on the samples of an animation's frames together (`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`), or on those of one picture, where the canvas that the frames are put on is past it. The pages before the bound are all there, so the document is one that stops short. */
+  TPDF_ARCHIVE_WARNING_FRAMES_LEFT_OUT = 35,
 } TpdfArchiveWarningKind;
 
 static inline TpdfArchiveWarningKind tpdf_archive_warning_kind(const TpdfArchiveWarning *of) { return (TpdfArchiveWarningKind)tpdf_value_arm(of); }
@@ -14594,6 +14660,15 @@ static inline TpdfArchiveWarning *tpdf_archive_warning_new_element_names_unmappe
   TpdfArchiveWarning *of = tpdf_value_new_record(338, 34);
   tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
   tpdf_value_push(of, tpdf_value_new_uint(names));
+  return of;
+}
+
+/* How many frames are on no page. */
+static inline uint64_t tpdf_archive_warning_frames_left_out_frames(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_FRAMES_LEFT_OUT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_frames_left_out(uint64_t frames) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 35);
+  tpdf_value_push(of, tpdf_value_new_uint(frames));
   return of;
 }
 
@@ -16007,9 +16082,9 @@ typedef enum TpdfCbzImageFormatKind {
   TPDF_CBZ_IMAGE_FORMAT_JPEG = 0,
   /* PNG. Read. */
   TPDF_CBZ_IMAGE_FORMAT_PNG = 1,
-  /* GIF, 87a or 89a. Read — see `tinker_pdf_cos::gif_image`: the first image, decoded, because a GIF's LZW is not `/LZWDecode`'s, and kept `/Indexed` with its transparent index as a colour-key mask. */
+  /* GIF, 87a or 89a. Read — see `tinker_pdf_cos::gif_image`: the first image, decoded, because a GIF's LZW is not `/LZWDecode`'s, and kept `/Indexed` with its transparent index as a colour-key mask. A file that is opened by itself has a page for every image. */
   TPDF_CBZ_IMAGE_FORMAT_GIF = 2,
-  /* WebP. Read — see `tinker_pdf_cos::webp_image`: RFC 9649's lossless bitstream or RFC 6386's lossy one with its `ALPH`, decoded, and the first frame of an animation. */
+  /* WebP. Read — see `tinker_pdf_cos::webp_image`: RFC 9649's lossless bitstream or RFC 6386's lossy one with its `ALPH`, decoded, and the first frame of an animation, or in a file that is opened by itself a page for each. */
   TPDF_CBZ_IMAGE_FORMAT_WEB_P = 3,
   /* Windows bitmap. Read — see `bmp_image`: decoded, because no `/Filter` reads a bottom-up, four-byte-padded pixel array or either of its RLE codings, and kept `/Indexed` when the file was. */
   TPDF_CBZ_IMAGE_FORMAT_BMP = 4,
@@ -22468,7 +22543,10 @@ static inline const TpdfFilterReport *tpdf_saved_filters(const TpdfSaved *of) { 
 /* What `SaveOptions::stats` asked to be counted: `None` unless it asked. */
 static inline const TpdfStats *tpdf_saved_stats(const TpdfSaved *of) { const TpdfValue *found = tpdf_value_at(of, 8); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
 
-static inline TpdfSaved *tpdf_saved_new(const uint8_t *bytes, size_t bytes_len, TpdfExternalReport *external, TpdfContentOutcome *content, TpdfSubsetOutcome *fonts, TpdfStandard14Outcome *standard_14, TpdfImageOutcome *images, TpdfEmbedReport *embedded, TpdfFilterReport *filters, TpdfStats *stats) {
+/* What is weak about the encryption the file was written with, the worst first: empty where it has none and where it has revision 6, which is what `WriteOptions::encryption` writes, and never empty where `WriteOptions::legacy_encryption` wrote it. */
+static inline const TpdfValue *tpdf_saved_encryption_weaknesses(const TpdfSaved *of) { return tpdf_value_at(of, 9); }
+
+static inline TpdfSaved *tpdf_saved_new(const uint8_t *bytes, size_t bytes_len, TpdfExternalReport *external, TpdfContentOutcome *content, TpdfSubsetOutcome *fonts, TpdfStandard14Outcome *standard_14, TpdfImageOutcome *images, TpdfEmbedReport *embedded, TpdfFilterReport *filters, TpdfStats *stats, TpdfValue *encryption_weaknesses) {
   TpdfSaved *of = tpdf_value_new_record(548, 0);
   tpdf_value_push(of, tpdf_value_new_bytes(bytes, bytes_len));
   tpdf_value_push(of, external);
@@ -22479,6 +22557,7 @@ static inline TpdfSaved *tpdf_saved_new(const uint8_t *bytes, size_t bytes_len, 
   tpdf_value_push(of, embedded);
   tpdf_value_push(of, filters);
   tpdf_value_push(of, stats);
+  tpdf_value_push(of, encryption_weaknesses);
   return of;
 }
 static inline void tpdf_saved_set_bytes(TpdfSaved *of, const uint8_t *bytes, size_t bytes_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(bytes, bytes_len)); }
@@ -22490,6 +22569,7 @@ static inline void tpdf_saved_set_images(TpdfSaved *of, TpdfImageOutcome *images
 static inline void tpdf_saved_set_embedded(TpdfSaved *of, TpdfEmbedReport *embedded) { tpdf_value_set(of, 6, embedded); }
 static inline void tpdf_saved_set_filters(TpdfSaved *of, TpdfFilterReport *filters) { tpdf_value_set(of, 7, filters); }
 static inline void tpdf_saved_set_stats(TpdfSaved *of, TpdfStats *stats) { tpdf_value_set(of, 8, stats); }
+static inline void tpdf_saved_set_encryption_weaknesses(TpdfSaved *of, TpdfValue *encryption_weaknesses) { tpdf_value_set(of, 9, encryption_weaknesses); }
 
 /* ---- SpawnError.
  * Why no page was made of a template. */
@@ -45158,6 +45238,8 @@ typedef enum TpdfSinkRefusalKind {
   TPDF_SINK_REFUSAL_VERBATIM_METADATA = 8,
   /* Another sink has the document already (`crate::DocumentBuilder::stream_to`). */
   TPDF_SINK_REFUSAL_STREAMED = 9,
+  /* `WriteOptions::legacy_encryption`: before revision 6 the key is made of the file's identifier too, and that of every object. */
+  TPDF_SINK_REFUSAL_LEGACY_ENCRYPTION = 10,
 } TpdfSinkRefusalKind;
 
 /* ---- StagedRule.
@@ -47274,6 +47356,1185 @@ static inline void tpdf_found_set_label(TpdfFound *of, const char *label) { tpdf
 static inline void tpdf_found_set_path(TpdfFound *of, TpdfObjectPath *path) { tpdf_value_set(of, 1, path); }
 static inline void tpdf_found_set_object(TpdfFound *of, TpdfObjRef *object) { tpdf_value_set(of, 2, object); }
 static inline void tpdf_found_set_value(TpdfFound *of, TpdfPdfObject *value) { tpdf_value_set(of, 3, value); }
+
+/* ---- EncryptionCipher.
+ * The cipher a crypt filter puts a document's bytes through (7.6.5, Table 25). */
+
+typedef enum TpdfEncryptionCipherKind {
+  /* None: `/Identity`, or a filter whose `/CFM` is `/None` or is not one this engine has. The bytes are read as they are stored. */
+  TPDF_ENCRYPTION_CIPHER_NONE = 0,
+  /* RC4, with a key of its own for each object. */
+  TPDF_ENCRYPTION_CIPHER_RC4 = 1,
+  /* AES-128 in CBC mode, with a key of its own for each object (`/AESV2`). */
+  TPDF_ENCRYPTION_CIPHER_AES128 = 2,
+  /* AES-256 in CBC mode, with the file key (`/AESV3`). */
+  TPDF_ENCRYPTION_CIPHER_AES256 = 3,
+} TpdfEncryptionCipherKind;
+
+/* ---- EncryptionReport.
+ * How a document is encrypted, and what opened it
+ * (`crate::CosDocument::encryption`). */
+
+/* `/Filter`, the security handler's name: `Standard`, `Adobe.PubSec`, or a vendor's own. Empty where the file has none. */
+static inline const char *tpdf_encryption_report_handler(const TpdfEncryptionReport *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `/SubFilter`. */
+static inline const char *tpdf_encryption_report_sub_filter(const TpdfEncryptionReport *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/V`, which algorithms are in use (Table 20). 0 where it is absent. */
+static inline int64_t tpdf_encryption_report_version(const TpdfEncryptionReport *of) { return (int64_t)tpdf_value_int(tpdf_value_at(of, 2)); }
+
+/* `/R`, the standard handler's revision (Table 21), or the one `/V` implies where the file has none. `None` for another handler without one. */
+static inline int tpdf_encryption_report_revision(const TpdfEncryptionReport *of, int64_t *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int64_t)tpdf_value_int(found); return 1; }
+
+/* How many bits the file key has. */
+static inline uint64_t tpdf_encryption_report_key_bits(const TpdfEncryptionReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* What the streams are encrypted by. */
+static inline int tpdf_encryption_report_streams(const TpdfEncryptionReport *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 5)); }
+
+/* What the strings are encrypted by. */
+static inline int tpdf_encryption_report_strings(const TpdfEncryptionReport *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 6)); }
+
+/* What the embedded files are encrypted by: what the streams are, unless the document has a crypt filter for them (`/EFF`). */
+static inline int tpdf_encryption_report_files(const TpdfEncryptionReport *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 7)); }
+
+/* Whether the document's metadata stream is encrypted with the others (`/EncryptMetadata`). */
+static inline int tpdf_encryption_report_metadata(const TpdfEncryptionReport *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 8)); }
+
+/* `/P` as the file states it, whoever has opened it: `crate::CosDocument::permissions` is what applies to them. */
+static inline const TpdfPermissions *tpdf_encryption_report_permissions(const TpdfEncryptionReport *of) { return tpdf_value_at(of, 9); }
+
+/* What opened the document, or `None` while nothing has. */
+static inline const TpdfOpenedBy *tpdf_encryption_report_opened_by(const TpdfEncryptionReport *of) { const TpdfValue *found = tpdf_value_at(of, 10); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* ---- EncryptionWeakness.
+ * What is weak about an encryption a save was asked for. */
+
+typedef enum TpdfEncryptionWeaknessKind {
+  /* The file key has 40 bits. That is few enough to try them all: the file opens to anybody who wants it to, whatever its passwords are. */
+  TPDF_ENCRYPTION_WEAKNESS_KEY_OF40_BITS = 0,
+  /* The cipher is RC4. Every string of an object, and its stream, is XORed with the same bytes, so that any two of them tell of each other; its output is told from noise; and a bit changed in the file is that bit changed in what is read from it. */
+  TPDF_ENCRYPTION_WEAKNESS_RC4 = 1,
+  /* The passwords are made into the key by MD5, fifty-one times at the most, so that a guess costs next to nothing: a password that can be guessed will be. */
+  TPDF_ENCRYPTION_WEAKNESS_PASSWORDS_BY_MD5 = 2,
+} TpdfEncryptionWeaknessKind;
+
+/* ---- FileKeyError.
+ * Why a document was not opened with a file key. */
+
+typedef enum TpdfFileKeyErrorKind {
+  /* The document is not encrypted, so there is nothing to open. */
+  TPDF_FILE_KEY_ERROR_NOT_ENCRYPTED = 0,
+  /* `/V` names no algorithm that ISO 32000 describes, so there is no saying what the key is for. */
+  TPDF_FILE_KEY_ERROR_UNSUPPORTED_ALGORITHM = 1,
+  /* The key is not as long as the document's. */
+  TPDF_FILE_KEY_ERROR_WRONG_LENGTH = 2,
+  /* It is not the document's file key: `/U`, or from revision 5 on `/Perms`, does not decrypt under it to what every document has there. */
+  TPDF_FILE_KEY_ERROR_WRONG_KEY = 3,
+} TpdfFileKeyErrorKind;
+
+static inline TpdfFileKeyErrorKind tpdf_file_key_error_kind(const TpdfFileKeyError *of) { return (TpdfFileKeyErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfFileKeyError *tpdf_file_key_error_new_not_encrypted(void) {
+  TpdfFileKeyError *of = tpdf_value_new_record(1375, 0);
+  return of;
+}
+
+/* `/V`. */
+static inline int64_t tpdf_file_key_error_unsupported_algorithm_version(const TpdfFileKeyError *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_FILE_KEY_ERROR_UNSUPPORTED_ALGORITHM ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfFileKeyError *tpdf_file_key_error_new_unsupported_algorithm(int64_t version) {
+  TpdfFileKeyError *of = tpdf_value_new_record(1375, 1);
+  tpdf_value_push(of, tpdf_value_new_int(version));
+  return of;
+}
+
+/* How many bytes the document's file key has. */
+static inline uint64_t tpdf_file_key_error_wrong_length_expected(const TpdfFileKeyError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FILE_KEY_ERROR_WRONG_LENGTH ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many this one has. */
+static inline uint64_t tpdf_file_key_error_wrong_length_found(const TpdfFileKeyError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FILE_KEY_ERROR_WRONG_LENGTH ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfFileKeyError *tpdf_file_key_error_new_wrong_length(uint64_t expected, uint64_t found) {
+  TpdfFileKeyError *of = tpdf_value_new_record(1375, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(expected));
+  tpdf_value_push(of, tpdf_value_new_uint(found));
+  return of;
+}
+
+static inline TpdfFileKeyError *tpdf_file_key_error_new_wrong_key(void) {
+  TpdfFileKeyError *of = tpdf_value_new_record(1375, 3);
+  return of;
+}
+
+/* ---- LegacyCipher.
+ * The encryptions before revision 6 that a save can be asked for. */
+
+typedef enum TpdfLegacyCipherKind {
+  /* RC4 under a key of 40 bits: `/V 1` and `/R 2`, which every reader knows. */
+  TPDF_LEGACY_CIPHER_RC4_OF40_BITS = 0,
+  /* RC4 under a key of 128 bits: `/V 2` and `/R 3`, from PDF 1.4 on. */
+  TPDF_LEGACY_CIPHER_RC4_OF128_BITS = 1,
+  /* AES in CBC mode under a key of 128 bits, by a crypt filter: `/V 4` and `/R 4`, from PDF 1.6 on. */
+  TPDF_LEGACY_CIPHER_AES128 = 2,
+} TpdfLegacyCipherKind;
+
+/* ---- LegacyPasswordError.
+ * Why a password cannot be written before revision 5, where it is bytes: it has
+ * a character that PDFDocEncoding, the encoding it is written in, has no code
+ * for. */
+
+typedef enum TpdfLegacyPasswordErrorKind {
+  /* The user password has one. */
+  TPDF_LEGACY_PASSWORD_ERROR_USER = 0,
+  /* The owner password has one. */
+  TPDF_LEGACY_PASSWORD_ERROR_OWNER = 1,
+} TpdfLegacyPasswordErrorKind;
+
+static inline TpdfLegacyPasswordErrorKind tpdf_legacy_password_error_kind(const TpdfLegacyPasswordError *of) { return (TpdfLegacyPasswordErrorKind)tpdf_value_arm(of); }
+
+/* Where in it. */
+static inline uint64_t tpdf_legacy_password_error_user_character(const TpdfLegacyPasswordError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_LEGACY_PASSWORD_ERROR_USER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfLegacyPasswordError *tpdf_legacy_password_error_new_user(uint64_t character) {
+  TpdfLegacyPasswordError *of = tpdf_value_new_record(1378, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(character));
+  return of;
+}
+
+/* Where in it. */
+static inline uint64_t tpdf_legacy_password_error_owner_character(const TpdfLegacyPasswordError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_LEGACY_PASSWORD_ERROR_OWNER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfLegacyPasswordError *tpdf_legacy_password_error_new_owner(uint64_t character) {
+  TpdfLegacyPasswordError *of = tpdf_value_new_record(1378, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(character));
+  return of;
+}
+
+/* ---- OpenedBy.
+ * What opened an encrypted document. It says how and never with what: neither
+ * a password nor a key is in it. */
+
+typedef enum TpdfOpenedByKind {
+  /* The user password, spelled so. */
+  TPDF_OPENED_BY_USER_PASSWORD = 0,
+  /* The owner password, spelled so. */
+  TPDF_OPENED_BY_OWNER_PASSWORD = 1,
+  /* A recipient's private key (7.6.5). */
+  TPDF_OPENED_BY_RECIPIENT = 2,
+  /* The file key itself. */
+  TPDF_OPENED_BY_FILE_KEY = 3,
+} TpdfOpenedByKind;
+
+static inline TpdfOpenedByKind tpdf_opened_by_kind(const TpdfOpenedBy *of) { return (TpdfOpenedByKind)tpdf_value_arm(of); }
+
+/* The user password, spelled so. */
+static inline int tpdf_opened_by_user_password_value(const TpdfOpenedBy *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_OPENED_BY_USER_PASSWORD ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfOpenedBy *tpdf_opened_by_new_user_password(int value) {
+  TpdfOpenedBy *of = tpdf_value_new_record(1379, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1380, (uint16_t)value));
+  return of;
+}
+
+/* The owner password, spelled so. */
+static inline int tpdf_opened_by_owner_password_value(const TpdfOpenedBy *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_OPENED_BY_OWNER_PASSWORD ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfOpenedBy *tpdf_opened_by_new_owner_password(int value) {
+  TpdfOpenedBy *of = tpdf_value_new_record(1379, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(1380, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfOpenedBy *tpdf_opened_by_new_recipient(void) {
+  TpdfOpenedBy *of = tpdf_value_new_record(1379, 2);
+  return of;
+}
+
+static inline TpdfOpenedBy *tpdf_opened_by_new_file_key(void) {
+  TpdfOpenedBy *of = tpdf_value_new_record(1379, 3);
+  return of;
+}
+
+/* ---- PasswordEncoding.
+ * How a password's characters were spelled when it opened a document. */
+
+typedef enum TpdfPasswordEncodingKind {
+  /* UTF-8, which is the password as it was given. */
+  TPDF_PASSWORD_ENCODING_UTF8 = 0,
+  /* PDFDocEncoding (ISO 32000-1 Annex D.3). */
+  TPDF_PASSWORD_ENCODING_PDF_DOC = 1,
+  /* WinAnsiEncoding (Annex D.2), which is Windows code page 1252. */
+  TPDF_PASSWORD_ENCODING_WIN_ANSI = 2,
+  /* MacRomanEncoding (Annex D.2). */
+  TPDF_PASSWORD_ENCODING_MAC_ROMAN = 3,
+} TpdfPasswordEncodingKind;
+
+/* ---- mobi::MobiError.
+ * Why something of a book cannot be read. */
+
+typedef enum TpdfMobiErrorKind {
+  /* The bytes end inside the header of a database or its list of records. */
+  TPDF_MOBI_ERROR_TRUNCATED = 0,
+  /* A record, by its number, that begins before the one in front of it ends, inside the list of the records, or past the end of the file. */
+  TPDF_MOBI_ERROR_RECORD_OUT_OF_PLACE = 1,
+  /* The database is none of a book's: its type and its creator are neither `BOOK` and `MOBI` nor those of a PalmDOC, `TEXt` and `REAd` or `TlDc`. */
+  TPDF_MOBI_ERROR_NOT_A_BOOK = 2,
+  /* There is no such record in the database, or, asked for one of the text, none in that. */
+  TPDF_MOBI_ERROR_NO_SUCH_RECORD = 3,
+  /* The first record ends inside a header that is in it, or the header says that it is shorter than what says so. */
+  TPDF_MOBI_ERROR_HEADER_CUT = 4,
+  /* The first record says that there are more records of text than there are records. */
+  TPDF_MOBI_ERROR_TOO_FEW_RECORDS = 5,
+  /* The text is compressed in a way that none of the format's numbers, which this is, stands for. */
+  TPDF_MOBI_ERROR_UNKNOWN_COMPRESSION = 6,
+  /* The text is compressed by *HUFF/CDIC*, which is not read here. */
+  TPDF_MOBI_ERROR_HUFFMAN_COMPRESSED = 7,
+  /* The text is encrypted, by the scheme of this number. */
+  TPDF_MOBI_ERROR_ENCRYPTED = 8,
+  /* The header names an encoding, by this number, that is neither windows-1252 (1252) nor UTF-8 (65001). */
+  TPDF_MOBI_ERROR_UNKNOWN_ENCODING = 9,
+  /* The header says that it has records of metadata and they do not stand behind it, or one of them is not in them whole. */
+  TPDF_MOBI_ERROR_METADATA_MALFORMED = 10,
+  /* The name of the book is not inside the first record. */
+  TPDF_MOBI_ERROR_TITLE_OUT_OF_PLACE = 11,
+  /* What stands behind the text in one of its records, by its number, is longer than the record is. */
+  TPDF_MOBI_ERROR_TRAILER_MALFORMED = 12,
+  /* A compressed record of the text, by its number, ends inside a pair or a run of literals, or copies from before its beginning. */
+  TPDF_MOBI_ERROR_TEXT_MALFORMED = 13,
+} TpdfMobiErrorKind;
+
+static inline TpdfMobiErrorKind tpdf_mobi_error_kind(const TpdfMobiError *of) { return (TpdfMobiErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfMobiError *tpdf_mobi_error_new_truncated(void) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 0);
+  return of;
+}
+
+/* A record, by its number, that begins before the one in front of it ends, inside the list of the records, or past the end of the file. */
+static inline uint64_t tpdf_mobi_error_record_out_of_place_value(const TpdfMobiError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MOBI_ERROR_RECORD_OUT_OF_PLACE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMobiError *tpdf_mobi_error_new_record_out_of_place(uint64_t value) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfMobiError *tpdf_mobi_error_new_not_a_book(void) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 2);
+  return of;
+}
+
+/* There is no such record in the database, or, asked for one of the text, none in that. */
+static inline uint64_t tpdf_mobi_error_no_such_record_value(const TpdfMobiError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MOBI_ERROR_NO_SUCH_RECORD ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMobiError *tpdf_mobi_error_new_no_such_record(uint64_t value) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfMobiError *tpdf_mobi_error_new_header_cut(void) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 4);
+  return of;
+}
+
+static inline TpdfMobiError *tpdf_mobi_error_new_too_few_records(void) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 5);
+  return of;
+}
+
+/* The text is compressed in a way that none of the format's numbers, which this is, stands for. */
+static inline uint16_t tpdf_mobi_error_unknown_compression_value(const TpdfMobiError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MOBI_ERROR_UNKNOWN_COMPRESSION ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMobiError *tpdf_mobi_error_new_unknown_compression(uint16_t value) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfMobiError *tpdf_mobi_error_new_huffman_compressed(void) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 7);
+  return of;
+}
+
+/* The text is encrypted, by the scheme of this number. */
+static inline uint16_t tpdf_mobi_error_encrypted_value(const TpdfMobiError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MOBI_ERROR_ENCRYPTED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMobiError *tpdf_mobi_error_new_encrypted(uint16_t value) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 8);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* The header names an encoding, by this number, that is neither windows-1252 (1252) nor UTF-8 (65001). */
+static inline uint32_t tpdf_mobi_error_unknown_encoding_value(const TpdfMobiError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MOBI_ERROR_UNKNOWN_ENCODING ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMobiError *tpdf_mobi_error_new_unknown_encoding(uint32_t value) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 9);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfMobiError *tpdf_mobi_error_new_metadata_malformed(void) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 10);
+  return of;
+}
+
+static inline TpdfMobiError *tpdf_mobi_error_new_title_out_of_place(void) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 11);
+  return of;
+}
+
+/* What stands behind the text in one of its records, by its number, is longer than the record is. */
+static inline uint64_t tpdf_mobi_error_trailer_malformed_value(const TpdfMobiError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MOBI_ERROR_TRAILER_MALFORMED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMobiError *tpdf_mobi_error_new_trailer_malformed(uint64_t value) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 12);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* A compressed record of the text, by its number, ends inside a pair or a run of literals, or copies from before its beginning. */
+static inline uint64_t tpdf_mobi_error_text_malformed_value(const TpdfMobiError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MOBI_ERROR_TEXT_MALFORMED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMobiError *tpdf_mobi_error_new_text_malformed(uint64_t value) {
+  TpdfMobiError *of = tpdf_value_new_record(1383, 13);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- mobi::PalmRecord.
+ * What a database's list says of one record. */
+
+/* Its attributes, and in the lowest four bits the category it is in. */
+static inline uint8_t tpdf_palm_record_attributes(const TpdfPalmRecord *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The number that it keeps whatever its place is. */
+static inline uint32_t tpdf_palm_record_unique_id(const TpdfPalmRecord *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Where it is in the file. */
+static inline const TpdfValue *tpdf_palm_record_range(const TpdfPalmRecord *of) { return tpdf_value_at(of, 2); }
+
+/* ---- mobi::TextCompression.
+ * How the records of a book's text are compressed. */
+
+typedef enum TpdfTextCompressionKind {
+  /* They are the text. */
+  TPDF_TEXT_COMPRESSION_STORED = 0,
+  /* By PalmDOC's pairs of a distance and a length. */
+  TPDF_TEXT_COMPRESSION_PALM_DOC = 1,
+  /* By *HUFF/CDIC*, codes of a table that is in records of its own. */
+  TPDF_TEXT_COMPRESSION_HUFFMAN = 2,
+} TpdfTextCompressionKind;
+
+/* ---- mobi::TextEncoding.
+ * What encoding a book's text and its metadata are in. */
+
+typedef enum TpdfMobiTextEncodingKind {
+  /* windows-1252, which the header has as 1252, and a book without one is in. */
+  TPDF_MOBI_TEXT_ENCODING_WINDOWS1252 = 0,
+  /* UTF-8, which it has as 65001. */
+  TPDF_MOBI_TEXT_ENCODING_UTF8 = 1,
+} TpdfMobiTextEncodingKind;
+
+/* ---- mobi::TextHeader.
+ * What the first sixteen bytes of a book's first record say. */
+
+/* How the text is compressed. */
+static inline int tpdf_text_header_compression(const TpdfTextHeader *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* How many bytes all of the text is, before it was compressed. */
+static inline uint32_t tpdf_text_header_text_length(const TpdfTextHeader *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How many records the text is in, which follow the first. */
+static inline uint16_t tpdf_text_header_text_records(const TpdfTextHeader *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* How many bytes of the text a record has at the most. */
+static inline uint16_t tpdf_text_header_record_size(const TpdfTextHeader *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* The number of the scheme that the text is encrypted by, and nought where it is not. Of a PalmDOC, which has none, what stands there is where its reader had got to. */
+static inline uint16_t tpdf_text_header_encryption(const TpdfTextHeader *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* ---- ofd::OfdAttribute.
+ * An attribute of an `OfdElement`. */
+
+/* Its local name. */
+static inline const char *tpdf_ofd_attribute_name(const TpdfOfdAttribute *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Its namespace, and empty where it has none, as all of the draft's. */
+static inline const char *tpdf_ofd_attribute_namespace(const TpdfOfdAttribute *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* What it says. */
+static inline const char *tpdf_ofd_attribute_value(const TpdfOfdAttribute *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+static inline void tpdf_ofd_attribute_set_name(TpdfOfdAttribute *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_ofd_attribute_set_namespace(TpdfOfdAttribute *of, const char *namespace_) { tpdf_value_set(of, 1, tpdf_value_new_text(namespace_, strlen(namespace_))); }
+static inline void tpdf_ofd_attribute_set_value(TpdfOfdAttribute *of, const char *value) { tpdf_value_set(of, 2, tpdf_value_new_text(value, strlen(value))); }
+
+/* ---- ofd::OfdBox.
+ * A rectangle (`ST_Box`, 7.3), in millimetres from the left and from the top. */
+
+/* Its left side. */
+static inline double tpdf_ofd_box_x(const TpdfOfdBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+
+/* Its upper side. */
+static inline double tpdf_ofd_box_y(const TpdfOfdBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* How wide it is. */
+static inline double tpdf_ofd_box_width(const TpdfOfdBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+/* How high it is. */
+static inline double tpdf_ofd_box_height(const TpdfOfdBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 3)); }
+
+/* ---- ofd::OfdColorSpace.
+ * A colour space (8.3.1). */
+
+/* Its identifier. */
+static inline int tpdf_ofd_color_space_id(const TpdfOfdColorSpace *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What its channels are of. */
+static inline const TpdfOfdColorSpaceKind *tpdf_ofd_color_space_kind(const TpdfOfdColorSpace *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How many bits each of them has: 8 where nothing is said. */
+static inline uint32_t tpdf_ofd_color_space_bits(const TpdfOfdColorSpace *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The path of the file of its profile. */
+static inline const char *tpdf_ofd_color_space_profile(const TpdfOfdColorSpace *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* The colours that are asked for by their place, each as it is written: `#11 #22 #33`. */
+static inline const TpdfValue *tpdf_ofd_color_space_palette(const TpdfOfdColorSpace *of) { return tpdf_value_at(of, 4); }
+static inline void tpdf_ofd_color_space_set_id(TpdfOfdColorSpace *of, int has_id, uint32_t id) { tpdf_value_set(of, 0, (has_id ? tpdf_value_new_uint(id) : NULL)); }
+static inline void tpdf_ofd_color_space_set_kind(TpdfOfdColorSpace *of, TpdfOfdColorSpaceKind *kind) { tpdf_value_set(of, 1, kind); }
+static inline void tpdf_ofd_color_space_set_bits(TpdfOfdColorSpace *of, uint32_t bits) { tpdf_value_set(of, 2, tpdf_value_new_uint(bits)); }
+static inline void tpdf_ofd_color_space_set_profile(TpdfOfdColorSpace *of, const char *profile) { tpdf_value_set(of, 3, (profile ? tpdf_value_new_text(profile, strlen(profile)) : NULL)); }
+static inline void tpdf_ofd_color_space_set_palette(TpdfOfdColorSpace *of, TpdfValue *palette) { tpdf_value_set(of, 4, palette); }
+
+/* ---- ofd::OfdColorSpaceKind.
+ * What the channels of a colour space are of. */
+
+typedef enum TpdfOfdColorSpaceKindKind {
+  /* Grey, the one of it. */
+  TPDF_OFD_COLOR_SPACE_KIND_GRAY = 0,
+  /* Red, green and blue. */
+  TPDF_OFD_COLOR_SPACE_KIND_RGB = 1,
+  /* Cyan, magenta, yellow and black. */
+  TPDF_OFD_COLOR_SPACE_KIND_CMYK = 2,
+  /* Something that the draft has no name for: the name. */
+  TPDF_OFD_COLOR_SPACE_KIND_UNKNOWN = 3,
+} TpdfOfdColorSpaceKindKind;
+
+static inline TpdfOfdColorSpaceKindKind tpdf_ofd_color_space_kind_kind(const TpdfOfdColorSpaceKind *of) { return (TpdfOfdColorSpaceKindKind)tpdf_value_arm(of); }
+
+static inline TpdfOfdColorSpaceKind *tpdf_ofd_color_space_kind_new_gray(void) {
+  TpdfOfdColorSpaceKind *of = tpdf_value_new_record(1393, 0);
+  return of;
+}
+
+static inline TpdfOfdColorSpaceKind *tpdf_ofd_color_space_kind_new_rgb(void) {
+  TpdfOfdColorSpaceKind *of = tpdf_value_new_record(1393, 1);
+  return of;
+}
+
+static inline TpdfOfdColorSpaceKind *tpdf_ofd_color_space_kind_new_cmyk(void) {
+  TpdfOfdColorSpaceKind *of = tpdf_value_new_record(1393, 2);
+  return of;
+}
+
+/* Something that the draft has no name for: the name. */
+static inline const char *tpdf_ofd_color_space_kind_unknown_value(const TpdfOfdColorSpaceKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_COLOR_SPACE_KIND_UNKNOWN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfOfdColorSpaceKind *tpdf_ofd_color_space_kind_new_unknown(const char *value) {
+  TpdfOfdColorSpaceKind *of = tpdf_value_new_record(1393, 3);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- ofd::OfdCustomData.
+ * Something that a document's maker says of it by a name of its own (`CustomData`). */
+
+/* The name. */
+static inline const char *tpdf_ofd_custom_data_name(const TpdfOfdCustomData *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What is said. */
+static inline const char *tpdf_ofd_custom_data_value(const TpdfOfdCustomData *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+static inline void tpdf_ofd_custom_data_set_name(TpdfOfdCustomData *of, const char *name) { tpdf_value_set(of, 0, (name ? tpdf_value_new_text(name, strlen(name)) : NULL)); }
+static inline void tpdf_ofd_custom_data_set_value(TpdfOfdCustomData *of, const char *value) { tpdf_value_set(of, 1, tpdf_value_new_text(value, strlen(value))); }
+
+/* ---- ofd::OfdDocumentEntry.
+ * What the entry file says of one document (`DocBody`, 7.4). */
+
+/* What the document is. */
+static inline const TpdfOfdInfo *tpdf_ofd_document_entry_info(const TpdfOfdDocumentEntry *of) { return tpdf_value_at(of, 0); }
+
+/* The path of its root file, for `OfdPackage::document`. */
+static inline const char *tpdf_ofd_document_entry_root(const TpdfOfdDocumentEntry *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The path of the file that lists its signatures. */
+static inline const char *tpdf_ofd_document_entry_signatures(const TpdfOfdDocumentEntry *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+static inline void tpdf_ofd_document_entry_set_info(TpdfOfdDocumentEntry *of, TpdfOfdInfo *info) { tpdf_value_set(of, 0, info); }
+static inline void tpdf_ofd_document_entry_set_root(TpdfOfdDocumentEntry *of, const char *root) { tpdf_value_set(of, 1, (root ? tpdf_value_new_text(root, strlen(root)) : NULL)); }
+static inline void tpdf_ofd_document_entry_set_signatures(TpdfOfdDocumentEntry *of, const char *signatures) { tpdf_value_set(of, 2, (signatures ? tpdf_value_new_text(signatures, strlen(signatures)) : NULL)); }
+
+/* ---- ofd::OfdDrawParam.
+ * A set of drawing parameters (8.2). What it does not state is what the set that it goes
+ * back to states, and what the draft has where none does. */
+
+/* Its identifier. */
+static inline int tpdf_ofd_draw_param_id(const TpdfOfdDrawParam *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* The set that it goes back to, by its identifier. */
+static inline int tpdf_ofd_draw_param_relative(const TpdfOfdDrawParam *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* How wide a line is, in millimetres. */
+static inline int tpdf_ofd_draw_param_line_width(const TpdfOfdDrawParam *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* How two lines meet: `Miter`, `Round` or `Bevel`. */
+static inline const char *tpdf_ofd_draw_param_join(const TpdfOfdDrawParam *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* How a line ends: `Butt`, `Round` or `Square`. */
+static inline const char *tpdf_ofd_draw_param_cap(const TpdfOfdDrawParam *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* Where in the pattern of its dashes a line begins. */
+static inline int tpdf_ofd_draw_param_dash_offset(const TpdfOfdDrawParam *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 5); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* How long the dashes and the gaps between them are. */
+static inline const TpdfValue *tpdf_ofd_draw_param_dash_pattern(const TpdfOfdDrawParam *of) { const TpdfValue *found = tpdf_value_at(of, 6); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How far the corner of a mitred join may reach. */
+static inline int tpdf_ofd_draw_param_miter_limit(const TpdfOfdDrawParam *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 7); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* The colour that is filled with (8.3.2), as the file has it. */
+static inline const TpdfOfdElement *tpdf_ofd_draw_param_fill(const TpdfOfdDrawParam *of) { const TpdfValue *found = tpdf_value_at(of, 8); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The colour that is stroked with, as the file has it. */
+static inline const TpdfOfdElement *tpdf_ofd_draw_param_stroke(const TpdfOfdDrawParam *of) { const TpdfValue *found = tpdf_value_at(of, 9); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_ofd_draw_param_set_id(TpdfOfdDrawParam *of, int has_id, uint32_t id) { tpdf_value_set(of, 0, (has_id ? tpdf_value_new_uint(id) : NULL)); }
+static inline void tpdf_ofd_draw_param_set_relative(TpdfOfdDrawParam *of, int has_relative, uint32_t relative) { tpdf_value_set(of, 1, (has_relative ? tpdf_value_new_uint(relative) : NULL)); }
+static inline void tpdf_ofd_draw_param_set_line_width(TpdfOfdDrawParam *of, int has_line_width, double line_width) { tpdf_value_set(of, 2, (has_line_width ? tpdf_value_new_real(line_width) : NULL)); }
+static inline void tpdf_ofd_draw_param_set_join(TpdfOfdDrawParam *of, const char *join) { tpdf_value_set(of, 3, (join ? tpdf_value_new_text(join, strlen(join)) : NULL)); }
+static inline void tpdf_ofd_draw_param_set_cap(TpdfOfdDrawParam *of, const char *cap) { tpdf_value_set(of, 4, (cap ? tpdf_value_new_text(cap, strlen(cap)) : NULL)); }
+static inline void tpdf_ofd_draw_param_set_dash_offset(TpdfOfdDrawParam *of, int has_dash_offset, double dash_offset) { tpdf_value_set(of, 5, (has_dash_offset ? tpdf_value_new_real(dash_offset) : NULL)); }
+static inline void tpdf_ofd_draw_param_set_dash_pattern(TpdfOfdDrawParam *of, TpdfValue *dash_pattern) { tpdf_value_set(of, 6, dash_pattern); }
+static inline void tpdf_ofd_draw_param_set_miter_limit(TpdfOfdDrawParam *of, int has_miter_limit, double miter_limit) { tpdf_value_set(of, 7, (has_miter_limit ? tpdf_value_new_real(miter_limit) : NULL)); }
+static inline void tpdf_ofd_draw_param_set_fill(TpdfOfdDrawParam *of, TpdfOfdElement *fill) { tpdf_value_set(of, 8, fill); }
+static inline void tpdf_ofd_draw_param_set_stroke(TpdfOfdDrawParam *of, TpdfOfdElement *stroke) { tpdf_value_set(of, 9, stroke); }
+
+/* ---- ofd::OfdElement.
+ * An element as a file has it. */
+
+/* Its local name. */
+static inline const char *tpdf_ofd_element_name(const TpdfOfdElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Its namespace, and empty where it has none. */
+static inline const char *tpdf_ofd_element_namespace(const TpdfOfdElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* Its attributes, in their order. */
+static inline const TpdfValue *tpdf_ofd_element_attributes(const TpdfOfdElement *of) { return tpdf_value_at(of, 2); }
+
+/* All the text that is right in it, one piece after another. */
+static inline const char *tpdf_ofd_element_text(const TpdfOfdElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* The elements in it, in their order. */
+static inline const TpdfValue *tpdf_ofd_element_elements(const TpdfOfdElement *of) { return tpdf_value_at(of, 4); }
+static inline void tpdf_ofd_element_set_name(TpdfOfdElement *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_ofd_element_set_namespace(TpdfOfdElement *of, const char *namespace_) { tpdf_value_set(of, 1, tpdf_value_new_text(namespace_, strlen(namespace_))); }
+static inline void tpdf_ofd_element_set_attributes(TpdfOfdElement *of, TpdfValue *attributes) { tpdf_value_set(of, 2, attributes); }
+static inline void tpdf_ofd_element_set_text(TpdfOfdElement *of, const char *text) { tpdf_value_set(of, 3, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_ofd_element_set_elements(TpdfOfdElement *of, TpdfValue *elements) { tpdf_value_set(of, 4, elements); }
+
+/* ---- ofd::OfdError.
+ * Why something of a package cannot be read. */
+
+typedef enum TpdfOfdErrorKind {
+  /* The bytes are no archive that opens, for this reason. */
+  TPDF_OFD_ERROR_ARCHIVE = 0,
+  /* The archive has no `OFD.xml` at its root (6.2). */
+  TPDF_OFD_ERROR_NOT_AN_OFD = 1,
+  /* The package has no file of this path. */
+  TPDF_OFD_ERROR_NO_SUCH_FILE = 2,
+  /* The file of this path does not come out of the archive: it is encrypted, or compressed by another method than Deflate, the only one the draft has (6.1), or damaged, or past what one archive may inflate to in all, in which a file counts each time that it is read. */
+  TPDF_OFD_ERROR_UNREADABLE = 3,
+  /* The file of this path is no well-formed XML, or more of it than is read. */
+  TPDF_OFD_ERROR_MALFORMED = 4,
+  /* The root of a file is not the element of the draft's that it has to be. */
+  TPDF_OFD_ERROR_WRONG_ROOT = 5,
+} TpdfOfdErrorKind;
+
+static inline TpdfOfdErrorKind tpdf_ofd_error_kind(const TpdfOfdError *of) { return (TpdfOfdErrorKind)tpdf_value_arm(of); }
+
+/* The bytes are no archive that opens, for this reason. */
+static inline int tpdf_ofd_error_archive_value(const TpdfOfdError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_OFD_ERROR_ARCHIVE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfOfdError *tpdf_ofd_error_new_archive(int value) {
+  TpdfOfdError *of = tpdf_value_new_record(1399, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(55, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfOfdError *tpdf_ofd_error_new_not_an_ofd(void) {
+  TpdfOfdError *of = tpdf_value_new_record(1399, 1);
+  return of;
+}
+
+/* The package has no file of this path. */
+static inline const char *tpdf_ofd_error_no_such_file_value(const TpdfOfdError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_ERROR_NO_SUCH_FILE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfOfdError *tpdf_ofd_error_new_no_such_file(const char *value) {
+  TpdfOfdError *of = tpdf_value_new_record(1399, 2);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The file of this path does not come out of the archive: it is encrypted, or compressed by another method than Deflate, the only one the draft has (6.1), or damaged, or past what one archive may inflate to in all, in which a file counts each time that it is read. */
+static inline const char *tpdf_ofd_error_unreadable_value(const TpdfOfdError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfOfdError *tpdf_ofd_error_new_unreadable(const char *value) {
+  TpdfOfdError *of = tpdf_value_new_record(1399, 3);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The file of this path is no well-formed XML, or more of it than is read. */
+static inline const char *tpdf_ofd_error_malformed_value(const TpdfOfdError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_ERROR_MALFORMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfOfdError *tpdf_ofd_error_new_malformed(const char *value) {
+  TpdfOfdError *of = tpdf_value_new_record(1399, 4);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The file's path. */
+static inline const char *tpdf_ofd_error_wrong_root_path(const TpdfOfdError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_ERROR_WRONG_ROOT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The element that it has to be. */
+static inline const char *tpdf_ofd_error_wrong_root_expected(const TpdfOfdError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_ERROR_WRONG_ROOT ? tpdf_value_at(of, 1) : NULL), len); }
+
+/* The one that it is, with its namespace before it, in braces, where that is not the draft's. */
+static inline const char *tpdf_ofd_error_wrong_root_found(const TpdfOfdError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_ERROR_WRONG_ROOT ? tpdf_value_at(of, 2) : NULL), len); }
+
+static inline TpdfOfdError *tpdf_ofd_error_new_wrong_root(const char *path, const char *expected, const char *found) {
+  TpdfOfdError *of = tpdf_value_new_record(1399, 5);
+  tpdf_value_push(of, tpdf_value_new_text(path, strlen(path)));
+  tpdf_value_push(of, tpdf_value_new_text(expected, strlen(expected)));
+  tpdf_value_push(of, tpdf_value_new_text(found, strlen(found)));
+  return of;
+}
+
+/* ---- ofd::OfdFont.
+ * A font (11.1). */
+
+/* Its identifier. */
+static inline int tpdf_ofd_font_id(const TpdfOfdFont *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What it is called. */
+static inline const char *tpdf_ofd_font_name(const TpdfOfdFont *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The family that it is of. */
+static inline const char *tpdf_ofd_font_family(const TpdfOfdFont *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* The set of characters it is for: `GB18030` where nothing is said. */
+static inline const char *tpdf_ofd_font_charset(const TpdfOfdFont *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* Whether it slants. */
+static inline int tpdf_ofd_font_is_italic(const TpdfOfdFont *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* Whether it is bold. */
+static inline int tpdf_ofd_font_is_bold(const TpdfOfdFont *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* Whether it has serifs. */
+static inline int tpdf_ofd_font_is_serif(const TpdfOfdFont *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 6)); }
+
+/* Whether all its characters are of one width. */
+static inline int tpdf_ofd_font_is_fixed_width(const TpdfOfdFont *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+
+/* The path of its file. Where there is none, all that is said of it is there to find another by. */
+static inline const char *tpdf_ofd_font_file(const TpdfOfdFont *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 8), len); }
+static inline void tpdf_ofd_font_set_id(TpdfOfdFont *of, int has_id, uint32_t id) { tpdf_value_set(of, 0, (has_id ? tpdf_value_new_uint(id) : NULL)); }
+static inline void tpdf_ofd_font_set_name(TpdfOfdFont *of, const char *name) { tpdf_value_set(of, 1, (name ? tpdf_value_new_text(name, strlen(name)) : NULL)); }
+static inline void tpdf_ofd_font_set_family(TpdfOfdFont *of, const char *family) { tpdf_value_set(of, 2, (family ? tpdf_value_new_text(family, strlen(family)) : NULL)); }
+static inline void tpdf_ofd_font_set_charset(TpdfOfdFont *of, const char *charset) { tpdf_value_set(of, 3, tpdf_value_new_text(charset, strlen(charset))); }
+static inline void tpdf_ofd_font_set_is_italic(TpdfOfdFont *of, int is_italic) { tpdf_value_set(of, 4, tpdf_value_new_bool(is_italic)); }
+static inline void tpdf_ofd_font_set_is_bold(TpdfOfdFont *of, int is_bold) { tpdf_value_set(of, 5, tpdf_value_new_bool(is_bold)); }
+static inline void tpdf_ofd_font_set_is_serif(TpdfOfdFont *of, int is_serif) { tpdf_value_set(of, 6, tpdf_value_new_bool(is_serif)); }
+static inline void tpdf_ofd_font_set_is_fixed_width(TpdfOfdFont *of, int is_fixed_width) { tpdf_value_set(of, 7, tpdf_value_new_bool(is_fixed_width)); }
+static inline void tpdf_ofd_font_set_file(TpdfOfdFont *of, const char *file) { tpdf_value_set(of, 8, (file ? tpdf_value_new_text(file, strlen(file)) : NULL)); }
+
+/* ---- ofd::OfdInfo.
+ * What a document is (`DocInfo`, table 4), each as it is written. */
+
+/* Its identifier, a UUID. */
+static inline const char *tpdf_ofd_info_id(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Its title. */
+static inline const char *tpdf_ofd_info_title(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* Who wrote it. */
+static inline const char *tpdf_ofd_info_author(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* What it is about. */
+static inline const char *tpdf_ofd_info_subject(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* What it says in short (`Abstract`). */
+static inline const char *tpdf_ofd_info_summary(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* The day it was made. */
+static inline const char *tpdf_ofd_info_created(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 5), len); }
+
+/* The day it was last changed. */
+static inline const char *tpdf_ofd_info_modified(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 6), len); }
+
+/* What it is for (`DocUsage`): `Normal`, `Book`, `NewsPaper` or `Magzine`. */
+static inline const char *tpdf_ofd_info_usage(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 7), len); }
+
+/* The path of the picture on its cover. */
+static inline const char *tpdf_ofd_info_cover(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 8), len); }
+
+/* The words it is to be found by. */
+static inline const TpdfValue *tpdf_ofd_info_keywords(const TpdfOfdInfo *of) { return tpdf_value_at(of, 9); }
+
+/* The application that made it. */
+static inline const char *tpdf_ofd_info_creator(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 10), len); }
+
+/* The version of that. */
+static inline const char *tpdf_ofd_info_creator_version(const TpdfOfdInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 11), len); }
+
+/* What its maker says of it besides. */
+static inline const TpdfValue *tpdf_ofd_info_custom(const TpdfOfdInfo *of) { return tpdf_value_at(of, 12); }
+static inline void tpdf_ofd_info_set_id(TpdfOfdInfo *of, const char *id) { tpdf_value_set(of, 0, (id ? tpdf_value_new_text(id, strlen(id)) : NULL)); }
+static inline void tpdf_ofd_info_set_title(TpdfOfdInfo *of, const char *title) { tpdf_value_set(of, 1, (title ? tpdf_value_new_text(title, strlen(title)) : NULL)); }
+static inline void tpdf_ofd_info_set_author(TpdfOfdInfo *of, const char *author) { tpdf_value_set(of, 2, (author ? tpdf_value_new_text(author, strlen(author)) : NULL)); }
+static inline void tpdf_ofd_info_set_subject(TpdfOfdInfo *of, const char *subject) { tpdf_value_set(of, 3, (subject ? tpdf_value_new_text(subject, strlen(subject)) : NULL)); }
+static inline void tpdf_ofd_info_set_summary(TpdfOfdInfo *of, const char *summary) { tpdf_value_set(of, 4, (summary ? tpdf_value_new_text(summary, strlen(summary)) : NULL)); }
+static inline void tpdf_ofd_info_set_created(TpdfOfdInfo *of, const char *created) { tpdf_value_set(of, 5, (created ? tpdf_value_new_text(created, strlen(created)) : NULL)); }
+static inline void tpdf_ofd_info_set_modified(TpdfOfdInfo *of, const char *modified) { tpdf_value_set(of, 6, (modified ? tpdf_value_new_text(modified, strlen(modified)) : NULL)); }
+static inline void tpdf_ofd_info_set_usage(TpdfOfdInfo *of, const char *usage) { tpdf_value_set(of, 7, (usage ? tpdf_value_new_text(usage, strlen(usage)) : NULL)); }
+static inline void tpdf_ofd_info_set_cover(TpdfOfdInfo *of, const char *cover) { tpdf_value_set(of, 8, (cover ? tpdf_value_new_text(cover, strlen(cover)) : NULL)); }
+static inline void tpdf_ofd_info_set_keywords(TpdfOfdInfo *of, TpdfValue *keywords) { tpdf_value_set(of, 9, keywords); }
+static inline void tpdf_ofd_info_set_creator(TpdfOfdInfo *of, const char *creator) { tpdf_value_set(of, 10, (creator ? tpdf_value_new_text(creator, strlen(creator)) : NULL)); }
+static inline void tpdf_ofd_info_set_creator_version(TpdfOfdInfo *of, const char *creator_version) { tpdf_value_set(of, 11, (creator_version ? tpdf_value_new_text(creator_version, strlen(creator_version)) : NULL)); }
+static inline void tpdf_ofd_info_set_custom(TpdfOfdInfo *of, TpdfValue *custom) { tpdf_value_set(of, 12, custom); }
+
+/* ---- ofd::OfdLayer.
+ * A layer of a page (table 11). */
+
+/* Its identifier. */
+static inline int tpdf_ofd_layer_id(const TpdfOfdLayer *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* Where it lies. */
+static inline const TpdfOfdOrder *tpdf_ofd_layer_order(const TpdfOfdLayer *of) { return tpdf_value_at(of, 1); }
+
+/* The drawing parameters, by their identifier, of what names none. */
+static inline int tpdf_ofd_layer_draw_param(const TpdfOfdLayer *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What is on it, the lowest first. */
+static inline const TpdfValue *tpdf_ofd_layer_objects(const TpdfOfdLayer *of) { return tpdf_value_at(of, 3); }
+
+/* ---- ofd::OfdMedium.
+ * A picture, a sound or a film (table 16). */
+
+/* Its identifier. */
+static inline int tpdf_ofd_medium_id(const TpdfOfdMedium *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What it is. */
+static inline const TpdfOfdMediumKind *tpdf_ofd_medium_kind(const TpdfOfdMedium *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What the format of its file is called, `PNG` or `JPEG` of a picture. */
+static inline const char *tpdf_ofd_medium_format(const TpdfOfdMedium *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* The path of its file. */
+static inline const char *tpdf_ofd_medium_file(const TpdfOfdMedium *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+static inline void tpdf_ofd_medium_set_id(TpdfOfdMedium *of, int has_id, uint32_t id) { tpdf_value_set(of, 0, (has_id ? tpdf_value_new_uint(id) : NULL)); }
+static inline void tpdf_ofd_medium_set_kind(TpdfOfdMedium *of, TpdfOfdMediumKind *kind) { tpdf_value_set(of, 1, kind); }
+static inline void tpdf_ofd_medium_set_format(TpdfOfdMedium *of, const char *format) { tpdf_value_set(of, 2, (format ? tpdf_value_new_text(format, strlen(format)) : NULL)); }
+static inline void tpdf_ofd_medium_set_file(TpdfOfdMedium *of, const char *file) { tpdf_value_set(of, 3, (file ? tpdf_value_new_text(file, strlen(file)) : NULL)); }
+
+/* ---- ofd::OfdMediumKind.
+ * What a medium is. */
+
+typedef enum TpdfOfdMediumKindKind {
+  /* A picture. */
+  TPDF_OFD_MEDIUM_KIND_IMAGE = 0,
+  /* A sound. */
+  TPDF_OFD_MEDIUM_KIND_AUDIO = 1,
+  /* A film. */
+  TPDF_OFD_MEDIUM_KIND_VIDEO = 2,
+  /* Something that the draft has no name for: the name. */
+  TPDF_OFD_MEDIUM_KIND_UNKNOWN = 3,
+} TpdfOfdMediumKindKind;
+
+static inline TpdfOfdMediumKindKind tpdf_ofd_medium_kind_kind(const TpdfOfdMediumKind *of) { return (TpdfOfdMediumKindKind)tpdf_value_arm(of); }
+
+static inline TpdfOfdMediumKind *tpdf_ofd_medium_kind_new_image(void) {
+  TpdfOfdMediumKind *of = tpdf_value_new_record(1404, 0);
+  return of;
+}
+
+static inline TpdfOfdMediumKind *tpdf_ofd_medium_kind_new_audio(void) {
+  TpdfOfdMediumKind *of = tpdf_value_new_record(1404, 1);
+  return of;
+}
+
+static inline TpdfOfdMediumKind *tpdf_ofd_medium_kind_new_video(void) {
+  TpdfOfdMediumKind *of = tpdf_value_new_record(1404, 2);
+  return of;
+}
+
+/* Something that the draft has no name for: the name. */
+static inline const char *tpdf_ofd_medium_kind_unknown_value(const TpdfOfdMediumKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_MEDIUM_KIND_UNKNOWN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfOfdMediumKind *tpdf_ofd_medium_kind_new_unknown(const char *value) {
+  TpdfOfdMediumKind *of = tpdf_value_new_record(1404, 3);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- ofd::OfdObject.
+ * An object on a page (8.5): what it is, where it is, and what it asks for. */
+
+/* What it is. */
+static inline int tpdf_ofd_object_kind(const TpdfOfdObject *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Its identifier. */
+static inline int tpdf_ofd_object_id(const TpdfOfdObject *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What it is called. */
+static inline const char *tpdf_ofd_object_name(const TpdfOfdObject *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* Where it is on the page, or in the unit that it is in. A block does not say. */
+static inline const TpdfOfdBox *tpdf_ofd_object_boundary(const TpdfOfdObject *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Whether it is to be seen. */
+static inline int tpdf_ofd_object_is_visible(const TpdfOfdObject *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* Its drawing parameters, by their identifier. */
+static inline int tpdf_ofd_object_draw_param(const TpdfOfdObject *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 5); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What it is drawn from, by its identifier: a text's font, a picture's or a film's medium, or a composite's unit. */
+static inline int tpdf_ofd_object_resource(const TpdfOfdObject *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 6); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What is in a block, the lowest first. */
+static inline const TpdfValue *tpdf_ofd_object_objects(const TpdfOfdObject *of) { return tpdf_value_at(of, 7); }
+
+/* The element, for who draws it: its attributes, and what is in it. That of a block has the objects left out that are in `objects`. */
+static inline const TpdfOfdElement *tpdf_ofd_object_element(const TpdfOfdObject *of) { return tpdf_value_at(of, 8); }
+
+/* ---- ofd::OfdObjectKind.
+ * What an object on a page is (table 13). */
+
+typedef enum TpdfOfdObjectKindKind {
+  /* Characters (11.2). */
+  TPDF_OFD_OBJECT_KIND_TEXT = 0,
+  /* A path that is stroked or filled (9.1). */
+  TPDF_OFD_OBJECT_KIND_PATH = 1,
+  /* A picture (10). */
+  TPDF_OFD_OBJECT_KIND_IMAGE = 2,
+  /* A film (12). */
+  TPDF_OFD_OBJECT_KIND_VIDEO = 3,
+  /* A graphic unit of the resources (13). */
+  TPDF_OFD_OBJECT_KIND_COMPOSITE = 4,
+  /* Objects that are together. */
+  TPDF_OFD_OBJECT_KIND_BLOCK = 5,
+} TpdfOfdObjectKindKind;
+
+/* ---- ofd::OfdOrder.
+ * Where a layer or a template lies on a page (table 12, figure 13). Of what lies alike a
+ * template is below a layer, and otherwise the first is the lowest. */
+
+typedef enum TpdfOfdOrderKind {
+  /* Below the text. */
+  TPDF_OFD_ORDER_BACKGROUND = 0,
+  /* The text. */
+  TPDF_OFD_ORDER_BODY = 1,
+  /* Above it. */
+  TPDF_OFD_ORDER_FOREGROUND = 2,
+  /* Where an extension of the document says (B.9). */
+  TPDF_OFD_ORDER_CUSTOM = 3,
+  /* Somewhere that the draft has no name for: the name. */
+  TPDF_OFD_ORDER_UNKNOWN = 4,
+} TpdfOfdOrderKind;
+
+static inline TpdfOfdOrderKind tpdf_ofd_order_kind(const TpdfOfdOrder *of) { return (TpdfOfdOrderKind)tpdf_value_arm(of); }
+
+static inline TpdfOfdOrder *tpdf_ofd_order_new_background(void) {
+  TpdfOfdOrder *of = tpdf_value_new_record(1407, 0);
+  return of;
+}
+
+static inline TpdfOfdOrder *tpdf_ofd_order_new_body(void) {
+  TpdfOfdOrder *of = tpdf_value_new_record(1407, 1);
+  return of;
+}
+
+static inline TpdfOfdOrder *tpdf_ofd_order_new_foreground(void) {
+  TpdfOfdOrder *of = tpdf_value_new_record(1407, 2);
+  return of;
+}
+
+static inline TpdfOfdOrder *tpdf_ofd_order_new_custom(void) {
+  TpdfOfdOrder *of = tpdf_value_new_record(1407, 3);
+  return of;
+}
+
+/* Somewhere that the draft has no name for: the name. */
+static inline const char *tpdf_ofd_order_unknown_value(const TpdfOfdOrder *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_ORDER_UNKNOWN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfOfdOrder *tpdf_ofd_order_new_unknown(const char *value) {
+  TpdfOfdOrder *of = tpdf_value_new_record(1407, 4);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- ofd::OfdPageArea.
+ * The areas of a page (`CT_PageArea`, table 7), those that are stated. */
+
+/* The page itself, from whose upper left corner every place on it is counted. */
+static inline const TpdfOfdBox *tpdf_ofd_page_area_physical(const TpdfOfdPageArea *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What of it is shown and printed. */
+static inline const TpdfOfdBox *tpdf_ofd_page_area_application(const TpdfOfdPageArea *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Where in that its text is. */
+static inline const TpdfOfdBox *tpdf_ofd_page_area_content(const TpdfOfdPageArea *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What lies round the page, to be cut off. */
+static inline const TpdfOfdBox *tpdf_ofd_page_area_bleed(const TpdfOfdPageArea *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* ---- ofd::OfdPageEntry.
+ * What a document's root says of one page (table 8). */
+
+/* Its identifier. */
+static inline int tpdf_ofd_page_entry_id(const TpdfOfdPageEntry *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* The path of its file, for `OfdPackage::page`. */
+static inline const char *tpdf_ofd_page_entry_path(const TpdfOfdPageEntry *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+static inline void tpdf_ofd_page_entry_set_id(TpdfOfdPageEntry *of, int has_id, uint32_t id) { tpdf_value_set(of, 0, (has_id ? tpdf_value_new_uint(id) : NULL)); }
+static inline void tpdf_ofd_page_entry_set_path(TpdfOfdPageEntry *of, const char *path) { tpdf_value_set(of, 1, (path ? tpdf_value_new_text(path, strlen(path)) : NULL)); }
+
+/* ---- ofd::OfdResources.
+ * A file of resources (7.9). */
+
+/* Its path. */
+static inline const char *tpdf_ofd_resources_path(const TpdfOfdResources *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The colour spaces. */
+static inline const TpdfValue *tpdf_ofd_resources_color_spaces(const TpdfOfdResources *of) { return tpdf_value_at(of, 1); }
+
+/* The sets of drawing parameters. */
+static inline const TpdfValue *tpdf_ofd_resources_draw_params(const TpdfOfdResources *of) { return tpdf_value_at(of, 2); }
+
+/* The fonts. */
+static inline const TpdfValue *tpdf_ofd_resources_fonts(const TpdfOfdResources *of) { return tpdf_value_at(of, 3); }
+
+/* The pictures, the sounds and the films. */
+static inline const TpdfValue *tpdf_ofd_resources_media(const TpdfOfdResources *of) { return tpdf_value_at(of, 4); }
+
+/* The graphic units. */
+static inline const TpdfValue *tpdf_ofd_resources_units(const TpdfOfdResources *of) { return tpdf_value_at(of, 5); }
+
+/* What of the file is not as the draft has it. */
+static inline const TpdfValue *tpdf_ofd_resources_warnings(const TpdfOfdResources *of) { return tpdf_value_at(of, 6); }
+
+/* The elements of it that are not among the draft's. */
+static inline const TpdfValue *tpdf_ofd_resources_unknown(const TpdfOfdResources *of) { return tpdf_value_at(of, 7); }
+
+/* ---- ofd::OfdTemplate.
+ * What a document's root says of one template (`TemplatePage`, table 10). */
+
+/* Its identifier. */
+static inline int tpdf_ofd_template_id(const TpdfOfdTemplate *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* The path of its file, for `OfdPackage::page`: a template is a page. */
+static inline const char *tpdf_ofd_template_path(const TpdfOfdTemplate *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* What it is called. */
+static inline const char *tpdf_ofd_template_name(const TpdfOfdTemplate *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* Where it lies on a page that does not say where. */
+static inline const TpdfOfdOrder *tpdf_ofd_template_order(const TpdfOfdTemplate *of) { return tpdf_value_at(of, 3); }
+static inline void tpdf_ofd_template_set_id(TpdfOfdTemplate *of, int has_id, uint32_t id) { tpdf_value_set(of, 0, (has_id ? tpdf_value_new_uint(id) : NULL)); }
+static inline void tpdf_ofd_template_set_path(TpdfOfdTemplate *of, const char *path) { tpdf_value_set(of, 1, (path ? tpdf_value_new_text(path, strlen(path)) : NULL)); }
+static inline void tpdf_ofd_template_set_name(TpdfOfdTemplate *of, const char *name) { tpdf_value_set(of, 2, (name ? tpdf_value_new_text(name, strlen(name)) : NULL)); }
+static inline void tpdf_ofd_template_set_order(TpdfOfdTemplate *of, TpdfOfdOrder *order) { tpdf_value_set(of, 3, order); }
+
+/* ---- ofd::OfdTemplateUse.
+ * A template on a page (table 9). */
+
+/* The template's identifier. */
+static inline int tpdf_ofd_template_use_template(const TpdfOfdTemplateUse *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* Where it lies, where the page says so. */
+static inline const TpdfOfdOrder *tpdf_ofd_template_use_order(const TpdfOfdTemplateUse *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_ofd_template_use_set_template(TpdfOfdTemplateUse *of, int has_template, uint32_t template_) { tpdf_value_set(of, 0, (has_template ? tpdf_value_new_uint(template_) : NULL)); }
+static inline void tpdf_ofd_template_use_set_order(TpdfOfdTemplateUse *of, TpdfOfdOrder *order) { tpdf_value_set(of, 1, order); }
+
+/* ---- ofd::OfdUnit.
+ * A graphic unit, which is drawn wherever a page asks for it (13). */
+
+/* Its identifier. */
+static inline int tpdf_ofd_unit_id(const TpdfOfdUnit *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* How wide it is, in millimetres: what is outside is cut off. */
+static inline int tpdf_ofd_unit_width(const TpdfOfdUnit *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* How high it is, likewise. */
+static inline int tpdf_ofd_unit_height(const TpdfOfdUnit *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* A small picture of it, by its identifier, as B.4 has it; table 44 has a location. */
+static inline int tpdf_ofd_unit_thumbnail(const TpdfOfdUnit *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* A picture that stands for it where there are many pixels, likewise. */
+static inline int tpdf_ofd_unit_substitution(const TpdfOfdUnit *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 4); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What is in it, the lowest first. */
+static inline const TpdfValue *tpdf_ofd_unit_objects(const TpdfOfdUnit *of) { return tpdf_value_at(of, 5); }
+
+/* ---- ofd::OfdUnknown.
+ * An element that is not among those the draft has where it stands, whole. */
+
+/* The element that it is in, by the names from the root on. */
+static inline const char *tpdf_ofd_unknown_place(const TpdfOfdUnknown *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The element. */
+static inline const TpdfOfdElement *tpdf_ofd_unknown_element(const TpdfOfdUnknown *of) { return tpdf_value_at(of, 1); }
+
+/* ---- ofd::OfdWarning.
+ * Something of a file that is not as the draft has it. `place` is where, by the names of
+ * the elements from the root on: `Document/CommonData/PageArea`. The name of something in
+ * a namespace that is not the draft's has that before it, in braces. */
+
+typedef enum TpdfOfdWarningKind {
+  /* An element that the draft has none of there. It is kept, among the unknown ones of its file. */
+  TPDF_OFD_WARNING_UNKNOWN_ELEMENT = 0,
+  /* A second element where the draft has one. The first is read, and this one is kept among the unknown ones. */
+  TPDF_OFD_WARNING_REPEATED_ELEMENT = 1,
+  /* An attribute that the draft has none of there. */
+  TPDF_OFD_WARNING_UNKNOWN_ATTRIBUTE = 2,
+  /* A value that is none of those the draft lists. It is handed over as it is. */
+  TPDF_OFD_WARNING_UNKNOWN_VALUE = 3,
+  /* A value that is not of its type (7.3), and is read as though there were none. */
+  TPDF_OFD_WARNING_BAD_VALUE = 4,
+  /* An element or an attribute that the draft requires and that is not there. */
+  TPDF_OFD_WARNING_MISSING = 5,
+  /* An identifier that another of the same file has, which was first. The draft has each once in a document (7.3). */
+  TPDF_OFD_WARNING_REPEATED_ID = 6,
+  /* So many more than the thousand that are kept of one file. An unknown element that no warning is kept of is not kept either. */
+  TPDF_OFD_WARNING_MORE = 7,
+} TpdfOfdWarningKind;
+
+static inline TpdfOfdWarningKind tpdf_ofd_warning_kind(const TpdfOfdWarning *of) { return (TpdfOfdWarningKind)tpdf_value_arm(of); }
+
+/* The element that it is in. */
+static inline const char *tpdf_ofd_warning_unknown_element_place(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_UNKNOWN_ELEMENT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What it is called. */
+static inline const char *tpdf_ofd_warning_unknown_element_name(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_UNKNOWN_ELEMENT ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfOfdWarning *tpdf_ofd_warning_new_unknown_element(const char *place, const char *name) {
+  TpdfOfdWarning *of = tpdf_value_new_record(1417, 0);
+  tpdf_value_push(of, tpdf_value_new_text(place, strlen(place)));
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The element that it is in. */
+static inline const char *tpdf_ofd_warning_repeated_element_place(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_REPEATED_ELEMENT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What it is called. */
+static inline const char *tpdf_ofd_warning_repeated_element_name(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_REPEATED_ELEMENT ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfOfdWarning *tpdf_ofd_warning_new_repeated_element(const char *place, const char *name) {
+  TpdfOfdWarning *of = tpdf_value_new_record(1417, 1);
+  tpdf_value_push(of, tpdf_value_new_text(place, strlen(place)));
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The element whose it is. */
+static inline const char *tpdf_ofd_warning_unknown_attribute_place(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_UNKNOWN_ATTRIBUTE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What it is called. */
+static inline const char *tpdf_ofd_warning_unknown_attribute_name(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_UNKNOWN_ATTRIBUTE ? tpdf_value_at(of, 1) : NULL), len); }
+
+/* What it says. */
+static inline const char *tpdf_ofd_warning_unknown_attribute_value(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_UNKNOWN_ATTRIBUTE ? tpdf_value_at(of, 2) : NULL), len); }
+
+static inline TpdfOfdWarning *tpdf_ofd_warning_new_unknown_attribute(const char *place, const char *name, const char *value) {
+  TpdfOfdWarning *of = tpdf_value_new_record(1417, 2);
+  tpdf_value_push(of, tpdf_value_new_text(place, strlen(place)));
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The element that holds it, or whose attribute does. */
+static inline const char *tpdf_ofd_warning_unknown_value_place(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_UNKNOWN_VALUE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The attribute, and empty for what the element holds. */
+static inline const char *tpdf_ofd_warning_unknown_value_name(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_UNKNOWN_VALUE ? tpdf_value_at(of, 1) : NULL), len); }
+
+/* The value. */
+static inline const char *tpdf_ofd_warning_unknown_value_value(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_UNKNOWN_VALUE ? tpdf_value_at(of, 2) : NULL), len); }
+
+static inline TpdfOfdWarning *tpdf_ofd_warning_new_unknown_value(const char *place, const char *name, const char *value) {
+  TpdfOfdWarning *of = tpdf_value_new_record(1417, 3);
+  tpdf_value_push(of, tpdf_value_new_text(place, strlen(place)));
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The element that holds it, or whose attribute does. */
+static inline const char *tpdf_ofd_warning_bad_value_place(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_BAD_VALUE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The attribute, and empty for what the element holds. */
+static inline const char *tpdf_ofd_warning_bad_value_name(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_BAD_VALUE ? tpdf_value_at(of, 1) : NULL), len); }
+
+/* The value. */
+static inline const char *tpdf_ofd_warning_bad_value_value(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_BAD_VALUE ? tpdf_value_at(of, 2) : NULL), len); }
+
+static inline TpdfOfdWarning *tpdf_ofd_warning_new_bad_value(const char *place, const char *name, const char *value) {
+  TpdfOfdWarning *of = tpdf_value_new_record(1417, 4);
+  tpdf_value_push(of, tpdf_value_new_text(place, strlen(place)));
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The element that lacks it. */
+static inline const char *tpdf_ofd_warning_missing_place(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_MISSING ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What is lacking. */
+static inline const char *tpdf_ofd_warning_missing_name(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_MISSING ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfOfdWarning *tpdf_ofd_warning_new_missing(const char *place, const char *name) {
+  TpdfOfdWarning *of = tpdf_value_new_record(1417, 5);
+  tpdf_value_push(of, tpdf_value_new_text(place, strlen(place)));
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The second one. */
+static inline const char *tpdf_ofd_warning_repeated_id_place(const TpdfOfdWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OFD_WARNING_REPEATED_ID ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The identifier. */
+static inline uint32_t tpdf_ofd_warning_repeated_id_id(const TpdfOfdWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_OFD_WARNING_REPEATED_ID ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfOfdWarning *tpdf_ofd_warning_new_repeated_id(const char *place, uint32_t id) {
+  TpdfOfdWarning *of = tpdf_value_new_record(1417, 6);
+  tpdf_value_push(of, tpdf_value_new_text(place, strlen(place)));
+  tpdf_value_push(of, tpdf_value_new_uint(id));
+  return of;
+}
+
+/* So many more than the thousand that are kept of one file. An unknown element that no warning is kept of is not kept either. */
+static inline uint64_t tpdf_ofd_warning_more_value(const TpdfOfdWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_OFD_WARNING_MORE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfOfdWarning *tpdf_ofd_warning_new_more(uint64_t value) {
+  TpdfOfdWarning *of = tpdf_value_new_record(1417, 7);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
 
 #ifdef __cplusplus
 }  /* extern "C" */

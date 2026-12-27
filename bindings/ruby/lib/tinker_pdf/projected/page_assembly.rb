@@ -364,7 +364,8 @@ module TinkerPdf
   # embedded:: What `SaveOptions::embed` asked for, and what came of it: `None` for `FontEmbedding::Leave`, which runs nothing, and otherwise every font the pages draw that embeds no program, embedded or left, with its reason — an empty report where there was none.
   # filters:: What `WriteOptions::undo_filters` asked for, and what came of it: `None` for a save that was to undo none, and otherwise every stream of the file that has a filter which was to go, with its reason — an empty report where there is none. None of them fails the save: a stream that would not decode is written with the bytes, the filters and the parameters it came with.
   # stats:: What `SaveOptions::stats` asked to be counted: `None` unless it asked.
-  Saved = Values.struct(548, 'Saved', bytes: 'y', external: '?#837;', content: '#831;', fonts: '#552;', standard_14: '#845;', images: '#492;', embedded: '?#475;', filters: '?#839;', stats: '?#185;')
+  # encryption_weaknesses:: What is weak about the encryption the file was written with, the worst first: empty where it has none and where it has revision 6, which is what `WriteOptions::encryption` writes, and never empty where `WriteOptions::legacy_encryption` wrote it.
+  Saved = Values.struct(548, 'Saved', bytes: 'y', external: '?#837;', content: '#831;', fonts: '#552;', standard_14: '#845;', images: '#492;', embedded: '?#475;', filters: '?#839;', stats: '?#185;', encryption_weaknesses: '[#1374;')
 
   # Where `DocumentEditor::stamp` draws a form relative to the page's own
   # content.

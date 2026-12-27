@@ -48,6 +48,15 @@ final class NativeDocuments {
     static final Native.Function tpdf_document_auth_level =
             Native.lazy("tpdf_document_auth_level", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_document_authenticate_with_file_key =
+            Native.lazy("tpdf_document_authenticate_with_file_key", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
+    static final Native.Function tpdf_document_encryption =
+            Native.lazy("tpdf_document_encryption", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_document_file_key =
+            Native.lazy("tpdf_document_file_key", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_document_page =
             Native.lazy("tpdf_document_page", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
 

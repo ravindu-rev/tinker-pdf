@@ -81,6 +81,7 @@ module TinkerPdf
   # UNDONE_FILTERS:: `WriteOptions::undo_filters`: what is built has the filters it is given.
   # VERBATIM_METADATA:: `WriteOptions::verbatim_metadata`: what is built came from no file.
   # STREAMED:: Another sink has the document already (`crate::DocumentBuilder::stream_to`).
+  # LEGACY_ENCRYPTION:: `WriteOptions::legacy_encryption`: before revision 6 the key is made of the file's identifier too, and that of every object.
   SinkRefusal = Values.constants(
     UPDATE: 0,
     LINEARIZED: 1,
@@ -91,7 +92,8 @@ module TinkerPdf
     BROTLI: 6,
     UNDONE_FILTERS: 7,
     VERBATIM_METADATA: 8,
-    STREAMED: 9
+    STREAMED: 9,
+    LEGACY_ENCRYPTION: 10
   )
 
   # Why a font program was embedded whole rather than cut down.

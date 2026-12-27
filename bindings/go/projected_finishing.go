@@ -138,6 +138,9 @@ const (
 	// SinkRefusalStreamed: Another sink has the document already
 	// (`crate::DocumentBuilder::stream_to`).
 	SinkRefusalStreamed SinkRefusal = 9
+	// SinkRefusalLegacyEncryption: `WriteOptions::legacy_encryption`: before revision 6 the key is made of the file's
+	// identifier too, and that of every object.
+	SinkRefusalLegacyEncryption SinkRefusal = 10
 )
 
 // SubsetRefusal: Why a font program was embedded whole rather than cut down.

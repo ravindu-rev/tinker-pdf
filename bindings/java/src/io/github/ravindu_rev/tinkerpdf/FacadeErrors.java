@@ -114,6 +114,10 @@ final class FacadeErrors {
             case 1350 -> FlattenError.read(r);
             case 1361 -> ExtendError.read(r);
             case 1368 -> NotArchival.read(r);
+            case 1375 -> FileKeyError.read(r);
+            case 1378 -> LegacyPasswordError.read(r);
+            case 1383 -> MobiError.read(r);
+            case 1399 -> OfdError.read(r);
             default -> null;
         };
     }

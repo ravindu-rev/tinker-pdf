@@ -113,6 +113,91 @@ pub type TpdfPreset = TpdfValue;
 /// Why `save_archival` wrote no file: every reason there is, each with its clause.
 pub type TpdfNotArchival = TpdfValue;
 
+/// `EncryptionWeakness`.
+///
+/// What is weak about an encryption a save was asked for.
+pub type TpdfEncryptionWeakness = TpdfValue;
+
+/// `LegacyCipher`.
+///
+/// The encryptions before revision 6 that a save can be asked for.
+pub type TpdfLegacyCipher = TpdfValue;
+
+/// `LegacyEncryption`.
+///
+/// An encryption older than revision 6 (`super::WriteOptions::legacy_encryption`).
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_legacy_encryption_free`].
+pub struct TpdfLegacyEncryption {
+    held: Held<tinker_pdf::LegacyEncryption>,
+}
+
+tinker_pdf_values::holds!(TpdfLegacyEncryption, tinker_pdf::LegacyEncryption);
+crossing::shared!(TpdfLegacyEncryption);
+
+/// Releases a `LegacyEncryption`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_legacy_encryption_free(legacy_encryption: *mut TpdfLegacyEncryption) {
+    crossing::free(legacy_encryption);
+}
+
+/// The `LegacyEncryption` that stands at `place` among the live objects of a
+/// value, taken out of it: the caller's, once.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_legacy_encryption_take(
+    value: *const TpdfValue,
+    place: u32,
+    out: *mut *mut TpdfLegacyEncryption,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        crossing::hand_object(
+            out,
+            Some(crossing::take_object::<tinker_pdf::LegacyEncryption>(
+                value, place,
+            )?),
+        );
+        Ok(())
+    })
+}
+
+/// A value that is a `LegacyEncryption`, for a value that holds one.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_legacy_encryption_value(
+    legacy_encryption: *const TpdfLegacyEncryption,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            crossing::held(legacy_encryption, "legacy_encryption")?.clone(),
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `LegacyPasswordError`.
+///
+/// Why a password cannot be written before revision 5, where it is bytes: it has
+/// a character that PDFDocEncoding, the encoding it is written in, has no code
+/// for.
+pub type TpdfLegacyPasswordError = TpdfValue;
+
 /// The facade's default of `AppendOptions`, to set the fields of.
 ///
 /// # Safety
@@ -500,6 +585,98 @@ pub unsafe extern "C" fn tpdf_file_identifier_static(out: *mut *mut TpdfBuffer) 
     crossing::call(|_| {
         crossing::ready(out)?;
         crossing::hand_bytes(out, Some(tinker_pdf::FileIdentifier::STATIC.to_vec()));
+        Ok(())
+    })
+}
+
+/// `LegacyCipher::weaknesses`.
+///
+/// What is weak about it, the worst first. Never empty.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_legacy_cipher_weaknesses(
+    legacy_cipher: c_int,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let legacy_cipher = crossing::arm(1376, legacy_cipher);
+        let legacy_cipher: tinker_pdf::LegacyCipher =
+            crossing::made(&legacy_cipher, "legacy_cipher", cx)?;
+        crossing::hand(out, tinker_pdf::LegacyCipher::weaknesses(legacy_cipher), cx);
+        Ok(())
+    })
+}
+
+/// `LegacyEncryption::cipher`.
+///
+/// The cipher it was made with.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_legacy_encryption_cipher(
+    legacy_encryption: *const TpdfLegacyEncryption,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let legacy_encryption = crossing::held(legacy_encryption, "legacy_encryption")?;
+        *out = crossing::arm_of(tinker_pdf::LegacyEncryption::cipher(legacy_encryption), cx);
+        Ok(())
+    })
+}
+
+/// `LegacyEncryption::new`.
+///
+/// `encryption`'s passwords and permissions under `cipher`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_legacy_encryption_new(
+    cipher: c_int,
+    encryption: *const TpdfEncryptionValue,
+    out: *mut *mut TpdfLegacyEncryption,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let cipher = crossing::arm(1376, cipher);
+        let cipher: tinker_pdf::LegacyCipher = crossing::made(&cipher, "cipher", cx)?;
+        let encryption: tinker_pdf::Encryption =
+            crossing::made(crossing::given(encryption, "encryption")?, "encryption", cx)?;
+        crossing::hand_object(
+            out,
+            Some(
+                tinker_pdf::LegacyEncryption::new(cipher, encryption)
+                    .map_err(|error| crossing::refused(error, cx))?,
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `LegacyEncryption::permissions`.
+///
+/// The permission bits, as `/P` stores them.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_legacy_encryption_permissions(
+    legacy_encryption: *const TpdfLegacyEncryption,
+    out: *mut i32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let legacy_encryption = crossing::held(legacy_encryption, "legacy_encryption")?;
+        *out = crossing::plain(tinker_pdf::LegacyEncryption::permissions(legacy_encryption));
         Ok(())
     })
 }

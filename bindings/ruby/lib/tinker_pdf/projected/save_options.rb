@@ -8,6 +8,9 @@ module TinkerPdf
     extern 'void tpdf_appended_free(void *appended)'
     extern 'int tpdf_viewer_preferences_default(void **out)'
     extern 'int tpdf_not_archival_default(void **out)'
+    extern 'void tpdf_legacy_encryption_free(void *legacy_encryption)'
+    extern 'int tpdf_legacy_encryption_take(void *value, uint32_t place, void **out)'
+    extern 'int tpdf_legacy_encryption_value(void *legacy_encryption, void **out)'
     extern 'int tpdf_appended_update(void *appended, void **out)'
     extern 'int tpdf_appended_document(void *appended, void **out)'
     extern 'int tpdf_appended_full_open(void *appended, int *has_out, int *out)'
@@ -22,6 +25,10 @@ module TinkerPdf
     extern 'int tpdf_editor_save_update(void *editor, void *options, void **out)'
     extern 'int tpdf_editor_set_viewer_preferences(void *editor, void *prefs, int *out)'
     extern 'int tpdf_file_identifier_static(void **out)'
+    extern 'int tpdf_legacy_cipher_weaknesses(int legacy_cipher, void **out)'
+    extern 'int tpdf_legacy_encryption_cipher(void *legacy_encryption, int *out)'
+    extern 'int tpdf_legacy_encryption_new(int cipher, void *encryption, void **out)'
+    extern 'int tpdf_legacy_encryption_permissions(void *legacy_encryption, int *out)'
     extern 'int tpdf_save_refusal_withheld(void *save_refusal, void **out)'
     extern 'int tpdf_subset_outcome_removed(void *subset_outcome, int *out)'
     extern 'int tpdf_subset_outcome_report(void *subset_outcome, void **out)'
@@ -206,6 +213,43 @@ module TinkerPdf
   # refusals:: What the builder refuses to write under the profile (`ArchivalRefusal`), and what it never meets that the save refuses, each reason once. Where the profile has something against itself, a level that its part does not define for one, that alone.
   # findings:: What else `Document::validate_pdfa` finds against the file that was to be written.
   NotArchival = Values.struct(1368, 'NotArchival', refusals: '[#99;', findings: '[#1220;')
+
+  # What is weak about an encryption a save was asked for.
+  #
+  # KEY_OF40_BITS:: The file key has 40 bits. That is few enough to try them all: the file opens to anybody who wants it to, whatever its passwords are.
+  # RC4:: The cipher is RC4. Every string of an object, and its stream, is XORed with the same bytes, so that any two of them tell of each other; its output is told from noise; and a bit changed in the file is that bit changed in what is read from it.
+  # PASSWORDS_BY_MD5:: The passwords are made into the key by MD5, fifty-one times at the most, so that a guess costs next to nothing: a password that can be guessed will be.
+  EncryptionWeakness = Values.constants(
+    KEY_OF40_BITS: 0,
+    RC4: 1,
+    PASSWORDS_BY_MD5: 2
+  )
+
+  # The encryptions before revision 6 that a save can be asked for.
+  #
+  # RC4_OF40_BITS:: RC4 under a key of 40 bits: `/V 1` and `/R 2`, which every reader knows.
+  # RC4_OF128_BITS:: RC4 under a key of 128 bits: `/V 2` and `/R 3`, from PDF 1.4 on.
+  # AES128:: AES in CBC mode under a key of 128 bits, by a crypt filter: `/V 4` and `/R 4`, from PDF 1.6 on.
+  LegacyCipher = Values.constants(
+    RC4_OF40_BITS: 0,
+    RC4_OF128_BITS: 1,
+    AES128: 2
+  )
+
+  # An encryption older than revision 6 (`super::WriteOptions::legacy_encryption`).
+  LegacyEncryption = Values.object(1377, free: :tpdf_legacy_encryption_free, take: :tpdf_legacy_encryption_take, value: :tpdf_legacy_encryption_value)
+
+  # Why a password cannot be written before revision 5, where it is bytes: it has
+  # a character that PDFDocEncoding, the encoding it is written in, has no code
+  # for.
+  #
+  # User:: The user password has one.
+  # Owner:: The owner password has one.
+  LegacyPasswordError = Values.arms(
+    1378, 'LegacyPasswordError',
+    User: [0, { character: 'z' }],
+    Owner: [1, { character: 'z' }]
+  )
 
   class AppendOptions
     # The facade's default, to set the fields of.
@@ -397,6 +441,38 @@ module TinkerPdf
     def self.static
       Crossing.open do |call|
         call.answer('y') { |out| Native.tpdf_file_identifier_static(out) }
+      end
+    end
+  end
+
+  module LegacyCipher
+    # What is weak about it, the worst first. Never empty.
+    def self.weaknesses(arm)
+      Crossing.open do |call|
+        call.answer('[#1374;') { |out| Native.tpdf_legacy_cipher_weaknesses(call.integer(arm, 'i32', 'legacy_cipher'), out) }
+      end
+    end
+  end
+
+  class LegacyEncryption
+    # The cipher it was made with.
+    def cipher
+      Crossing.open do |call|
+        call.answer('#1376;') { |out| Native.tpdf_legacy_encryption_cipher(call.lend(self, 1377, 'legacy_encryption'), out) }
+      end
+    end
+
+    # `encryption`'s passwords and permissions under `cipher`.
+    def self.new(cipher, encryption)
+      Crossing.open do |call|
+        call.answer('#1377;') { |out| Native.tpdf_legacy_encryption_new(call.integer(cipher, 'i32', 'cipher'), call.value(encryption, '#122;', 'encryption'), out) }
+      end
+    end
+
+    # The permission bits, as `/P` stores them.
+    def permissions
+      Crossing.open do |call|
+        call.answer('i32') { |out| Native.tpdf_legacy_encryption_permissions(call.lend(self, 1377, 'legacy_encryption'), out) }
       end
     end
   end

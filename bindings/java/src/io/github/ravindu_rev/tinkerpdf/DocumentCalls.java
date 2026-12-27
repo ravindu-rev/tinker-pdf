@@ -15,6 +15,44 @@ abstract class DocumentCalls extends Held {
         }
     }
 
+    /**
+     * Opens an encrypted document with its file key: the key everything in it
+     * is encrypted with, which a password or a recipient's private key only
+     * leads to, and which <code>Document::file_key</code> gives of a document that is
+     * open.
+     */
+    public TinkerPdf.AuthLevel authenticateWithFileKey(byte[] key) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeDocuments.tpdf_document_authenticate_with_file_key, call.lend(this), call.bytes(key), Crossing.length(key), out);
+            return TinkerPdf.AuthLevel.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /**
+     * How the document is encrypted, and what opened it: <code>None</code> where it is
+     * not encrypted.
+     */
+    public EncryptionReport encryption() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeDocuments.tpdf_document_encryption, call.lend(this), out);
+            return call.takeOptional(out, EncryptionReport::read);
+        }
+    }
+
+    /**
+     * The file key of an encrypted document that is open, or <code>None</code> where it
+     * is not encrypted or nothing has opened it.
+     */
+    public byte[] fileKey() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeDocuments.tpdf_document_file_key, call.lend(this), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
     /** One page by zero-based index. */
     public Page page(long index) {
         try (Crossing call = new Crossing()) {

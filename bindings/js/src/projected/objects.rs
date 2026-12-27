@@ -1391,6 +1391,83 @@ impl PdfLabels {
     }
 }
 
+use crate::projected::save_options::PdfLegacyEncryption;
+
+#[wasm_bindgen]
+impl PdfLegacyEncryption {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1377, "legacyEncryption")
+    }
+}
+
+use crate::projected::openers::PdfExthRecord;
+
+#[wasm_bindgen]
+impl PdfExthRecord {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1381, "exthRecord")
+    }
+}
+
+use crate::projected::openers::PdfMobiBook;
+
+#[wasm_bindgen]
+impl PdfMobiBook {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1382, "mobiBook")
+    }
+}
+
+use crate::projected::openers::PdfMobiHeader;
+
+#[wasm_bindgen]
+impl PdfMobiHeader {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1384, "mobiHeader")
+    }
+}
+
+use crate::projected::openers::PdfPalmDatabase;
+
+#[wasm_bindgen]
+impl PdfPalmDatabase {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1385, "palmDatabase")
+    }
+}
+
+use crate::projected::openers::PdfOfdDocument;
+
+#[wasm_bindgen]
+impl PdfOfdDocument {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1395, "ofdDocument")
+    }
+}
+
+use crate::projected::openers::PdfOfdPage;
+
+#[wasm_bindgen]
+impl PdfOfdPage {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1409, "ofdPage")
+    }
+}
+
 /// An object of the class that holds a live object of the facade.
 pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
     match object.of {
@@ -1688,6 +1765,27 @@ pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
             .map(JsValue::from),
         1371 => crossing::holding::<crate::projected::object_edits::PdfLabels>(object)
             .map(JsValue::from),
+        1377 => crossing::holding::<crate::projected::save_options::PdfLegacyEncryption>(object)
+            .map(JsValue::from),
+        1381 => {
+            crossing::holding::<crate::projected::openers::PdfExthRecord>(object).map(JsValue::from)
+        }
+        1382 => {
+            crossing::holding::<crate::projected::openers::PdfMobiBook>(object).map(JsValue::from)
+        }
+        1384 => {
+            crossing::holding::<crate::projected::openers::PdfMobiHeader>(object).map(JsValue::from)
+        }
+        1385 => crossing::holding::<crate::projected::openers::PdfPalmDatabase>(object)
+            .map(JsValue::from),
+        1395 => crossing::holding::<crate::projected::openers::PdfOfdDocument>(object)
+            .map(JsValue::from),
+        1408 => {
+            crossing::holding::<crate::projected::openers::PdfOfdPackage>(object).map(JsValue::from)
+        }
+        1409 => {
+            crossing::holding::<crate::projected::openers::PdfOfdPage>(object).map(JsValue::from)
+        }
         _ => Err(crossing::no_class()),
     }
 }

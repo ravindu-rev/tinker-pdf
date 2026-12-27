@@ -454,6 +454,111 @@ public sealed partial record NotArchival(IReadOnlyList<ArchivalRefusal> Refusals
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+/// <summary>What is weak about an encryption a save was asked for.</summary>
+public enum EncryptionWeakness
+{
+    /// <summary>
+    /// The file key has 40 bits. That is few enough to try them all: the file
+    /// opens to anybody who wants it to, whatever its passwords are.
+    /// </summary>
+    KeyOf40Bits = 0,
+    /// <summary>
+    /// The cipher is RC4. Every string of an object, and its stream, is XORed
+    /// with the same bytes, so that any two of them tell of each other; its
+    /// output is told from noise; and a bit changed in the file is that bit
+    /// changed in what is read from it.
+    /// </summary>
+    Rc4 = 1,
+    /// <summary>
+    /// The passwords are made into the key by MD5, fifty-one times at the most,
+    /// so that a guess costs next to nothing: a password that can be guessed
+    /// will be.
+    /// </summary>
+    PasswordsByMd5 = 2,
+}
+
+/// <summary>The encryptions before revision 6 that a save can be asked for.</summary>
+public enum LegacyCipher
+{
+    /// <summary>RC4 under a key of 40 bits: <c>/V 1</c> and <c>/R 2</c>, which every reader knows.</summary>
+    Rc4Of40Bits = 0,
+    /// <summary>RC4 under a key of 128 bits: <c>/V 2</c> and <c>/R 3</c>, from PDF 1.4 on.</summary>
+    Rc4Of128Bits = 1,
+    /// <summary>
+    /// AES in CBC mode under a key of 128 bits, by a crypt filter: <c>/V 4</c> and
+    /// <c>/R 4</c>, from PDF 1.6 on.
+    /// </summary>
+    Aes128 = 2,
+}
+
+/// <summary>The calls of <see cref="LegacyCipher"/>.</summary>
+public static partial class LegacyCipherCalls
+{
+    /// <summary>What is weak about it, the worst first. Never empty.</summary>
+    public static IReadOnlyList<EncryptionWeakness> Weaknesses(this LegacyCipher self)
+    {
+        Native.Check(Native.tpdf_legacy_cipher_weaknesses((int)self, out var answer));
+        return Crossing.Take(answer, r => r.List(r => (EncryptionWeakness)r.Arm(1374)));
+    }
+}
+
+/// <summary>An encryption older than revision 6 (<c>super::WriteOptions::legacy_encryption</c>).</summary>
+public sealed partial class LegacyEncryption : IDisposable
+{
+    private LegacyEncryption(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_legacy_encryption_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static LegacyEncryption Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>The cipher it was made with.</summary>
+    public LegacyCipher Cipher()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_legacy_encryption_cipher(call.Lend(Handle), out var answer));
+        return (LegacyCipher)answer;
+    }
+
+    /// <summary><c>encryption</c>'s passwords and permissions under <c>cipher</c>.</summary>
+    public static LegacyEncryption New(LegacyCipher cipher, EncryptionValue encryption)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_legacy_encryption_new((int)cipher, call.Value(w => Codec.Write(w, encryption)), out var answer));
+        return global::TinkerPdf.LegacyEncryption.Own(answer);
+    }
+
+    /// <summary>The permission bits, as <c>/P</c> stores them.</summary>
+    public int Permissions()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_legacy_encryption_permissions(call.Lend(Handle), out var answer));
+        return answer;
+    }
+}
+
+/// <summary>
+/// Why a password cannot be written before revision 5, where it is bytes: it has
+/// a character that PDFDocEncoding, the encoding it is written in, has no code
+/// for.
+/// </summary>
+public abstract partial record LegacyPasswordError : IValue
+{
+    private LegacyPasswordError() { }
+
+    /// <summary>The user password has one.</summary>
+    /// <param name="Character">Where in it.</param>
+    public sealed record User(ulong Character) : LegacyPasswordError;
+
+    /// <summary>The owner password has one.</summary>
+    /// <param name="Character">Where in it.</param>
+    public sealed record Owner(ulong Character) : LegacyPasswordError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 public sealed partial class Document
 {
     /// <summary>How the document asks to be shown and printed (12.2, Table 147).</summary>
@@ -814,6 +919,36 @@ internal static partial class Codec
         w.List(v.Refusals, Codec.Write);
         w.List(v.Findings, Codec.Write);
     }
+
+    internal static LegacyEncryption ReadLegacyEncryption(BlockReader r) => LegacyEncryption.Own(r.Object(Native.tpdf_legacy_encryption_take));
+
+    internal static void Write(BlockWriter w, LegacyEncryption v) => w.Object(v.Handle, Native.tpdf_legacy_encryption_value);
+
+    internal static LegacyPasswordError ReadLegacyPasswordError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1378);
+        return arm switch
+        {
+            0 => r.Done<LegacyPasswordError>(fields - 1, new LegacyPasswordError.User(r.Uint())),
+            1 => r.Done<LegacyPasswordError>(fields - 1, new LegacyPasswordError.Owner(r.Uint())),
+            _ => throw r.Unknown("LegacyPasswordError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, LegacyPasswordError v)
+    {
+        switch (v)
+        {
+            case LegacyPasswordError.User arm:
+                w.Record(1378, 0, 1);
+                w.Uint(arm.Character);
+                break;
+            case LegacyPasswordError.Owner arm:
+                w.Record(1378, 1, 1);
+                w.Uint(arm.Character);
+                break;
+        }
+    }
 }
 
 internal static partial class Native
@@ -829,6 +964,15 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_not_archival_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern void tpdf_legacy_encryption_free(IntPtr legacyEncryption);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_legacy_encryption_take(IntPtr value, uint place, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_legacy_encryption_value(IntPtr legacyEncryption, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_appended_update(IntPtr appended, out IntPtr @out);
@@ -871,6 +1015,18 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_file_identifier_static(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_legacy_cipher_weaknesses(int legacyCipher, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_legacy_encryption_cipher(IntPtr legacyEncryption, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_legacy_encryption_new(int cipher, IntPtr encryption, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_legacy_encryption_permissions(IntPtr legacyEncryption, out int @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_save_refusal_withheld(IntPtr saveRefusal, out IntPtr @out);

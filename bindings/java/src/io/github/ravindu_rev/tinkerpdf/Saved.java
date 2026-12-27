@@ -14,16 +14,17 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param embedded What <code>SaveOptions::embed</code> asked for, and what came of it: <code>None</code> for <code>FontEmbedding::Leave</code>, which runs nothing, and otherwise every font the pages draw that embeds no program, embedded or left, with its reason — an empty report where there was none.
  * @param filters What <code>WriteOptions::undo_filters</code> asked for, and what came of it: <code>None</code> for a save that was to undo none, and otherwise every stream of the file that has a filter which was to go, with its reason — an empty report where there is none. None of them fails the save: a stream that would not decode is written with the bytes, the filters and the parameters it came with.
  * @param stats What <code>SaveOptions::stats</code> asked to be counted: <code>None</code> unless it asked.
+ * @param encryptionWeaknesses What is weak about the encryption the file was written with, the worst first: empty where it has none and where it has revision 6, which is what <code>WriteOptions::encryption</code> writes, and never empty where <code>WriteOptions::legacy_encryption</code> wrote it.
  */
-public record Saved(byte[] bytes, ExternalReport external, ContentOutcome content, SubsetOutcome fonts, Standard14Outcome standard14, ImageOutcome images, EmbedReport embedded, FilterReport filters, Stats stats) implements Value {
+public record Saved(byte[] bytes, ExternalReport external, ContentOutcome content, SubsetOutcome fonts, Standard14Outcome standard14, ImageOutcome images, EmbedReport embedded, FilterReport filters, Stats stats, java.util.List<EncryptionWeakness> encryptionWeaknesses) implements Value {
     static Saved read(BlockReader r) {
         r.record(548);
-        return r.done(r.more(9), new Saved(r.data(), r.option(ExternalReport::read), ContentOutcome.read(r), SubsetOutcome.read(r), Standard14Outcome.read(r), ImageOutcome.read(r), r.option(EmbedReport::read), r.option(FilterReport::read), r.option(Stats::read)));
+        return r.done(r.more(10), new Saved(r.data(), r.option(ExternalReport::read), ContentOutcome.read(r), SubsetOutcome.read(r), Standard14Outcome.read(r), ImageOutcome.read(r), r.option(EmbedReport::read), r.option(FilterReport::read), r.option(Stats::read), r.list(x0 -> r.arm(1374, EncryptionWeakness.values()))));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(548, 0, 9);
+        w.record(548, 0, 10);
         w.data(bytes);
         w.value(external);
         w.value(content);
@@ -33,50 +34,56 @@ public record Saved(byte[] bytes, ExternalReport external, ContentOutcome conten
         w.value(embedded);
         w.value(filters);
         w.value(stats);
+        w.list(encryptionWeaknesses, (x0, v0) -> w.arm(1374, v0));
     }
 
     /** The same with another {@link #bytes}. */
     public Saved withBytes(byte[] bytes) {
-        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats, encryptionWeaknesses);
     }
 
     /** The same with another {@link #external}. */
     public Saved withExternal(ExternalReport external) {
-        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats, encryptionWeaknesses);
     }
 
     /** The same with another {@link #content}. */
     public Saved withContent(ContentOutcome content) {
-        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats, encryptionWeaknesses);
     }
 
     /** The same with another {@link #fonts}. */
     public Saved withFonts(SubsetOutcome fonts) {
-        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats, encryptionWeaknesses);
     }
 
     /** The same with another {@link #standard14}. */
     public Saved withStandard14(Standard14Outcome standard14) {
-        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats, encryptionWeaknesses);
     }
 
     /** The same with another {@link #images}. */
     public Saved withImages(ImageOutcome images) {
-        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats, encryptionWeaknesses);
     }
 
     /** The same with another {@link #embedded}. */
     public Saved withEmbedded(EmbedReport embedded) {
-        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats, encryptionWeaknesses);
     }
 
     /** The same with another {@link #filters}. */
     public Saved withFilters(FilterReport filters) {
-        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats, encryptionWeaknesses);
     }
 
     /** The same with another {@link #stats}. */
     public Saved withStats(Stats stats) {
-        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats, encryptionWeaknesses);
+    }
+
+    /** The same with another {@link #encryptionWeaknesses}. */
+    public Saved withEncryptionWeaknesses(java.util.List<EncryptionWeakness> encryptionWeaknesses) {
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats, encryptionWeaknesses);
     }
 }

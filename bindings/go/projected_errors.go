@@ -216,6 +216,14 @@ func readError(r *blockReader) any {
 		return readExtendError(r)
 	case 1368:
 		return readNotArchival(r)
+	case 1375:
+		return readFileKeyError(r)
+	case 1378:
+		return readLegacyPasswordError(r)
+	case 1383:
+		return readMobiError(r)
+	case 1399:
+		return readOfdError(r)
 	}
 	return nil
 }

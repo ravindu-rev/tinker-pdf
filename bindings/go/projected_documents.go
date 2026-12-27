@@ -2458,6 +2458,247 @@ const (
 	DefectCategoryDocument DefectCategory = 9
 )
 
+// EncryptionCipher: The cipher a crypt filter puts a document's bytes through (7.6.5, Table 25).
+type EncryptionCipher int
+
+// The arms of EncryptionCipher.
+const (
+	// EncryptionCipherNone: None: `/Identity`, or a filter whose `/CFM` is `/None` or is not one
+	// this engine has. The bytes are read as they are stored.
+	EncryptionCipherNone EncryptionCipher = 0
+	// EncryptionCipherRc4: RC4, with a key of its own for each object.
+	EncryptionCipherRc4 EncryptionCipher = 1
+	// EncryptionCipherAes128: AES-128 in CBC mode, with a key of its own for each object (`/AESV2`).
+	EncryptionCipherAes128 EncryptionCipher = 2
+	// EncryptionCipherAes256: AES-256 in CBC mode, with the file key (`/AESV3`).
+	EncryptionCipherAes256 EncryptionCipher = 3
+)
+
+// EncryptionReport: How a document is encrypted, and what opened it
+// (`crate::CosDocument::encryption`).
+type EncryptionReport struct {
+	// Handler: `/Filter`, the security handler's name: `Standard`, `Adobe.PubSec`, or
+	// a vendor's own. Empty where the file has none.
+	Handler string
+	// SubFilter: `/SubFilter`.
+	SubFilter *string
+	// Version: `/V`, which algorithms are in use (Table 20). 0 where it is absent.
+	Version int64
+	// Revision: `/R`, the standard handler's revision (Table 21), or the one `/V`
+	// implies where the file has none. `None` for another handler without one.
+	Revision *int64
+	// KeyBits: How many bits the file key has.
+	KeyBits uint64
+	// Streams: What the streams are encrypted by.
+	Streams EncryptionCipher
+	// Strings: What the strings are encrypted by.
+	Strings EncryptionCipher
+	// Files: What the embedded files are encrypted by: what the streams are, unless
+	// the document has a crypt filter for them (`/EFF`).
+	Files EncryptionCipher
+	// Metadata: Whether the document's metadata stream is encrypted with the others
+	// (`/EncryptMetadata`).
+	Metadata bool
+	// Permissions: `/P` as the file states it, whoever has opened it:
+	// `crate::CosDocument::permissions` is what applies to them.
+	Permissions Permissions
+	// OpenedBy: What opened the document, or `None` while nothing has.
+	OpenedBy OpenedBy
+}
+
+func (v EncryptionReport) write(w *blockWriter) {
+	w.record(1373, 0, 11)
+	w.text(v.Handler)
+	writeOption(w, v.SubFilter, func(w *blockWriter, v string) { w.text(v) })
+	w.int(v.Version)
+	writeOption(w, v.Revision, func(w *blockWriter, v int64) { w.int(v) })
+	w.uint(v.KeyBits)
+	w.arm(1372, int(v.Streams))
+	w.arm(1372, int(v.Strings))
+	w.arm(1372, int(v.Files))
+	w.bool(v.Metadata)
+	v.Permissions.write(w)
+	w.value(v.OpenedBy)
+}
+
+func readEncryptionReport(r *blockReader) EncryptionReport {
+	more := r.record(1373, 11)
+	v := EncryptionReport{Handler: r.text(), SubFilter: readOption(r, (*blockReader).text), Version: readInt[int64](r), Revision: readOption(r, readInt[int64]), KeyBits: readUint[uint64](r), Streams: readArm[EncryptionCipher](r, 1372), Strings: readArm[EncryptionCipher](r, 1372), Files: readArm[EncryptionCipher](r, 1372), Metadata: r.bool(), Permissions: readPermissions(r), OpenedBy: readNilable(r, readOpenedBy)}
+	r.skip(more)
+	return v
+}
+
+// FileKeyError: Why a document was not opened with a file key.
+//
+// It is one of FileKeyErrorNotEncrypted, FileKeyErrorUnsupportedAlgorithm, FileKeyErrorWrongLength, FileKeyErrorWrongKey.
+type FileKeyError interface {
+	Value
+	isFileKeyError()
+}
+
+// FileKeyErrorNotEncrypted: The document is not encrypted, so there is nothing to open.
+type FileKeyErrorNotEncrypted struct{}
+
+func (FileKeyErrorNotEncrypted) isFileKeyError() {}
+
+func (v FileKeyErrorNotEncrypted) write(w *blockWriter) {
+	w.record(1375, 0, 0)
+}
+
+// FileKeyErrorUnsupportedAlgorithm: `/V` names no algorithm that ISO 32000 describes, so there is no saying
+// what the key is for.
+type FileKeyErrorUnsupportedAlgorithm struct {
+	// Version: `/V`.
+	Version int64
+}
+
+func (FileKeyErrorUnsupportedAlgorithm) isFileKeyError() {}
+
+func (v FileKeyErrorUnsupportedAlgorithm) write(w *blockWriter) {
+	w.record(1375, 1, 1)
+	w.int(v.Version)
+}
+
+// FileKeyErrorWrongLength: The key is not as long as the document's.
+type FileKeyErrorWrongLength struct {
+	// Expected: How many bytes the document's file key has.
+	Expected uint64
+	// Found: How many this one has.
+	Found uint64
+}
+
+func (FileKeyErrorWrongLength) isFileKeyError() {}
+
+func (v FileKeyErrorWrongLength) write(w *blockWriter) {
+	w.record(1375, 2, 2)
+	w.uint(v.Expected)
+	w.uint(v.Found)
+}
+
+// FileKeyErrorWrongKey: It is not the document's file key: `/U`, or from revision 5 on
+// `/Perms`, does not decrypt under it to what every document has there.
+type FileKeyErrorWrongKey struct{}
+
+func (FileKeyErrorWrongKey) isFileKeyError() {}
+
+func (v FileKeyErrorWrongKey) write(w *blockWriter) {
+	w.record(1375, 3, 0)
+}
+
+func readFileKeyError(r *blockReader) FileKeyError {
+	arm, fields := r.arms(1375)
+	switch arm {
+	case 0:
+		v := FileKeyErrorNotEncrypted{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := FileKeyErrorUnsupportedAlgorithm{Version: readInt[int64](r)}
+		r.skip(fields - 1)
+		return v
+	case 2:
+		v := FileKeyErrorWrongLength{Expected: readUint[uint64](r), Found: readUint[uint64](r)}
+		r.skip(fields - 2)
+		return v
+	case 3:
+		v := FileKeyErrorWrongKey{}
+		r.skip(fields - 0)
+		return v
+	}
+	panic(r.unknown("FileKeyError", arm))
+}
+
+// OpenedBy: What opened an encrypted document. It says how and never with what: neither
+// a password nor a key is in it.
+//
+// It is one of OpenedByUserPassword, OpenedByOwnerPassword, OpenedByRecipient, OpenedByFileKey.
+type OpenedBy interface {
+	Value
+	isOpenedBy()
+}
+
+// OpenedByUserPassword: The user password, spelled so.
+type OpenedByUserPassword struct {
+	// Value: The user password, spelled so.
+	Value PasswordEncoding
+}
+
+func (OpenedByUserPassword) isOpenedBy() {}
+
+func (v OpenedByUserPassword) write(w *blockWriter) {
+	w.record(1379, 0, 1)
+	w.arm(1380, int(v.Value))
+}
+
+// OpenedByOwnerPassword: The owner password, spelled so.
+type OpenedByOwnerPassword struct {
+	// Value: The owner password, spelled so.
+	Value PasswordEncoding
+}
+
+func (OpenedByOwnerPassword) isOpenedBy() {}
+
+func (v OpenedByOwnerPassword) write(w *blockWriter) {
+	w.record(1379, 1, 1)
+	w.arm(1380, int(v.Value))
+}
+
+// OpenedByRecipient: A recipient's private key (7.6.5).
+type OpenedByRecipient struct{}
+
+func (OpenedByRecipient) isOpenedBy() {}
+
+func (v OpenedByRecipient) write(w *blockWriter) {
+	w.record(1379, 2, 0)
+}
+
+// OpenedByFileKey: The file key itself.
+type OpenedByFileKey struct{}
+
+func (OpenedByFileKey) isOpenedBy() {}
+
+func (v OpenedByFileKey) write(w *blockWriter) {
+	w.record(1379, 3, 0)
+}
+
+func readOpenedBy(r *blockReader) OpenedBy {
+	arm, fields := r.arms(1379)
+	switch arm {
+	case 0:
+		v := OpenedByUserPassword{Value: readArm[PasswordEncoding](r, 1380)}
+		r.skip(fields - 1)
+		return v
+	case 1:
+		v := OpenedByOwnerPassword{Value: readArm[PasswordEncoding](r, 1380)}
+		r.skip(fields - 1)
+		return v
+	case 2:
+		v := OpenedByRecipient{}
+		r.skip(fields - 0)
+		return v
+	case 3:
+		v := OpenedByFileKey{}
+		r.skip(fields - 0)
+		return v
+	}
+	panic(r.unknown("OpenedBy", arm))
+}
+
+// PasswordEncoding: How a password's characters were spelled when it opened a document.
+type PasswordEncoding int
+
+// The arms of PasswordEncoding.
+const (
+	// PasswordEncodingUtf8: UTF-8, which is the password as it was given.
+	PasswordEncodingUtf8 PasswordEncoding = 0
+	// PasswordEncodingPdfDoc: PDFDocEncoding (ISO 32000-1 Annex D.3).
+	PasswordEncodingPdfDoc PasswordEncoding = 1
+	// PasswordEncodingWinAnsi: WinAnsiEncoding (Annex D.2), which is Windows code page 1252.
+	PasswordEncodingWinAnsi PasswordEncoding = 2
+	// PasswordEncodingMacRoman: MacRomanEncoding (Annex D.2).
+	PasswordEncodingMacRoman PasswordEncoding = 3
+)
+
 // UnixSeconds: The moment this is, in seconds from the beginning of 1970 in Universal Time and
 // negative before that: of two dates the earlier has the smaller number, whatever zone
 // each is told in. A date that names no zone is taken to be told in Universal Time
@@ -2540,6 +2781,44 @@ func (v *Document) AuthLevel() (answer AuthLevel, err error) {
 		return
 	}
 	return AuthLevel(out), nil
+}
+
+// AuthenticateWithFileKey: Opens an encrypted document with its file key: the key everything in it
+// is encrypted with, which a password or a recipient's private key only
+// leads to, and which `Document::file_key` gives of a document that is
+// open.
+func (v *Document) AuthenticateWithFileKey(key []byte) (answer AuthLevel, err error) {
+	defer runtime.KeepAlive(v)
+	c_key, c_key_len := bytesArg(key)
+	var out C.int
+	if err = call(func() C.enum_TpdfStatus {
+		return C.tpdf_document_authenticate_with_file_key(v.lent(), c_key, c_key_len, &out)
+	}); err != nil {
+		return
+	}
+	return AuthLevel(out), nil
+}
+
+// Encryption: How the document is encrypted, and what opened it: `None` where it is
+// not encrypted.
+func (v *Document) Encryption() (answer *EncryptionReport, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfEncryptionReport
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_encryption(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) *EncryptionReport { return readOption(r, readEncryptionReport) })
+}
+
+// FileKey: The file key of an encrypted document that is open, or `None` where it
+// is not encrypted or nothing has opened it.
+func (v *Document) FileKey() (answer []byte, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_file_key(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
 }
 
 // Page: One page by zero-based index.

@@ -77,6 +77,7 @@ module TinkerPdf
   # OutlineUnwritable:: The book has a table of contents and this build could not write it as an outline (gap 31, milestone 8).
   # LanguageTagIgnored:: Language declarations this build did not carry into the structure tree as `/Lang` (ISO 32000-1 14.9.2), because they are not shaped like a language tag — `en_US`, a stray space, a script name with no language before it.
   # ElementNamesUnmapped:: Element names this build wrote as their standard structure type rather than as themselves, because the document's `/RoleMap` (ISO 32000-1 14.7.3) already held `MAX_DICT_ENTRIES` names — the most entries of one dictionary this engine's reader keeps, so a mapping past it would be written and then dropped on read, and its elements would read as types no standard defines.
+  # FramesLeftOut:: An animated GIF or WebP that was opened by itself, of which each frame is a page, has more frames than there are pages. A bound came first: on the pages of a document (`MAX_CBZ_PAGES`), on its size (`MAX_SYNTHESISED_PDF`), on the samples of an animation's frames together (`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`), or on those of one picture, where the canvas that the frames are put on is past it. The pages before the bound are all there, so the document is one that stops short.
   ArchiveWarning = Values.arms(
     338, 'ArchiveWarning',
     Zip: [0, { value: '#396;' }],
@@ -113,7 +114,8 @@ module TinkerPdf
     FixedLayoutContentClipped: [31, { item: 't', characters: 'z' }],
     OutlineUnwritable: [32, {}],
     LanguageTagIgnored: [33, { item: 't', tags: 'z' }],
-    ElementNamesUnmapped: [34, { item: 't', names: 'z' }]
+    ElementNamesUnmapped: [34, { item: 't', names: 'z' }],
+    FramesLeftOut: [35, { frames: 'z' }]
   )
 
   # What this crate could not honour, said out loud.

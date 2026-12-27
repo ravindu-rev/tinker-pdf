@@ -54,6 +54,8 @@ cross Page::index Page::rotation Page::user_unit
 cross Page::media_box Page::crop_box Page::bleed_box Page::trim_box Page::art_box
 cross Permissions::* PageBoundary::* Metadata::* Date::* Trapped::* MetadataSync::*
 cross OutlineItem::* Destination Target DestKind AttachError AuthError AuthLevel DocumentError PageLabelError
+cross Document::authenticate_with_file_key Document::file_key Document::encryption EncryptionReport
+cross EncryptionCipher OpenedBy PasswordEncoding FileKeyError
 cross Defect::* DefectCategory::* DefectKind::* Tier::* category_counts kind_counts tier_counts
 cross DocumentEditor::page_box DocumentEditor::page_rotation DocumentEditor::set_info DocumentEditor::validate
 # What those say with.
@@ -627,6 +629,7 @@ leave write::Standard14Programs SU-12.60
 leave write::Type1Programs SU-12.60
 cross SubsetOutcome::removed SubsetOutcome::report
 cross WriteOptions::normalised FileIdentifier::STATIC
+cross LegacyEncryption::* LegacyCipher::* LegacyPasswordError EncryptionWeakness
 script save-options
 
 area openers
@@ -641,7 +644,13 @@ cross PlacedElement
 cross DocumentHandler GzipRefusal GzipError MAX_GUNZIPPED_BYTES MAX_GZIP_NESTING Document::gzip_layers
 cross Document::handled_by standalone::MAX_PROLOG_BYTES Document::open_text MAX_TEXT_CHARACTERS
 cross Document::open_mail MAX_MAIL_NESTING MAX_MAIL_PARTS
-script openers
+# Files that are read and not opened as documents.
+cross mobi::* ofd::*
+script openers mobipocket fixed-layout
+object mobi::MobiBook
+object mobi::ExthRecord
+object ofd::OfdPage
+
 area page_marks
 step SU-12.56
 cross toc::* pagination::* bates::* watermark::* DocumentEditor::import_pages

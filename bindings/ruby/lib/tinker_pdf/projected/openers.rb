@@ -18,6 +18,28 @@ module TinkerPdf
     extern 'void tpdf_document_handler_free(void *document_handler)'
     extern 'int tpdf_document_handler_take(void *value, uint32_t place, void **out)'
     extern 'int tpdf_document_handler_value(void *document_handler, void **out)'
+    extern 'void tpdf_exth_record_free(void *exth_record)'
+    extern 'int tpdf_exth_record_take(void *value, uint32_t place, void **out)'
+    extern 'int tpdf_exth_record_value(void *exth_record, void **out)'
+    extern 'void tpdf_mobi_book_free(void *mobi_book)'
+    extern 'void tpdf_mobi_header_free(void *mobi_header)'
+    extern 'void tpdf_palm_database_free(void *palm_database)'
+    extern 'int tpdf_ofd_attribute_default(void **out)'
+    extern 'int tpdf_ofd_color_space_default(void **out)'
+    extern 'int tpdf_ofd_custom_data_default(void **out)'
+    extern 'void tpdf_ofd_document_free(void *ofd_document)'
+    extern 'int tpdf_ofd_document_entry_default(void **out)'
+    extern 'int tpdf_ofd_draw_param_default(void **out)'
+    extern 'int tpdf_ofd_element_default(void **out)'
+    extern 'int tpdf_ofd_font_default(void **out)'
+    extern 'int tpdf_ofd_info_default(void **out)'
+    extern 'int tpdf_ofd_medium_default(void **out)'
+    extern 'int tpdf_ofd_order_default(void **out)'
+    extern 'void tpdf_ofd_package_free(void *ofd_package)'
+    extern 'void tpdf_ofd_page_free(void *ofd_page)'
+    extern 'int tpdf_ofd_page_entry_default(void **out)'
+    extern 'int tpdf_ofd_template_default(void **out)'
+    extern 'int tpdf_ofd_template_use_default(void **out)'
     extern 'int tpdf_document_gzip_layers(void *document, uint64_t *out)'
     extern 'int tpdf_document_handled_by(void *document, int *has_out, uint64_t *out)'
     extern 'int tpdf_document_open_mail(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
@@ -86,6 +108,80 @@ module TinkerPdf
     extern 'int tpdf_fb2_to_xhtml(const uint8_t *bytes, size_t bytes_len, void **out, size_t *out_len)'
     extern 'int tpdf_markdown_to_html(const char *text, void **out, size_t *out_len)'
     extern 'int tpdf_markdown_to_xhtml(const char *text, void **out)'
+    extern 'int tpdf_exth_record_kind(void *exth_record, uint32_t *out)'
+    extern 'int tpdf_exth_record_data(void *exth_record, void **out)'
+    extern 'int tpdf_exth_record_number(void *exth_record, int *has_out, uint32_t *out)'
+    extern 'int tpdf_mobi_book_database(void *mobi_book, void **out)'
+    extern 'int tpdf_mobi_book_header(void *mobi_book, void **out)'
+    extern 'int tpdf_mobi_book_mobi(void *mobi_book, void **out)'
+    extern 'int tpdf_mobi_book_encoding(void *mobi_book, int *out)'
+    extern 'int tpdf_mobi_book_metadata(void *mobi_book, void **out)'
+    extern 'int tpdf_mobi_book_read(const uint8_t *bytes, size_t bytes_len, void **out)'
+    extern 'int tpdf_mobi_book_text(void *mobi_book, void **out)'
+    extern 'int tpdf_mobi_book_text_record(void *mobi_book, uint64_t number, void **out)'
+    extern 'int tpdf_mobi_book_title(void *mobi_book, void **out, size_t *out_len)'
+    extern 'int tpdf_mobi_header_kind(void *mobi_header, uint32_t *out)'
+    extern 'int tpdf_mobi_header_encoding(void *mobi_header, uint32_t *out)'
+    extern 'int tpdf_mobi_header_unique_id(void *mobi_header, uint32_t *out)'
+    extern 'int tpdf_mobi_header_version(void *mobi_header, uint32_t *out)'
+    extern 'int tpdf_mobi_header_first_non_text(void *mobi_header, int *has_out, uint32_t *out)'
+    extern 'int tpdf_mobi_header_locale(void *mobi_header, int *has_out, uint32_t *out)'
+    extern 'int tpdf_mobi_header_minimum_version(void *mobi_header, int *has_out, uint32_t *out)'
+    extern 'int tpdf_mobi_header_first_image(void *mobi_header, int *has_out, uint32_t *out)'
+    extern 'int tpdf_mobi_header_first_huffman(void *mobi_header, int *has_out, uint32_t *out)'
+    extern 'int tpdf_mobi_header_huffman_records(void *mobi_header, int *has_out, uint32_t *out)'
+    extern 'int tpdf_mobi_header_contents_index(void *mobi_header, int *has_out, uint32_t *out)'
+    extern 'int tpdf_mobi_header_trailers(void *mobi_header, uint32_t *out)'
+    extern 'int tpdf_mobi_header_word(void *mobi_header, uint64_t offset, int *has_out, uint32_t *out)'
+    extern 'int tpdf_palm_database_name(void *palm_database, void **out, size_t *out_len)'
+    extern 'int tpdf_palm_database_attributes(void *palm_database, uint16_t *out)'
+    extern 'int tpdf_palm_database_version(void *palm_database, uint16_t *out)'
+    extern 'int tpdf_palm_database_created(void *palm_database, int *has_out, int64_t *out)'
+    extern 'int tpdf_palm_database_modified(void *palm_database, int *has_out, int64_t *out)'
+    extern 'int tpdf_palm_database_backed_up(void *palm_database, int *has_out, int64_t *out)'
+    extern 'int tpdf_palm_database_kind(void *palm_database, void **out)'
+    extern 'int tpdf_palm_database_creator(void *palm_database, void **out)'
+    extern 'int tpdf_palm_database_records(void *palm_database, void **out)'
+    extern 'int tpdf_palm_database_read(const uint8_t *bytes, size_t bytes_len, void **out)'
+    extern 'int tpdf_palm_database_record(void *palm_database, uint64_t number, void **out)'
+    extern 'int tpdf_mobi_text_encoding_decode(int mobi_text_encoding, const uint8_t *bytes, size_t bytes_len, void **out, size_t *out_len)'
+    extern 'int tpdf_ofd_document_path(void *ofd_document, void **out, size_t *out_len)'
+    extern 'int tpdf_ofd_document_max_id(void *ofd_document, int *has_out, uint32_t *out)'
+    extern 'int tpdf_ofd_document_area(void *ofd_document, void **out)'
+    extern 'int tpdf_ofd_document_resources(void *ofd_document, void **out)'
+    extern 'int tpdf_ofd_document_templates(void *ofd_document, void **out)'
+    extern 'int tpdf_ofd_document_color_space(void *ofd_document, int *has_out, uint32_t *out)'
+    extern 'int tpdf_ofd_document_pages(void *ofd_document, void **out)'
+    extern 'int tpdf_ofd_document_outline(void *ofd_document, void **out)'
+    extern 'int tpdf_ofd_document_annotations(void *ofd_document, void **out, size_t *out_len)'
+    extern 'int tpdf_ofd_document_custom_tags(void *ofd_document, void **out, size_t *out_len)'
+    extern 'int tpdf_ofd_document_extensions(void *ofd_document, void **out, size_t *out_len)'
+    extern 'int tpdf_ofd_document_warnings(void *ofd_document, void **out)'
+    extern 'int tpdf_ofd_document_unknown(void *ofd_document, void **out)'
+    extern 'int tpdf_ofd_document_default(void **out)'
+    extern 'int tpdf_ofd_document_template(void *ofd_document, uint32_t id, void **out)'
+    extern 'int tpdf_ofd_element_attribute(void *ofd_element, const char *name, void **out, size_t *out_len)'
+    extern 'int tpdf_ofd_package_version(void *ofd_package, void **out, size_t *out_len)'
+    extern 'int tpdf_ofd_package_subset(void *ofd_package, void **out, size_t *out_len)'
+    extern 'int tpdf_ofd_package_documents(void *ofd_package, void **out)'
+    extern 'int tpdf_ofd_package_warnings(void *ofd_package, void **out)'
+    extern 'int tpdf_ofd_package_unknown(void *ofd_package, void **out)'
+    extern 'int tpdf_ofd_package_area(void *ofd_package, void *document, void *page, void **out)'
+    extern 'int tpdf_ofd_package_document(void *ofd_package, const char *path, void **out)'
+    extern 'int tpdf_ofd_package_file(void *ofd_package, const char *path, void **out)'
+    extern 'int tpdf_ofd_package_page(void *ofd_package, const char *path, void **out)'
+    extern 'int tpdf_ofd_package_paths(void *ofd_package, void **out)'
+    extern 'int tpdf_ofd_package_read(const uint8_t *bytes, size_t bytes_len, void **out)'
+    extern 'int tpdf_ofd_package_resources(void *ofd_package, const char *path, void **out)'
+    extern 'int tpdf_ofd_page_path(void *ofd_page, void **out, size_t *out_len)'
+    extern 'int tpdf_ofd_page_templates(void *ofd_page, void **out)'
+    extern 'int tpdf_ofd_page_area(void *ofd_page, void **out)'
+    extern 'int tpdf_ofd_page_resources(void *ofd_page, void **out)'
+    extern 'int tpdf_ofd_page_layers(void *ofd_page, void **out)'
+    extern 'int tpdf_ofd_page_actions(void *ofd_page, void **out)'
+    extern 'int tpdf_ofd_page_warnings(void *ofd_page, void **out)'
+    extern 'int tpdf_ofd_page_unknown(void *ofd_page, void **out)'
+    extern 'int tpdf_ofd_page_default(void **out)'
     extern 'int tpdf_standalone_base64_decode(const uint8_t *text, size_t text_len, void **out)'
     extern 'int tpdf_standalone_data_url(const char *url, void **out)'
     extern 'int tpdf_standalone_sniff(const uint8_t *bytes, size_t bytes_len, void **out)'
@@ -267,6 +363,379 @@ module TinkerPdf
     TooLarge: [2, {}]
   )
 
+  # One record of a book's metadata, of the header that begins with `EXTH`.
+  ExthRecord = Values.object(1381, free: :tpdf_exth_record_free, take: :tpdf_exth_record_take, value: :tpdf_exth_record_value)
+
+  # The database of a book, and the headers in its first record.
+  MobiBook = Values.object(1382, free: :tpdf_mobi_book_free)
+
+  # Why something of a book cannot be read.
+  #
+  # Truncated:: The bytes end inside the header of a database or its list of records.
+  # RecordOutOfPlace:: A record, by its number, that begins before the one in front of it ends, inside the list of the records, or past the end of the file.
+  # NotABook:: The database is none of a book's: its type and its creator are neither `BOOK` and `MOBI` nor those of a PalmDOC, `TEXt` and `REAd` or `TlDc`.
+  # NoSuchRecord:: There is no such record in the database, or, asked for one of the text, none in that.
+  # HeaderCut:: The first record ends inside a header that is in it, or the header says that it is shorter than what says so.
+  # TooFewRecords:: The first record says that there are more records of text than there are records.
+  # UnknownCompression:: The text is compressed in a way that none of the format's numbers, which this is, stands for.
+  # HuffmanCompressed:: The text is compressed by *HUFF/CDIC*, which is not read here.
+  # Encrypted:: The text is encrypted, by the scheme of this number.
+  # UnknownEncoding:: The header names an encoding, by this number, that is neither windows-1252 (1252) nor UTF-8 (65001).
+  # MetadataMalformed:: The header says that it has records of metadata and they do not stand behind it, or one of them is not in them whole.
+  # TitleOutOfPlace:: The name of the book is not inside the first record.
+  # TrailerMalformed:: What stands behind the text in one of its records, by its number, is longer than the record is.
+  # TextMalformed:: A compressed record of the text, by its number, ends inside a pair or a run of literals, or copies from before its beginning.
+  MobiError = Values.arms(
+    1383, 'MobiError',
+    Truncated: [0, {}],
+    RecordOutOfPlace: [1, { value: 'z' }],
+    NotABook: [2, {}],
+    NoSuchRecord: [3, { value: 'z' }],
+    HeaderCut: [4, {}],
+    TooFewRecords: [5, {}],
+    UnknownCompression: [6, { value: 'u16' }],
+    HuffmanCompressed: [7, {}],
+    Encrypted: [8, { value: 'u16' }],
+    UnknownEncoding: [9, { value: 'u32' }],
+    MetadataMalformed: [10, {}],
+    TitleOutOfPlace: [11, {}],
+    TrailerMalformed: [12, { value: 'z' }],
+    TextMalformed: [13, { value: 'z' }]
+  )
+
+  # The header that begins with `MOBI`, behind the `TextHeader`: what it says that is
+  # known, each `None` where it is too short to have it, and where it says that there is
+  # none.
+  MobiHeader = Values.object(1384, free: :tpdf_mobi_header_free)
+
+  # A Palm database: a file of records, each a run of bytes with a number for a name.
+  PalmDatabase = Values.object(1385, free: :tpdf_palm_database_free)
+
+  # What a database's list says of one record.
+  #
+  # attributes:: Its attributes, and in the lowest four bits the category it is in.
+  # unique_id:: The number that it keeps whatever its place is.
+  # range:: Where it is in the file.
+  PalmRecord = Values.struct(1386, 'PalmRecord', attributes: 'u8', unique_id: 'u32', range: '(zz)')
+
+  # How the records of a book's text are compressed.
+  #
+  # STORED:: They are the text.
+  # PALM_DOC:: By PalmDOC's pairs of a distance and a length.
+  # HUFFMAN:: By *HUFF/CDIC*, codes of a table that is in records of its own.
+  TextCompression = Values.constants(
+    STORED: 0,
+    PALM_DOC: 1,
+    HUFFMAN: 2
+  )
+
+  # What encoding a book's text and its metadata are in.
+  #
+  # WINDOWS1252:: windows-1252, which the header has as 1252, and a book without one is in.
+  # UTF8:: UTF-8, which it has as 65001.
+  MobiTextEncoding = Values.constants(
+    WINDOWS1252: 0,
+    UTF8: 1
+  )
+
+  # What the first sixteen bytes of a book's first record say.
+  #
+  # compression:: How the text is compressed.
+  # text_length:: How many bytes all of the text is, before it was compressed.
+  # text_records:: How many records the text is in, which follow the first.
+  # record_size:: How many bytes of the text a record has at the most.
+  # encryption:: The number of the scheme that the text is encrypted by, and nought where it is not. Of a PalmDOC, which has none, what stands there is where its reader had got to.
+  TextHeader = Values.struct(1389, 'TextHeader', compression: '#1387;', text_length: 'u32', text_records: 'u16', record_size: 'u16', encryption: 'u16')
+
+  # An attribute of an `OfdElement`.
+  #
+  # name:: Its local name.
+  # namespace:: Its namespace, and empty where it has none, as all of the draft's.
+  # value:: What it says.
+  OfdAttribute = Values.struct(1390, 'OfdAttribute', name: 't', namespace: 't', value: 't')
+
+  # A rectangle (`ST_Box`, 7.3), in millimetres from the left and from the top.
+  #
+  # x:: Its left side.
+  # y:: Its upper side.
+  # width:: How wide it is.
+  # height:: How high it is.
+  OfdBox = Values.struct(1391, 'OfdBox', x: 'r', y: 'r', width: 'r', height: 'r')
+
+  # A colour space (8.3.1).
+  #
+  # id:: Its identifier.
+  # kind:: What its channels are of.
+  # bits:: How many bits each of them has: 8 where nothing is said.
+  # profile:: The path of the file of its profile.
+  # palette:: The colours that are asked for by their place, each as it is written: `#11 #22 #33`.
+  OfdColorSpace = Values.struct(1392, 'OfdColorSpace', id: '?u32', kind: '?#1393;', bits: 'u32', profile: '?t', palette: '[t')
+
+  # What the channels of a colour space are of.
+  #
+  # Gray:: Grey, the one of it.
+  # Rgb:: Red, green and blue.
+  # Cmyk:: Cyan, magenta, yellow and black.
+  # Unknown:: Something that the draft has no name for: the name.
+  OfdColorSpaceKind = Values.arms(
+    1393, 'OfdColorSpaceKind',
+    Gray: [0, {}],
+    Rgb: [1, {}],
+    Cmyk: [2, {}],
+    Unknown: [3, { value: 't' }]
+  )
+
+  # Something that a document's maker says of it by a name of its own (`CustomData`).
+  #
+  # name:: The name.
+  # value:: What is said.
+  OfdCustomData = Values.struct(1394, 'OfdCustomData', name: '?t', value: 't')
+
+  # A document's root file (7.5).
+  OfdDocument = Values.object(1395, free: :tpdf_ofd_document_free)
+
+  # What the entry file says of one document (`DocBody`, 7.4).
+  #
+  # info:: What the document is.
+  # root:: The path of its root file, for `OfdPackage::document`.
+  # signatures:: The path of the file that lists its signatures.
+  OfdDocumentEntry = Values.struct(1396, 'OfdDocumentEntry', info: '#1401;', root: '?t', signatures: '?t')
+
+  # A set of drawing parameters (8.2). What it does not state is what the set that it goes
+  # back to states, and what the draft has where none does.
+  #
+  # id:: Its identifier.
+  # relative:: The set that it goes back to, by its identifier.
+  # line_width:: How wide a line is, in millimetres.
+  # join:: How two lines meet: `Miter`, `Round` or `Bevel`.
+  # cap:: How a line ends: `Butt`, `Round` or `Square`.
+  # dash_offset:: Where in the pattern of its dashes a line begins.
+  # dash_pattern:: How long the dashes and the gaps between them are.
+  # miter_limit:: How far the corner of a mitred join may reach.
+  # fill:: The colour that is filled with (8.3.2), as the file has it.
+  # stroke:: The colour that is stroked with, as the file has it.
+  OfdDrawParam = Values.struct(1397, 'OfdDrawParam', id: '?u32', relative: '?u32', line_width: '?r', join: '?t', cap: '?t', dash_offset: '?r', dash_pattern: '?[r', miter_limit: '?r', fill: '?#1398;', stroke: '?#1398;')
+
+  # An element as a file has it.
+  #
+  # name:: Its local name.
+  # namespace:: Its namespace, and empty where it has none.
+  # attributes:: Its attributes, in their order.
+  # text:: All the text that is right in it, one piece after another.
+  # elements:: The elements in it, in their order.
+  OfdElement = Values.struct(1398, 'OfdElement', name: 't', namespace: 't', attributes: '[#1390;', text: 't', elements: '[#1398;')
+
+  # Why something of a package cannot be read.
+  #
+  # Archive:: The bytes are no archive that opens, for this reason.
+  # NotAnOfd:: The archive has no `OFD.xml` at its root (6.2).
+  # NoSuchFile:: The package has no file of this path.
+  # Unreadable:: The file of this path does not come out of the archive: it is encrypted, or compressed by another method than Deflate, the only one the draft has (6.1), or damaged, or past what one archive may inflate to in all, in which a file counts each time that it is read.
+  # Malformed:: The file of this path is no well-formed XML, or more of it than is read.
+  # WrongRoot:: The root of a file is not the element of the draft's that it has to be.
+  OfdError = Values.arms(
+    1399, 'OfdError',
+    Archive: [0, { value: '#55;' }],
+    NotAnOfd: [1, {}],
+    NoSuchFile: [2, { value: 't' }],
+    Unreadable: [3, { value: 't' }],
+    Malformed: [4, { value: 't' }],
+    WrongRoot: [5, { path: 't', expected: 't', found: 't' }]
+  )
+
+  # A font (11.1).
+  #
+  # id:: Its identifier.
+  # name:: What it is called.
+  # family:: The family that it is of.
+  # charset:: The set of characters it is for: `GB18030` where nothing is said.
+  # is_italic:: Whether it slants.
+  # is_bold:: Whether it is bold.
+  # is_serif:: Whether it has serifs.
+  # is_fixed_width:: Whether all its characters are of one width.
+  # file:: The path of its file. Where there is none, all that is said of it is there to find another by.
+  OfdFont = Values.struct(1400, 'OfdFont', id: '?u32', name: '?t', family: '?t', charset: 't', is_italic: 'b', is_bold: 'b', is_serif: 'b', is_fixed_width: 'b', file: '?t')
+
+  # What a document is (`DocInfo`, table 4), each as it is written.
+  #
+  # id:: Its identifier, a UUID.
+  # title:: Its title.
+  # author:: Who wrote it.
+  # subject:: What it is about.
+  # summary:: What it says in short (`Abstract`).
+  # created:: The day it was made.
+  # modified:: The day it was last changed.
+  # usage:: What it is for (`DocUsage`): `Normal`, `Book`, `NewsPaper` or `Magzine`.
+  # cover:: The path of the picture on its cover.
+  # keywords:: The words it is to be found by.
+  # creator:: The application that made it.
+  # creator_version:: The version of that.
+  # custom:: What its maker says of it besides.
+  OfdInfo = Values.struct(1401, 'OfdInfo', id: '?t', title: '?t', author: '?t', subject: '?t', summary: '?t', created: '?t', modified: '?t', usage: '?t', cover: '?t', keywords: '[t', creator: '?t', creator_version: '?t', custom: '[#1394;')
+
+  # A layer of a page (table 11).
+  #
+  # id:: Its identifier.
+  # order:: Where it lies.
+  # draw_param:: The drawing parameters, by their identifier, of what names none.
+  # objects:: What is on it, the lowest first.
+  OfdLayer = Values.struct(1402, 'OfdLayer', id: '?u32', order: '#1407;', draw_param: '?u32', objects: '[#1405;')
+
+  # A picture, a sound or a film (table 16).
+  #
+  # id:: Its identifier.
+  # kind:: What it is.
+  # format:: What the format of its file is called, `PNG` or `JPEG` of a picture.
+  # file:: The path of its file.
+  OfdMedium = Values.struct(1403, 'OfdMedium', id: '?u32', kind: '?#1404;', format: '?t', file: '?t')
+
+  # What a medium is.
+  #
+  # Image:: A picture.
+  # Audio:: A sound.
+  # Video:: A film.
+  # Unknown:: Something that the draft has no name for: the name.
+  OfdMediumKind = Values.arms(
+    1404, 'OfdMediumKind',
+    Image: [0, {}],
+    Audio: [1, {}],
+    Video: [2, {}],
+    Unknown: [3, { value: 't' }]
+  )
+
+  # An object on a page (8.5): what it is, where it is, and what it asks for.
+  #
+  # kind:: What it is.
+  # id:: Its identifier.
+  # name:: What it is called.
+  # boundary:: Where it is on the page, or in the unit that it is in. A block does not say.
+  # is_visible:: Whether it is to be seen.
+  # draw_param:: Its drawing parameters, by their identifier.
+  # resource:: What it is drawn from, by its identifier: a text's font, a picture's or a film's medium, or a composite's unit.
+  # objects:: What is in a block, the lowest first.
+  # element:: The element, for who draws it: its attributes, and what is in it. That of a block has the objects left out that are in `objects`.
+  OfdObject = Values.struct(1405, 'OfdObject', kind: '#1406;', id: '?u32', name: '?t', boundary: '?#1391;', is_visible: 'b', draw_param: '?u32', resource: '?u32', objects: '[#1405;', element: '#1398;')
+
+  # What an object on a page is (table 13).
+  #
+  # TEXT:: Characters (11.2).
+  # PATH:: A path that is stroked or filled (9.1).
+  # IMAGE:: A picture (10).
+  # VIDEO:: A film (12).
+  # COMPOSITE:: A graphic unit of the resources (13).
+  # BLOCK:: Objects that are together.
+  OfdObjectKind = Values.constants(
+    TEXT: 0,
+    PATH: 1,
+    IMAGE: 2,
+    VIDEO: 3,
+    COMPOSITE: 4,
+    BLOCK: 5
+  )
+
+  # Where a layer or a template lies on a page (table 12, figure 13). Of what lies alike a
+  # template is below a layer, and otherwise the first is the lowest.
+  #
+  # Background:: Below the text.
+  # Body:: The text.
+  # Foreground:: Above it.
+  # Custom:: Where an extension of the document says (B.9).
+  # Unknown:: Somewhere that the draft has no name for: the name.
+  OfdOrder = Values.arms(
+    1407, 'OfdOrder',
+    Background: [0, {}],
+    Body: [1, {}],
+    Foreground: [2, {}],
+    Custom: [3, {}],
+    Unknown: [4, { value: 't' }]
+  )
+
+  # A package of documents, whose entry file is read (7.4).
+  OfdPackage = Values.object(1408, free: :tpdf_ofd_package_free)
+
+  # A page's file, or a template's (7.7).
+  OfdPage = Values.object(1409, free: :tpdf_ofd_page_free)
+
+  # The areas of a page (`CT_PageArea`, table 7), those that are stated.
+  #
+  # physical:: The page itself, from whose upper left corner every place on it is counted.
+  # application:: What of it is shown and printed.
+  # content:: Where in that its text is.
+  # bleed:: What lies round the page, to be cut off.
+  OfdPageArea = Values.struct(1410, 'OfdPageArea', physical: '?#1391;', application: '?#1391;', content: '?#1391;', bleed: '?#1391;')
+
+  # What a document's root says of one page (table 8).
+  #
+  # id:: Its identifier.
+  # path:: The path of its file, for `OfdPackage::page`.
+  OfdPageEntry = Values.struct(1411, 'OfdPageEntry', id: '?u32', path: '?t')
+
+  # A file of resources (7.9).
+  #
+  # path:: Its path.
+  # color_spaces:: The colour spaces.
+  # draw_params:: The sets of drawing parameters.
+  # fonts:: The fonts.
+  # media:: The pictures, the sounds and the films.
+  # units:: The graphic units.
+  # warnings:: What of the file is not as the draft has it.
+  # unknown:: The elements of it that are not among the draft's.
+  OfdResources = Values.struct(1412, 'OfdResources', path: 't', color_spaces: '[#1392;', draw_params: '[#1397;', fonts: '[#1400;', media: '[#1403;', units: '[#1415;', warnings: '[#1417;', unknown: '[#1416;')
+
+  # What a document's root says of one template (`TemplatePage`, table 10).
+  #
+  # id:: Its identifier.
+  # path:: The path of its file, for `OfdPackage::page`: a template is a page.
+  # name:: What it is called.
+  # order:: Where it lies on a page that does not say where.
+  OfdTemplate = Values.struct(1413, 'OfdTemplate', id: '?u32', path: '?t', name: '?t', order: '#1407;')
+
+  # A template on a page (table 9).
+  #
+  # template:: The template's identifier.
+  # order:: Where it lies, where the page says so.
+  OfdTemplateUse = Values.struct(1414, 'OfdTemplateUse', template: '?u32', order: '?#1407;')
+
+  # A graphic unit, which is drawn wherever a page asks for it (13).
+  #
+  # id:: Its identifier.
+  # width:: How wide it is, in millimetres: what is outside is cut off.
+  # height:: How high it is, likewise.
+  # thumbnail:: A small picture of it, by its identifier, as B.4 has it; table 44 has a location.
+  # substitution:: A picture that stands for it where there are many pixels, likewise.
+  # objects:: What is in it, the lowest first.
+  OfdUnit = Values.struct(1415, 'OfdUnit', id: '?u32', width: '?r', height: '?r', thumbnail: '?u32', substitution: '?u32', objects: '[#1405;')
+
+  # An element that is not among those the draft has where it stands, whole.
+  #
+  # place:: The element that it is in, by the names from the root on.
+  # element:: The element.
+  OfdUnknown = Values.struct(1416, 'OfdUnknown', place: 't', element: '#1398;')
+
+  # Something of a file that is not as the draft has it. `place` is where, by the names of
+  # the elements from the root on: `Document/CommonData/PageArea`. The name of something in
+  # a namespace that is not the draft's has that before it, in braces.
+  #
+  # UnknownElement:: An element that the draft has none of there. It is kept, among the unknown ones of its file.
+  # RepeatedElement:: A second element where the draft has one. The first is read, and this one is kept among the unknown ones.
+  # UnknownAttribute:: An attribute that the draft has none of there.
+  # UnknownValue:: A value that is none of those the draft lists. It is handed over as it is.
+  # BadValue:: A value that is not of its type (7.3), and is read as though there were none.
+  # Missing:: An element or an attribute that the draft requires and that is not there.
+  # RepeatedId:: An identifier that another of the same file has, which was first. The draft has each once in a document (7.3).
+  # More:: So many more than the thousand that are kept of one file. An unknown element that no warning is kept of is not kept either.
+  OfdWarning = Values.arms(
+    1417, 'OfdWarning',
+    UnknownElement: [0, { place: 't', name: 't' }],
+    RepeatedElement: [1, { place: 't', name: 't' }],
+    UnknownAttribute: [2, { place: 't', name: 't', value: 't' }],
+    UnknownValue: [3, { place: 't', name: 't', value: 't' }],
+    BadValue: [4, { place: 't', name: 't', value: 't' }],
+    Missing: [5, { place: 't', name: 't' }],
+    RepeatedId: [6, { place: 't', id: 'u32' }],
+    More: [7, { value: 'z' }]
+  )
+
   # The most bytes that taking one document out of its gzip files may inflate, over
   # every member of them and every wrapping.
   MAX_GUNZIPPED_BYTES = Native.tpdf_max_gunzipped_bytes
@@ -417,6 +886,30 @@ module TinkerPdf
       document ||= block
       Crossing.open do |call|
         call.answer('#1364;') { |out| Native.tpdf_document_handler_of(KeptCall::FUNCTION, KeptCall.keep(document, '(y)', '?y', 'document'), KeptCall::FREE, out) }
+      end
+    end
+  end
+
+  class ExthRecord
+    # What it is of, by its number: 100 is an author, 101 the publisher, 103 a
+    # description, 105 a subject, 503 the title, 524 the language.
+    def kind
+      Crossing.open do |call|
+        call.answer('u32') { |out| Native.tpdf_exth_record_kind(call.lend(self, 1381, 'exth_record'), out) }
+      end
+    end
+
+    # What it says: text in the book's encoding, or a number, by its kind.
+    def data
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_exth_record_data(call.lend(self, 1381, 'exth_record'), out) }
+      end
+    end
+
+    # What it says as a number, where that is of four bytes.
+    def number
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_exth_record_number(call.lend(self, 1381, 'exth_record'), has, out) }
       end
     end
   end
@@ -779,6 +1272,548 @@ module TinkerPdf
     end
   end
 
+  class MobiBook
+    # The database it is.
+    def database
+      Crossing.open do |call|
+        call.answer('#1385;') { |out| Native.tpdf_mobi_book_database(call.lend(self, 1382, 'mobi_book'), out) }
+      end
+    end
+
+    # What its first record begins with.
+    def header
+      Crossing.open do |call|
+        call.answer('#1389;') { |out| Native.tpdf_mobi_book_header(call.lend(self, 1382, 'mobi_book'), out) }
+      end
+    end
+
+    # What it has besides, which a PalmDOC has not.
+    def mobi
+      Crossing.open do |call|
+        call.answer('?#1384;') { |out| Native.tpdf_mobi_book_mobi(call.lend(self, 1382, 'mobi_book'), out) }
+      end
+    end
+
+    # What the text and the metadata are in: what the header says, and windows-1252
+    # where there is none.
+    def encoding
+      Crossing.open do |call|
+        call.answer('#1388;') { |out| Native.tpdf_mobi_book_encoding(call.lend(self, 1382, 'mobi_book'), out) }
+      end
+    end
+
+    # The book's metadata, in the order of the file: none where its header says that
+    # there are none, or there is no header.
+    def metadata
+      Crossing.open do |call|
+        call.answer('[#1381;') { |out| Native.tpdf_mobi_book_metadata(call.lend(self, 1382, 'mobi_book'), out) }
+      end
+    end
+
+    # Reads a database and the headers of the book that it is.
+    def self.read(bytes)
+      Crossing.open do |call|
+        call.answer('#1382;') { |out| Native.tpdf_mobi_book_read(call.bytes(bytes, 'bytes'), bytes.bytesize, out) }
+      end
+    end
+
+    # All of the text: every record of it, one after another.
+    def text
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_mobi_book_text(call.lend(self, 1382, 'mobi_book'), out) }
+      end
+    end
+
+    # The bytes of a record of the text, the first of which is nought, as they were
+    # before they were compressed. What stands behind them for other uses is left out,
+    # and so is the rest of a character that is cut in two, with which the next record
+    # begins.
+    def text_record(number)
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_mobi_book_text_record(call.lend(self, 1382, 'mobi_book'), call.integer(number, 'z', 'number'), out) }
+      end
+    end
+
+    # The name of the book, whole, where its header has one, and else that of the
+    # database.
+    def title
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_mobi_book_title(call.lend(self, 1382, 'mobi_book'), out, out_length) }
+      end
+    end
+  end
+
+  class MobiHeader
+    # What kind of publication this is, by its number: 2 is a book of Mobipocket's, and
+    # 248 one of the format 8.
+    def kind
+      Crossing.open do |call|
+        call.answer('u32') { |out| Native.tpdf_mobi_header_kind(call.lend(self, 1384, 'mobi_header'), out) }
+      end
+    end
+
+    # What the text is in, by its number (`MobiBook::encoding`).
+    def encoding
+      Crossing.open do |call|
+        call.answer('u32') { |out| Native.tpdf_mobi_header_encoding(call.lend(self, 1384, 'mobi_header'), out) }
+      end
+    end
+
+    # The number that is this book's.
+    def unique_id
+      Crossing.open do |call|
+        call.answer('u32') { |out| Native.tpdf_mobi_header_unique_id(call.lend(self, 1384, 'mobi_header'), out) }
+      end
+    end
+
+    # The version of the format that the file is in.
+    def version
+      Crossing.open do |call|
+        call.answer('u32') { |out| Native.tpdf_mobi_header_version(call.lend(self, 1384, 'mobi_header'), out) }
+      end
+    end
+
+    # The first record that is none of the text's.
+    def first_non_text
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_mobi_header_first_non_text(call.lend(self, 1384, 'mobi_header'), has, out) }
+      end
+    end
+
+    # The language that the book is in, a Windows locale: the main one in its lowest
+    # byte and the dialect in the next.
+    def locale
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_mobi_header_locale(call.lend(self, 1384, 'mobi_header'), has, out) }
+      end
+    end
+
+    # The version of the format that a reader has to know.
+    def minimum_version
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_mobi_header_minimum_version(call.lend(self, 1384, 'mobi_header'), has, out) }
+      end
+    end
+
+    # The first record that is a picture.
+    def first_image
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_mobi_header_first_image(call.lend(self, 1384, 'mobi_header'), has, out) }
+      end
+    end
+
+    # The first record of the tables that a `TextCompression::Huffman` text is read
+    # by.
+    def first_huffman
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_mobi_header_first_huffman(call.lend(self, 1384, 'mobi_header'), has, out) }
+      end
+    end
+
+    # How many of them there are.
+    def huffman_records
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_mobi_header_huffman_records(call.lend(self, 1384, 'mobi_header'), has, out) }
+      end
+    end
+
+    # The first record of the index that the book's table of contents is.
+    def contents_index
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_mobi_header_contents_index(call.lend(self, 1384, 'mobi_header'), has, out) }
+      end
+    end
+
+    # What stands behind the text in each of its records, a bit to each.
+    def trailers
+      Crossing.open do |call|
+        call.answer('u32') { |out| Native.tpdf_mobi_header_trailers(call.lend(self, 1384, 'mobi_header'), out) }
+      end
+    end
+
+    # The four bytes at `offset` of the first record as a number, the way the format's
+    # descriptions count: the header begins at 16. `None` for what is not inside it.
+    def word(offset)
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_mobi_header_word(call.lend(self, 1384, 'mobi_header'), call.integer(offset, 'z', 'offset'), has, out) }
+      end
+    end
+  end
+
+  module MobiTextEncoding
+    # Bytes in this encoding as text, what is none of it as U+FFFD.
+    def self.decode(arm, bytes)
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_mobi_text_encoding_decode(call.integer(arm, 'i32', 'mobi_text_encoding'), call.bytes(bytes, 'bytes'), bytes.bytesize, out, out_length) }
+      end
+    end
+  end
+
+  class OfdAttribute
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1390;') { |out| Native.tpdf_ofd_attribute_default(out) } }
+    end
+  end
+
+  class OfdColorSpace
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1392;') { |out| Native.tpdf_ofd_color_space_default(out) } }
+    end
+  end
+
+  class OfdCustomData
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1394;') { |out| Native.tpdf_ofd_custom_data_default(out) } }
+    end
+  end
+
+  class OfdDocument
+    # Its path.
+    def path
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_ofd_document_path(call.lend(self, 1395, 'ofd_document'), out, out_length) }
+      end
+    end
+
+    # The largest identifier that is taken in the document.
+    def max_id
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_ofd_document_max_id(call.lend(self, 1395, 'ofd_document'), has, out) }
+      end
+    end
+
+    # The areas of a page that states none, and whose templates state none
+    # (`OfdPackage::area`).
+    def area
+      Crossing.open do |call|
+        call.answer('?#1410;') { |out| Native.tpdf_ofd_document_area(call.lend(self, 1395, 'ofd_document'), out) }
+      end
+    end
+
+    # The paths of the files of resources that the whole document has, for
+    # `OfdPackage::resources`.
+    def resources
+      Crossing.open do |call|
+        call.answer('[t') { |out| Native.tpdf_ofd_document_resources(call.lend(self, 1395, 'ofd_document'), out) }
+      end
+    end
+
+    # Its templates.
+    def templates
+      Crossing.open do |call|
+        call.answer('[#1413;') { |out| Native.tpdf_ofd_document_templates(call.lend(self, 1395, 'ofd_document'), out) }
+      end
+    end
+
+    # The colour space, by its identifier, of a colour that names none. Where this names
+    # none either it is RGB.
+    def color_space
+      Crossing.open do |call|
+        call.answer('?u32') { |has, out| Native.tpdf_ofd_document_color_space(call.lend(self, 1395, 'ofd_document'), has, out) }
+      end
+    end
+
+    # Its pages, in their order.
+    def pages
+      Crossing.open do |call|
+        call.answer('[#1411;') { |out| Native.tpdf_ofd_document_pages(call.lend(self, 1395, 'ofd_document'), out) }
+      end
+    end
+
+    # Its outline (7.8), as the file has it.
+    def outline
+      Crossing.open do |call|
+        call.answer('?#1398;') { |out| Native.tpdf_ofd_document_outline(call.lend(self, 1395, 'ofd_document'), out) }
+      end
+    end
+
+    # The path of the file that lists its annotations.
+    def annotations
+      Crossing.open do |call|
+        call.answer('?t') { |out, out_length| Native.tpdf_ofd_document_annotations(call.lend(self, 1395, 'ofd_document'), out, out_length) }
+      end
+    end
+
+    # The path of the file that lists its custom tags.
+    def custom_tags
+      Crossing.open do |call|
+        call.answer('?t') { |out, out_length| Native.tpdf_ofd_document_custom_tags(call.lend(self, 1395, 'ofd_document'), out, out_length) }
+      end
+    end
+
+    # The path of the file of its extensions.
+    def extensions
+      Crossing.open do |call|
+        call.answer('?t') { |out, out_length| Native.tpdf_ofd_document_extensions(call.lend(self, 1395, 'ofd_document'), out, out_length) }
+      end
+    end
+
+    # What of the file is not as the draft has it.
+    def warnings
+      Crossing.open do |call|
+        call.answer('[#1417;') { |out| Native.tpdf_ofd_document_warnings(call.lend(self, 1395, 'ofd_document'), out) }
+      end
+    end
+
+    # The elements of it that are not among the draft's.
+    def unknown
+      Crossing.open do |call|
+        call.answer('[#1416;') { |out| Native.tpdf_ofd_document_unknown(call.lend(self, 1395, 'ofd_document'), out) }
+      end
+    end
+
+    # One as the facade's default has it.
+    def self.default
+      Crossing.open do |call|
+        call.answer('#1395;') { |out| Native.tpdf_ofd_document_default(out) }
+      end
+    end
+
+    # The template of this identifier.
+    def template(id)
+      Crossing.open do |call|
+        call.answer('?#1413;') { |out| Native.tpdf_ofd_document_template(call.lend(self, 1395, 'ofd_document'), call.integer(id, 'u32', 'id'), out) }
+      end
+    end
+  end
+
+  class OfdDocumentEntry
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1396;') { |out| Native.tpdf_ofd_document_entry_default(out) } }
+    end
+  end
+
+  class OfdDrawParam
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1397;') { |out| Native.tpdf_ofd_draw_param_default(out) } }
+    end
+  end
+
+  class OfdElement
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1398;') { |out| Native.tpdf_ofd_element_default(out) } }
+    end
+
+    # What the attribute of that name says, of those in no namespace.
+    def attribute(name)
+      Crossing.open do |call|
+        call.answer('?t') { |out, out_length| Native.tpdf_ofd_element_attribute(call.value(self, '#1398;', 'ofd_element'), call.text(name, 'name'), out, out_length) }
+      end
+    end
+  end
+
+  class OfdFont
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1400;') { |out| Native.tpdf_ofd_font_default(out) } }
+    end
+  end
+
+  class OfdInfo
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1401;') { |out| Native.tpdf_ofd_info_default(out) } }
+    end
+  end
+
+  class OfdMedium
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1403;') { |out| Native.tpdf_ofd_medium_default(out) } }
+    end
+  end
+
+  module OfdOrder
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1407;') { |out| Native.tpdf_ofd_order_default(out) } }
+    end
+  end
+
+  class OfdPackage
+    # The version of the format that it says it is of, where it says one. The draft's own
+    # is `1.0`.
+    def version
+      Crossing.open do |call|
+        call.answer('?t') { |out, out_length| Native.tpdf_ofd_package_version(call.lend(self, 1408, 'ofd_package'), out, out_length) }
+      end
+    end
+
+    # The subset of the format that it says it is of. The draft has one, `OFD`.
+    def subset
+      Crossing.open do |call|
+        call.answer('?t') { |out, out_length| Native.tpdf_ofd_package_subset(call.lend(self, 1408, 'ofd_package'), out, out_length) }
+      end
+    end
+
+    # The documents, in their order.
+    def documents
+      Crossing.open do |call|
+        call.answer('[#1396;') { |out| Native.tpdf_ofd_package_documents(call.lend(self, 1408, 'ofd_package'), out) }
+      end
+    end
+
+    # What of the entry file is not as the draft has it.
+    def warnings
+      Crossing.open do |call|
+        call.answer('[#1417;') { |out| Native.tpdf_ofd_package_warnings(call.lend(self, 1408, 'ofd_package'), out) }
+      end
+    end
+
+    # The elements of it that are not among the draft's.
+    def unknown
+      Crossing.open do |call|
+        call.answer('[#1416;') { |out| Native.tpdf_ofd_package_unknown(call.lend(self, 1408, 'ofd_package'), out) }
+      end
+    end
+
+    # The areas of a page: those it states, or else its template's, or else its
+    # document's (table 9). The draft does not say which of several templates: it is the
+    # first that states some. A template is read once for this, however many pages ask.
+    def area(document, page)
+      Crossing.open do |call|
+        call.answer('?#1410;') { |out| Native.tpdf_ofd_package_area(call.lend(self, 1408, 'ofd_package'), call.lend(document, 1395, 'document'), call.lend(page, 1409, 'page'), out) }
+      end
+    end
+
+    # Reads the root file of a document, by its path (`OfdDocumentEntry::root`).
+    def document(path)
+      Crossing.open do |call|
+        call.answer('#1395;') { |out| Native.tpdf_ofd_package_document(call.lend(self, 1408, 'ofd_package'), call.text(path, 'path'), out) }
+      end
+    end
+
+    # The bytes of a file, by its path: a font's, a picture's, a profile's.
+    def file(path)
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_ofd_package_file(call.lend(self, 1408, 'ofd_package'), call.text(path, 'path'), out) }
+      end
+    end
+
+    # Reads the file of a page, by its path (`OfdPageEntry::path`), or that of a
+    # template (`OfdTemplate::path`).
+    def page(path)
+      Crossing.open do |call|
+        call.answer('#1409;') { |out| Native.tpdf_ofd_package_page(call.lend(self, 1408, 'ofd_package'), call.text(path, 'path'), out) }
+      end
+    end
+
+    # The paths of all the files in the package.
+    def paths
+      Crossing.open do |call|
+        call.answer('[t') { |out| Native.tpdf_ofd_package_paths(call.lend(self, 1408, 'ofd_package'), out) }
+      end
+    end
+
+    # Opens a package and reads its entry file.
+    def self.read(bytes)
+      Crossing.open do |call|
+        call.answer('#1408;') { |out| Native.tpdf_ofd_package_read(call.bytes(bytes, 'bytes'), bytes.bytesize, out) }
+      end
+    end
+
+    # Reads a file of resources, by its path (`OfdDocument::resources` and
+    # `OfdPage::resources`).
+    def resources(path)
+      Crossing.open do |call|
+        call.answer('#1412;') { |out| Native.tpdf_ofd_package_resources(call.lend(self, 1408, 'ofd_package'), call.text(path, 'path'), out) }
+      end
+    end
+  end
+
+  class OfdPage
+    # Its path.
+    def path
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_ofd_page_path(call.lend(self, 1409, 'ofd_page'), out, out_length) }
+      end
+    end
+
+    # The templates that are on it, in their order. Those of a template mean nothing.
+    def templates
+      Crossing.open do |call|
+        call.answer('[#1414;') { |out| Native.tpdf_ofd_page_templates(call.lend(self, 1409, 'ofd_page'), out) }
+      end
+    end
+
+    # The areas that it states for itself (`OfdPackage::area`).
+    def area
+      Crossing.open do |call|
+        call.answer('?#1410;') { |out| Native.tpdf_ofd_page_area(call.lend(self, 1409, 'ofd_page'), out) }
+      end
+    end
+
+    # The paths of the files of resources that it has for itself, for
+    # `OfdPackage::resources`.
+    def resources
+      Crossing.open do |call|
+        call.answer('[t') { |out| Native.tpdf_ofd_page_resources(call.lend(self, 1409, 'ofd_page'), out) }
+      end
+    end
+
+    # Its layers, in their order. A page of none is blank.
+    def layers
+      Crossing.open do |call|
+        call.answer('[#1402;') { |out| Native.tpdf_ofd_page_layers(call.lend(self, 1409, 'ofd_page'), out) }
+      end
+    end
+
+    # What is done when it is opened (14), as the file has it.
+    def actions
+      Crossing.open do |call|
+        call.answer('?#1398;') { |out| Native.tpdf_ofd_page_actions(call.lend(self, 1409, 'ofd_page'), out) }
+      end
+    end
+
+    # What of the file is not as the draft has it.
+    def warnings
+      Crossing.open do |call|
+        call.answer('[#1417;') { |out| Native.tpdf_ofd_page_warnings(call.lend(self, 1409, 'ofd_page'), out) }
+      end
+    end
+
+    # The elements of it that are not among the draft's.
+    def unknown
+      Crossing.open do |call|
+        call.answer('[#1416;') { |out| Native.tpdf_ofd_page_unknown(call.lend(self, 1409, 'ofd_page'), out) }
+      end
+    end
+
+    # One as the facade's default has it.
+    def self.default
+      Crossing.open do |call|
+        call.answer('#1409;') { |out| Native.tpdf_ofd_page_default(out) }
+      end
+    end
+  end
+
+  class OfdPageEntry
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1411;') { |out| Native.tpdf_ofd_page_entry_default(out) } }
+    end
+  end
+
+  class OfdTemplate
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1413;') { |out| Native.tpdf_ofd_template_default(out) } }
+    end
+  end
+
+  class OfdTemplateUse
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1414;') { |out| Native.tpdf_ofd_template_use_default(out) } }
+    end
+  end
+
   class OpenOptions
     # The facade's default, to set the fields of.
     def self.default
@@ -873,6 +1908,89 @@ module TinkerPdf
     def with_margin(margin)
       Crossing.open do |call|
         call.answer('#900;') { |out| Native.tpdf_page_box_with_margin(call.value(self, '#900;', 'page_box'), margin, out) }
+      end
+    end
+  end
+
+  class PalmDatabase
+    # What the database is called, of 31 characters at the most: for a book its title as
+    # a rule, as much of it as that has room for. Its bytes past ASCII are read as
+    # windows-1252, since nothing says what they are in.
+    def name_value
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_palm_database_name(call.lend(self, 1385, 'palm_database'), out, out_length) }
+      end
+    end
+
+    # Its attributes, a bit to each.
+    def attributes
+      Crossing.open do |call|
+        call.answer('u16') { |out| Native.tpdf_palm_database_attributes(call.lend(self, 1385, 'palm_database'), out) }
+      end
+    end
+
+    # The version of its application's format that it is in.
+    def version
+      Crossing.open do |call|
+        call.answer('u16') { |out| Native.tpdf_palm_database_version(call.lend(self, 1385, 'palm_database'), out) }
+      end
+    end
+
+    # When it was made, in seconds from the beginning of 1970; `None` where it does not
+    # say. The format has these times count from 1904 and many a writer from 1970, and
+    # which of the two one does is told by its highest bit.
+    def created
+      Crossing.open do |call|
+        call.answer('?i64') { |has, out| Native.tpdf_palm_database_created(call.lend(self, 1385, 'palm_database'), has, out) }
+      end
+    end
+
+    # When it was last changed, likewise.
+    def modified
+      Crossing.open do |call|
+        call.answer('?i64') { |has, out| Native.tpdf_palm_database_modified(call.lend(self, 1385, 'palm_database'), has, out) }
+      end
+    end
+
+    # When it was last backed up, likewise.
+    def backed_up
+      Crossing.open do |call|
+        call.answer('?i64') { |has, out| Native.tpdf_palm_database_backed_up(call.lend(self, 1385, 'palm_database'), has, out) }
+      end
+    end
+
+    # What kind of database it is, by four characters.
+    def kind
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_palm_database_kind(call.lend(self, 1385, 'palm_database'), out) }
+      end
+    end
+
+    # The application whose it is, likewise.
+    def creator
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_palm_database_creator(call.lend(self, 1385, 'palm_database'), out) }
+      end
+    end
+
+    # What its list says of each record, in their order.
+    def records
+      Crossing.open do |call|
+        call.answer('[#1386;') { |out| Native.tpdf_palm_database_records(call.lend(self, 1385, 'palm_database'), out) }
+      end
+    end
+
+    # Reads a database's header and the list of its records.
+    def self.read(bytes)
+      Crossing.open do |call|
+        call.answer('#1385;') { |out| Native.tpdf_palm_database_read(call.bytes(bytes, 'bytes'), bytes.bytesize, out) }
+      end
+    end
+
+    # The bytes of the record of that number, the first of which is nought.
+    def record(number)
+      Crossing.open do |call|
+        call.answer('?y') { |out| Native.tpdf_palm_database_record(call.lend(self, 1385, 'palm_database'), call.integer(number, 'z', 'number'), out) }
       end
     end
   end

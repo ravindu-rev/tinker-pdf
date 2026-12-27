@@ -160,6 +160,14 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         1326 => crossing::holding::<crate::objects::PyTrustAnchors>(py, object),
         1364 => crossing::holding::<crate::projected::openers::PyDocumentHandler>(py, object),
         1371 => crossing::holding::<crate::projected::object_edits::PyLabels>(py, object),
+        1377 => crossing::holding::<crate::projected::save_options::PyLegacyEncryption>(py, object),
+        1381 => crossing::holding::<crate::projected::openers::PyExthRecord>(py, object),
+        1382 => crossing::holding::<crate::projected::openers::PyMobiBook>(py, object),
+        1384 => crossing::holding::<crate::projected::openers::PyMobiHeader>(py, object),
+        1385 => crossing::holding::<crate::projected::openers::PyPalmDatabase>(py, object),
+        1395 => crossing::holding::<crate::projected::openers::PyOfdDocument>(py, object),
+        1408 => crossing::holding::<crate::projected::openers::PyOfdPackage>(py, object),
+        1409 => crossing::holding::<crate::projected::openers::PyOfdPage>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())
@@ -307,6 +315,14 @@ pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
             of,
             "DocumentHandler",
         ),
+        1377 => crossing::cloned::<crate::projected::save_options::PyLegacyEncryption>(
+            value,
+            of,
+            "LegacyEncryption",
+        ),
+        1381 => {
+            crossing::cloned::<crate::projected::openers::PyExthRecord>(value, of, "ExthRecord")
+        }
         _ => {
             let _ = value;
             Err(crossing::no_class().into())

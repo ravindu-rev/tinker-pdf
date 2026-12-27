@@ -135,6 +135,9 @@ impl Take for tinker_pdf::ArchiveWarning {
                 item: a0,
                 names: a1,
             } => (34, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::ArchiveWarning::FramesLeftOut { frames: a0 } => {
+                (35, vec![Take::take(a0, cx)])
+            }
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -361,6 +364,12 @@ impl<'a> Make<'a> for tinker_pdf::ArchiveWarning {
                 tinker_pdf::ArchiveWarning::ElementNamesUnmapped {
                     item: field(fields, 0, "item", cx, None)?,
                     names: field(fields, 1, "names", cx, None)?,
+                }
+            }
+            35 => {
+                over(fields, 1)?;
+                tinker_pdf::ArchiveWarning::FramesLeftOut {
+                    frames: field(fields, 0, "frames", cx, None)?,
                 }
             }
             other => return Err(no_arm(other, "a ArchiveWarning")),

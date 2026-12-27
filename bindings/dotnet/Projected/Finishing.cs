@@ -130,6 +130,11 @@ public enum SinkRefusal
     /// (<c>crate::DocumentBuilder::stream_to</c>).
     /// </summary>
     Streamed = 9,
+    /// <summary>
+    /// <c>WriteOptions::legacy_encryption</c>: before revision 6 the key is made of the file's
+    /// identifier too, and that of every object.
+    /// </summary>
+    LegacyEncryption = 10,
 }
 
 /// <summary>The calls of <see cref="SinkRefusal"/>.</summary>

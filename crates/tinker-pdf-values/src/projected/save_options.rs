@@ -402,3 +402,101 @@ impl<'a> Make<'a> for tinker_pdf::write::NotArchival {
         Ok(own)
     }
 }
+
+impl Take for tinker_pdf::EncryptionWeakness {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::EncryptionWeakness::KeyOf40Bits => 0,
+            tinker_pdf::EncryptionWeakness::Rc4 => 1,
+            tinker_pdf::EncryptionWeakness::PasswordsByMd5 => 2,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1374, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::EncryptionWeakness {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1374, "a EncryptionWeakness")? {
+            0 => tinker_pdf::EncryptionWeakness::KeyOf40Bits,
+            1 => tinker_pdf::EncryptionWeakness::Rc4,
+            2 => tinker_pdf::EncryptionWeakness::PasswordsByMd5,
+            other => return Err(no_arm(other, "a EncryptionWeakness")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::LegacyCipher {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::LegacyCipher::Rc4Of40Bits => 0,
+            tinker_pdf::LegacyCipher::Rc4Of128Bits => 1,
+            tinker_pdf::LegacyCipher::Aes128 => 2,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1376, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::LegacyCipher {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1376, "a LegacyCipher")? {
+            0 => tinker_pdf::LegacyCipher::Rc4Of40Bits,
+            1 => tinker_pdf::LegacyCipher::Rc4Of128Bits,
+            2 => tinker_pdf::LegacyCipher::Aes128,
+            other => return Err(no_arm(other, "a LegacyCipher")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::LegacyEncryption {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1377, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::LegacyEncryption {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1377, "a LegacyEncryption")
+    }
+}
+
+impl Take for tinker_pdf::LegacyPasswordError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::LegacyPasswordError::User { character: a0 } => {
+                (0, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::LegacyPasswordError::Owner { character: a0 } => {
+                (1, vec![Take::take(a0, cx)])
+            }
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1378,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::LegacyPasswordError {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1378, "a LegacyPasswordError")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 1)?;
+                tinker_pdf::LegacyPasswordError::User {
+                    character: field(fields, 0, "character", cx, None)?,
+                }
+            }
+            1 => {
+                over(fields, 1)?;
+                tinker_pdf::LegacyPasswordError::Owner {
+                    character: field(fields, 0, "character", cx, None)?,
+                }
+            }
+            other => return Err(no_arm(other, "a LegacyPasswordError")),
+        })
+    }
+}

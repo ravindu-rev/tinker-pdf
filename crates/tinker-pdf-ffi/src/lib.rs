@@ -1830,6 +1830,75 @@ pub enum TpdfStatus {
     /// `ArchiveRefusal::NotAMail`: Bytes opened as a mail that are none: what they begin with is no field of a
     /// message's header (RFC 5322 2.2), a name and a colon.
     ArchiveRefusalNotAMail = 590,
+    /// `FileKeyError::NotEncrypted`: The document is not encrypted, so there is nothing to open.
+    FileKeyErrorNotEncrypted = 591,
+    /// `FileKeyError::UnsupportedAlgorithm`: `/V` names no algorithm that ISO 32000 describes, so there is no saying
+    /// what the key is for.
+    FileKeyErrorUnsupportedAlgorithm = 592,
+    /// `FileKeyError::WrongLength`: The key is not as long as the document's.
+    FileKeyErrorWrongLength = 593,
+    /// `FileKeyError::WrongKey`: It is not the document's file key: `/U`, or from revision 5 on
+    /// `/Perms`, does not decrypt under it to what every document has there.
+    FileKeyErrorWrongKey = 594,
+    /// `LegacyPasswordError::User`: The user password has one.
+    LegacyPasswordErrorUser = 595,
+    /// `LegacyPasswordError::Owner`: The owner password has one.
+    LegacyPasswordErrorOwner = 596,
+    /// `SinkRefusal::LegacyEncryption`: `WriteOptions::legacy_encryption`: before revision 6 the key is made of the file's
+    /// identifier too, and that of every object.
+    SinkRefusalLegacyEncryption = 597,
+    /// `mobi::MobiError::Truncated`: The bytes end inside the header of a database or its list of records.
+    MobiErrorTruncated = 598,
+    /// `mobi::MobiError::RecordOutOfPlace`: A record, by its number, that begins before the one in front of it ends, inside
+    /// the list of the records, or past the end of the file.
+    MobiErrorRecordOutOfPlace = 599,
+    /// `mobi::MobiError::NotABook`: The database is none of a book's: its type and its creator are neither
+    /// `BOOK` and `MOBI` nor those of a PalmDOC, `TEXt` and `REAd` or `TlDc`.
+    MobiErrorNotABook = 600,
+    /// `mobi::MobiError::NoSuchRecord`: There is no such record in the database, or, asked for one of the text, none in
+    /// that.
+    MobiErrorNoSuchRecord = 601,
+    /// `mobi::MobiError::HeaderCut`: The first record ends inside a header that is in it, or the header says that it
+    /// is shorter than what says so.
+    MobiErrorHeaderCut = 602,
+    /// `mobi::MobiError::TooFewRecords`: The first record says that there are more records of text than there are records.
+    MobiErrorTooFewRecords = 603,
+    /// `mobi::MobiError::UnknownCompression`: The text is compressed in a way that none of the format's numbers, which this is,
+    /// stands for.
+    MobiErrorUnknownCompression = 604,
+    /// `mobi::MobiError::HuffmanCompressed`: The text is compressed by *HUFF/CDIC*, which is not read here.
+    MobiErrorHuffmanCompressed = 605,
+    /// `mobi::MobiError::Encrypted`: The text is encrypted, by the scheme of this number.
+    MobiErrorEncrypted = 606,
+    /// `mobi::MobiError::UnknownEncoding`: The header names an encoding, by this number, that is neither windows-1252
+    /// (1252) nor UTF-8 (65001).
+    MobiErrorUnknownEncoding = 607,
+    /// `mobi::MobiError::MetadataMalformed`: The header says that it has records of metadata and they do not stand behind it,
+    /// or one of them is not in them whole.
+    MobiErrorMetadataMalformed = 608,
+    /// `mobi::MobiError::TitleOutOfPlace`: The name of the book is not inside the first record.
+    MobiErrorTitleOutOfPlace = 609,
+    /// `mobi::MobiError::TrailerMalformed`: What stands behind the text in one of its records, by its number, is longer than
+    /// the record is.
+    MobiErrorTrailerMalformed = 610,
+    /// `mobi::MobiError::TextMalformed`: A compressed record of the text, by its number, ends inside a pair or a run of
+    /// literals, or copies from before its beginning.
+    MobiErrorTextMalformed = 611,
+    /// `ofd::OfdError::Archive`: The bytes are no archive that opens, for this reason.
+    OfdErrorArchive = 612,
+    /// `ofd::OfdError::NotAnOfd`: The archive has no `OFD.xml` at its root (6.2).
+    OfdErrorNotAnOfd = 613,
+    /// `ofd::OfdError::NoSuchFile`: The package has no file of this path.
+    OfdErrorNoSuchFile = 614,
+    /// `ofd::OfdError::Unreadable`: The file of this path does not come out of the archive: it is encrypted, or
+    /// compressed by another method than Deflate, the only one the draft has (6.1), or
+    /// damaged, or past what one archive may inflate to in all, in which a file counts each
+    /// time that it is read.
+    OfdErrorUnreadable = 615,
+    /// `ofd::OfdError::Malformed`: The file of this path is no well-formed XML, or more of it than is read.
+    OfdErrorMalformed = 616,
+    /// `ofd::OfdError::WrongRoot`: The root of a file is not the element of the draft's that it has to be.
+    OfdErrorWrongRoot = 617,
     // </projected statuses>
 }
 

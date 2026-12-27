@@ -73,7 +73,92 @@ object 888
 899.0{[r4031c00000000000, r4032c00000000000], r4033c00000000000, none, false, 105.0{31}, none, none, false, [object 1364, object 1364]}
 1178.0{object 884}
 1178.0{object 884}
+1383.0{}
+1383.1{1}
+1383.2{}
+1383.3{2}
+1383.4{}
+1383.5{}
+1383.6{3}
+1383.7{}
+1383.8{4}
+1383.9{5}
+1383.10{}
+1383.11{}
+1383.12{6}
+1383.13{7}
+1387.0
+1387.1
+1387.2
+1388.0
+"\x01\x00\xc3\xbf"
+1388.1
+"\x01\x00\xef\xbf\xbd"
+1390.0{"t1\xc3\xa9", "t2\xc3\xa9", "t3\xc3\xa9"}
+1390.0{"t4\xc3\xa9", "t5\xc3\xa9", "t6\xc3\xa9"}
+1392.0{2, 1393.0{}, 5, "t7\xc3\xa9", ["t9\xc3\xa9", "t10\xc3\xa9"]}
+1392.0{none, none, 13, none, ["t16\xc3\xa9", "t17\xc3\xa9"]}
+1393.0{}
+1393.1{}
+1393.2{}
+1393.3{"t1\xc3\xa9"}
+1394.0{"t2\xc3\xa9", "t3\xc3\xa9"}
+1394.0{none, "t5\xc3\xa9"}
+1396.0{1401.0{"t3\xc3\xa9", "t5\xc3\xa9", "t7\xc3\xa9", "t9\xc3\xa9", "t11\xc3\xa9", "t13\xc3\xa9", "t15\xc3\xa9", "t17\xc3\xa9", "t19\xc3\xa9", ["t21\xc3\xa9", "t22\xc3\xa9"], "t24\xc3\xa9", "t26\xc3\xa9", [1394.0{none, "t30\xc3\xa9"}, 1394.0{none, "t33\xc3\xa9"}]}, "t35\xc3\xa9", "t37\xc3\xa9"}
+1396.0{1401.0{none, none, none, none, none, none, none, none, none, ["t49\xc3\xa9", "t50\xc3\xa9"], none, none, [1394.0{none, "t56\xc3\xa9"}, 1394.0{none, "t59\xc3\xa9"}]}, none, none}
+1397.0{2, 4, r4017000000000000, "t8\xc3\xa9", "t10\xc3\xa9", r4027800000000000, [r402d800000000000, r402f800000000000], r4031c00000000000, 1398.0{"t21\xc3\xa9", "t22\xc3\xa9", [1390.0{"t25\xc3\xa9", "t26\xc3\xa9", "t27\xc3\xa9"}, 1390.0{"t29\xc3\xa9", "t30\xc3\xa9", "t31\xc3\xa9"}], "t32\xc3\xa9", [1398.0{"t35\xc3\xa9", "t36\xc3\xa9", [], "t38\xc3\xa9", []}, 1398.0{"t41\xc3\xa9", "t42\xc3\xa9", [], "t44\xc3\xa9", []}]}, 1398.0{"t48\xc3\xa9", "t49\xc3\xa9", [1390.0{"t52\xc3\xa9", "t53\xc3\xa9", "t54\xc3\xa9"... <708:644055cb3e8c2d49>
+1397.0{none, none, none, none, none, none, none, none, none, none}
+1398.0{"t1\xc3\xa9", "t2\xc3\xa9", [1390.0{"t5\xc3\xa9", "t6\xc3\xa9", "t7\xc3\xa9"}, 1390.0{"t9\xc3\xa9", "t10\xc3\xa9", "t11\xc3\xa9"}], "t12\xc3\xa9", [1398.0{"t15\xc3\xa9", "t16\xc3\xa9", [1390.0{"t19\xc3\xa9", "t20\xc3\xa9", "t21\xc3\xa9"}, 1390.0{"t23\xc3\xa9", "t24\xc3\xa9", "t25\xc3\xa9"}], "t26\xc3\xa9", [1398.0{"t29\xc3\xa9", "t30\xc3\xa9", [], "t32\xc3\xa9", []}, 1398.0{"t35\xc3\xa9", "t36\xc3\xa9", [], "t38\xc3\xa9", []}]}, 1398.0{"t41\xc3\xa9", "t42\xc3\xa9", [1390.0{"t45\xc3\xa9", "t46\xc3\xa9... <725:68a786a8869dade2>
+none
+1398.0{"t66\xc3\xa9", "t67\xc3\xa9", [1390.0{"t70\xc3\xa9", "t71\xc3\xa9", "t72\xc3\xa9"}, 1390.0{"t74\xc3\xa9", "t75\xc3\xa9", "t76\xc3\xa9"}], "t77\xc3\xa9", [1398.0{"t80\xc3\xa9", "t81\xc3\xa9", [1390.0{"t84\xc3\xa9", "t85\xc3\xa9", "t86\xc3\xa9"}, 1390.0{"t88\xc3\xa9", "t89\xc3\xa9", "t90\xc3\xa9"}], "t91\xc3\xa9", [1398.0{"t94\xc3\xa9", "t95\xc3\xa9", [], "t97\xc3\xa9", []}, 1398.0{"t100\xc3\xa9", "t101\xc3\xa9", [], "t103\xc3\xa9", []}]}, 1398.0{"t106\xc3\xa9", "t107\xc3\xa9", [1390.0{"t110\xc3\xa9", ... <749:52f7eaaffa073bd9>
+none
+1399.0{55.0}
+1399.1{}
+1399.2{"t2\xc3\xa9"}
+1399.3{"t3\xc3\xa9"}
+1399.4{"t4\xc3\xa9"}
+1399.5{"t5\xc3\xa9", "t6\xc3\xa9", "t7\xc3\xa9"}
+1400.0{2, "t4\xc3\xa9", "t6\xc3\xa9", "t7\xc3\xa9", false, true, false, true, "t13\xc3\xa9"}
+1400.0{none, none, none, "t17\xc3\xa9", false, true, false, true, none}
+1401.0{"t2\xc3\xa9", "t4\xc3\xa9", "t6\xc3\xa9", "t8\xc3\xa9", "t10\xc3\xa9", "t12\xc3\xa9", "t14\xc3\xa9", "t16\xc3\xa9", "t18\xc3\xa9", ["t20\xc3\xa9", "t21\xc3\xa9"], "t23\xc3\xa9", "t25\xc3\xa9", [1394.0{none, "t29\xc3\xa9"}, 1394.0{"t32\xc3\xa9", "t33\xc3\xa9"}]}
+1401.0{none, none, none, none, none, none, none, none, none, ["t44\xc3\xa9", "t45\xc3\xa9"], none, none, [1394.0{"t51\xc3\xa9", "t52\xc3\xa9"}, 1394.0{none, "t55\xc3\xa9"}]}
+1403.0{2, 1404.0{}, "t6\xc3\xa9", "t8\xc3\xa9"}
+1403.0{none, none, none, none}
+1404.0{}
+1404.1{}
+1404.2{}
+1404.3{"t1\xc3\xa9"}
+1406.0
+1406.1
+1406.2
+1406.3
+1406.4
+1406.5
+1407.0{}
+1407.1{}
+1407.2{}
+1407.3{}
+1407.4{"t1\xc3\xa9"}
+1411.0{2, "t4\xc3\xa9"}
+1411.0{none, none}
+1413.0{2, "t4\xc3\xa9", "t6\xc3\xa9", 1407.0{}}
+1413.0{none, none, none, 1407.1{}}
+1414.0{2, 1407.0{}}
+1414.0{none, none}
+1417.0{"t1\xc3\xa9", "t2\xc3\xa9"}
+1417.1{"t3\xc3\xa9", "t4\xc3\xa9"}
+1417.2{"t5\xc3\xa9", "t6\xc3\xa9", "t7\xc3\xa9"}
+1417.3{"t8\xc3\xa9", "t9\xc3\xa9", "t10\xc3\xa9"}
+1417.4{"t11\xc3\xa9", "t12\xc3\xa9", "t13\xc3\xa9"}
+1417.5{"t14\xc3\xa9", "t15\xc3\xa9"}
+1417.6{"t16\xc3\xa9", 17}
+1417.7{18}
 object 890
+["the file ends inside the list of its records", 1383.0{}]
+["the file ends inside the list of its records", 1383.0{}]
+object 1395
+["the package does not open: a container this build does not read", 1399.0{55.0}]
+object 1409
 536870912
 4
 32

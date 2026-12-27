@@ -97,6 +97,69 @@ fn document_auth_level(
     )
 }
 
+/// Opens an encrypted document with its file key: the key everything in it
+/// is encrypted with, which a password or a recipient's private key only
+/// leads to, and which `Document::file_key` gives of a document that is
+/// open.
+#[pyfunction]
+#[pyo3(name = "authenticate_with_file_key", signature = (this, key))]
+fn document_authenticate_with_file_key(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyDocument>,
+    key: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "document")?;
+    let key = crossing::node(key, "y", "key")?;
+    let key: Vec<u8> = crossing::made(&key, "key", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::Document::authenticate_with_file_key(this, &key))
+            .map_err(|error| crossing::refused(py, error, "#1375;", &cx))?,
+        "#6;",
+        &cx,
+    )
+}
+
+/// How the document is encrypted, and what opened it: `None` where it is
+/// not encrypted.
+#[pyfunction]
+#[pyo3(name = "encryption", signature = (this))]
+fn document_encryption(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "document")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::Document::encryption(this)),
+        "?#1373;",
+        &cx,
+    )
+}
+
+/// The file key of an encrypted document that is open, or `None` where it
+/// is not encrypted or nothing has opened it.
+#[pyfunction]
+#[pyo3(name = "file_key", signature = (this))]
+fn document_file_key(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "document")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::Document::file_key(this)),
+        "?y",
+        &cx,
+    )
+}
+
 /// One page by zero-based index.
 #[pyfunction]
 #[pyo3(name = "page", signature = (this, index))]
@@ -724,6 +787,24 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Document",
         "auth_level",
         wrap_pyfunction!(document_auth_level, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Document",
+        "authenticate_with_file_key",
+        wrap_pyfunction!(document_authenticate_with_file_key, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Document",
+        "encryption",
+        wrap_pyfunction!(document_encryption, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Document",
+        "file_key",
+        wrap_pyfunction!(document_file_key, module)?.into_any(),
     )?;
     method(
         module,

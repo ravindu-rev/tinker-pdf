@@ -16,6 +16,11 @@ show locked.auth_level()
 fails locked.readable()
 show unlock(locked, "not this one")
 tour locked
+show locked.encryption()
+fails locked.authenticate_with_file_key(b"too short")
+show unlock(locked, "open-sesame")
+show locked.encryption()
+show open(@testdata/encrypted-aes256.pdf).authenticate_with_file_key(locked.file_key()!)
 
 # What the owner of a file allows.
 let held = open(@testdata/permissions-noprint.pdf)
@@ -61,5 +66,5 @@ tour editor
 every ScriptPolicy EventVerdict Trigger
 
 # Every error those calls and their neighbours have.
-every AttachError AuthError AuthLevel CalcError DocumentError FillError
+every AttachError AuthError AuthLevel EncryptionCipher OpenedBy PasswordEncoding FileKeyError CalcError DocumentError FillError
 every FillRejection PageLabelError ScriptError TreeWriteError

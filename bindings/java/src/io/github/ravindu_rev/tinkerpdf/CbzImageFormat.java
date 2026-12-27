@@ -11,13 +11,15 @@ public enum CbzImageFormat {
     /**
      * GIF, 87a or 89a. Read — see <code>tinker_pdf_cos::gif_image</code>: the first
      * image, decoded, because a GIF's LZW is not <code>/LZWDecode</code>'s, and kept
-     * <code>/Indexed</code> with its transparent index as a colour-key mask.
+     * <code>/Indexed</code> with its transparent index as a colour-key mask. A file that
+     * is opened by itself has a page for every image.
      */
     GIF,
     /**
      * WebP. Read — see <code>tinker_pdf_cos::webp_image</code>: RFC 9649's lossless
      * bitstream or RFC 6386's lossy one with its <code>ALPH</code>, decoded, and the
-     * first frame of an animation.
+     * first frame of an animation, or in a file that is opened by itself a page
+     * for each.
      */
     WEB_P,
     /**

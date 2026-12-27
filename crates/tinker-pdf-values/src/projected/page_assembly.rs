@@ -757,6 +757,7 @@ impl Take for tinker_pdf::Saved {
                 Take::take(self.embedded, cx),
                 Take::take(self.filters, cx),
                 Take::take(self.stats, cx),
+                Take::take(self.encryption_weaknesses, cx),
             ],
         }
     }
@@ -765,7 +766,7 @@ impl Take for tinker_pdf::Saved {
 impl<'a> Make<'a> for tinker_pdf::Saved {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 548, "a Saved")?;
-        over(fields, 9)?;
+        over(fields, 10)?;
         Ok(tinker_pdf::Saved {
             bytes: field(fields, 0, "bytes", cx, None)?,
             external: field(fields, 1, "external", cx, None)?,
@@ -776,6 +777,7 @@ impl<'a> Make<'a> for tinker_pdf::Saved {
             embedded: field(fields, 6, "embedded", cx, None)?,
             filters: field(fields, 7, "filters", cx, None)?,
             stats: field(fields, 8, "stats", cx, None)?,
+            encryption_weaknesses: field(fields, 9, "encryption_weaknesses", cx, None)?,
         })
     }
 }

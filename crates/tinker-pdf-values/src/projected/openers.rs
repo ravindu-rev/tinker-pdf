@@ -501,3 +501,1062 @@ impl<'a> Make<'a> for tinker_pdf::GzipRefusal {
         })
     }
 }
+
+impl Take for tinker_pdf::mobi::ExthRecord {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1381, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::mobi::ExthRecord {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1381, "a ExthRecord")
+    }
+}
+
+impl Take for tinker_pdf::mobi::MobiBook {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1382, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::mobi::MobiBook {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1382, "a MobiBook")
+    }
+}
+
+impl Take for tinker_pdf::mobi::MobiError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::mobi::MobiError::Truncated => (0, vec![]),
+            tinker_pdf::mobi::MobiError::RecordOutOfPlace(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::mobi::MobiError::NotABook => (2, vec![]),
+            tinker_pdf::mobi::MobiError::NoSuchRecord(a0) => (3, vec![Take::take(a0, cx)]),
+            tinker_pdf::mobi::MobiError::HeaderCut => (4, vec![]),
+            tinker_pdf::mobi::MobiError::TooFewRecords => (5, vec![]),
+            tinker_pdf::mobi::MobiError::UnknownCompression(a0) => (6, vec![Take::take(a0, cx)]),
+            tinker_pdf::mobi::MobiError::HuffmanCompressed => (7, vec![]),
+            tinker_pdf::mobi::MobiError::Encrypted(a0) => (8, vec![Take::take(a0, cx)]),
+            tinker_pdf::mobi::MobiError::UnknownEncoding(a0) => (9, vec![Take::take(a0, cx)]),
+            tinker_pdf::mobi::MobiError::MetadataMalformed => (10, vec![]),
+            tinker_pdf::mobi::MobiError::TitleOutOfPlace => (11, vec![]),
+            tinker_pdf::mobi::MobiError::TrailerMalformed(a0) => (12, vec![Take::take(a0, cx)]),
+            tinker_pdf::mobi::MobiError::TextMalformed(a0) => (13, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1383,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::mobi::MobiError {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1383, "a MobiError")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::mobi::MobiError::Truncated
+            }
+            1 => {
+                over(fields, 1)?;
+                tinker_pdf::mobi::MobiError::RecordOutOfPlace(field(fields, 0, "value", cx, None)?)
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::mobi::MobiError::NotABook
+            }
+            3 => {
+                over(fields, 1)?;
+                tinker_pdf::mobi::MobiError::NoSuchRecord(field(fields, 0, "value", cx, None)?)
+            }
+            4 => {
+                over(fields, 0)?;
+                tinker_pdf::mobi::MobiError::HeaderCut
+            }
+            5 => {
+                over(fields, 0)?;
+                tinker_pdf::mobi::MobiError::TooFewRecords
+            }
+            6 => {
+                over(fields, 1)?;
+                tinker_pdf::mobi::MobiError::UnknownCompression(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            7 => {
+                over(fields, 0)?;
+                tinker_pdf::mobi::MobiError::HuffmanCompressed
+            }
+            8 => {
+                over(fields, 1)?;
+                tinker_pdf::mobi::MobiError::Encrypted(field(fields, 0, "value", cx, None)?)
+            }
+            9 => {
+                over(fields, 1)?;
+                tinker_pdf::mobi::MobiError::UnknownEncoding(field(fields, 0, "value", cx, None)?)
+            }
+            10 => {
+                over(fields, 0)?;
+                tinker_pdf::mobi::MobiError::MetadataMalformed
+            }
+            11 => {
+                over(fields, 0)?;
+                tinker_pdf::mobi::MobiError::TitleOutOfPlace
+            }
+            12 => {
+                over(fields, 1)?;
+                tinker_pdf::mobi::MobiError::TrailerMalformed(field(fields, 0, "value", cx, None)?)
+            }
+            13 => {
+                over(fields, 1)?;
+                tinker_pdf::mobi::MobiError::TextMalformed(field(fields, 0, "value", cx, None)?)
+            }
+            other => return Err(no_arm(other, "a MobiError")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::mobi::MobiHeader {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1384, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::mobi::MobiHeader {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1384, "a MobiHeader")
+    }
+}
+
+impl Take for tinker_pdf::mobi::PalmDatabase {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1385, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::mobi::PalmDatabase {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1385, "a PalmDatabase")
+    }
+}
+
+impl Take for tinker_pdf::mobi::PalmRecord {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1386,
+            arm: 0,
+            fields: vec![
+                Take::take(self.attributes, cx),
+                Take::take(self.unique_id, cx),
+                Take::take(self.range, cx),
+            ],
+        }
+    }
+}
+
+impl Take for tinker_pdf::mobi::TextCompression {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::mobi::TextCompression::Stored => 0,
+            tinker_pdf::mobi::TextCompression::PalmDoc => 1,
+            tinker_pdf::mobi::TextCompression::Huffman => 2,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1387, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::mobi::TextCompression {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1387, "a TextCompression")? {
+            0 => tinker_pdf::mobi::TextCompression::Stored,
+            1 => tinker_pdf::mobi::TextCompression::PalmDoc,
+            2 => tinker_pdf::mobi::TextCompression::Huffman,
+            other => return Err(no_arm(other, "a TextCompression")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::mobi::TextEncoding {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::mobi::TextEncoding::Windows1252 => 0,
+            tinker_pdf::mobi::TextEncoding::Utf8 => 1,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1388, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::mobi::TextEncoding {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1388, "a MobiTextEncoding")? {
+            0 => tinker_pdf::mobi::TextEncoding::Windows1252,
+            1 => tinker_pdf::mobi::TextEncoding::Utf8,
+            other => return Err(no_arm(other, "a MobiTextEncoding")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::mobi::TextHeader {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1389,
+            arm: 0,
+            fields: vec![
+                Take::take(self.compression, cx),
+                Take::take(self.text_length, cx),
+                Take::take(self.text_records, cx),
+                Take::take(self.record_size, cx),
+                Take::take(self.encryption, cx),
+            ],
+        }
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdAttribute {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1390,
+            arm: 0,
+            fields: vec![
+                Take::take(self.name, cx),
+                Take::take(self.namespace, cx),
+                Take::take(self.value, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdAttribute {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1390, "a OfdAttribute")?;
+        over(fields, 3)?;
+        let mut own = <tinker_pdf::ofd::OfdAttribute>::default();
+        set(fields, 0, "name", cx, &mut own.name)?;
+        set(fields, 1, "namespace", cx, &mut own.namespace)?;
+        set(fields, 2, "value", cx, &mut own.value)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdBox {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1391,
+            arm: 0,
+            fields: vec![
+                Take::take(self.x, cx),
+                Take::take(self.y, cx),
+                Take::take(self.width, cx),
+                Take::take(self.height, cx),
+            ],
+        }
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdColorSpace {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1392,
+            arm: 0,
+            fields: vec![
+                Take::take(self.id, cx),
+                Take::take(self.kind, cx),
+                Take::take(self.bits, cx),
+                Take::take(self.profile, cx),
+                Take::take(self.palette, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdColorSpace {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1392, "a OfdColorSpace")?;
+        over(fields, 5)?;
+        let mut own = <tinker_pdf::ofd::OfdColorSpace>::default();
+        set(fields, 0, "id", cx, &mut own.id)?;
+        set(fields, 1, "kind", cx, &mut own.kind)?;
+        set(fields, 2, "bits", cx, &mut own.bits)?;
+        set(fields, 3, "profile", cx, &mut own.profile)?;
+        set(fields, 4, "palette", cx, &mut own.palette)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdColorSpaceKind {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::ofd::OfdColorSpaceKind::Gray => (0, vec![]),
+            tinker_pdf::ofd::OfdColorSpaceKind::Rgb => (1, vec![]),
+            tinker_pdf::ofd::OfdColorSpaceKind::Cmyk => (2, vec![]),
+            tinker_pdf::ofd::OfdColorSpaceKind::Unknown(a0) => (3, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1393,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdColorSpaceKind {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1393, "a OfdColorSpaceKind")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdColorSpaceKind::Gray
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdColorSpaceKind::Rgb
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdColorSpaceKind::Cmyk
+            }
+            3 => {
+                over(fields, 1)?;
+                tinker_pdf::ofd::OfdColorSpaceKind::Unknown(field(fields, 0, "value", cx, None)?)
+            }
+            other => return Err(no_arm(other, "a OfdColorSpaceKind")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdCustomData {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1394,
+            arm: 0,
+            fields: vec![Take::take(self.name, cx), Take::take(self.value, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdCustomData {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1394, "a OfdCustomData")?;
+        over(fields, 2)?;
+        let mut own = <tinker_pdf::ofd::OfdCustomData>::default();
+        set(fields, 0, "name", cx, &mut own.name)?;
+        set(fields, 1, "value", cx, &mut own.value)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdDocument {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1395, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdDocument {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1395, "a OfdDocument")
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdDocumentEntry {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1396,
+            arm: 0,
+            fields: vec![
+                Take::take(self.info, cx),
+                Take::take(self.root, cx),
+                Take::take(self.signatures, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdDocumentEntry {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1396, "a OfdDocumentEntry")?;
+        over(fields, 3)?;
+        let mut own = <tinker_pdf::ofd::OfdDocumentEntry>::default();
+        set(fields, 0, "info", cx, &mut own.info)?;
+        set(fields, 1, "root", cx, &mut own.root)?;
+        set(fields, 2, "signatures", cx, &mut own.signatures)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdDrawParam {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1397,
+            arm: 0,
+            fields: vec![
+                Take::take(self.id, cx),
+                Take::take(self.relative, cx),
+                Take::take(self.line_width, cx),
+                Take::take(self.join, cx),
+                Take::take(self.cap, cx),
+                Take::take(self.dash_offset, cx),
+                Take::take(self.dash_pattern, cx),
+                Take::take(self.miter_limit, cx),
+                Take::take(self.fill, cx),
+                Take::take(self.stroke, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdDrawParam {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1397, "a OfdDrawParam")?;
+        over(fields, 10)?;
+        let mut own = <tinker_pdf::ofd::OfdDrawParam>::default();
+        set(fields, 0, "id", cx, &mut own.id)?;
+        set(fields, 1, "relative", cx, &mut own.relative)?;
+        set(fields, 2, "line_width", cx, &mut own.line_width)?;
+        set(fields, 3, "join", cx, &mut own.join)?;
+        set(fields, 4, "cap", cx, &mut own.cap)?;
+        set(fields, 5, "dash_offset", cx, &mut own.dash_offset)?;
+        set(fields, 6, "dash_pattern", cx, &mut own.dash_pattern)?;
+        set(fields, 7, "miter_limit", cx, &mut own.miter_limit)?;
+        set(fields, 8, "fill", cx, &mut own.fill)?;
+        set(fields, 9, "stroke", cx, &mut own.stroke)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdElement {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1398,
+            arm: 0,
+            fields: vec![
+                Take::take(self.name, cx),
+                Take::take(self.namespace, cx),
+                Take::take(self.attributes, cx),
+                Take::take(self.text, cx),
+                Take::take(self.elements, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdElement {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1398, "a OfdElement")?;
+        over(fields, 5)?;
+        let mut own = <tinker_pdf::ofd::OfdElement>::default();
+        set(fields, 0, "name", cx, &mut own.name)?;
+        set(fields, 1, "namespace", cx, &mut own.namespace)?;
+        set(fields, 2, "attributes", cx, &mut own.attributes)?;
+        set(fields, 3, "text", cx, &mut own.text)?;
+        set(fields, 4, "elements", cx, &mut own.elements)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::ofd::OfdError::Archive(a0) => (0, vec![Take::take(a0, cx)]),
+            tinker_pdf::ofd::OfdError::NotAnOfd => (1, vec![]),
+            tinker_pdf::ofd::OfdError::NoSuchFile(a0) => (2, vec![Take::take(a0, cx)]),
+            tinker_pdf::ofd::OfdError::Unreadable(a0) => (3, vec![Take::take(a0, cx)]),
+            tinker_pdf::ofd::OfdError::Malformed(a0) => (4, vec![Take::take(a0, cx)]),
+            tinker_pdf::ofd::OfdError::WrongRoot {
+                path: a0,
+                expected: a1,
+                found: a2,
+            } => (
+                5,
+                vec![Take::take(a0, cx), Take::take(a1, cx), Take::take(a2, cx)],
+            ),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1399,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdError {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1399, "a OfdError")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 1)?;
+                tinker_pdf::ofd::OfdError::Archive(field(fields, 0, "value", cx, None)?)
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdError::NotAnOfd
+            }
+            2 => {
+                over(fields, 1)?;
+                tinker_pdf::ofd::OfdError::NoSuchFile(field(fields, 0, "value", cx, None)?)
+            }
+            3 => {
+                over(fields, 1)?;
+                tinker_pdf::ofd::OfdError::Unreadable(field(fields, 0, "value", cx, None)?)
+            }
+            4 => {
+                over(fields, 1)?;
+                tinker_pdf::ofd::OfdError::Malformed(field(fields, 0, "value", cx, None)?)
+            }
+            5 => {
+                over(fields, 3)?;
+                tinker_pdf::ofd::OfdError::WrongRoot {
+                    path: field(fields, 0, "path", cx, None)?,
+                    expected: field(fields, 1, "expected", cx, None)?,
+                    found: field(fields, 2, "found", cx, None)?,
+                }
+            }
+            other => return Err(no_arm(other, "a OfdError")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdFont {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1400,
+            arm: 0,
+            fields: vec![
+                Take::take(self.id, cx),
+                Take::take(self.name, cx),
+                Take::take(self.family, cx),
+                Take::take(self.charset, cx),
+                Take::take(self.is_italic, cx),
+                Take::take(self.is_bold, cx),
+                Take::take(self.is_serif, cx),
+                Take::take(self.is_fixed_width, cx),
+                Take::take(self.file, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdFont {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1400, "a OfdFont")?;
+        over(fields, 9)?;
+        let mut own = <tinker_pdf::ofd::OfdFont>::default();
+        set(fields, 0, "id", cx, &mut own.id)?;
+        set(fields, 1, "name", cx, &mut own.name)?;
+        set(fields, 2, "family", cx, &mut own.family)?;
+        set(fields, 3, "charset", cx, &mut own.charset)?;
+        set(fields, 4, "is_italic", cx, &mut own.is_italic)?;
+        set(fields, 5, "is_bold", cx, &mut own.is_bold)?;
+        set(fields, 6, "is_serif", cx, &mut own.is_serif)?;
+        set(fields, 7, "is_fixed_width", cx, &mut own.is_fixed_width)?;
+        set(fields, 8, "file", cx, &mut own.file)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdInfo {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1401,
+            arm: 0,
+            fields: vec![
+                Take::take(self.id, cx),
+                Take::take(self.title, cx),
+                Take::take(self.author, cx),
+                Take::take(self.subject, cx),
+                Take::take(self.summary, cx),
+                Take::take(self.created, cx),
+                Take::take(self.modified, cx),
+                Take::take(self.usage, cx),
+                Take::take(self.cover, cx),
+                Take::take(self.keywords, cx),
+                Take::take(self.creator, cx),
+                Take::take(self.creator_version, cx),
+                Take::take(self.custom, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdInfo {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1401, "a OfdInfo")?;
+        over(fields, 13)?;
+        let mut own = <tinker_pdf::ofd::OfdInfo>::default();
+        set(fields, 0, "id", cx, &mut own.id)?;
+        set(fields, 1, "title", cx, &mut own.title)?;
+        set(fields, 2, "author", cx, &mut own.author)?;
+        set(fields, 3, "subject", cx, &mut own.subject)?;
+        set(fields, 4, "summary", cx, &mut own.summary)?;
+        set(fields, 5, "created", cx, &mut own.created)?;
+        set(fields, 6, "modified", cx, &mut own.modified)?;
+        set(fields, 7, "usage", cx, &mut own.usage)?;
+        set(fields, 8, "cover", cx, &mut own.cover)?;
+        set(fields, 9, "keywords", cx, &mut own.keywords)?;
+        set(fields, 10, "creator", cx, &mut own.creator)?;
+        set(fields, 11, "creator_version", cx, &mut own.creator_version)?;
+        set(fields, 12, "custom", cx, &mut own.custom)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdLayer {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1402,
+            arm: 0,
+            fields: vec![
+                Take::take(self.id, cx),
+                Take::take(self.order, cx),
+                Take::take(self.draw_param, cx),
+                Take::take(self.objects, cx),
+            ],
+        }
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdMedium {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1403,
+            arm: 0,
+            fields: vec![
+                Take::take(self.id, cx),
+                Take::take(self.kind, cx),
+                Take::take(self.format, cx),
+                Take::take(self.file, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdMedium {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1403, "a OfdMedium")?;
+        over(fields, 4)?;
+        let mut own = <tinker_pdf::ofd::OfdMedium>::default();
+        set(fields, 0, "id", cx, &mut own.id)?;
+        set(fields, 1, "kind", cx, &mut own.kind)?;
+        set(fields, 2, "format", cx, &mut own.format)?;
+        set(fields, 3, "file", cx, &mut own.file)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdMediumKind {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::ofd::OfdMediumKind::Image => (0, vec![]),
+            tinker_pdf::ofd::OfdMediumKind::Audio => (1, vec![]),
+            tinker_pdf::ofd::OfdMediumKind::Video => (2, vec![]),
+            tinker_pdf::ofd::OfdMediumKind::Unknown(a0) => (3, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1404,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdMediumKind {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1404, "a OfdMediumKind")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdMediumKind::Image
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdMediumKind::Audio
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdMediumKind::Video
+            }
+            3 => {
+                over(fields, 1)?;
+                tinker_pdf::ofd::OfdMediumKind::Unknown(field(fields, 0, "value", cx, None)?)
+            }
+            other => return Err(no_arm(other, "a OfdMediumKind")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdObject {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1405,
+            arm: 0,
+            fields: vec![
+                Take::take(self.kind, cx),
+                Take::take(self.id, cx),
+                Take::take(self.name, cx),
+                Take::take(self.boundary, cx),
+                Take::take(self.is_visible, cx),
+                Take::take(self.draw_param, cx),
+                Take::take(self.resource, cx),
+                Take::take(self.objects, cx),
+                Take::take(self.element, cx),
+            ],
+        }
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdObjectKind {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::ofd::OfdObjectKind::Text => 0,
+            tinker_pdf::ofd::OfdObjectKind::Path => 1,
+            tinker_pdf::ofd::OfdObjectKind::Image => 2,
+            tinker_pdf::ofd::OfdObjectKind::Video => 3,
+            tinker_pdf::ofd::OfdObjectKind::Composite => 4,
+            tinker_pdf::ofd::OfdObjectKind::Block => 5,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1406, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdObjectKind {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1406, "a OfdObjectKind")? {
+            0 => tinker_pdf::ofd::OfdObjectKind::Text,
+            1 => tinker_pdf::ofd::OfdObjectKind::Path,
+            2 => tinker_pdf::ofd::OfdObjectKind::Image,
+            3 => tinker_pdf::ofd::OfdObjectKind::Video,
+            4 => tinker_pdf::ofd::OfdObjectKind::Composite,
+            5 => tinker_pdf::ofd::OfdObjectKind::Block,
+            other => return Err(no_arm(other, "a OfdObjectKind")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdOrder {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::ofd::OfdOrder::Background => (0, vec![]),
+            tinker_pdf::ofd::OfdOrder::Body => (1, vec![]),
+            tinker_pdf::ofd::OfdOrder::Foreground => (2, vec![]),
+            tinker_pdf::ofd::OfdOrder::Custom => (3, vec![]),
+            tinker_pdf::ofd::OfdOrder::Unknown(a0) => (4, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1407,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdOrder {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1407, "a OfdOrder")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdOrder::Background
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdOrder::Body
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdOrder::Foreground
+            }
+            3 => {
+                over(fields, 0)?;
+                tinker_pdf::ofd::OfdOrder::Custom
+            }
+            4 => {
+                over(fields, 1)?;
+                tinker_pdf::ofd::OfdOrder::Unknown(field(fields, 0, "value", cx, None)?)
+            }
+            other => return Err(no_arm(other, "a OfdOrder")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdPackage {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::new(1408, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdPackage {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object_out(node, 1408, "a OfdPackage")
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdPage {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1409, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdPage {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1409, "a OfdPage")
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdPageArea {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1410,
+            arm: 0,
+            fields: vec![
+                Take::take(self.physical, cx),
+                Take::take(self.application, cx),
+                Take::take(self.content, cx),
+                Take::take(self.bleed, cx),
+            ],
+        }
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdPageEntry {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1411,
+            arm: 0,
+            fields: vec![Take::take(self.id, cx), Take::take(self.path, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdPageEntry {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1411, "a OfdPageEntry")?;
+        over(fields, 2)?;
+        let mut own = <tinker_pdf::ofd::OfdPageEntry>::default();
+        set(fields, 0, "id", cx, &mut own.id)?;
+        set(fields, 1, "path", cx, &mut own.path)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdResources {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1412,
+            arm: 0,
+            fields: vec![
+                Take::take(self.path, cx),
+                Take::take(self.color_spaces, cx),
+                Take::take(self.draw_params, cx),
+                Take::take(self.fonts, cx),
+                Take::take(self.media, cx),
+                Take::take(self.units, cx),
+                Take::take(self.warnings, cx),
+                Take::take(self.unknown, cx),
+            ],
+        }
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdTemplate {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1413,
+            arm: 0,
+            fields: vec![
+                Take::take(self.id, cx),
+                Take::take(self.path, cx),
+                Take::take(self.name, cx),
+                Take::take(self.order, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdTemplate {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1413, "a OfdTemplate")?;
+        over(fields, 4)?;
+        let mut own = <tinker_pdf::ofd::OfdTemplate>::default();
+        set(fields, 0, "id", cx, &mut own.id)?;
+        set(fields, 1, "path", cx, &mut own.path)?;
+        set(fields, 2, "name", cx, &mut own.name)?;
+        set(fields, 3, "order", cx, &mut own.order)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdTemplateUse {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1414,
+            arm: 0,
+            fields: vec![Take::take(self.template, cx), Take::take(self.order, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdTemplateUse {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1414, "a OfdTemplateUse")?;
+        over(fields, 2)?;
+        let mut own = <tinker_pdf::ofd::OfdTemplateUse>::default();
+        set(fields, 0, "template", cx, &mut own.template)?;
+        set(fields, 1, "order", cx, &mut own.order)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdUnit {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1415,
+            arm: 0,
+            fields: vec![
+                Take::take(self.id, cx),
+                Take::take(self.width, cx),
+                Take::take(self.height, cx),
+                Take::take(self.thumbnail, cx),
+                Take::take(self.substitution, cx),
+                Take::take(self.objects, cx),
+            ],
+        }
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdUnknown {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1416,
+            arm: 0,
+            fields: vec![Take::take(self.place, cx), Take::take(self.element, cx)],
+        }
+    }
+}
+
+impl Take for tinker_pdf::ofd::OfdWarning {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::ofd::OfdWarning::UnknownElement {
+                place: a0,
+                name: a1,
+            } => (0, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::ofd::OfdWarning::RepeatedElement {
+                place: a0,
+                name: a1,
+            } => (1, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::ofd::OfdWarning::UnknownAttribute {
+                place: a0,
+                name: a1,
+                value: a2,
+            } => (
+                2,
+                vec![Take::take(a0, cx), Take::take(a1, cx), Take::take(a2, cx)],
+            ),
+            tinker_pdf::ofd::OfdWarning::UnknownValue {
+                place: a0,
+                name: a1,
+                value: a2,
+            } => (
+                3,
+                vec![Take::take(a0, cx), Take::take(a1, cx), Take::take(a2, cx)],
+            ),
+            tinker_pdf::ofd::OfdWarning::BadValue {
+                place: a0,
+                name: a1,
+                value: a2,
+            } => (
+                4,
+                vec![Take::take(a0, cx), Take::take(a1, cx), Take::take(a2, cx)],
+            ),
+            tinker_pdf::ofd::OfdWarning::Missing {
+                place: a0,
+                name: a1,
+            } => (5, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::ofd::OfdWarning::RepeatedId { place: a0, id: a1 } => {
+                (6, vec![Take::take(a0, cx), Take::take(a1, cx)])
+            }
+            tinker_pdf::ofd::OfdWarning::More(a0) => (7, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1417,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ofd::OfdWarning {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1417, "a OfdWarning")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 2)?;
+                tinker_pdf::ofd::OfdWarning::UnknownElement {
+                    place: field(fields, 0, "place", cx, None)?,
+                    name: field(fields, 1, "name", cx, None)?,
+                }
+            }
+            1 => {
+                over(fields, 2)?;
+                tinker_pdf::ofd::OfdWarning::RepeatedElement {
+                    place: field(fields, 0, "place", cx, None)?,
+                    name: field(fields, 1, "name", cx, None)?,
+                }
+            }
+            2 => {
+                over(fields, 3)?;
+                tinker_pdf::ofd::OfdWarning::UnknownAttribute {
+                    place: field(fields, 0, "place", cx, None)?,
+                    name: field(fields, 1, "name", cx, None)?,
+                    value: field(fields, 2, "value", cx, None)?,
+                }
+            }
+            3 => {
+                over(fields, 3)?;
+                tinker_pdf::ofd::OfdWarning::UnknownValue {
+                    place: field(fields, 0, "place", cx, None)?,
+                    name: field(fields, 1, "name", cx, None)?,
+                    value: field(fields, 2, "value", cx, None)?,
+                }
+            }
+            4 => {
+                over(fields, 3)?;
+                tinker_pdf::ofd::OfdWarning::BadValue {
+                    place: field(fields, 0, "place", cx, None)?,
+                    name: field(fields, 1, "name", cx, None)?,
+                    value: field(fields, 2, "value", cx, None)?,
+                }
+            }
+            5 => {
+                over(fields, 2)?;
+                tinker_pdf::ofd::OfdWarning::Missing {
+                    place: field(fields, 0, "place", cx, None)?,
+                    name: field(fields, 1, "name", cx, None)?,
+                }
+            }
+            6 => {
+                over(fields, 2)?;
+                tinker_pdf::ofd::OfdWarning::RepeatedId {
+                    place: field(fields, 0, "place", cx, None)?,
+                    id: field(fields, 1, "id", cx, None)?,
+                }
+            }
+            7 => {
+                over(fields, 1)?;
+                tinker_pdf::ofd::OfdWarning::More(field(fields, 0, "value", cx, None)?)
+            }
+            other => return Err(no_arm(other, "a OfdWarning")),
+        })
+    }
+}

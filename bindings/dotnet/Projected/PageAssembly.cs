@@ -562,7 +562,8 @@ public sealed partial record SaveOptions(WriteOptionsValue Write, ExternalStream
 /// <param name="Embedded">What <c>SaveOptions::embed</c> asked for, and what came of it: <c>None</c> for <c>FontEmbedding::Leave</c>, which runs nothing, and otherwise every font the pages draw that embeds no program, embedded or left, with its reason — an empty report where there was none.</param>
 /// <param name="Filters">What <c>WriteOptions::undo_filters</c> asked for, and what came of it: <c>None</c> for a save that was to undo none, and otherwise every stream of the file that has a filter which was to go, with its reason — an empty report where there is none. None of them fails the save: a stream that would not decode is written with the bytes, the filters and the parameters it came with.</param>
 /// <param name="Stats">What <c>SaveOptions::stats</c> asked to be counted: <c>None</c> unless it asked.</param>
-public sealed partial record Saved(byte[] Bytes, ExternalReport? External, ContentOutcome Content, SubsetOutcome Fonts, Standard14Outcome Standard14, ImageOutcome Images, EmbedReport? Embedded, FilterReport? Filters, Stats? Stats) : IValue
+/// <param name="EncryptionWeaknesses">What is weak about the encryption the file was written with, the worst first: empty where it has none and where it has revision 6, which is what <c>WriteOptions::encryption</c> writes, and never empty where <c>WriteOptions::legacy_encryption</c> wrote it.</param>
+public sealed partial record Saved(byte[] Bytes, ExternalReport? External, ContentOutcome Content, SubsetOutcome Fonts, Standard14Outcome Standard14, ImageOutcome Images, EmbedReport? Embedded, FilterReport? Filters, Stats? Stats, IReadOnlyList<EncryptionWeakness> EncryptionWeaknesses) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
@@ -3057,11 +3058,11 @@ internal static partial class Codec
     }
 
     internal static Saved ReadSaved(BlockReader r)
-        => r.Done(r.Record(548) - 9, new Saved(r.Data(), r.Option(Codec.ReadExternalReport), Codec.ReadContentOutcome(r), Codec.ReadSubsetOutcome(r), Codec.ReadStandard14Outcome(r), Codec.ReadImageOutcome(r), r.Option(Codec.ReadEmbedReport), r.Option(Codec.ReadFilterReport), r.Option(Codec.ReadStats)));
+        => r.Done(r.Record(548) - 10, new Saved(r.Data(), r.Option(Codec.ReadExternalReport), Codec.ReadContentOutcome(r), Codec.ReadSubsetOutcome(r), Codec.ReadStandard14Outcome(r), Codec.ReadImageOutcome(r), r.Option(Codec.ReadEmbedReport), r.Option(Codec.ReadFilterReport), r.Option(Codec.ReadStats), r.List(r => (EncryptionWeakness)r.Arm(1374))));
 
     internal static void Write(BlockWriter w, Saved v)
     {
-        w.Record(548, 0, 9);
+        w.Record(548, 0, 10);
         w.Data(v.Bytes);
         w.Option(v.External, Codec.Write);
         Codec.Write(w, v.Content);
@@ -3071,6 +3072,7 @@ internal static partial class Codec
         w.Option(v.Embedded, Codec.Write);
         w.Option(v.Filters, Codec.Write);
         w.Option(v.Stats, Codec.Write);
+        w.List(v.EncryptionWeaknesses, (w, v) => w.Arm(1374, (int)v));
     }
 
     internal static SubsetOutcome ReadSubsetOutcome(BlockReader r)

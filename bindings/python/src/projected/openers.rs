@@ -53,6 +53,64 @@ tinker_pdf_values::holds!(
     std::sync::Arc<dyn tinker_pdf::DocumentHandler>
 );
 
+/// One record of a book's metadata, of the header that begins with `EXTH`.
+#[pyclass(name = "ExthRecord", module = "tinker_pdf")]
+pub struct PyExthRecord {
+    held: Held<tinker_pdf::mobi::ExthRecord>,
+}
+
+tinker_pdf_values::holds!(PyExthRecord, tinker_pdf::mobi::ExthRecord);
+
+/// The database of a book, and the headers in its first record.
+#[pyclass(name = "MobiBook", module = "tinker_pdf")]
+pub struct PyMobiBook {
+    held: Held<tinker_pdf::mobi::MobiBook>,
+}
+
+tinker_pdf_values::holds!(PyMobiBook, tinker_pdf::mobi::MobiBook);
+
+/// The header that begins with `MOBI`, behind the `TextHeader`: what it says that is
+/// known, each `None` where it is too short to have it, and where it says that there is
+/// none.
+#[pyclass(name = "MobiHeader", module = "tinker_pdf")]
+pub struct PyMobiHeader {
+    held: Held<tinker_pdf::mobi::MobiHeader>,
+}
+
+tinker_pdf_values::holds!(PyMobiHeader, tinker_pdf::mobi::MobiHeader);
+
+/// A Palm database: a file of records, each a run of bytes with a number for a name.
+#[pyclass(name = "PalmDatabase", module = "tinker_pdf")]
+pub struct PyPalmDatabase {
+    held: Held<tinker_pdf::mobi::PalmDatabase>,
+}
+
+tinker_pdf_values::holds!(PyPalmDatabase, tinker_pdf::mobi::PalmDatabase);
+
+/// A document's root file (7.5).
+#[pyclass(name = "OfdDocument", module = "tinker_pdf")]
+pub struct PyOfdDocument {
+    held: Held<tinker_pdf::ofd::OfdDocument>,
+}
+
+tinker_pdf_values::holds!(PyOfdDocument, tinker_pdf::ofd::OfdDocument);
+
+/// A package of documents, whose entry file is read (7.4).
+#[pyclass(name = "OfdPackage", module = "tinker_pdf")]
+pub struct PyOfdPackage {
+    held: Held<tinker_pdf::ofd::OfdPackage>,
+}
+
+tinker_pdf_values::holds!(PyOfdPackage, tinker_pdf::ofd::OfdPackage);
+
+/// A page's file, or a template's (7.7).
+#[pyclass(name = "OfdPage", module = "tinker_pdf")]
+pub struct PyOfdPage {
+    held: Held<tinker_pdf::ofd::OfdPage>,
+}
+
+tinker_pdf_values::holds!(PyOfdPage, tinker_pdf::ofd::OfdPage);
+
 /// How many gzip files, one inside the other, this document was taken out of:
 /// none where the bytes it was opened from are the document.
 #[pyfunction]
@@ -1545,6 +1603,1132 @@ fn markdown_to_xhtml(py: Python<'_>, text: &Bound<'_, PyAny>) -> PyResult<Py<PyA
     )
 }
 
+/// What it is of, by its number: 100 is an author, 101 the publisher, 103 a
+/// description, 105 a subject, 503 the title, 524 the language.
+#[pyfunction]
+#[pyo3(name = "kind_value", signature = (this))]
+fn exth_record_kind_value(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyExthRecord>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "exth_record")?;
+    crossing::give(py, this.kind.clone(), "u32", &cx)
+}
+
+/// What it says: text in the book's encoding, or a number, by its kind.
+#[pyfunction]
+#[pyo3(name = "data", signature = (this))]
+fn exth_record_data(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyExthRecord>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "exth_record")?;
+    crossing::give(py, this.data.clone(), "y", &cx)
+}
+
+/// What it says as a number, where that is of four bytes.
+#[pyfunction]
+#[pyo3(name = "number", signature = (this))]
+fn exth_record_number(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyExthRecord>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "exth_record")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::mobi::ExthRecord::number(this)),
+        "?u32",
+        &cx,
+    )
+}
+
+/// The database it is.
+#[pyfunction]
+#[pyo3(name = "database", signature = (this))]
+fn mobi_book_database(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiBook>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_book")?;
+    crossing::give(py, this.database.clone(), "#1385;", &cx)
+}
+
+/// What its first record begins with.
+#[pyfunction]
+#[pyo3(name = "header", signature = (this))]
+fn mobi_book_header(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiBook>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_book")?;
+    crossing::give(py, this.header.clone(), "#1389;", &cx)
+}
+
+/// What it has besides, which a PalmDOC has not.
+#[pyfunction]
+#[pyo3(name = "mobi", signature = (this))]
+fn mobi_book_mobi(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiBook>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_book")?;
+    crossing::give(py, this.mobi.clone(), "?#1384;", &cx)
+}
+
+/// What the text and the metadata are in: what the header says, and windows-1252
+/// where there is none.
+#[pyfunction]
+#[pyo3(name = "encoding", signature = (this))]
+fn mobi_book_encoding(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiBook>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_book")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::mobi::MobiBook::encoding(this))
+            .map_err(|error| crossing::refused(py, error, "#1383;", &cx))?,
+        "#1388;",
+        &cx,
+    )
+}
+
+/// The book's metadata, in the order of the file: none where its header says that
+/// there are none, or there is no header.
+#[pyfunction]
+#[pyo3(name = "metadata", signature = (this))]
+fn mobi_book_metadata(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiBook>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_book")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::mobi::MobiBook::metadata(this))
+            .map_err(|error| crossing::refused(py, error, "#1383;", &cx))?,
+        "[#1381;",
+        &cx,
+    )
+}
+
+/// Reads a database and the headers of the book that it is.
+#[pyfunction]
+#[pyo3(name = "read", signature = (bytes))]
+fn mobi_book_read(py: Python<'_>, bytes: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let bytes = crossing::node(bytes, "y", "bytes")?;
+    let bytes: std::sync::Arc<[u8]> = crossing::made(&bytes, "bytes", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::mobi::MobiBook::read(bytes))
+            .map_err(|error| crossing::refused(py, error, "#1383;", &cx))?,
+        "#1382;",
+        &cx,
+    )
+}
+
+/// All of the text: every record of it, one after another.
+#[pyfunction]
+#[pyo3(name = "text", signature = (this))]
+fn mobi_book_text(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiBook>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_book")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::mobi::MobiBook::text(this))
+            .map_err(|error| crossing::refused(py, error, "#1383;", &cx))?,
+        "y",
+        &cx,
+    )
+}
+
+/// The bytes of a record of the text, the first of which is nought, as they were
+/// before they were compressed. What stands behind them for other uses is left out,
+/// and so is the rest of a character that is cut in two, with which the next record
+/// begins.
+#[pyfunction]
+#[pyo3(name = "text_record", signature = (this, number))]
+fn mobi_book_text_record(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiBook>,
+    number: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_book")?;
+    let number = crossing::node(number, "z", "number")?;
+    let number: usize = crossing::made(&number, "number", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::mobi::MobiBook::text_record(this, number))
+            .map_err(|error| crossing::refused(py, error, "#1383;", &cx))?,
+        "y",
+        &cx,
+    )
+}
+
+/// The name of the book, whole, where its header has one, and else that of the
+/// database.
+#[pyfunction]
+#[pyo3(name = "title", signature = (this))]
+fn mobi_book_title(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiBook>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_book")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::mobi::MobiBook::title(this))
+            .map_err(|error| crossing::refused(py, error, "#1383;", &cx))?,
+        "t",
+        &cx,
+    )
+}
+
+/// What kind of publication this is, by its number: 2 is a book of Mobipocket's, and
+/// 248 one of the format 8.
+#[pyfunction]
+#[pyo3(name = "kind_value", signature = (this))]
+fn mobi_header_kind_value(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.kind.clone(), "u32", &cx)
+}
+
+/// What the text is in, by its number (`MobiBook::encoding`).
+#[pyfunction]
+#[pyo3(name = "encoding", signature = (this))]
+fn mobi_header_encoding(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.encoding.clone(), "u32", &cx)
+}
+
+/// The number that is this book's.
+#[pyfunction]
+#[pyo3(name = "unique_id", signature = (this))]
+fn mobi_header_unique_id(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.unique_id.clone(), "u32", &cx)
+}
+
+/// The version of the format that the file is in.
+#[pyfunction]
+#[pyo3(name = "version", signature = (this))]
+fn mobi_header_version(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.version.clone(), "u32", &cx)
+}
+
+/// The first record that is none of the text's.
+#[pyfunction]
+#[pyo3(name = "first_non_text", signature = (this))]
+fn mobi_header_first_non_text(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.first_non_text.clone(), "?u32", &cx)
+}
+
+/// The language that the book is in, a Windows locale: the main one in its lowest
+/// byte and the dialect in the next.
+#[pyfunction]
+#[pyo3(name = "locale", signature = (this))]
+fn mobi_header_locale(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.locale.clone(), "?u32", &cx)
+}
+
+/// The version of the format that a reader has to know.
+#[pyfunction]
+#[pyo3(name = "minimum_version", signature = (this))]
+fn mobi_header_minimum_version(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.minimum_version.clone(), "?u32", &cx)
+}
+
+/// The first record that is a picture.
+#[pyfunction]
+#[pyo3(name = "first_image", signature = (this))]
+fn mobi_header_first_image(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.first_image.clone(), "?u32", &cx)
+}
+
+/// The first record of the tables that a `TextCompression::Huffman` text is read
+/// by.
+#[pyfunction]
+#[pyo3(name = "first_huffman", signature = (this))]
+fn mobi_header_first_huffman(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.first_huffman.clone(), "?u32", &cx)
+}
+
+/// How many of them there are.
+#[pyfunction]
+#[pyo3(name = "huffman_records", signature = (this))]
+fn mobi_header_huffman_records(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.huffman_records.clone(), "?u32", &cx)
+}
+
+/// The first record of the index that the book's table of contents is.
+#[pyfunction]
+#[pyo3(name = "contents_index", signature = (this))]
+fn mobi_header_contents_index(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.contents_index.clone(), "?u32", &cx)
+}
+
+/// What stands behind the text in each of its records, a bit to each.
+#[pyfunction]
+#[pyo3(name = "trailers", signature = (this))]
+fn mobi_header_trailers(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    crossing::give(py, this.trailers.clone(), "u32", &cx)
+}
+
+/// The four bytes at `offset` of the first record as a number, the way the format's
+/// descriptions count: the header begins at 16. `None` for what is not inside it.
+#[pyfunction]
+#[pyo3(name = "word", signature = (this, offset))]
+fn mobi_header_word(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyMobiHeader>,
+    offset: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "mobi_header")?;
+    let offset = crossing::node(offset, "z", "offset")?;
+    let offset: usize = crossing::made(&offset, "offset", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::mobi::MobiHeader::word(this, offset)),
+        "?u32",
+        &cx,
+    )
+}
+
+/// What the database is called, of 31 characters at the most: for a book its title as
+/// a rule, as much of it as that has room for. Its bytes past ASCII are read as
+/// windows-1252, since nothing says what they are in.
+#[pyfunction]
+#[pyo3(name = "name", signature = (this))]
+fn palm_database_name(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyPalmDatabase>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "palm_database")?;
+    crossing::give(py, this.name.clone(), "t", &cx)
+}
+
+/// Its attributes, a bit to each.
+#[pyfunction]
+#[pyo3(name = "attributes", signature = (this))]
+fn palm_database_attributes(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyPalmDatabase>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "palm_database")?;
+    crossing::give(py, this.attributes.clone(), "u16", &cx)
+}
+
+/// The version of its application's format that it is in.
+#[pyfunction]
+#[pyo3(name = "version", signature = (this))]
+fn palm_database_version(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyPalmDatabase>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "palm_database")?;
+    crossing::give(py, this.version.clone(), "u16", &cx)
+}
+
+/// When it was made, in seconds from the beginning of 1970; `None` where it does not
+/// say. The format has these times count from 1904 and many a writer from 1970, and
+/// which of the two one does is told by its highest bit.
+#[pyfunction]
+#[pyo3(name = "created", signature = (this))]
+fn palm_database_created(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyPalmDatabase>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "palm_database")?;
+    crossing::give(py, this.created.clone(), "?i64", &cx)
+}
+
+/// When it was last changed, likewise.
+#[pyfunction]
+#[pyo3(name = "modified", signature = (this))]
+fn palm_database_modified(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyPalmDatabase>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "palm_database")?;
+    crossing::give(py, this.modified.clone(), "?i64", &cx)
+}
+
+/// When it was last backed up, likewise.
+#[pyfunction]
+#[pyo3(name = "backed_up", signature = (this))]
+fn palm_database_backed_up(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyPalmDatabase>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "palm_database")?;
+    crossing::give(py, this.backed_up.clone(), "?i64", &cx)
+}
+
+/// What kind of database it is, by four characters.
+#[pyfunction]
+#[pyo3(name = "kind_value", signature = (this))]
+fn palm_database_kind_value(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyPalmDatabase>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "palm_database")?;
+    crossing::give(py, this.kind.clone(), "y", &cx)
+}
+
+/// The application whose it is, likewise.
+#[pyfunction]
+#[pyo3(name = "creator", signature = (this))]
+fn palm_database_creator(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyPalmDatabase>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "palm_database")?;
+    crossing::give(py, this.creator.clone(), "y", &cx)
+}
+
+/// What its list says of each record, in their order.
+#[pyfunction]
+#[pyo3(name = "records", signature = (this))]
+fn palm_database_records(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyPalmDatabase>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "palm_database")?;
+    crossing::give(py, this.records.clone(), "[#1386;", &cx)
+}
+
+/// Reads a database's header and the list of its records.
+#[pyfunction]
+#[pyo3(name = "read", signature = (bytes))]
+fn palm_database_read(py: Python<'_>, bytes: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let bytes = crossing::node(bytes, "y", "bytes")?;
+    let bytes: std::sync::Arc<[u8]> = crossing::made(&bytes, "bytes", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::mobi::PalmDatabase::read(bytes))
+            .map_err(|error| crossing::refused(py, error, "#1383;", &cx))?,
+        "#1385;",
+        &cx,
+    )
+}
+
+/// The bytes of the record of that number, the first of which is nought.
+#[pyfunction]
+#[pyo3(name = "record", signature = (this, number))]
+fn palm_database_record(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyPalmDatabase>,
+    number: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "palm_database")?;
+    let number = crossing::node(number, "z", "number")?;
+    let number: usize = crossing::made(&number, "number", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::mobi::PalmDatabase::record(this, number)),
+        "?y",
+        &cx,
+    )
+}
+
+/// Bytes in this encoding as text, what is none of it as U+FFFD.
+#[pyfunction]
+#[pyo3(name = "decode", signature = (this, bytes))]
+fn mobi_text_encoding_decode(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    bytes: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1388;", "mobi_text_encoding")?;
+    let this: tinker_pdf::mobi::TextEncoding = crossing::made(&this, "mobi_text_encoding", &cx)?;
+    let bytes = crossing::node(bytes, "y", "bytes")?;
+    let bytes: Vec<u8> = crossing::made(&bytes, "bytes", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::mobi::TextEncoding::decode(this, &bytes),
+        "t",
+        &cx,
+    )
+}
+
+/// Its path.
+#[pyfunction]
+#[pyo3(name = "path", signature = (this))]
+fn ofd_document_path(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.path.clone(), "t", &cx)
+}
+
+/// The largest identifier that is taken in the document.
+#[pyfunction]
+#[pyo3(name = "max_id", signature = (this))]
+fn ofd_document_max_id(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.max_id.clone(), "?u32", &cx)
+}
+
+/// The areas of a page that states none, and whose templates state none
+/// (`OfdPackage::area`).
+#[pyfunction]
+#[pyo3(name = "area", signature = (this))]
+fn ofd_document_area(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.area.clone(), "?#1410;", &cx)
+}
+
+/// The paths of the files of resources that the whole document has, for
+/// `OfdPackage::resources`.
+#[pyfunction]
+#[pyo3(name = "resources", signature = (this))]
+fn ofd_document_resources(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.resources.clone(), "[t", &cx)
+}
+
+/// Its templates.
+#[pyfunction]
+#[pyo3(name = "templates", signature = (this))]
+fn ofd_document_templates(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.templates.clone(), "[#1413;", &cx)
+}
+
+/// The colour space, by its identifier, of a colour that names none. Where this names
+/// none either it is RGB.
+#[pyfunction]
+#[pyo3(name = "color_space", signature = (this))]
+fn ofd_document_color_space(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.color_space.clone(), "?u32", &cx)
+}
+
+/// Its pages, in their order.
+#[pyfunction]
+#[pyo3(name = "pages", signature = (this))]
+fn ofd_document_pages(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.pages.clone(), "[#1411;", &cx)
+}
+
+/// Its outline (7.8), as the file has it.
+#[pyfunction]
+#[pyo3(name = "outline", signature = (this))]
+fn ofd_document_outline(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.outline.clone(), "?#1398;", &cx)
+}
+
+/// The path of the file that lists its annotations.
+#[pyfunction]
+#[pyo3(name = "annotations", signature = (this))]
+fn ofd_document_annotations(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.annotations.clone(), "?t", &cx)
+}
+
+/// The path of the file that lists its custom tags.
+#[pyfunction]
+#[pyo3(name = "custom_tags", signature = (this))]
+fn ofd_document_custom_tags(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.custom_tags.clone(), "?t", &cx)
+}
+
+/// The path of the file of its extensions.
+#[pyfunction]
+#[pyo3(name = "extensions", signature = (this))]
+fn ofd_document_extensions(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.extensions.clone(), "?t", &cx)
+}
+
+/// What of the file is not as the draft has it.
+#[pyfunction]
+#[pyo3(name = "warnings", signature = (this))]
+fn ofd_document_warnings(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.warnings.clone(), "[#1417;", &cx)
+}
+
+/// The elements of it that are not among the draft's.
+#[pyfunction]
+#[pyo3(name = "unknown", signature = (this))]
+fn ofd_document_unknown(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    crossing::give(py, this.unknown.clone(), "[#1416;", &cx)
+}
+
+/// One as the facade's default has it.
+#[pyfunction]
+#[pyo3(name = "default", signature = ())]
+fn ofd_document_default(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(
+        py,
+        py.detach(<tinker_pdf::ofd::OfdDocument>::default),
+        "#1395;",
+        &cx,
+    )
+}
+
+/// The template of this identifier.
+#[pyfunction]
+#[pyo3(name = "template", signature = (this, id))]
+fn ofd_document_template(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+    id: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_document")?;
+    let id = crossing::node(id, "u32", "id")?;
+    let id: u32 = crossing::made(&id, "id", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::ofd::OfdDocument::template(this, id)),
+        "?#1413;",
+        &cx,
+    )
+}
+
+/// What the attribute of that name says, of those in no namespace.
+#[pyfunction]
+#[pyo3(name = "attribute", signature = (this, name))]
+fn ofd_element_attribute(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    name: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1398;", "ofd_element")?;
+    let this: tinker_pdf::ofd::OfdElement = crossing::made(&this, "ofd_element", &cx)?;
+    let name = crossing::node(name, "t", "name")?;
+    let name: &str = crossing::made(&name, "name", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::ofd::OfdElement::attribute(&this, name),
+        "?t",
+        &cx,
+    )
+}
+
+/// The version of the format that it says it is of, where it says one. The draft's own
+/// is `1.0`.
+#[pyfunction]
+#[pyo3(name = "version", signature = (this))]
+fn ofd_package_version(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_package")?;
+    crossing::give(py, this.version.clone(), "?t", &cx)
+}
+
+/// The subset of the format that it says it is of. The draft has one, `OFD`.
+#[pyfunction]
+#[pyo3(name = "subset", signature = (this))]
+fn ofd_package_subset(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_package")?;
+    crossing::give(py, this.subset.clone(), "?t", &cx)
+}
+
+/// The documents, in their order.
+#[pyfunction]
+#[pyo3(name = "documents", signature = (this))]
+fn ofd_package_documents(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_package")?;
+    crossing::give(py, this.documents.clone(), "[#1396;", &cx)
+}
+
+/// What of the entry file is not as the draft has it.
+#[pyfunction]
+#[pyo3(name = "warnings", signature = (this))]
+fn ofd_package_warnings(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_package")?;
+    crossing::give(py, this.warnings.clone(), "[#1417;", &cx)
+}
+
+/// The elements of it that are not among the draft's.
+#[pyfunction]
+#[pyo3(name = "unknown", signature = (this))]
+fn ofd_package_unknown(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_package")?;
+    crossing::give(py, this.unknown.clone(), "[#1416;", &cx)
+}
+
+/// The areas of a page: those it states, or else its template's, or else its
+/// document's (table 9). The draft does not say which of several templates: it is the
+/// first that states some. A template is read once for this, however many pages ask.
+#[pyfunction]
+#[pyo3(name = "area", signature = (this, document, page))]
+fn ofd_package_area(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+    document: &Bound<'_, crate::projected::openers::PyOfdDocument>,
+    page: &Bound<'_, crate::projected::openers::PyOfdPage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "ofd_package")?;
+    let document = document.try_borrow()?;
+    let document = crossing::lent(&*document, "document")?;
+    let page = page.try_borrow()?;
+    let page = crossing::lent(&*page, "page")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::ofd::OfdPackage::area(this, document, page))
+            .map_err(|error| crossing::refused(py, error, "#1399;", &cx))?,
+        "?#1410;",
+        &cx,
+    )
+}
+
+/// Reads the root file of a document, by its path (`OfdDocumentEntry::root`).
+#[pyfunction]
+#[pyo3(name = "document", signature = (this, path))]
+fn ofd_package_document(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+    path: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "ofd_package")?;
+    let path = crossing::node(path, "t", "path")?;
+    let path: &str = crossing::made(&path, "path", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::ofd::OfdPackage::document(this, path))
+            .map_err(|error| crossing::refused(py, error, "#1399;", &cx))?,
+        "#1395;",
+        &cx,
+    )
+}
+
+/// The bytes of a file, by its path: a font's, a picture's, a profile's.
+#[pyfunction]
+#[pyo3(name = "file", signature = (this, path))]
+fn ofd_package_file(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+    path: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "ofd_package")?;
+    let path = crossing::node(path, "t", "path")?;
+    let path: &str = crossing::made(&path, "path", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::ofd::OfdPackage::file(this, path))
+            .map_err(|error| crossing::refused(py, error, "#1399;", &cx))?,
+        "y",
+        &cx,
+    )
+}
+
+/// Reads the file of a page, by its path (`OfdPageEntry::path`), or that of a
+/// template (`OfdTemplate::path`).
+#[pyfunction]
+#[pyo3(name = "page", signature = (this, path))]
+fn ofd_package_page(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+    path: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "ofd_package")?;
+    let path = crossing::node(path, "t", "path")?;
+    let path: &str = crossing::made(&path, "path", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::ofd::OfdPackage::page(this, path))
+            .map_err(|error| crossing::refused(py, error, "#1399;", &cx))?,
+        "#1409;",
+        &cx,
+    )
+}
+
+/// The paths of all the files in the package.
+#[pyfunction]
+#[pyo3(name = "paths", signature = (this))]
+fn ofd_package_paths(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_package")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::ofd::OfdPackage::paths(this)),
+        "[t",
+        &cx,
+    )
+}
+
+/// Opens a package and reads its entry file.
+#[pyfunction]
+#[pyo3(name = "read", signature = (bytes))]
+fn ofd_package_read(py: Python<'_>, bytes: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let bytes = crossing::node(bytes, "y", "bytes")?;
+    let bytes: std::sync::Arc<[u8]> = crossing::made(&bytes, "bytes", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::ofd::OfdPackage::read(bytes))
+            .map_err(|error| crossing::refused(py, error, "#1399;", &cx))?,
+        "#1408;",
+        &cx,
+    )
+}
+
+/// Reads a file of resources, by its path (`OfdDocument::resources` and
+/// `OfdPage::resources`).
+#[pyfunction]
+#[pyo3(name = "resources", signature = (this, path))]
+fn ofd_package_resources(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPackage>,
+    path: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "ofd_package")?;
+    let path = crossing::node(path, "t", "path")?;
+    let path: &str = crossing::made(&path, "path", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::ofd::OfdPackage::resources(this, path))
+            .map_err(|error| crossing::refused(py, error, "#1399;", &cx))?,
+        "#1412;",
+        &cx,
+    )
+}
+
+/// Its path.
+#[pyfunction]
+#[pyo3(name = "path", signature = (this))]
+fn ofd_page_path(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_page")?;
+    crossing::give(py, this.path.clone(), "t", &cx)
+}
+
+/// The templates that are on it, in their order. Those of a template mean nothing.
+#[pyfunction]
+#[pyo3(name = "templates", signature = (this))]
+fn ofd_page_templates(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_page")?;
+    crossing::give(py, this.templates.clone(), "[#1414;", &cx)
+}
+
+/// The areas that it states for itself (`OfdPackage::area`).
+#[pyfunction]
+#[pyo3(name = "area", signature = (this))]
+fn ofd_page_area(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_page")?;
+    crossing::give(py, this.area.clone(), "?#1410;", &cx)
+}
+
+/// The paths of the files of resources that it has for itself, for
+/// `OfdPackage::resources`.
+#[pyfunction]
+#[pyo3(name = "resources", signature = (this))]
+fn ofd_page_resources(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_page")?;
+    crossing::give(py, this.resources.clone(), "[t", &cx)
+}
+
+/// Its layers, in their order. A page of none is blank.
+#[pyfunction]
+#[pyo3(name = "layers", signature = (this))]
+fn ofd_page_layers(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_page")?;
+    crossing::give(py, this.layers.clone(), "[#1402;", &cx)
+}
+
+/// What is done when it is opened (14), as the file has it.
+#[pyfunction]
+#[pyo3(name = "actions", signature = (this))]
+fn ofd_page_actions(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_page")?;
+    crossing::give(py, this.actions.clone(), "?#1398;", &cx)
+}
+
+/// What of the file is not as the draft has it.
+#[pyfunction]
+#[pyo3(name = "warnings", signature = (this))]
+fn ofd_page_warnings(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_page")?;
+    crossing::give(py, this.warnings.clone(), "[#1417;", &cx)
+}
+
+/// The elements of it that are not among the draft's.
+#[pyfunction]
+#[pyo3(name = "unknown", signature = (this))]
+fn ofd_page_unknown(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::openers::PyOfdPage>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ofd_page")?;
+    crossing::give(py, this.unknown.clone(), "[#1416;", &cx)
+}
+
+/// One as the facade's default has it.
+#[pyfunction]
+#[pyo3(name = "default", signature = ())]
+fn ofd_page_default(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(
+        py,
+        py.detach(<tinker_pdf::ofd::OfdPage>::default),
+        "#1409;",
+        &cx,
+    )
+}
+
 /// RFC 4648 §4's base64, decoded.
 #[pyfunction]
 #[pyo3(name = "base64_decode", signature = (text))]
@@ -1598,6 +2782,13 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyHtmlTree>()?;
     module.add_class::<PyLaidHtml>()?;
     module.add_class::<PyDocumentHandler>()?;
+    module.add_class::<PyExthRecord>()?;
+    module.add_class::<PyMobiBook>()?;
+    module.add_class::<PyMobiHeader>()?;
+    module.add_class::<PyPalmDatabase>()?;
+    module.add_class::<PyOfdDocument>()?;
+    module.add_class::<PyOfdPackage>()?;
+    module.add_class::<PyOfdPage>()?;
     method(
         module,
         "Document",
@@ -2005,6 +3196,450 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "markdown",
         "to_xhtml",
         wrap_pyfunction!(markdown_to_xhtml, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "ExthRecord",
+        "kind_value",
+        wrap_pyfunction!(exth_record_kind_value, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "ExthRecord",
+        "data",
+        wrap_pyfunction!(exth_record_data, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "ExthRecord",
+        "number",
+        wrap_pyfunction!(exth_record_number, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiBook",
+        "database",
+        wrap_pyfunction!(mobi_book_database, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiBook",
+        "header",
+        wrap_pyfunction!(mobi_book_header, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiBook",
+        "mobi",
+        wrap_pyfunction!(mobi_book_mobi, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiBook",
+        "encoding",
+        wrap_pyfunction!(mobi_book_encoding, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiBook",
+        "metadata",
+        wrap_pyfunction!(mobi_book_metadata, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "MobiBook",
+        "read",
+        wrap_pyfunction!(mobi_book_read, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiBook",
+        "text",
+        wrap_pyfunction!(mobi_book_text, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiBook",
+        "text_record",
+        wrap_pyfunction!(mobi_book_text_record, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiBook",
+        "title",
+        wrap_pyfunction!(mobi_book_title, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "kind_value",
+        wrap_pyfunction!(mobi_header_kind_value, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "encoding",
+        wrap_pyfunction!(mobi_header_encoding, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "unique_id",
+        wrap_pyfunction!(mobi_header_unique_id, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "version",
+        wrap_pyfunction!(mobi_header_version, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "first_non_text",
+        wrap_pyfunction!(mobi_header_first_non_text, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "locale",
+        wrap_pyfunction!(mobi_header_locale, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "minimum_version",
+        wrap_pyfunction!(mobi_header_minimum_version, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "first_image",
+        wrap_pyfunction!(mobi_header_first_image, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "first_huffman",
+        wrap_pyfunction!(mobi_header_first_huffman, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "huffman_records",
+        wrap_pyfunction!(mobi_header_huffman_records, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "contents_index",
+        wrap_pyfunction!(mobi_header_contents_index, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "trailers",
+        wrap_pyfunction!(mobi_header_trailers, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiHeader",
+        "word",
+        wrap_pyfunction!(mobi_header_word, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PalmDatabase",
+        "name",
+        wrap_pyfunction!(palm_database_name, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PalmDatabase",
+        "attributes",
+        wrap_pyfunction!(palm_database_attributes, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PalmDatabase",
+        "version",
+        wrap_pyfunction!(palm_database_version, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PalmDatabase",
+        "created",
+        wrap_pyfunction!(palm_database_created, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PalmDatabase",
+        "modified",
+        wrap_pyfunction!(palm_database_modified, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PalmDatabase",
+        "backed_up",
+        wrap_pyfunction!(palm_database_backed_up, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PalmDatabase",
+        "kind_value",
+        wrap_pyfunction!(palm_database_kind_value, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PalmDatabase",
+        "creator",
+        wrap_pyfunction!(palm_database_creator, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PalmDatabase",
+        "records",
+        wrap_pyfunction!(palm_database_records, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "PalmDatabase",
+        "read",
+        wrap_pyfunction!(palm_database_read, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PalmDatabase",
+        "record",
+        wrap_pyfunction!(palm_database_record, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MobiTextEncoding",
+        "decode",
+        wrap_pyfunction!(mobi_text_encoding_decode, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "path",
+        wrap_pyfunction!(ofd_document_path, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "max_id",
+        wrap_pyfunction!(ofd_document_max_id, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "area",
+        wrap_pyfunction!(ofd_document_area, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "resources",
+        wrap_pyfunction!(ofd_document_resources, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "templates",
+        wrap_pyfunction!(ofd_document_templates, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "color_space",
+        wrap_pyfunction!(ofd_document_color_space, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "pages",
+        wrap_pyfunction!(ofd_document_pages, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "outline",
+        wrap_pyfunction!(ofd_document_outline, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "annotations",
+        wrap_pyfunction!(ofd_document_annotations, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "custom_tags",
+        wrap_pyfunction!(ofd_document_custom_tags, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "extensions",
+        wrap_pyfunction!(ofd_document_extensions, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "warnings",
+        wrap_pyfunction!(ofd_document_warnings, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "unknown",
+        wrap_pyfunction!(ofd_document_unknown, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "OfdDocument",
+        "default",
+        wrap_pyfunction!(ofd_document_default, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdDocument",
+        "template",
+        wrap_pyfunction!(ofd_document_template, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdElement",
+        "attribute",
+        wrap_pyfunction!(ofd_element_attribute, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "version",
+        wrap_pyfunction!(ofd_package_version, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "subset",
+        wrap_pyfunction!(ofd_package_subset, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "documents",
+        wrap_pyfunction!(ofd_package_documents, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "warnings",
+        wrap_pyfunction!(ofd_package_warnings, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "unknown",
+        wrap_pyfunction!(ofd_package_unknown, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "area",
+        wrap_pyfunction!(ofd_package_area, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "document",
+        wrap_pyfunction!(ofd_package_document, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "file",
+        wrap_pyfunction!(ofd_package_file, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "page",
+        wrap_pyfunction!(ofd_package_page, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "paths",
+        wrap_pyfunction!(ofd_package_paths, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "OfdPackage",
+        "read",
+        wrap_pyfunction!(ofd_package_read, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPackage",
+        "resources",
+        wrap_pyfunction!(ofd_package_resources, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPage",
+        "path",
+        wrap_pyfunction!(ofd_page_path, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPage",
+        "templates",
+        wrap_pyfunction!(ofd_page_templates, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPage",
+        "area",
+        wrap_pyfunction!(ofd_page_area, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPage",
+        "resources",
+        wrap_pyfunction!(ofd_page_resources, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPage",
+        "layers",
+        wrap_pyfunction!(ofd_page_layers, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPage",
+        "actions",
+        wrap_pyfunction!(ofd_page_actions, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPage",
+        "warnings",
+        wrap_pyfunction!(ofd_page_warnings, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OfdPage",
+        "unknown",
+        wrap_pyfunction!(ofd_page_unknown, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "OfdPage",
+        "default",
+        wrap_pyfunction!(ofd_page_default, module)?.into_any(),
     )?;
     add(
         module,

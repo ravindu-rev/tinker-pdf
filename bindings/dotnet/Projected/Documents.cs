@@ -1288,6 +1288,109 @@ public static partial class DefectCategoryCalls
     }
 }
 
+/// <summary>The cipher a crypt filter puts a document's bytes through (7.6.5, Table 25).</summary>
+public enum EncryptionCipher
+{
+    /// <summary>
+    /// None: <c>/Identity</c>, or a filter whose <c>/CFM</c> is <c>/None</c> or is not one
+    /// this engine has. The bytes are read as they are stored.
+    /// </summary>
+    None = 0,
+    /// <summary>RC4, with a key of its own for each object.</summary>
+    Rc4 = 1,
+    /// <summary>AES-128 in CBC mode, with a key of its own for each object (<c>/AESV2</c>).</summary>
+    Aes128 = 2,
+    /// <summary>AES-256 in CBC mode, with the file key (<c>/AESV3</c>).</summary>
+    Aes256 = 3,
+}
+
+/// <summary>
+/// How a document is encrypted, and what opened it
+/// (<c>crate::CosDocument::encryption</c>).
+/// </summary>
+/// <param name="Handler"><c>/Filter</c>, the security handler's name: <c>Standard</c>, <c>Adobe.PubSec</c>, or a vendor's own. Empty where the file has none.</param>
+/// <param name="SubFilter"><c>/SubFilter</c>.</param>
+/// <param name="Version"><c>/V</c>, which algorithms are in use (Table 20). 0 where it is absent.</param>
+/// <param name="Revision"><c>/R</c>, the standard handler's revision (Table 21), or the one <c>/V</c> implies where the file has none. <c>None</c> for another handler without one.</param>
+/// <param name="KeyBits">How many bits the file key has.</param>
+/// <param name="Streams">What the streams are encrypted by.</param>
+/// <param name="Strings">What the strings are encrypted by.</param>
+/// <param name="Files">What the embedded files are encrypted by: what the streams are, unless the document has a crypt filter for them (<c>/EFF</c>).</param>
+/// <param name="Metadata">Whether the document's metadata stream is encrypted with the others (<c>/EncryptMetadata</c>).</param>
+/// <param name="Permissions"><c>/P</c> as the file states it, whoever has opened it: <c>crate::CosDocument::permissions</c> is what applies to them.</param>
+/// <param name="OpenedBy">What opened the document, or <c>None</c> while nothing has.</param>
+public sealed partial record EncryptionReport(string Handler, string? SubFilter, long Version, long? Revision, ulong KeyBits, EncryptionCipher Streams, EncryptionCipher Strings, EncryptionCipher Files, bool Metadata, Permissions Permissions, OpenedBy? OpenedBy) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>Why a document was not opened with a file key.</summary>
+public abstract partial record FileKeyError : IValue
+{
+    private FileKeyError() { }
+
+    /// <summary>The document is not encrypted, so there is nothing to open.</summary>
+    public sealed record NotEncrypted() : FileKeyError;
+
+    /// <summary>
+    /// <c>/V</c> names no algorithm that ISO 32000 describes, so there is no saying
+    /// what the key is for.
+    /// </summary>
+    /// <param name="Version"><c>/V</c>.</param>
+    public sealed record UnsupportedAlgorithm(long Version) : FileKeyError;
+
+    /// <summary>The key is not as long as the document's.</summary>
+    /// <param name="Expected">How many bytes the document's file key has.</param>
+    /// <param name="Found">How many this one has.</param>
+    public sealed record WrongLength(ulong Expected, ulong Found) : FileKeyError;
+
+    /// <summary>
+    /// It is not the document's file key: <c>/U</c>, or from revision 5 on
+    /// <c>/Perms</c>, does not decrypt under it to what every document has there.
+    /// </summary>
+    public sealed record WrongKey() : FileKeyError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// What opened an encrypted document. It says how and never with what: neither
+/// a password nor a key is in it.
+/// </summary>
+public abstract partial record OpenedBy : IValue
+{
+    private OpenedBy() { }
+
+    /// <summary>The user password, spelled so.</summary>
+    /// <param name="Value">The user password, spelled so.</param>
+    public sealed record UserPassword(PasswordEncoding Value) : OpenedBy;
+
+    /// <summary>The owner password, spelled so.</summary>
+    /// <param name="Value">The owner password, spelled so.</param>
+    public sealed record OwnerPassword(PasswordEncoding Value) : OpenedBy;
+
+    /// <summary>A recipient's private key (7.6.5).</summary>
+    public sealed record Recipient() : OpenedBy;
+
+    /// <summary>The file key itself.</summary>
+    public sealed record FileKey() : OpenedBy;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>How a password's characters were spelled when it opened a document.</summary>
+public enum PasswordEncoding
+{
+    /// <summary>UTF-8, which is the password as it was given.</summary>
+    Utf8 = 0,
+    /// <summary>PDFDocEncoding (ISO 32000-1 Annex D.3).</summary>
+    PdfDoc = 1,
+    /// <summary>WinAnsiEncoding (Annex D.2), which is Windows code page 1252.</summary>
+    WinAnsi = 2,
+    /// <summary>MacRomanEncoding (Annex D.2).</summary>
+    MacRoman = 3,
+}
+
 public sealed partial class Document
 {
     /// <summary>How far the accepted password got.</summary>
@@ -1296,6 +1399,41 @@ public sealed partial class Document
         using var call = new Crossing();
         Native.Check(Native.tpdf_document_auth_level(call.Lend(Handle), out var answer));
         return (AuthLevel)answer;
+    }
+
+    /// <summary>
+    /// Opens an encrypted document with its file key: the key everything in it
+    /// is encrypted with, which a password or a recipient's private key only
+    /// leads to, and which <c>Document::file_key</c> gives of a document that is
+    /// open.
+    /// </summary>
+    public AuthLevel AuthenticateWithFileKey(byte[] key)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_document_authenticate_with_file_key(call.Lend(Handle), Native.Pinned(key), (nuint)key.Length, out var answer));
+        return (AuthLevel)answer;
+    }
+
+    /// <summary>
+    /// How the document is encrypted, and what opened it: <c>None</c> where it is
+    /// not encrypted.
+    /// </summary>
+    public EncryptionReport? Encryption()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_document_encryption(call.Lend(Handle), out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadEncryptionReport);
+    }
+
+    /// <summary>
+    /// The file key of an encrypted document that is open, or <c>None</c> where it
+    /// is not encrypted or nothing has opened it.
+    /// </summary>
+    public byte[]? FileKey()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_document_file_key(call.Lend(Handle), out var answer));
+        return answer == IntPtr.Zero ? null : Buffers.Take(answer);
     }
 
     /// <summary>One page by zero-based index.</summary>
@@ -2167,6 +2305,94 @@ internal static partial class Codec
                 break;
         }
     }
+
+    internal static EncryptionReport ReadEncryptionReport(BlockReader r)
+        => r.Done(r.Record(1373) - 11, new EncryptionReport(r.Text(), r.Option(r => r.Text()), r.Int(), r.OptionValue(r => r.Int()), r.Uint(), (EncryptionCipher)r.Arm(1372), (EncryptionCipher)r.Arm(1372), (EncryptionCipher)r.Arm(1372), r.Bool(), Codec.ReadPermissions(r), r.Option(Codec.ReadOpenedBy)));
+
+    internal static void Write(BlockWriter w, EncryptionReport v)
+    {
+        w.Record(1373, 0, 11);
+        w.Text(v.Handler);
+        w.Option(v.SubFilter, (w, v) => w.Text(v));
+        w.Int(v.Version);
+        w.OptionValue(v.Revision, (w, v) => w.Int(v));
+        w.Uint(v.KeyBits);
+        w.Arm(1372, (int)v.Streams);
+        w.Arm(1372, (int)v.Strings);
+        w.Arm(1372, (int)v.Files);
+        w.Bool(v.Metadata);
+        Codec.Write(w, v.Permissions);
+        w.Option(v.OpenedBy, Codec.Write);
+    }
+
+    internal static FileKeyError ReadFileKeyError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1375);
+        return arm switch
+        {
+            0 => r.Done<FileKeyError>(fields - 0, new FileKeyError.NotEncrypted()),
+            1 => r.Done<FileKeyError>(fields - 1, new FileKeyError.UnsupportedAlgorithm(r.Int())),
+            2 => r.Done<FileKeyError>(fields - 2, new FileKeyError.WrongLength(r.Uint(), r.Uint())),
+            3 => r.Done<FileKeyError>(fields - 0, new FileKeyError.WrongKey()),
+            _ => throw r.Unknown("FileKeyError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, FileKeyError v)
+    {
+        switch (v)
+        {
+            case FileKeyError.NotEncrypted arm:
+                w.Record(1375, 0, 0);
+                break;
+            case FileKeyError.UnsupportedAlgorithm arm:
+                w.Record(1375, 1, 1);
+                w.Int(arm.Version);
+                break;
+            case FileKeyError.WrongLength arm:
+                w.Record(1375, 2, 2);
+                w.Uint(arm.Expected);
+                w.Uint(arm.Found);
+                break;
+            case FileKeyError.WrongKey arm:
+                w.Record(1375, 3, 0);
+                break;
+        }
+    }
+
+    internal static OpenedBy ReadOpenedBy(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1379);
+        return arm switch
+        {
+            0 => r.Done<OpenedBy>(fields - 1, new OpenedBy.UserPassword((PasswordEncoding)r.Arm(1380))),
+            1 => r.Done<OpenedBy>(fields - 1, new OpenedBy.OwnerPassword((PasswordEncoding)r.Arm(1380))),
+            2 => r.Done<OpenedBy>(fields - 0, new OpenedBy.Recipient()),
+            3 => r.Done<OpenedBy>(fields - 0, new OpenedBy.FileKey()),
+            _ => throw r.Unknown("OpenedBy", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, OpenedBy v)
+    {
+        switch (v)
+        {
+            case OpenedBy.UserPassword arm:
+                w.Record(1379, 0, 1);
+                w.Arm(1380, (int)arm.Value);
+                break;
+            case OpenedBy.OwnerPassword arm:
+                w.Record(1379, 1, 1);
+                w.Arm(1380, (int)arm.Value);
+                break;
+            case OpenedBy.Recipient arm:
+                w.Record(1379, 2, 0);
+                break;
+            case OpenedBy.FileKey arm:
+                w.Record(1379, 3, 0);
+                break;
+        }
+    }
 }
 
 internal static partial class Native
@@ -2212,6 +2438,15 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_document_auth_level(IntPtr document, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_document_authenticate_with_file_key(IntPtr document, byte[]? key, nuint keyLen, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_document_encryption(IntPtr document, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_document_file_key(IntPtr document, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_page(IntPtr document, uint index, out IntPtr @out);

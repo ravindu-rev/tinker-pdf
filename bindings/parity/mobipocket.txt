@@ -1,0 +1,70 @@
+object 1382
+"A book of two words"
+1388.1
+[object 1381, object 1381, object 1381]
+0
+<27:163d70d4292914d4>
+<27:163d70d4292914d4>
+232
+"<p>two words, two words</p>"
+"caf\xc3\xa9"
+<19:5622beb050aa3c1e>
+none
+["the file ends inside the list of its records", 1383.0{}]
+["the file ends inside the list of its records", 1383.0{}]
+["there is no record 9", 1383.3{9}]
+object 1385
+1389.0{1387.1, 27, 1, 4096, 0}
+object 1384
+1388.1
+[object 1381, object 1381, object 1381]
+<27:163d70d4292914d4>
+["there is no record 1", 1383.3{1}]
+"A book of two words"
+2
+65001
+7
+6
+2
+9
+6
+2
+0
+0
+none
+0
+none
+100
+<3:f9aee019a006c49b>
+none
+"A_Book"
+0
+0
+1417155200
+1417155201
+none
+<4:e2218ea72ac40bd8>
+<4:4e5654af63b52334>
+[1386.0{0, 0, [104, 425]}, 1386.0{0, 2, [425, 444]}, 1386.0{0, 4, [444, 447]}]
+<19:5622beb050aa3c1e>
+1383.0{}
+1383.1{1}
+1383.2{}
+1383.3{2}
+1383.4{}
+1383.5{}
+1383.6{3}
+1383.7{}
+1383.8{4}
+1383.9{5}
+1383.10{}
+1383.11{}
+1383.12{6}
+1383.13{7}
+1387.0
+1387.1
+1387.2
+1388.0
+"\x01\x00\xc3\xbf"
+1388.1
+"\x01\x00\xef\xbf\xbd"

@@ -790,10 +790,14 @@ type WriteOptionsValue struct {
 	// them. On by default, as 7.3.8.1 has it that there should be an end of line
 	// there and ISO 19005 that there has to be.
 	NewlineBeforeEndstream bool
+	// LegacyEncryption: Encrypt on save as the revisions before 6 do, for readers that know no
+	// newer one: in place of `WriteOptions::encryption` where both are asked
+	// for.
+	LegacyEncryption *LegacyEncryption
 }
 
 func (v WriteOptionsValue) write(w *blockWriter) {
-	w.record(197, 0, 20)
+	w.record(197, 0, 21)
 	w.arm(196, int(v.Mode))
 	w.bool(v.Linearize)
 	w.parts(2)
@@ -816,11 +820,16 @@ func (v WriteOptionsValue) write(w *blockWriter) {
 	w.bool(v.KeepObjectStreams)
 	w.bool(v.OriginalNumbers)
 	w.bool(v.NewlineBeforeEndstream)
+	if v.LegacyEncryption == nil {
+		w.nothing()
+	} else {
+		v.LegacyEncryption.write(w)
+	}
 }
 
 func readWriteOptionsValue(r *blockReader) WriteOptionsValue {
-	more := r.record(197, 20)
-	v := WriteOptionsValue{Mode: readArm[WriteMode](r, 196), Linearize: r.bool(), Version: (func(r *blockReader) [2]uint8 { r.parts(2); return [2]uint8{readUint[uint8](r), readUint[uint8](r)} })(r), ObjectStreams: r.bool(), Compress: r.bool(), Coding: readStreamCoding(r), Effort: readArm[DeflateLevel](r, 118), UndoFilters: r.bool(), Roles: readStreamRoles(r), Syntax: readArm[ObjectSyntax](r, 151), Armour: r.bool(), VerbatimMetadata: r.bool(), Identifier: readArm[FileIdentifier](r, 123), Encryption: readOption(r, readEncryptionValue), GarbageCollect: r.bool(), DeduplicateStreams: r.bool(), Parallelism: readParallelism(r), KeepObjectStreams: r.bool(), OriginalNumbers: r.bool(), NewlineBeforeEndstream: r.bool()}
+	more := r.record(197, 21)
+	v := WriteOptionsValue{Mode: readArm[WriteMode](r, 196), Linearize: r.bool(), Version: (func(r *blockReader) [2]uint8 { r.parts(2); return [2]uint8{readUint[uint8](r), readUint[uint8](r)} })(r), ObjectStreams: r.bool(), Compress: r.bool(), Coding: readStreamCoding(r), Effort: readArm[DeflateLevel](r, 118), UndoFilters: r.bool(), Roles: readStreamRoles(r), Syntax: readArm[ObjectSyntax](r, 151), Armour: r.bool(), VerbatimMetadata: r.bool(), Identifier: readArm[FileIdentifier](r, 123), Encryption: readOption(r, readEncryptionValue), GarbageCollect: r.bool(), DeduplicateStreams: r.bool(), Parallelism: readParallelism(r), KeepObjectStreams: r.bool(), OriginalNumbers: r.bool(), NewlineBeforeEndstream: r.bool(), LegacyEncryption: readNilable(r, readLegacyEncryption)}
 	r.skip(more)
 	return v
 }

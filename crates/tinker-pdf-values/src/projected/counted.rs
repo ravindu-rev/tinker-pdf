@@ -664,6 +664,7 @@ impl Take for tinker_pdf::WriteOptions {
                 Take::take(self.keep_object_streams, cx),
                 Take::take(self.original_numbers, cx),
                 Take::take(self.newline_before_endstream, cx),
+                Take::take(self.legacy_encryption, cx),
             ],
         }
     }
@@ -672,7 +673,7 @@ impl Take for tinker_pdf::WriteOptions {
 impl<'a> Make<'a> for tinker_pdf::WriteOptions {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 197, "a WriteOptions")?;
-        over(fields, 20)?;
+        over(fields, 21)?;
         let mut own = <tinker_pdf::WriteOptions>::default();
         set(fields, 0, "mode", cx, &mut own.mode)?;
         set(fields, 1, "linearize", cx, &mut own.linearize)?;
@@ -723,6 +724,13 @@ impl<'a> Make<'a> for tinker_pdf::WriteOptions {
             "newline_before_endstream",
             cx,
             &mut own.newline_before_endstream,
+        )?;
+        set(
+            fields,
+            20,
+            "legacy_encryption",
+            cx,
+            &mut own.legacy_encryption,
         )?;
         Ok(own)
     }

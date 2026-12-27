@@ -18,6 +18,15 @@ final class NativeSaveOptions {
     static final Native.Function tpdf_not_archival_default =
             Native.lazy("tpdf_not_archival_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_legacy_encryption_free =
+            Native.lazy("tpdf_legacy_encryption_free", Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_legacy_encryption_take =
+            Native.lazy("tpdf_legacy_encryption_take", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_legacy_encryption_value =
+            Native.lazy("tpdf_legacy_encryption_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_appended_update =
             Native.lazy("tpdf_appended_update", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -59,6 +68,18 @@ final class NativeSaveOptions {
 
     static final Native.Function tpdf_file_identifier_static =
             Native.lazy("tpdf_file_identifier_static", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_legacy_cipher_weaknesses =
+            Native.lazy("tpdf_legacy_cipher_weaknesses", Native.INT, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_legacy_encryption_cipher =
+            Native.lazy("tpdf_legacy_encryption_cipher", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_legacy_encryption_new =
+            Native.lazy("tpdf_legacy_encryption_new", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_legacy_encryption_permissions =
+            Native.lazy("tpdf_legacy_encryption_permissions", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_save_refusal_withheld =
             Native.lazy("tpdf_save_refusal_withheld", Native.INT, Native.ADDRESS, Native.ADDRESS);

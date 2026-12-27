@@ -588,6 +588,13 @@ export interface Saved {
    * asked.
    */
   stats?: Stats;
+  /**
+   * What is weak about the encryption the file was written with, the worst
+   * first: empty where it has none and where it has revision 6, which is
+   * what `WriteOptions::encryption` writes, and never empty where
+   * `WriteOptions::legacy_encryption` wrote it.
+   */
+  encryptionWeaknesses: EncryptionWeakness[];
 }
 /**
  * Where `DocumentEditor::stamp` draws a form relative to the page's own

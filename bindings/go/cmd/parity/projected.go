@@ -50,6 +50,8 @@ var projected = []struct {
 	{"forms", formsScript},
 	{"save-options", saveOptionsScript},
 	{"openers", openersScript},
+	{"mobipocket", mobipocketScript},
+	{"fixed-layout", fixedLayoutScript},
 	{"page-marks", pageMarksScript},
 	{"content", contentScript},
 	{"host-resources", hostResourcesScript},
@@ -330,8 +332,24 @@ func documentsScript(out *shown) {
 		v := got(doc_.AuthLevel())
 		out.line(showArm(6, int(v)))
 	}
+	out.tries(func() (string, error) {
+		v, err := doc_.AuthenticateWithFileKey([]byte("\x01\x00\xff"))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showArm(6, int(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(FileKeyError))) })
 	{
-		v := got(doc_.Page(uint32(1)))
+		v := got(doc_.Encryption())
+		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(doc_.FileKey())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(doc_.Page(uint32(2)))
 		out.line(showNilable(v, v == nil, func(v *Page) string { return showObject(34) }))
 	}
 	{
@@ -408,8 +426,24 @@ func documentsScript(out *shown) {
 		v := got(locked_.AuthLevel())
 		out.line(showArm(6, int(v)))
 	}
+	out.tries(func() (string, error) {
+		v, err := locked_.AuthenticateWithFileKey([]byte("\x01\x00\xff"))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showArm(6, int(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(FileKeyError))) })
 	{
-		v := got(locked_.Page(uint32(1)))
+		v := got(locked_.Encryption())
+		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(locked_.FileKey())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(locked_.Page(uint32(2)))
 		out.line(showNilable(v, v == nil, func(v *Page) string { return showObject(34) }))
 	}
 	{
@@ -421,6 +455,26 @@ func documentsScript(out *shown) {
 		out.line(got(ShowValue(v)))
 	}
 	out.tries(func() (string, error) { return "none", locked_.Readable() }, func(v any) string { return showArm(20, int(v.(DocumentError))) })
+	{
+		v := got(locked_.Encryption())
+		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error {
+		_, err := locked_.AuthenticateWithFileKey([]byte("\x74\x6f\x6f\x20\x73\x68\x6f\x72\x74"))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(FileKeyError))) })
+	{
+		v := givenUnlock(locked_, "open-sesame")
+		out.line(showBool(v))
+	}
+	{
+		v := got(locked_.Encryption())
+		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(givenOpen(file("testdata/encrypted-aes256.pdf")).AuthenticateWithFileKey(got(locked_.FileKey())))
+		out.line(showArm(6, int(v)))
+	}
 	held_ := givenOpen(file("testdata/permissions-noprint.pdf"))
 	_ = held_
 	defer held_.Close()
@@ -803,6 +857,34 @@ func documentsScript(out *shown) {
 		{
 			v := one_
 			out.line(showArm(6, int(v)))
+		}
+	}
+	for _, one_ := range []EncryptionCipher{EncryptionCipherNone, EncryptionCipherRc4, EncryptionCipherAes128, EncryptionCipherAes256} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1372, int(v)))
+		}
+	}
+	for _, one_ := range []OpenedBy{OpenedByUserPassword{Value: PasswordEncodingUtf8}, OpenedByOwnerPassword{Value: PasswordEncodingPdfDoc}, OpenedByRecipient{}, OpenedByFileKey{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PasswordEncoding{PasswordEncodingUtf8, PasswordEncodingPdfDoc, PasswordEncodingWinAnsi, PasswordEncodingMacRoman} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1380, int(v)))
+		}
+	}
+	for _, one_ := range []FileKeyError{FileKeyErrorNotEncrypted{}, FileKeyErrorUnsupportedAlgorithm{Version: int64(-1)}, FileKeyErrorWrongLength{Expected: uint64(2), Found: uint64(3)}, FileKeyErrorWrongKey{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
 		}
 	}
 	for _, one_ := range []CalcError{CalcErrorScript{Field: "t1\u00e9", Reason: ScriptErrorTooLong}, CalcErrorRejected{Value: FillRejection{Field: "t4\u00e9", Reason: FillErrorValueRefused}}, CalcErrorTooManyFields{Value: uint64(6)}, CalcErrorNoSuchField{}, CalcErrorInvalid{Field: "t7\u00e9", Value: "t8\u00e9"}, CalcErrorDocumentScript{Name: "t9\u00e9", Reason: ScriptErrorOutOfSteps}, CalcErrorRefused{Trigger: TriggerCalculate, Subject: "t12\u00e9"}} {
@@ -6681,7 +6763,7 @@ func pageAssemblyScript(out *shown) {
 		return got(ShowValue(v)), nil
 	}, func(v any) string { return got(ShowValue(v.(SplitError))) })
 	out.tries(func() (string, error) {
-		v, err := SplitBySize(doc_, uint64(19), SaveOptions{Write: WriteOptionsValue{Mode: WriteMode(0), Linearize: true, Version: [2]uint8{uint8(25), uint8(26)}, ObjectStreams: true, Compress: false, Coding: StreamCodingFlate{}, Effort: DeflateLevelFast, UndoFilters: true, Roles: StreamRoles{Fonts: true, Images: false, Others: true}, Syntax: ObjectSyntaxPlain, Armour: true, VerbatimMetadata: false, Identifier: FileIdentifierRevised, Encryption: nil, GarbageCollect: true, DeduplicateStreams: false, Parallelism: ParallelismSerial{}, KeepObjectStreams: false, OriginalNumbers: true, NewlineBeforeEndstream: false}, External: ExternalStreamsKeep{}, Content: ContentPolicyMinify{}, Fonts: FontPolicyKeep, Type1: Type1ProgramsConvert, UnifyFonts: true, Standard14: Standard14ProgramsDrop, Images: ImagePolicyRecode{Value: ImageRecoding{Continuous: ContinuousCodecKeep{}, JpegProcess: JpegProcessBaseline, JpegHuffman: JpegHuffmanAnnexK, Bilevel: BilevelCodecKeep, MaxPpi: nil, Resampling: ResamplingBox, ThresholdPpi: nil, MeasuredAt: MeasuredAtSmallest}}, Embed: FontEmbeddingLeave{}, MetricMatching: false, Stats: true, Parallelism: ParallelismThreads{Value: uint64(67)}})
+		v, err := SplitBySize(doc_, uint64(19), SaveOptions{Write: WriteOptionsValue{Mode: WriteMode(0), Linearize: true, Version: [2]uint8{uint8(25), uint8(26)}, ObjectStreams: true, Compress: false, Coding: StreamCodingFlate{}, Effort: DeflateLevelFast, UndoFilters: true, Roles: StreamRoles{Fonts: true, Images: false, Others: true}, Syntax: ObjectSyntaxPlain, Armour: true, VerbatimMetadata: false, Identifier: FileIdentifierRevised, Encryption: nil, GarbageCollect: true, DeduplicateStreams: false, Parallelism: ParallelismSerial{}, KeepObjectStreams: false, OriginalNumbers: true, NewlineBeforeEndstream: false, LegacyEncryption: nil}, External: ExternalStreamsKeep{}, Content: ContentPolicyMinify{}, Fonts: FontPolicyKeep, Type1: Type1ProgramsConvert, UnifyFonts: false, Standard14: Standard14ProgramsDrop, Images: ImagePolicyRecode{Value: ImageRecoding{Continuous: ContinuousCodecKeep{}, JpegProcess: JpegProcessBaseline, JpegHuffman: JpegHuffmanAnnexK, Bilevel: BilevelCodecKeep, MaxPpi: nil, Resampling: ResamplingBox, ThresholdPpi: nil, MeasuredAt: MeasuredAtSmallest}}, Embed: FontEmbeddingLeave{}, MetricMatching: true, Stats: false, Parallelism: ParallelismThreads{Value: uint64(68)}})
 		_ = v
 		if err != nil {
 			return "", err
@@ -10022,6 +10104,64 @@ func saveOptionsScript(out *shown) {
 		_, err := WriteSaveArchival(givenEdit(blank_), got(DefaultSaveOptions()), with(archive_, func(v *ArchivalProfile) { v.Part = ArchivalPartFour; v.Level = ptr(ArchivalLevelA) }))
 		return err
 	}, func(v any) string { return got(ShowValue(v.(NotArchival))) })
+	passwords_ := EncryptionValue{UserPassword: "open", OwnerPassword: "own", Permissions: int32(-4), Entropy: []byte("\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x61\x62\x63\x64\x65\x66\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x61\x62\x63\x64\x65\x66\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x61\x62\x63\x64\x65\x66")}
+	_ = passwords_
+	older_ := got(LegacyEncryptionNew(LegacyCipherAes128, passwords_))
+	_ = older_
+	defer older_.Close()
+	{
+		v := got(older_.Cipher())
+		out.line(showArm(1376, int(v)))
+	}
+	{
+		v := got(older_.Permissions())
+		out.line(showInt(v))
+	}
+	{
+		v := got(LegacyCipherRc4Of40Bits.Weaknesses())
+		out.line(showList(v, func(v EncryptionWeakness) string { return showArm(1374, int(v)) }))
+	}
+	sealed_ := got(WriteSave(givenEdit(blank_), with(got(DefaultSaveOptions()), func(v *SaveOptions) {
+		v.Write = with(got(DefaultWriteOptionsValue()), func(v *WriteOptionsValue) { v.LegacyEncryption = older_ })
+	})))
+	_ = sealed_
+	{
+		v := sealed_.EncryptionWeaknesses
+		out.line(showList(v, func(v EncryptionWeakness) string { return showArm(1374, int(v)) }))
+	}
+	{
+		v := givenUnlock(givenOpen(sealed_.Bytes), "open")
+		out.line(showBool(v))
+	}
+	out.fails(func() error {
+		_, err := LegacyEncryptionNew(LegacyCipherAes128, with(passwords_, func(v *EncryptionValue) { v.UserPassword = "\u4e2d" }))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(LegacyPasswordError))) })
+	for _, one_ := range []LegacyCipher{LegacyCipherRc4Of40Bits, LegacyCipherRc4Of128Bits, LegacyCipherAes128} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1376, int(v)))
+		}
+		{
+			v := got(one_.Weaknesses())
+			out.line(showList(v, func(v EncryptionWeakness) string { return showArm(1374, int(v)) }))
+		}
+	}
+	for _, one_ := range []EncryptionWeakness{EncryptionWeaknessKeyOf40Bits, EncryptionWeaknessRc4, EncryptionWeaknessPasswordsByMd5} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1374, int(v)))
+		}
+	}
+	for _, one_ := range []LegacyPasswordError{LegacyPasswordErrorUser{Character: uint64(1)}, LegacyPasswordErrorOwner{Character: uint64(2)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
 	_ = got(appended_.Document())
 	out.line(showObject(17))
 	{
@@ -10401,8 +10541,191 @@ func openersScript(out *shown) {
 			out.line(got(ShowValue(v)))
 		}
 	}
+	for _, one_ := range []MobiError{MobiErrorTruncated{}, MobiErrorRecordOutOfPlace{Value: uint64(1)}, MobiErrorNotABook{}, MobiErrorNoSuchRecord{Value: uint64(2)}, MobiErrorHeaderCut{}, MobiErrorTooFewRecords{}, MobiErrorUnknownCompression{Value: uint16(3)}, MobiErrorHuffmanCompressed{}, MobiErrorEncrypted{Value: uint16(4)}, MobiErrorUnknownEncoding{Value: uint32(5)}, MobiErrorMetadataMalformed{}, MobiErrorTitleOutOfPlace{}, MobiErrorTrailerMalformed{Value: uint64(6)}, MobiErrorTextMalformed{Value: uint64(7)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []TextCompression{TextCompressionStored, TextCompressionPalmDoc, TextCompressionHuffman} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1387, int(v)))
+		}
+	}
+	for _, one_ := range []MobiTextEncoding{MobiTextEncodingWindows1252, MobiTextEncodingUtf8} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1388, int(v)))
+		}
+		{
+			v := got(one_.Decode([]byte("\x01\x00\xff")))
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []OfdAttribute{OfdAttribute{Name: "t1\u00e9", Namespace: "t2\u00e9", Value: "t3\u00e9"}, OfdAttribute{Name: "t4\u00e9", Namespace: "t5\u00e9", Value: "t6\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdColorSpace{OfdColorSpace{Id: ptr(uint32(2)), Kind: OfdColorSpaceKindGray{}, Bits: uint32(5), Profile: ptr("t7\u00e9"), Palette: []string{"t9\u00e9", "t10\u00e9"}}, OfdColorSpace{Id: nil, Kind: nil, Bits: uint32(13), Profile: nil, Palette: []string{"t16\u00e9", "t17\u00e9"}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdColorSpaceKind{OfdColorSpaceKindGray{}, OfdColorSpaceKindRgb{}, OfdColorSpaceKindCmyk{}, OfdColorSpaceKindUnknown{Value: "t1\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdCustomData{OfdCustomData{Name: ptr("t2\u00e9"), Value: "t3\u00e9"}, OfdCustomData{Name: nil, Value: "t5\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdDocumentEntry{OfdDocumentEntry{Info: OfdInfo{Id: ptr("t3\u00e9"), Title: ptr("t5\u00e9"), Author: ptr("t7\u00e9"), Subject: ptr("t9\u00e9"), Summary: ptr("t11\u00e9"), Created: ptr("t13\u00e9"), Modified: ptr("t15\u00e9"), Usage: ptr("t17\u00e9"), Cover: ptr("t19\u00e9"), Keywords: []string{"t21\u00e9", "t22\u00e9"}, Creator: ptr("t24\u00e9"), CreatorVersion: ptr("t26\u00e9"), Custom: []OfdCustomData{OfdCustomData{Name: nil, Value: "t30\u00e9"}, OfdCustomData{Name: nil, Value: "t33\u00e9"}}}, Root: ptr("t35\u00e9"), Signatures: ptr("t37\u00e9")}, OfdDocumentEntry{Info: OfdInfo{Id: nil, Title: nil, Author: nil, Subject: nil, Summary: nil, Created: nil, Modified: nil, Usage: nil, Cover: nil, Keywords: []string{"t49\u00e9", "t50\u00e9"}, Creator: nil, CreatorVersion: nil, Custom: []OfdCustomData{OfdCustomData{Name: nil, Value: "t56\u00e9"}, OfdCustomData{Name: nil, Value: "t59\u00e9"}}}, Root: nil, Signatures: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdDrawParam{OfdDrawParam{Id: ptr(uint32(2)), Relative: ptr(uint32(4)), LineWidth: ptr(float64(5.75)), Join: ptr("t8\u00e9"), Cap: ptr("t10\u00e9"), DashOffset: ptr(float64(11.75)), DashPattern: []float64{float64(14.75), float64(15.75)}, MiterLimit: ptr(float64(17.75)), Fill: ptr(OfdElement{Name: "t21\u00e9", Namespace: "t22\u00e9", Attributes: []OfdAttribute{OfdAttribute{Name: "t25\u00e9", Namespace: "t26\u00e9", Value: "t27\u00e9"}, OfdAttribute{Name: "t29\u00e9", Namespace: "t30\u00e9", Value: "t31\u00e9"}}, Text: "t32\u00e9", Elements: []OfdElement{OfdElement{Name: "t35\u00e9", Namespace: "t36\u00e9", Attributes: []OfdAttribute{}, Text: "t38\u00e9", Elements: []OfdElement{}}, OfdElement{Name: "t41\u00e9", Namespace: "t42\u00e9", Attributes: []OfdAttribute{}, Text: "t44\u00e9", Elements: []OfdElement{}}}}), Stroke: ptr(OfdElement{Name: "t48\u00e9", Namespace: "t49\u00e9", Attributes: []OfdAttribute{OfdAttribute{Name: "t52\u00e9", Namespace: "t53\u00e9", Value: "t54\u00e9"}, OfdAttribute{Name: "t56\u00e9", Namespace: "t57\u00e9", Value: "t58\u00e9"}}, Text: "t59\u00e9", Elements: []OfdElement{OfdElement{Name: "t62\u00e9", Namespace: "t63\u00e9", Attributes: []OfdAttribute{}, Text: "t65\u00e9", Elements: []OfdElement{}}, OfdElement{Name: "t68\u00e9", Namespace: "t69\u00e9", Attributes: []OfdAttribute{}, Text: "t71\u00e9", Elements: []OfdElement{}}}})}, OfdDrawParam{Id: nil, Relative: nil, LineWidth: nil, Join: nil, Cap: nil, DashOffset: nil, DashPattern: nil, MiterLimit: nil, Fill: nil, Stroke: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdElement{OfdElement{Name: "t1\u00e9", Namespace: "t2\u00e9", Attributes: []OfdAttribute{OfdAttribute{Name: "t5\u00e9", Namespace: "t6\u00e9", Value: "t7\u00e9"}, OfdAttribute{Name: "t9\u00e9", Namespace: "t10\u00e9", Value: "t11\u00e9"}}, Text: "t12\u00e9", Elements: []OfdElement{OfdElement{Name: "t15\u00e9", Namespace: "t16\u00e9", Attributes: []OfdAttribute{OfdAttribute{Name: "t19\u00e9", Namespace: "t20\u00e9", Value: "t21\u00e9"}, OfdAttribute{Name: "t23\u00e9", Namespace: "t24\u00e9", Value: "t25\u00e9"}}, Text: "t26\u00e9", Elements: []OfdElement{OfdElement{Name: "t29\u00e9", Namespace: "t30\u00e9", Attributes: []OfdAttribute{}, Text: "t32\u00e9", Elements: []OfdElement{}}, OfdElement{Name: "t35\u00e9", Namespace: "t36\u00e9", Attributes: []OfdAttribute{}, Text: "t38\u00e9", Elements: []OfdElement{}}}}, OfdElement{Name: "t41\u00e9", Namespace: "t42\u00e9", Attributes: []OfdAttribute{OfdAttribute{Name: "t45\u00e9", Namespace: "t46\u00e9", Value: "t47\u00e9"}, OfdAttribute{Name: "t49\u00e9", Namespace: "t50\u00e9", Value: "t51\u00e9"}}, Text: "t52\u00e9", Elements: []OfdElement{OfdElement{Name: "t55\u00e9", Namespace: "t56\u00e9", Attributes: []OfdAttribute{}, Text: "t58\u00e9", Elements: []OfdElement{}}, OfdElement{Name: "t61\u00e9", Namespace: "t62\u00e9", Attributes: []OfdAttribute{}, Text: "t64\u00e9", Elements: []OfdElement{}}}}}}, OfdElement{Name: "t66\u00e9", Namespace: "t67\u00e9", Attributes: []OfdAttribute{OfdAttribute{Name: "t70\u00e9", Namespace: "t71\u00e9", Value: "t72\u00e9"}, OfdAttribute{Name: "t74\u00e9", Namespace: "t75\u00e9", Value: "t76\u00e9"}}, Text: "t77\u00e9", Elements: []OfdElement{OfdElement{Name: "t80\u00e9", Namespace: "t81\u00e9", Attributes: []OfdAttribute{OfdAttribute{Name: "t84\u00e9", Namespace: "t85\u00e9", Value: "t86\u00e9"}, OfdAttribute{Name: "t88\u00e9", Namespace: "t89\u00e9", Value: "t90\u00e9"}}, Text: "t91\u00e9", Elements: []OfdElement{OfdElement{Name: "t94\u00e9", Namespace: "t95\u00e9", Attributes: []OfdAttribute{}, Text: "t97\u00e9", Elements: []OfdElement{}}, OfdElement{Name: "t100\u00e9", Namespace: "t101\u00e9", Attributes: []OfdAttribute{}, Text: "t103\u00e9", Elements: []OfdElement{}}}}, OfdElement{Name: "t106\u00e9", Namespace: "t107\u00e9", Attributes: []OfdAttribute{OfdAttribute{Name: "t110\u00e9", Namespace: "t111\u00e9", Value: "t112\u00e9"}, OfdAttribute{Name: "t114\u00e9", Namespace: "t115\u00e9", Value: "t116\u00e9"}}, Text: "t117\u00e9", Elements: []OfdElement{OfdElement{Name: "t120\u00e9", Namespace: "t121\u00e9", Attributes: []OfdAttribute{}, Text: "t123\u00e9", Elements: []OfdElement{}}, OfdElement{Name: "t126\u00e9", Namespace: "t127\u00e9", Attributes: []OfdAttribute{}, Text: "t129\u00e9", Elements: []OfdElement{}}}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Attribute("t131\u00e9"))
+			out.line(showOption(v, func(v string) string { return showText(v) }))
+		}
+	}
+	for _, one_ := range []OfdError{OfdErrorArchive{Value: ArchiveRefusalNotAZip}, OfdErrorNotAnOfd{}, OfdErrorNoSuchFile{Value: "t2\u00e9"}, OfdErrorUnreadable{Value: "t3\u00e9"}, OfdErrorMalformed{Value: "t4\u00e9"}, OfdErrorWrongRoot{Path: "t5\u00e9", Expected: "t6\u00e9", Found: "t7\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdFont{OfdFont{Id: ptr(uint32(2)), Name: ptr("t4\u00e9"), Family: ptr("t6\u00e9"), Charset: "t7\u00e9", IsItalic: false, IsBold: true, IsSerif: false, IsFixedWidth: true, File: ptr("t13\u00e9")}, OfdFont{Id: nil, Name: nil, Family: nil, Charset: "t17\u00e9", IsItalic: false, IsBold: true, IsSerif: false, IsFixedWidth: true, File: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdInfo{OfdInfo{Id: ptr("t2\u00e9"), Title: ptr("t4\u00e9"), Author: ptr("t6\u00e9"), Subject: ptr("t8\u00e9"), Summary: ptr("t10\u00e9"), Created: ptr("t12\u00e9"), Modified: ptr("t14\u00e9"), Usage: ptr("t16\u00e9"), Cover: ptr("t18\u00e9"), Keywords: []string{"t20\u00e9", "t21\u00e9"}, Creator: ptr("t23\u00e9"), CreatorVersion: ptr("t25\u00e9"), Custom: []OfdCustomData{OfdCustomData{Name: nil, Value: "t29\u00e9"}, OfdCustomData{Name: ptr("t32\u00e9"), Value: "t33\u00e9"}}}, OfdInfo{Id: nil, Title: nil, Author: nil, Subject: nil, Summary: nil, Created: nil, Modified: nil, Usage: nil, Cover: nil, Keywords: []string{"t44\u00e9", "t45\u00e9"}, Creator: nil, CreatorVersion: nil, Custom: []OfdCustomData{OfdCustomData{Name: ptr("t51\u00e9"), Value: "t52\u00e9"}, OfdCustomData{Name: nil, Value: "t55\u00e9"}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdMedium{OfdMedium{Id: ptr(uint32(2)), Kind: OfdMediumKindImage{}, Format: ptr("t6\u00e9"), File: ptr("t8\u00e9")}, OfdMedium{Id: nil, Kind: nil, Format: nil, File: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdMediumKind{OfdMediumKindImage{}, OfdMediumKindAudio{}, OfdMediumKindVideo{}, OfdMediumKindUnknown{Value: "t1\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdObjectKind{OfdObjectKindText, OfdObjectKindPath, OfdObjectKindImage, OfdObjectKindVideo, OfdObjectKindComposite, OfdObjectKindBlock} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1406, int(v)))
+		}
+	}
+	for _, one_ := range []OfdOrder{OfdOrderBackground{}, OfdOrderBody{}, OfdOrderForeground{}, OfdOrderCustom{}, OfdOrderUnknown{Value: "t1\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdPageEntry{OfdPageEntry{Id: ptr(uint32(2)), Path: ptr("t4\u00e9")}, OfdPageEntry{Id: nil, Path: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdTemplate{OfdTemplate{Id: ptr(uint32(2)), Path: ptr("t4\u00e9"), Name: ptr("t6\u00e9"), Order: OfdOrderBackground{}}, OfdTemplate{Id: nil, Path: nil, Name: nil, Order: OfdOrderBody{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdTemplateUse{OfdTemplateUse{Template: ptr(uint32(2)), Order: OfdOrderBackground{}}, OfdTemplateUse{Template: nil, Order: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdWarning{OfdWarningUnknownElement{Place: "t1\u00e9", Name: "t2\u00e9"}, OfdWarningRepeatedElement{Place: "t3\u00e9", Name: "t4\u00e9"}, OfdWarningUnknownAttribute{Place: "t5\u00e9", Name: "t6\u00e9", Value: "t7\u00e9"}, OfdWarningUnknownValue{Place: "t8\u00e9", Name: "t9\u00e9", Value: "t10\u00e9"}, OfdWarningBadValue{Place: "t11\u00e9", Name: "t12\u00e9", Value: "t13\u00e9"}, OfdWarningMissing{Place: "t14\u00e9", Name: "t15\u00e9"}, OfdWarningRepeatedId{Place: "t16\u00e9", Id: uint32(17)}, OfdWarningMore{Value: uint64(18)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
 	_ = got(HtmlTreeNew())
 	out.line(showObject(890))
+	out.tries(func() (string, error) {
+		v, err := MobiBookRead([]byte("\x01\x00\xff"))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(1382), nil
+	}, func(v any) string { return got(ShowValue(v.(MobiError))) })
+	out.tries(func() (string, error) {
+		v, err := PalmDatabaseRead([]byte("\x02\x00\xff"))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(1385), nil
+	}, func(v any) string { return got(ShowValue(v.(MobiError))) })
+	_ = got(OfdDocumentDefault())
+	out.line(showObject(1395))
+	out.tries(func() (string, error) {
+		v, err := OfdPackageRead([]byte("\x03\x00\xff"))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(1408), nil
+	}, func(v any) string { return got(ShowValue(v.(OfdError))) })
+	_ = got(OfdPageDefault())
+	out.line(showObject(1409))
 	{
 		v := MaxGunzippedBytes()
 		out.line(showUint(v))
@@ -10446,6 +10769,489 @@ func openersScript(out *shown) {
 	{
 		v := StandaloneSniffWindow()
 		out.line(showUint(v))
+	}
+}
+
+func mobipocketScript(out *shown) {
+	book_ := got(MobiBookRead([]byte("\x41\x5f\x42\x6f\x6f\x6b\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd0\x9d\xc3\x00\xd0\x9d\xc3\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x42\x4f\x4f\x4b\x4d\x4f\x42\x49\x00\x00\x00\x07\x00\x00\x00\x00\x00\x03\x00\x00\x00\x68\x00\x00\x00\x00\x00\x00\x01\xa9\x00\x00\x00\x02\x00\x00\x01\xbc\x00\x00\x00\x04\x00\x00\x00\x02\x00\x00\x00\x00\x00\x1b\x00\x01\x10\x00\x00\x00\x00\x00\x4d\x4f\x42\x49\x00\x00\x00\xe8\x00\x00\x00\x02\x00\x00\xfd\xe9\x00\x00\x00\x07\x00\x00\x00\x06\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x00\x00\x00\x02\x00\x00\x01\x2c\x00\x00\x00\x13\x00\x00\x00\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x06\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x40\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff\x45\x58\x54\x48\x00\x00\x00\x31\x00\x00\x00\x03\x00\x00\x00\x64\x00\x00\x00\x0b\x41\x64\x61\x00\x00\x01\xf7\x00\x00\x00\x0e\x41\x20\x62\x6f\x6f\x6b\x00\x00\x00\xc9\x00\x00\x00\x0c\x00\x00\x00\x00\x00\x00\x00\x41\x20\x62\x6f\x6f\x6b\x20\x6f\x66\x20\x74\x77\x6f\x20\x77\x6f\x72\x64\x73\x00\x00\x3c\x70\x3e\x74\x77\x6f\xf7\x6f\x72\x64\x73\x2c\xf4\x80\x5d\x3c\x2f\x70\x3e\x50\x4e\x47")))
+	_ = book_
+	defer book_.Close()
+	_ = book_
+	out.line(showObject(1382))
+	{
+		v := got(book_.Title())
+		out.line(showText(v))
+	}
+	{
+		v := got(book_.Encoding())
+		out.line(showArm(1388, int(v)))
+	}
+	{
+		v := got(book_.Metadata())
+		out.line(showList(v, func(v *ExthRecord) string { return showObject(1381) }))
+	}
+	{
+		v := got(got(book_.Metadata())[2].Number())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(book_.TextRecord(uint64(0)))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(book_.Text())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(book_.Mobi()).Word(uint64(20)))
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(got(book_.Encoding()).Decode(got(book_.Text())))
+		out.line(showText(v))
+	}
+	{
+		v := got(MobiTextEncodingWindows1252.Decode([]byte("\x63\x61\x66\xe9")))
+		out.line(showText(v))
+	}
+	database_ := got(PalmDatabaseRead([]byte("\x41\x5f\x42\x6f\x6f\x6b\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd0\x9d\xc3\x00\xd0\x9d\xc3\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x42\x4f\x4f\x4b\x4d\x4f\x42\x49\x00\x00\x00\x07\x00\x00\x00\x00\x00\x03\x00\x00\x00\x68\x00\x00\x00\x00\x00\x00\x01\xa9\x00\x00\x00\x02\x00\x00\x01\xbc\x00\x00\x00\x04\x00\x00\x00\x02\x00\x00\x00\x00\x00\x1b\x00\x01\x10\x00\x00\x00\x00\x00\x4d\x4f\x42\x49\x00\x00\x00\xe8\x00\x00\x00\x02\x00\x00\xfd\xe9\x00\x00\x00\x07\x00\x00\x00\x06\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x00\x00\x00\x02\x00\x00\x01\x2c\x00\x00\x00\x13\x00\x00\x00\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x06\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x40\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff\x45\x58\x54\x48\x00\x00\x00\x31\x00\x00\x00\x03\x00\x00\x00\x64\x00\x00\x00\x0b\x41\x64\x61\x00\x00\x01\xf7\x00\x00\x00\x0e\x41\x20\x62\x6f\x6f\x6b\x00\x00\x00\xc9\x00\x00\x00\x0c\x00\x00\x00\x00\x00\x00\x00\x41\x20\x62\x6f\x6f\x6b\x20\x6f\x66\x20\x74\x77\x6f\x20\x77\x6f\x72\x64\x73\x00\x00\x3c\x70\x3e\x74\x77\x6f\xf7\x6f\x72\x64\x73\x2c\xf4\x80\x5d\x3c\x2f\x70\x3e\x50\x4e\x47")))
+	_ = database_
+	defer database_.Close()
+	{
+		v := got(database_.Record(uint64(1)))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(database_.Record(uint64(9)))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	out.fails(func() error { _, err := PalmDatabaseRead([]byte("\x73\x68\x6f\x72\x74")); return err }, func(v any) string { return got(ShowValue(v.(MobiError))) })
+	out.fails(func() error { _, err := MobiBookRead([]byte("\x00")); return err }, func(v any) string { return got(ShowValue(v.(MobiError))) })
+	out.fails(func() error { _, err := book_.TextRecord(uint64(9)); return err }, func(v any) string { return got(ShowValue(v.(MobiError))) })
+	_ = got(book_.Database())
+	out.line(showObject(1385))
+	{
+		v := got(book_.Header())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(book_.Mobi())
+		out.line(showNilable(v, v == nil, func(v *MobiHeader) string { return showObject(1384) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := book_.Encoding()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showArm(1388, int(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(MobiError))) })
+	out.tries(func() (string, error) {
+		v, err := book_.Metadata()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v *ExthRecord) string { return showObject(1381) }), nil
+	}, func(v any) string { return got(ShowValue(v.(MobiError))) })
+	out.tries(func() (string, error) {
+		v, err := book_.Text()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(MobiError))) })
+	out.tries(func() (string, error) {
+		v, err := book_.TextRecord(uint64(1))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(MobiError))) })
+	out.tries(func() (string, error) {
+		v, err := book_.Title()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showText(v), nil
+	}, func(v any) string { return got(ShowValue(v.(MobiError))) })
+	own_ := got(book_.Mobi())
+	_ = own_
+	defer own_.Close()
+	{
+		v := got(own_.Kind())
+		out.line(showUint(v))
+	}
+	{
+		v := got(own_.Encoding())
+		out.line(showUint(v))
+	}
+	{
+		v := got(own_.UniqueId())
+		out.line(showUint(v))
+	}
+	{
+		v := got(own_.Version())
+		out.line(showUint(v))
+	}
+	{
+		v := got(own_.FirstNonText())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(own_.Locale())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(own_.MinimumVersion())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(own_.FirstImage())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(own_.FirstHuffman())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(own_.HuffmanRecords())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(own_.ContentsIndex())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(own_.Trailers())
+		out.line(showUint(v))
+	}
+	{
+		v := got(own_.Word(uint64(1)))
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	record_ := got(book_.Metadata())[0]
+	_ = record_
+	defer record_.Close()
+	{
+		v := got(record_.Kind())
+		out.line(showUint(v))
+	}
+	{
+		v := got(record_.Data())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(record_.Number())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(database_.Name())
+		out.line(showText(v))
+	}
+	{
+		v := got(database_.Attributes())
+		out.line(showUint(v))
+	}
+	{
+		v := got(database_.Version())
+		out.line(showUint(v))
+	}
+	{
+		v := got(database_.Created())
+		out.line(showOption(v, func(v int64) string { return showInt(v) }))
+	}
+	{
+		v := got(database_.Modified())
+		out.line(showOption(v, func(v int64) string { return showInt(v) }))
+	}
+	{
+		v := got(database_.BackedUp())
+		out.line(showOption(v, func(v int64) string { return showInt(v) }))
+	}
+	{
+		v := got(database_.Kind())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(database_.Creator())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(database_.Records())
+		out.line(showList(v, func(v PalmRecord) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(database_.Record(uint64(1)))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	for _, one_ := range []MobiError{MobiErrorTruncated{}, MobiErrorRecordOutOfPlace{Value: uint64(1)}, MobiErrorNotABook{}, MobiErrorNoSuchRecord{Value: uint64(2)}, MobiErrorHeaderCut{}, MobiErrorTooFewRecords{}, MobiErrorUnknownCompression{Value: uint16(3)}, MobiErrorHuffmanCompressed{}, MobiErrorEncrypted{Value: uint16(4)}, MobiErrorUnknownEncoding{Value: uint32(5)}, MobiErrorMetadataMalformed{}, MobiErrorTitleOutOfPlace{}, MobiErrorTrailerMalformed{Value: uint64(6)}, MobiErrorTextMalformed{Value: uint64(7)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []TextCompression{TextCompressionStored, TextCompressionPalmDoc, TextCompressionHuffman} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1387, int(v)))
+		}
+	}
+	for _, one_ := range []MobiTextEncoding{MobiTextEncodingWindows1252, MobiTextEncodingUtf8} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1388, int(v)))
+		}
+		{
+			v := got(one_.Decode([]byte("\x01\x00\xff")))
+			out.line(showText(v))
+		}
+	}
+}
+
+func fixedLayoutScript(out *shown) {
+	package_ := got(OfdPackageRead([]byte("\x50\x4b\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\x2a\x1b\xdd\xdd\xe8\x00\x00\x00\xe8\x00\x00\x00\x07\x00\x00\x00\x4f\x46\x44\x2e\x78\x6d\x6c\x3c\x6f\x66\x64\x3a\x4f\x46\x44\x20\x78\x6d\x6c\x6e\x73\x3a\x6f\x66\x64\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x6f\x66\x64\x73\x70\x65\x63\x2e\x6f\x72\x67\x22\x20\x56\x65\x72\x73\x69\x6f\x6e\x3d\x22\x31\x2e\x30\x22\x20\x44\x6f\x63\x54\x79\x70\x65\x3d\x22\x4f\x46\x44\x22\x3e\x3c\x6f\x66\x64\x3a\x44\x6f\x63\x42\x6f\x64\x79\x3e\x3c\x6f\x66\x64\x3a\x44\x6f\x63\x49\x6e\x66\x6f\x3e\x3c\x6f\x66\x64\x3a\x44\x6f\x63\x49\x44\x3e\x31\x3c\x2f\x6f\x66\x64\x3a\x44\x6f\x63\x49\x44\x3e\x3c\x6f\x66\x64\x3a\x54\x69\x74\x6c\x65\x3e\x41\x20\x6e\x6f\x74\x69\x63\x65\x3c\x2f\x6f\x66\x64\x3a\x54\x69\x74\x6c\x65\x3e\x3c\x2f\x6f\x66\x64\x3a\x44\x6f\x63\x49\x6e\x66\x6f\x3e\x3c\x6f\x66\x64\x3a\x44\x6f\x63\x52\x6f\x6f\x74\x3e\x44\x2f\x44\x6f\x63\x75\x6d\x65\x6e\x74\x2e\x78\x6d\x6c\x3c\x2f\x6f\x66\x64\x3a\x44\x6f\x63\x52\x6f\x6f\x74\x3e\x3c\x2f\x6f\x66\x64\x3a\x44\x6f\x63\x42\x6f\x64\x79\x3e\x3c\x2f\x6f\x66\x64\x3a\x4f\x46\x44\x3e\x50\x4b\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\xdb\xf5\x09\x48\x55\x01\x00\x00\x55\x01\x00\x00\x0e\x00\x00\x00\x44\x2f\x44\x6f\x63\x75\x6d\x65\x6e\x74\x2e\x78\x6d\x6c\x3c\x6f\x66\x64\x3a\x44\x6f\x63\x75\x6d\x65\x6e\x74\x20\x78\x6d\x6c\x6e\x73\x3a\x6f\x66\x64\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x6f\x66\x64\x73\x70\x65\x63\x2e\x6f\x72\x67\x22\x3e\x3c\x6f\x66\x64\x3a\x43\x6f\x6d\x6d\x6f\x6e\x44\x61\x74\x61\x3e\x3c\x6f\x66\x64\x3a\x4d\x61\x78\x55\x6e\x69\x74\x49\x44\x3e\x39\x3c\x2f\x6f\x66\x64\x3a\x4d\x61\x78\x55\x6e\x69\x74\x49\x44\x3e\x3c\x6f\x66\x64\x3a\x50\x61\x67\x65\x41\x72\x65\x61\x3e\x3c\x6f\x66\x64\x3a\x50\x68\x79\x73\x69\x63\x61\x6c\x42\x6f\x78\x3e\x30\x20\x30\x20\x32\x31\x30\x20\x32\x39\x37\x3c\x2f\x6f\x66\x64\x3a\x50\x68\x79\x73\x69\x63\x61\x6c\x42\x6f\x78\x3e\x3c\x2f\x6f\x66\x64\x3a\x50\x61\x67\x65\x41\x72\x65\x61\x3e\x3c\x6f\x66\x64\x3a\x50\x75\x62\x6c\x69\x63\x52\x65\x73\x3e\x52\x65\x73\x2e\x78\x6d\x6c\x3c\x2f\x6f\x66\x64\x3a\x50\x75\x62\x6c\x69\x63\x52\x65\x73\x3e\x3c\x6f\x66\x64\x3a\x54\x65\x6d\x70\x6c\x61\x74\x65\x50\x61\x67\x65\x20\x49\x44\x3d\x22\x35\x22\x20\x42\x61\x73\x65\x4c\x6f\x63\x3d\x22\x54\x2e\x78\x6d\x6c\x22\x2f\x3e\x3c\x2f\x6f\x66\x64\x3a\x43\x6f\x6d\x6d\x6f\x6e\x44\x61\x74\x61\x3e\x3c\x6f\x66\x64\x3a\x50\x61\x67\x65\x73\x3e\x3c\x6f\x66\x64\x3a\x50\x61\x67\x65\x20\x49\x44\x3d\x22\x31\x22\x20\x42\x61\x73\x65\x4c\x6f\x63\x3d\x22\x50\x2e\x78\x6d\x6c\x22\x2f\x3e\x3c\x2f\x6f\x66\x64\x3a\x50\x61\x67\x65\x73\x3e\x3c\x2f\x6f\x66\x64\x3a\x44\x6f\x63\x75\x6d\x65\x6e\x74\x3e\x50\x4b\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\x7c\x3a\x33\x63\x1a\x01\x00\x00\x1a\x01\x00\x00\x07\x00\x00\x00\x44\x2f\x50\x2e\x78\x6d\x6c\x3c\x6f\x66\x64\x3a\x50\x61\x67\x65\x20\x78\x6d\x6c\x6e\x73\x3a\x6f\x66\x64\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x6f\x66\x64\x73\x70\x65\x63\x2e\x6f\x72\x67\x22\x3e\x3c\x6f\x66\x64\x3a\x54\x65\x6d\x70\x6c\x61\x74\x65\x20\x54\x65\x6d\x70\x6c\x61\x74\x65\x49\x44\x3d\x22\x35\x22\x2f\x3e\x3c\x6f\x66\x64\x3a\x43\x6f\x6e\x74\x65\x6e\x74\x3e\x3c\x6f\x66\x64\x3a\x4c\x61\x79\x65\x72\x20\x49\x44\x3d\x22\x32\x22\x3e\x3c\x6f\x66\x64\x3a\x54\x65\x78\x74\x4f\x62\x6a\x65\x63\x74\x20\x49\x44\x3d\x22\x33\x22\x20\x42\x6f\x75\x6e\x64\x61\x72\x79\x3d\x22\x31\x30\x20\x31\x30\x20\x35\x30\x20\x35\x22\x20\x46\x6f\x6e\x74\x3d\x22\x34\x22\x20\x53\x69\x7a\x65\x3d\x22\x34\x22\x3e\x3c\x6f\x66\x64\x3a\x54\x65\x78\x74\x43\x6f\x64\x65\x20\x58\x3d\x22\x30\x22\x20\x59\x3d\x22\x34\x22\x3e\x41\x20\x6e\x6f\x74\x69\x63\x65\x3c\x2f\x6f\x66\x64\x3a\x54\x65\x78\x74\x43\x6f\x64\x65\x3e\x3c\x2f\x6f\x66\x64\x3a\x54\x65\x78\x74\x4f\x62\x6a\x65\x63\x74\x3e\x3c\x6f\x66\x64\x3a\x4f\x64\x64\x2f\x3e\x3c\x2f\x6f\x66\x64\x3a\x4c\x61\x79\x65\x72\x3e\x3c\x2f\x6f\x66\x64\x3a\x43\x6f\x6e\x74\x65\x6e\x74\x3e\x3c\x2f\x6f\x66\x64\x3a\x50\x61\x67\x65\x3e\x50\x4b\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd5\xda\x52\xb6\x7b\x00\x00\x00\x7b\x00\x00\x00\x07\x00\x00\x00\x44\x2f\x54\x2e\x78\x6d\x6c\x3c\x6f\x66\x64\x3a\x50\x61\x67\x65\x20\x78\x6d\x6c\x6e\x73\x3a\x6f\x66\x64\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x6f\x66\x64\x73\x70\x65\x63\x2e\x6f\x72\x67\x22\x3e\x3c\x6f\x66\x64\x3a\x41\x72\x65\x61\x3e\x3c\x6f\x66\x64\x3a\x50\x68\x79\x73\x69\x63\x61\x6c\x42\x6f\x78\x3e\x30\x20\x30\x20\x31\x30\x30\x20\x31\x30\x30\x3c\x2f\x6f\x66\x64\x3a\x50\x68\x79\x73\x69\x63\x61\x6c\x42\x6f\x78\x3e\x3c\x2f\x6f\x66\x64\x3a\x41\x72\x65\x61\x3e\x3c\x2f\x6f\x66\x64\x3a\x50\x61\x67\x65\x3e\x50\x4b\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\xce\x66\xb5\x5a\x7b\x00\x00\x00\x7b\x00\x00\x00\x09\x00\x00\x00\x44\x2f\x52\x65\x73\x2e\x78\x6d\x6c\x3c\x6f\x66\x64\x3a\x52\x65\x73\x20\x78\x6d\x6c\x6e\x73\x3a\x6f\x66\x64\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x6f\x66\x64\x73\x70\x65\x63\x2e\x6f\x72\x67\x22\x20\x42\x61\x73\x65\x4c\x6f\x63\x3d\x22\x2e\x22\x3e\x3c\x6f\x66\x64\x3a\x46\x6f\x6e\x74\x73\x3e\x3c\x6f\x66\x64\x3a\x46\x6f\x6e\x74\x20\x49\x44\x3d\x22\x34\x22\x20\x46\x6f\x6e\x74\x4e\x61\x6d\x65\x3d\x22\x53\x6f\x6e\x67\x22\x2f\x3e\x3c\x2f\x6f\x66\x64\x3a\x46\x6f\x6e\x74\x73\x3e\x3c\x2f\x6f\x66\x64\x3a\x52\x65\x73\x3e\x50\x4b\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\x2a\x1b\xdd\xdd\xe8\x00\x00\x00\xe8\x00\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x4f\x46\x44\x2e\x78\x6d\x6c\x50\x4b\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\xdb\xf5\x09\x48\x55\x01\x00\x00\x55\x01\x00\x00\x0e\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0d\x01\x00\x00\x44\x2f\x44\x6f\x63\x75\x6d\x65\x6e\x74\x2e\x78\x6d\x6c\x50\x4b\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\x7c\x3a\x33\x63\x1a\x01\x00\x00\x1a\x01\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x8e\x02\x00\x00\x44\x2f\x50\x2e\x78\x6d\x6c\x50\x4b\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd5\xda\x52\xb6\x7b\x00\x00\x00\x7b\x00\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xcd\x03\x00\x00\x44\x2f\x54\x2e\x78\x6d\x6c\x50\x4b\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\xce\x66\xb5\x5a\x7b\x00\x00\x00\x7b\x00\x00\x00\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x6d\x04\x00\x00\x44\x2f\x52\x65\x73\x2e\x78\x6d\x6c\x50\x4b\x05\x06\x00\x00\x00\x00\x05\x00\x05\x00\x12\x01\x00\x00\x0f\x05\x00\x00\x00\x00")))
+	_ = package_
+	defer package_.Close()
+	{
+		v := got(package_.Documents())
+		out.line(showList(v, func(v OfdDocumentEntry) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(package_.Paths())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	document_ := got(package_.Document("D/Document.xml"))
+	_ = document_
+	defer document_.Close()
+	_ = document_
+	out.line(showObject(1395))
+	{
+		v := got(document_.Template(uint32(5)))
+		out.line(showOption(v, func(v OfdTemplate) string { return got(ShowValue(v)) }))
+	}
+	page_ := got(package_.Page("D/P.xml"))
+	_ = page_
+	defer page_.Close()
+	_ = page_
+	out.line(showObject(1409))
+	{
+		v := got(got(page_.Layers())[0].Objects[0].Element.Attribute("Size"))
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(package_.Area(document_, page_))
+		out.line(showOption(v, func(v OfdPageArea) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(package_.Resources("D/Res.xml"))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(package_.File("D/T.xml"))
+		out.line(showBytes(v))
+	}
+	out.fails(func() error { _, err := package_.Page("D/none.xml"); return err }, func(v any) string { return got(ShowValue(v.(OfdError))) })
+	out.fails(func() error { _, err := OfdPackageRead([]byte("\x6e\x6f\x20\x70\x61\x63\x6b\x61\x67\x65")); return err }, func(v any) string { return got(ShowValue(v.(OfdError))) })
+	{
+		v := got(package_.Version())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(package_.Subset())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(package_.Documents())
+		out.line(showList(v, func(v OfdDocumentEntry) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(package_.Warnings())
+		out.line(showList(v, func(v OfdWarning) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(package_.Unknown())
+		out.line(showList(v, func(v OfdUnknown) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := package_.Area(document_, page_)
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showOption(v, func(v OfdPageArea) string { return got(ShowValue(v)) }), nil
+	}, func(v any) string { return got(ShowValue(v.(OfdError))) })
+	out.tries(func() (string, error) {
+		v, err := package_.Document("t1\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(1395), nil
+	}, func(v any) string { return got(ShowValue(v.(OfdError))) })
+	out.tries(func() (string, error) {
+		v, err := package_.File("t2\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(OfdError))) })
+	out.tries(func() (string, error) {
+		v, err := package_.Page("t3\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(1409), nil
+	}, func(v any) string { return got(ShowValue(v.(OfdError))) })
+	{
+		v := got(package_.Paths())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := package_.Resources("t4\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(OfdError))) })
+	{
+		v := got(document_.Path())
+		out.line(showText(v))
+	}
+	{
+		v := got(document_.MaxId())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(document_.Area())
+		out.line(showOption(v, func(v OfdPageArea) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(document_.Resources())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(document_.Templates())
+		out.line(showList(v, func(v OfdTemplate) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(document_.ColorSpace())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(document_.Pages())
+		out.line(showList(v, func(v OfdPageEntry) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(document_.Outline())
+		out.line(showOption(v, func(v OfdElement) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(document_.Annotations())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(document_.CustomTags())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(document_.Extensions())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(document_.Warnings())
+		out.line(showList(v, func(v OfdWarning) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(document_.Unknown())
+		out.line(showList(v, func(v OfdUnknown) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(document_.Template(uint32(1)))
+		out.line(showOption(v, func(v OfdTemplate) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.Path())
+		out.line(showText(v))
+	}
+	{
+		v := got(page_.Templates())
+		out.line(showList(v, func(v OfdTemplateUse) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.Area())
+		out.line(showOption(v, func(v OfdPageArea) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.Resources())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(page_.Layers())
+		out.line(showList(v, func(v OfdLayer) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.Actions())
+		out.line(showOption(v, func(v OfdElement) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.Warnings())
+		out.line(showList(v, func(v OfdWarning) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.Unknown())
+		out.line(showList(v, func(v OfdUnknown) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []OfdError{OfdErrorArchive{Value: ArchiveRefusalNotAZip}, OfdErrorNotAnOfd{}, OfdErrorNoSuchFile{Value: "t2\u00e9"}, OfdErrorUnreadable{Value: "t3\u00e9"}, OfdErrorMalformed{Value: "t4\u00e9"}, OfdErrorWrongRoot{Path: "t5\u00e9", Expected: "t6\u00e9", Found: "t7\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdWarning{OfdWarningUnknownElement{Place: "t1\u00e9", Name: "t2\u00e9"}, OfdWarningRepeatedElement{Place: "t3\u00e9", Name: "t4\u00e9"}, OfdWarningUnknownAttribute{Place: "t5\u00e9", Name: "t6\u00e9", Value: "t7\u00e9"}, OfdWarningUnknownValue{Place: "t8\u00e9", Name: "t9\u00e9", Value: "t10\u00e9"}, OfdWarningBadValue{Place: "t11\u00e9", Name: "t12\u00e9", Value: "t13\u00e9"}, OfdWarningMissing{Place: "t14\u00e9", Name: "t15\u00e9"}, OfdWarningRepeatedId{Place: "t16\u00e9", Id: uint32(17)}, OfdWarningMore{Value: uint64(18)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdOrder{OfdOrderBackground{}, OfdOrderBody{}, OfdOrderForeground{}, OfdOrderCustom{}, OfdOrderUnknown{Value: "t1\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdObjectKind{OfdObjectKindText, OfdObjectKindPath, OfdObjectKindImage, OfdObjectKindVideo, OfdObjectKindComposite, OfdObjectKindBlock} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1406, int(v)))
+		}
+	}
+	for _, one_ := range []OfdColorSpaceKind{OfdColorSpaceKindGray{}, OfdColorSpaceKindRgb{}, OfdColorSpaceKindCmyk{}, OfdColorSpaceKindUnknown{Value: "t1\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OfdMediumKind{OfdMediumKindImage{}, OfdMediumKindAudio{}, OfdMediumKindVideo{}, OfdMediumKindUnknown{Value: "t1\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
 	}
 }
 
@@ -12302,7 +13108,7 @@ func finishingScript(out *shown) {
 			out.line(showText(v))
 		}
 	}
-	for _, one_ := range []SinkRefusal{SinkRefusalUpdate, SinkRefusalLinearized, SinkRefusalObjectStreams, SinkRefusalGarbageCollection, SinkRefusalDeduplication, SinkRefusalRoles, SinkRefusalBrotli, SinkRefusalUndoneFilters, SinkRefusalVerbatimMetadata, SinkRefusalStreamed} {
+	for _, one_ := range []SinkRefusal{SinkRefusalUpdate, SinkRefusalLinearized, SinkRefusalObjectStreams, SinkRefusalGarbageCollection, SinkRefusalDeduplication, SinkRefusalRoles, SinkRefusalBrotli, SinkRefusalUndoneFilters, SinkRefusalVerbatimMetadata, SinkRefusalStreamed, SinkRefusalLegacyEncryption} {
 		_ = one_
 		{
 			v := one_
@@ -12310,7 +13116,7 @@ func finishingScript(out *shown) {
 		}
 	}
 	{
-		v := got(SinkRefusalOf(WriteOptionsValue{Mode: WriteMode(1), Linearize: true, Version: [2]uint8{uint8(5), uint8(6)}, ObjectStreams: true, Compress: false, Coding: StreamCodingBrotli{Value: BrotliLevelFast}, Effort: DeflateLevelRatio, UndoFilters: false, Roles: StreamRoles{Fonts: false, Images: true, Others: false}, Syntax: ObjectSyntaxPretty, Armour: false, VerbatimMetadata: true, Identifier: FileIdentifierKept, Encryption: nil, GarbageCollect: false, DeduplicateStreams: true, Parallelism: ParallelismThreads{Value: uint64(25)}, KeepObjectStreams: false, OriginalNumbers: true, NewlineBeforeEndstream: false}))
+		v := got(SinkRefusalOf(WriteOptionsValue{Mode: WriteMode(1), Linearize: true, Version: [2]uint8{uint8(5), uint8(6)}, ObjectStreams: true, Compress: false, Coding: StreamCodingBrotli{Value: BrotliLevelFast}, Effort: DeflateLevelRatio, UndoFilters: false, Roles: StreamRoles{Fonts: false, Images: true, Others: false}, Syntax: ObjectSyntaxPretty, Armour: false, VerbatimMetadata: true, Identifier: FileIdentifierKept, Encryption: nil, GarbageCollect: false, DeduplicateStreams: true, Parallelism: ParallelismThreads{Value: uint64(25)}, KeepObjectStreams: false, OriginalNumbers: true, NewlineBeforeEndstream: false, LegacyEncryption: nil}))
 		out.line(showOption(v, func(v SinkRefusal) string { return showArm(1312, int(v)) }))
 	}
 	for _, one_ := range []SubsetRefusal{SubsetRefusalNoGlyphResolved, SubsetRefusalProgramNotRebuildable, SubsetRefusalSubsetNotSmaller} {

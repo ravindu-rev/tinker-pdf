@@ -120,7 +120,12 @@ export type SinkRefusal =
    * Another sink has the document already
    * (`crate::DocumentBuilder::stream_to`).
    */
-  | "streamed";
+  | "streamed"
+  /**
+   * `WriteOptions::legacy_encryption`: before revision 6 the key is made of the file's
+   * identifier too, and that of every object.
+   */
+  | "legacy_encryption";
 /** Why a font program was embedded whole rather than cut down. */
 export type SubsetRefusal =
   /**

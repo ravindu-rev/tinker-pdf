@@ -558,6 +558,25 @@ public sealed interface ArchiveWarning extends Value {
         }
     }
 
+    /**
+     * An animated GIF or WebP that was opened by itself, of which each frame is
+     * a page, has more frames than there are pages. A bound came first: on the
+     * pages of a document (<code>MAX_CBZ_PAGES</code>), on its size
+     * (<code>MAX_SYNTHESISED_PDF</code>), on the samples of an animation's frames together
+     * (<code>tinker_pdf_filters::MAX_ANIMATION_SAMPLES</code>), or on those of one picture,
+     * where the canvas that the frames are put on is past it. The pages before
+     * the bound are all there, so the document is one that stops short.
+     *
+     * @param frames How many frames are on no page.
+     */
+    record FramesLeftOut(long frames) implements ArchiveWarning {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(338, 35, 1);
+            w.unsigned(frames);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static ArchiveWarning read(BlockReader r) {
         int arm = r.record(338);
@@ -597,6 +616,7 @@ public sealed interface ArchiveWarning extends Value {
             case 32 -> r.done(r.more(0), new OutlineUnwritable());
             case 33 -> r.done(r.more(2), new LanguageTagIgnored(r.text(), r.unsigned()));
             case 34 -> r.done(r.more(2), new ElementNamesUnmapped(r.text(), r.unsigned()));
+            case 35 -> r.done(r.more(1), new FramesLeftOut(r.unsigned()));
             default -> throw BlockReader.unknown("ArchiveWarning", arm);
         };
     }

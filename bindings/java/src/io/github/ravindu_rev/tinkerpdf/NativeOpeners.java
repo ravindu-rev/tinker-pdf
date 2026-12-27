@@ -48,6 +48,72 @@ final class NativeOpeners {
     static final Native.Function tpdf_document_handler_value =
             Native.lazy("tpdf_document_handler_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_exth_record_free =
+            Native.lazy("tpdf_exth_record_free", Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_exth_record_take =
+            Native.lazy("tpdf_exth_record_take", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_exth_record_value =
+            Native.lazy("tpdf_exth_record_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_book_free =
+            Native.lazy("tpdf_mobi_book_free", Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_free =
+            Native.lazy("tpdf_mobi_header_free", Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_free =
+            Native.lazy("tpdf_palm_database_free", Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_attribute_default =
+            Native.lazy("tpdf_ofd_attribute_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_color_space_default =
+            Native.lazy("tpdf_ofd_color_space_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_custom_data_default =
+            Native.lazy("tpdf_ofd_custom_data_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_free =
+            Native.lazy("tpdf_ofd_document_free", Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_entry_default =
+            Native.lazy("tpdf_ofd_document_entry_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_draw_param_default =
+            Native.lazy("tpdf_ofd_draw_param_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_element_default =
+            Native.lazy("tpdf_ofd_element_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_font_default =
+            Native.lazy("tpdf_ofd_font_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_info_default =
+            Native.lazy("tpdf_ofd_info_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_medium_default =
+            Native.lazy("tpdf_ofd_medium_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_order_default =
+            Native.lazy("tpdf_ofd_order_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_free =
+            Native.lazy("tpdf_ofd_package_free", Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_free =
+            Native.lazy("tpdf_ofd_page_free", Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_entry_default =
+            Native.lazy("tpdf_ofd_page_entry_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_template_default =
+            Native.lazy("tpdf_ofd_template_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_template_use_default =
+            Native.lazy("tpdf_ofd_template_use_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_document_gzip_layers =
             Native.lazy("tpdf_document_gzip_layers", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -251,6 +317,228 @@ final class NativeOpeners {
 
     static final Native.Function tpdf_markdown_to_xhtml =
             Native.lazy("tpdf_markdown_to_xhtml", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_exth_record_kind =
+            Native.lazy("tpdf_exth_record_kind", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_exth_record_data =
+            Native.lazy("tpdf_exth_record_data", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_exth_record_number =
+            Native.lazy("tpdf_exth_record_number", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_book_database =
+            Native.lazy("tpdf_mobi_book_database", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_book_header =
+            Native.lazy("tpdf_mobi_book_header", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_book_mobi =
+            Native.lazy("tpdf_mobi_book_mobi", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_book_encoding =
+            Native.lazy("tpdf_mobi_book_encoding", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_book_metadata =
+            Native.lazy("tpdf_mobi_book_metadata", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_book_read =
+            Native.lazy("tpdf_mobi_book_read", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_book_text =
+            Native.lazy("tpdf_mobi_book_text", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_book_text_record =
+            Native.lazy("tpdf_mobi_book_text_record", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_book_title =
+            Native.lazy("tpdf_mobi_book_title", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_kind =
+            Native.lazy("tpdf_mobi_header_kind", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_encoding =
+            Native.lazy("tpdf_mobi_header_encoding", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_unique_id =
+            Native.lazy("tpdf_mobi_header_unique_id", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_version =
+            Native.lazy("tpdf_mobi_header_version", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_first_non_text =
+            Native.lazy("tpdf_mobi_header_first_non_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_locale =
+            Native.lazy("tpdf_mobi_header_locale", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_minimum_version =
+            Native.lazy("tpdf_mobi_header_minimum_version", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_first_image =
+            Native.lazy("tpdf_mobi_header_first_image", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_first_huffman =
+            Native.lazy("tpdf_mobi_header_first_huffman", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_huffman_records =
+            Native.lazy("tpdf_mobi_header_huffman_records", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_contents_index =
+            Native.lazy("tpdf_mobi_header_contents_index", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_trailers =
+            Native.lazy("tpdf_mobi_header_trailers", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_header_word =
+            Native.lazy("tpdf_mobi_header_word", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_name =
+            Native.lazy("tpdf_palm_database_name", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_attributes =
+            Native.lazy("tpdf_palm_database_attributes", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_version =
+            Native.lazy("tpdf_palm_database_version", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_created =
+            Native.lazy("tpdf_palm_database_created", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_modified =
+            Native.lazy("tpdf_palm_database_modified", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_backed_up =
+            Native.lazy("tpdf_palm_database_backed_up", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_kind =
+            Native.lazy("tpdf_palm_database_kind", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_creator =
+            Native.lazy("tpdf_palm_database_creator", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_records =
+            Native.lazy("tpdf_palm_database_records", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_read =
+            Native.lazy("tpdf_palm_database_read", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
+    static final Native.Function tpdf_palm_database_record =
+            Native.lazy("tpdf_palm_database_record", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
+    static final Native.Function tpdf_mobi_text_encoding_decode =
+            Native.lazy("tpdf_mobi_text_encoding_decode", Native.INT, Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_path =
+            Native.lazy("tpdf_ofd_document_path", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_max_id =
+            Native.lazy("tpdf_ofd_document_max_id", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_area =
+            Native.lazy("tpdf_ofd_document_area", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_resources =
+            Native.lazy("tpdf_ofd_document_resources", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_templates =
+            Native.lazy("tpdf_ofd_document_templates", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_color_space =
+            Native.lazy("tpdf_ofd_document_color_space", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_pages =
+            Native.lazy("tpdf_ofd_document_pages", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_outline =
+            Native.lazy("tpdf_ofd_document_outline", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_annotations =
+            Native.lazy("tpdf_ofd_document_annotations", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_custom_tags =
+            Native.lazy("tpdf_ofd_document_custom_tags", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_extensions =
+            Native.lazy("tpdf_ofd_document_extensions", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_warnings =
+            Native.lazy("tpdf_ofd_document_warnings", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_unknown =
+            Native.lazy("tpdf_ofd_document_unknown", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_default =
+            Native.lazy("tpdf_ofd_document_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_document_template =
+            Native.lazy("tpdf_ofd_document_template", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_element_attribute =
+            Native.lazy("tpdf_ofd_element_attribute", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_version =
+            Native.lazy("tpdf_ofd_package_version", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_subset =
+            Native.lazy("tpdf_ofd_package_subset", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_documents =
+            Native.lazy("tpdf_ofd_package_documents", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_warnings =
+            Native.lazy("tpdf_ofd_package_warnings", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_unknown =
+            Native.lazy("tpdf_ofd_package_unknown", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_area =
+            Native.lazy("tpdf_ofd_package_area", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_document =
+            Native.lazy("tpdf_ofd_package_document", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_file =
+            Native.lazy("tpdf_ofd_package_file", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_page =
+            Native.lazy("tpdf_ofd_package_page", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_paths =
+            Native.lazy("tpdf_ofd_package_paths", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_read =
+            Native.lazy("tpdf_ofd_package_read", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_package_resources =
+            Native.lazy("tpdf_ofd_package_resources", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_path =
+            Native.lazy("tpdf_ofd_page_path", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_templates =
+            Native.lazy("tpdf_ofd_page_templates", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_area =
+            Native.lazy("tpdf_ofd_page_area", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_resources =
+            Native.lazy("tpdf_ofd_page_resources", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_layers =
+            Native.lazy("tpdf_ofd_page_layers", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_actions =
+            Native.lazy("tpdf_ofd_page_actions", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_warnings =
+            Native.lazy("tpdf_ofd_page_warnings", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_unknown =
+            Native.lazy("tpdf_ofd_page_unknown", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ofd_page_default =
+            Native.lazy("tpdf_ofd_page_default", Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_standalone_base64_decode =
             Native.lazy("tpdf_standalone_base64_decode", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);

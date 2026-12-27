@@ -142,8 +142,8 @@ module TinkerPdf
   #
   # JPEG:: JFIF/EXIF JPEG. Read.
   # PNG:: PNG. Read.
-  # GIF:: GIF, 87a or 89a. Read — see `tinker_pdf_cos::gif_image`: the first image, decoded, because a GIF's LZW is not `/LZWDecode`'s, and kept `/Indexed` with its transparent index as a colour-key mask.
-  # WEB_P:: WebP. Read — see `tinker_pdf_cos::webp_image`: RFC 9649's lossless bitstream or RFC 6386's lossy one with its `ALPH`, decoded, and the first frame of an animation.
+  # GIF:: GIF, 87a or 89a. Read — see `tinker_pdf_cos::gif_image`: the first image, decoded, because a GIF's LZW is not `/LZWDecode`'s, and kept `/Indexed` with its transparent index as a colour-key mask. A file that is opened by itself has a page for every image.
+  # WEB_P:: WebP. Read — see `tinker_pdf_cos::webp_image`: RFC 9649's lossless bitstream or RFC 6386's lossy one with its `ALPH`, decoded, and the first frame of an animation, or in a file that is opened by itself a page for each.
   # BMP:: Windows bitmap. Read — see `bmp_image`: decoded, because no `/Filter` reads a bottom-up, four-byte-padded pixel array or either of its RLE codings, and kept `/Indexed` when the file was.
   # TIFF:: TIFF, either byte order, classic or BigTIFF. Read — see `tinker_pdf_cos::tiff_image`, which places a single-strip G3, G4, LZW, DEFLATE, JPEG or JPEG 2000 file's own bytes and decodes the rest — and paged: every directory that is a page is a page of its own.
   # AVIF:: AVIF. Not read here.

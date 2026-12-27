@@ -1086,10 +1086,15 @@ type Saved struct {
 	// Stats: What `SaveOptions::stats` asked to be counted: `None` unless it
 	// asked.
 	Stats *Stats
+	// EncryptionWeaknesses: What is weak about the encryption the file was written with, the worst
+	// first: empty where it has none and where it has revision 6, which is
+	// what `WriteOptions::encryption` writes, and never empty where
+	// `WriteOptions::legacy_encryption` wrote it.
+	EncryptionWeaknesses []EncryptionWeakness
 }
 
 func (v Saved) write(w *blockWriter) {
-	w.record(548, 0, 9)
+	w.record(548, 0, 10)
 	w.data(v.Bytes)
 	writeOption(w, v.External, func(w *blockWriter, v ExternalReport) { v.write(w) })
 	w.value(v.Content)
@@ -1099,11 +1104,12 @@ func (v Saved) write(w *blockWriter) {
 	writeOption(w, v.Embedded, func(w *blockWriter, v EmbedReport) { v.write(w) })
 	writeOption(w, v.Filters, func(w *blockWriter, v FilterReport) { v.write(w) })
 	writeOption(w, v.Stats, func(w *blockWriter, v Stats) { v.write(w) })
+	writeList(w, v.EncryptionWeaknesses, func(w *blockWriter, v EncryptionWeakness) { w.arm(1374, int(v)) })
 }
 
 func readSaved(r *blockReader) Saved {
-	more := r.record(548, 9)
-	v := Saved{Bytes: r.data(), External: readOption(r, readExternalReport), Content: readContentOutcome(r), Fonts: readSubsetOutcome(r), Standard14: readStandard14Outcome(r), Images: readImageOutcome(r), Embedded: readOption(r, readEmbedReport), Filters: readOption(r, readFilterReport), Stats: readOption(r, readStats)}
+	more := r.record(548, 10)
+	v := Saved{Bytes: r.data(), External: readOption(r, readExternalReport), Content: readContentOutcome(r), Fonts: readSubsetOutcome(r), Standard14: readStandard14Outcome(r), Images: readImageOutcome(r), Embedded: readOption(r, readEmbedReport), Filters: readOption(r, readFilterReport), Stats: readOption(r, readStats), EncryptionWeaknesses: readList(r, func(r *blockReader) EncryptionWeakness { return readArm[EncryptionWeakness](r, 1374) })}
 	r.skip(more)
 	return v
 }

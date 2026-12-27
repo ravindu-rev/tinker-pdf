@@ -283,6 +283,474 @@ export type GzipRefusal =
   | { kind: "too_deep" }
   /** What it wraps is past `MAX_GUNZIPPED_BYTES`. */
   | { kind: "too_large" };
+/** Why something of a book cannot be read. */
+export type MobiError =
+  /** The bytes end inside the header of a database or its list of records. */
+  | { kind: "truncated" }
+  /**
+   * A record, by its number, that begins before the one in front of it ends, inside
+   * the list of the records, or past the end of the file.
+   */
+  | { kind: "record_out_of_place"; value: number }
+  /**
+   * The database is none of a book's: its type and its creator are neither
+   * `BOOK` and `MOBI` nor those of a PalmDOC, `TEXt` and `REAd` or `TlDc`.
+   */
+  | { kind: "not_a_book" }
+  /**
+   * There is no such record in the database, or, asked for one of the text, none in
+   * that.
+   */
+  | { kind: "no_such_record"; value: number }
+  /**
+   * The first record ends inside a header that is in it, or the header says that it
+   * is shorter than what says so.
+   */
+  | { kind: "header_cut" }
+  /** The first record says that there are more records of text than there are records. */
+  | { kind: "too_few_records" }
+  /**
+   * The text is compressed in a way that none of the format's numbers, which this is,
+   * stands for.
+   */
+  | { kind: "unknown_compression"; value: number }
+  /** The text is compressed by *HUFF/CDIC*, which is not read here. */
+  | { kind: "huffman_compressed" }
+  /** The text is encrypted, by the scheme of this number. */
+  | { kind: "encrypted"; value: number }
+  /**
+   * The header names an encoding, by this number, that is neither windows-1252
+   * (1252) nor UTF-8 (65001).
+   */
+  | { kind: "unknown_encoding"; value: number }
+  /**
+   * The header says that it has records of metadata and they do not stand behind it,
+   * or one of them is not in them whole.
+   */
+  | { kind: "metadata_malformed" }
+  /** The name of the book is not inside the first record. */
+  | { kind: "title_out_of_place" }
+  /**
+   * What stands behind the text in one of its records, by its number, is longer than
+   * the record is.
+   */
+  | { kind: "trailer_malformed"; value: number }
+  /**
+   * A compressed record of the text, by its number, ends inside a pair or a run of
+   * literals, or copies from before its beginning.
+   */
+  | { kind: "text_malformed"; value: number };
+/** What a database's list says of one record. */
+export interface PalmRecord {
+  /** Its attributes, and in the lowest four bits the category it is in. */
+  attributes: number;
+  /** The number that it keeps whatever its place is. */
+  uniqueId: number;
+  /** Where it is in the file. */
+  range: [number, number];
+}
+/** How the records of a book's text are compressed. */
+export type TextCompression =
+  /** They are the text. */
+  | "stored"
+  /** By PalmDOC's pairs of a distance and a length. */
+  | "palm_doc"
+  /** By *HUFF/CDIC*, codes of a table that is in records of its own. */
+  | "huffman";
+/** What encoding a book's text and its metadata are in. */
+export type MobiTextEncoding =
+  /** windows-1252, which the header has as 1252, and a book without one is in. */
+  | "windows1252"
+  /** UTF-8, which it has as 65001. */
+  | "utf8";
+/** What the first sixteen bytes of a book's first record say. */
+export interface TextHeader {
+  /** How the text is compressed. */
+  compression: TextCompression;
+  /** How many bytes all of the text is, before it was compressed. */
+  textLength: number;
+  /** How many records the text is in, which follow the first. */
+  textRecords: number;
+  /** How many bytes of the text a record has at the most. */
+  recordSize: number;
+  /**
+   * The number of the scheme that the text is encrypted by, and nought where it is not.
+   * Of a PalmDOC, which has none, what stands there is where its reader had got to.
+   */
+  encryption: number;
+}
+/** An attribute of an `OfdElement`. */
+export interface OfdAttribute {
+  /** Its local name. */
+  name: string;
+  /** Its namespace, and empty where it has none, as all of the draft's. */
+  namespace: string;
+  /** What it says. */
+  value: string;
+}
+/** A rectangle (`ST_Box`, 7.3), in millimetres from the left and from the top. */
+export interface OfdBox {
+  /** Its left side. */
+  x: number;
+  /** Its upper side. */
+  y: number;
+  /** How wide it is. */
+  width: number;
+  /** How high it is. */
+  height: number;
+}
+/** A colour space (8.3.1). */
+export interface OfdColorSpace {
+  /** Its identifier. */
+  id?: number;
+  /** What its channels are of. */
+  kind?: OfdColorSpaceKind;
+  /** How many bits each of them has: 8 where nothing is said. */
+  bits: number;
+  /** The path of the file of its profile. */
+  profile?: string;
+  /**
+   * The colours that are asked for by their place, each as it is written:
+   * `#11 #22 #33`.
+   */
+  palette: string[];
+}
+/** What the channels of a colour space are of. */
+export type OfdColorSpaceKind =
+  /** Grey, the one of it. */
+  | { kind: "gray" }
+  /** Red, green and blue. */
+  | { kind: "rgb" }
+  /** Cyan, magenta, yellow and black. */
+  | { kind: "cmyk" }
+  /** Something that the draft has no name for: the name. */
+  | { kind: "unknown"; value: string };
+/** Something that a document's maker says of it by a name of its own (`CustomData`). */
+export interface OfdCustomData {
+  /** The name. */
+  name?: string;
+  /** What is said. */
+  value: string;
+}
+/** What the entry file says of one document (`DocBody`, 7.4). */
+export interface OfdDocumentEntry {
+  /** What the document is. */
+  info: OfdInfo;
+  /** The path of its root file, for `OfdPackage::document`. */
+  root?: string;
+  /** The path of the file that lists its signatures. */
+  signatures?: string;
+}
+/**
+ * A set of drawing parameters (8.2). What it does not state is what the set that it goes
+ * back to states, and what the draft has where none does.
+ */
+export interface OfdDrawParam {
+  /** Its identifier. */
+  id?: number;
+  /** The set that it goes back to, by its identifier. */
+  relative?: number;
+  /** How wide a line is, in millimetres. */
+  lineWidth?: number;
+  /** How two lines meet: `Miter`, `Round` or `Bevel`. */
+  join?: string;
+  /** How a line ends: `Butt`, `Round` or `Square`. */
+  cap?: string;
+  /** Where in the pattern of its dashes a line begins. */
+  dashOffset?: number;
+  /** How long the dashes and the gaps between them are. */
+  dashPattern?: number[];
+  /** How far the corner of a mitred join may reach. */
+  miterLimit?: number;
+  /** The colour that is filled with (8.3.2), as the file has it. */
+  fill?: OfdElement;
+  /** The colour that is stroked with, as the file has it. */
+  stroke?: OfdElement;
+}
+/** An element as a file has it. */
+export interface OfdElement {
+  /** Its local name. */
+  name: string;
+  /** Its namespace, and empty where it has none. */
+  namespace: string;
+  /** Its attributes, in their order. */
+  attributes: OfdAttribute[];
+  /** All the text that is right in it, one piece after another. */
+  text: string;
+  /** The elements in it, in their order. */
+  elements: OfdElement[];
+}
+/** Why something of a package cannot be read. */
+export type OfdError =
+  /** The bytes are no archive that opens, for this reason. */
+  | { kind: "archive"; value: ArchiveRefusal }
+  /** The archive has no `OFD.xml` at its root (6.2). */
+  | { kind: "not_an_ofd" }
+  /** The package has no file of this path. */
+  | { kind: "no_such_file"; value: string }
+  /**
+   * The file of this path does not come out of the archive: it is encrypted, or
+   * compressed by another method than Deflate, the only one the draft has (6.1), or
+   * damaged, or past what one archive may inflate to in all, in which a file counts each
+   * time that it is read.
+   */
+  | { kind: "unreadable"; value: string }
+  /** The file of this path is no well-formed XML, or more of it than is read. */
+  | { kind: "malformed"; value: string }
+  /** The root of a file is not the element of the draft's that it has to be. */
+  | { kind: "wrong_root"; path: string; expected: string; found: string };
+/** A font (11.1). */
+export interface OfdFont {
+  /** Its identifier. */
+  id?: number;
+  /** What it is called. */
+  name?: string;
+  /** The family that it is of. */
+  family?: string;
+  /** The set of characters it is for: `GB18030` where nothing is said. */
+  charset: string;
+  /** Whether it slants. */
+  isItalic: boolean;
+  /** Whether it is bold. */
+  isBold: boolean;
+  /** Whether it has serifs. */
+  isSerif: boolean;
+  /** Whether all its characters are of one width. */
+  isFixedWidth: boolean;
+  /**
+   * The path of its file. Where there is none, all that is said of it is there to find
+   * another by.
+   */
+  file?: string;
+}
+/** What a document is (`DocInfo`, table 4), each as it is written. */
+export interface OfdInfo {
+  /** Its identifier, a UUID. */
+  id?: string;
+  /** Its title. */
+  title?: string;
+  /** Who wrote it. */
+  author?: string;
+  /** What it is about. */
+  subject?: string;
+  /** What it says in short (`Abstract`). */
+  summary?: string;
+  /** The day it was made. */
+  created?: string;
+  /** The day it was last changed. */
+  modified?: string;
+  /** What it is for (`DocUsage`): `Normal`, `Book`, `NewsPaper` or `Magzine`. */
+  usage?: string;
+  /** The path of the picture on its cover. */
+  cover?: string;
+  /** The words it is to be found by. */
+  keywords: string[];
+  /** The application that made it. */
+  creator?: string;
+  /** The version of that. */
+  creatorVersion?: string;
+  /** What its maker says of it besides. */
+  custom: OfdCustomData[];
+}
+/** A layer of a page (table 11). */
+export interface OfdLayer {
+  /** Its identifier. */
+  id?: number;
+  /** Where it lies. */
+  order: OfdOrder;
+  /** The drawing parameters, by their identifier, of what names none. */
+  drawParam?: number;
+  /** What is on it, the lowest first. */
+  objects: OfdObject[];
+}
+/** A picture, a sound or a film (table 16). */
+export interface OfdMedium {
+  /** Its identifier. */
+  id?: number;
+  /** What it is. */
+  kind?: OfdMediumKind;
+  /** What the format of its file is called, `PNG` or `JPEG` of a picture. */
+  format?: string;
+  /** The path of its file. */
+  file?: string;
+}
+/** What a medium is. */
+export type OfdMediumKind =
+  /** A picture. */
+  | { kind: "image" }
+  /** A sound. */
+  | { kind: "audio" }
+  /** A film. */
+  | { kind: "video" }
+  /** Something that the draft has no name for: the name. */
+  | { kind: "unknown"; value: string };
+/** An object on a page (8.5): what it is, where it is, and what it asks for. */
+export interface OfdObject {
+  /** What it is. */
+  kind: OfdObjectKind;
+  /** Its identifier. */
+  id?: number;
+  /** What it is called. */
+  name?: string;
+  /** Where it is on the page, or in the unit that it is in. A block does not say. */
+  boundary?: OfdBox;
+  /** Whether it is to be seen. */
+  isVisible: boolean;
+  /** Its drawing parameters, by their identifier. */
+  drawParam?: number;
+  /**
+   * What it is drawn from, by its identifier: a text's font, a picture's or a film's
+   * medium, or a composite's unit.
+   */
+  resource?: number;
+  /** What is in a block, the lowest first. */
+  objects: OfdObject[];
+  /**
+   * The element, for who draws it: its attributes, and what is in it. That of a block has
+   * the objects left out that are in `objects`.
+   */
+  element: OfdElement;
+}
+/** What an object on a page is (table 13). */
+export type OfdObjectKind =
+  /** Characters (11.2). */
+  | "text"
+  /** A path that is stroked or filled (9.1). */
+  | "path"
+  /** A picture (10). */
+  | "image"
+  /** A film (12). */
+  | "video"
+  /** A graphic unit of the resources (13). */
+  | "composite"
+  /** Objects that are together. */
+  | "block";
+/**
+ * Where a layer or a template lies on a page (table 12, figure 13). Of what lies alike a
+ * template is below a layer, and otherwise the first is the lowest.
+ */
+export type OfdOrder =
+  /** Below the text. */
+  | { kind: "background" }
+  /** The text. */
+  | { kind: "body" }
+  /** Above it. */
+  | { kind: "foreground" }
+  /** Where an extension of the document says (B.9). */
+  | { kind: "custom" }
+  /** Somewhere that the draft has no name for: the name. */
+  | { kind: "unknown"; value: string };
+/** The areas of a page (`CT_PageArea`, table 7), those that are stated. */
+export interface OfdPageArea {
+  /** The page itself, from whose upper left corner every place on it is counted. */
+  physical?: OfdBox;
+  /** What of it is shown and printed. */
+  application?: OfdBox;
+  /** Where in that its text is. */
+  content?: OfdBox;
+  /** What lies round the page, to be cut off. */
+  bleed?: OfdBox;
+}
+/** What a document's root says of one page (table 8). */
+export interface OfdPageEntry {
+  /** Its identifier. */
+  id?: number;
+  /** The path of its file, for `OfdPackage::page`. */
+  path?: string;
+}
+/** A file of resources (7.9). */
+export interface OfdResources {
+  /** Its path. */
+  path: string;
+  /** The colour spaces. */
+  colorSpaces: OfdColorSpace[];
+  /** The sets of drawing parameters. */
+  drawParams: OfdDrawParam[];
+  /** The fonts. */
+  fonts: OfdFont[];
+  /** The pictures, the sounds and the films. */
+  media: OfdMedium[];
+  /** The graphic units. */
+  units: OfdUnit[];
+  /** What of the file is not as the draft has it. */
+  warnings: OfdWarning[];
+  /** The elements of it that are not among the draft's. */
+  unknown: OfdUnknown[];
+}
+/** What a document's root says of one template (`TemplatePage`, table 10). */
+export interface OfdTemplate {
+  /** Its identifier. */
+  id?: number;
+  /** The path of its file, for `OfdPackage::page`: a template is a page. */
+  path?: string;
+  /** What it is called. */
+  name?: string;
+  /** Where it lies on a page that does not say where. */
+  order: OfdOrder;
+}
+/** A template on a page (table 9). */
+export interface OfdTemplateUse {
+  /** The template's identifier. */
+  template?: number;
+  /** Where it lies, where the page says so. */
+  order?: OfdOrder;
+}
+/** A graphic unit, which is drawn wherever a page asks for it (13). */
+export interface OfdUnit {
+  /** Its identifier. */
+  id?: number;
+  /** How wide it is, in millimetres: what is outside is cut off. */
+  width?: number;
+  /** How high it is, likewise. */
+  height?: number;
+  /** A small picture of it, by its identifier, as B.4 has it; table 44 has a location. */
+  thumbnail?: number;
+  /** A picture that stands for it where there are many pixels, likewise. */
+  substitution?: number;
+  /** What is in it, the lowest first. */
+  objects: OfdObject[];
+}
+/** An element that is not among those the draft has where it stands, whole. */
+export interface OfdUnknown {
+  /** The element that it is in, by the names from the root on. */
+  place: string;
+  /** The element. */
+  element: OfdElement;
+}
+/**
+ * Something of a file that is not as the draft has it. `place` is where, by the names of
+ * the elements from the root on: `Document/CommonData/PageArea`. The name of something in
+ * a namespace that is not the draft's has that before it, in braces.
+ */
+export type OfdWarning =
+  /**
+   * An element that the draft has none of there. It is kept, among the unknown ones of
+   * its file.
+   */
+  | { kind: "unknown_element"; place: string; name: string }
+  /**
+   * A second element where the draft has one. The first is read, and this one is kept
+   * among the unknown ones.
+   */
+  | { kind: "repeated_element"; place: string; name: string }
+  /** An attribute that the draft has none of there. */
+  | { kind: "unknown_attribute"; place: string; name: string; value: string }
+  /** A value that is none of those the draft lists. It is handed over as it is. */
+  | { kind: "unknown_value"; place: string; name: string; value: string }
+  /** A value that is not of its type (7.3), and is read as though there were none. */
+  | { kind: "bad_value"; place: string; name: string; value: string }
+  /** An element or an attribute that the draft requires and that is not there. */
+  | { kind: "missing"; place: string; name: string }
+  /**
+   * An identifier that another of the same file has, which was first. The draft has each
+   * once in a document (7.3).
+   */
+  | { kind: "repeated_id"; place: string; id: number }
+  /**
+   * So many more than the thousand that are kept of one file. An unknown element that no
+   * warning is kept of is not kept either.
+   */
+  | { kind: "more"; value: number };
 "##;
 
 /// An element or a text of an `HtmlTree`, which is the one tree it means anything
@@ -328,6 +796,64 @@ tinker_pdf_values::holds!(
     PdfDocumentHandler,
     std::sync::Arc<dyn tinker_pdf::DocumentHandler>
 );
+
+/// One record of a book's metadata, of the header that begins with `EXTH`.
+#[wasm_bindgen]
+pub struct PdfExthRecord {
+    held: Held<tinker_pdf::mobi::ExthRecord>,
+}
+
+tinker_pdf_values::holds!(PdfExthRecord, tinker_pdf::mobi::ExthRecord);
+
+/// The database of a book, and the headers in its first record.
+#[wasm_bindgen]
+pub struct PdfMobiBook {
+    held: Held<tinker_pdf::mobi::MobiBook>,
+}
+
+tinker_pdf_values::holds!(PdfMobiBook, tinker_pdf::mobi::MobiBook);
+
+/// The header that begins with `MOBI`, behind the `TextHeader`: what it says that is
+/// known, each `None` where it is too short to have it, and where it says that there is
+/// none.
+#[wasm_bindgen]
+pub struct PdfMobiHeader {
+    held: Held<tinker_pdf::mobi::MobiHeader>,
+}
+
+tinker_pdf_values::holds!(PdfMobiHeader, tinker_pdf::mobi::MobiHeader);
+
+/// A Palm database: a file of records, each a run of bytes with a number for a name.
+#[wasm_bindgen]
+pub struct PdfPalmDatabase {
+    held: Held<tinker_pdf::mobi::PalmDatabase>,
+}
+
+tinker_pdf_values::holds!(PdfPalmDatabase, tinker_pdf::mobi::PalmDatabase);
+
+/// A document's root file (7.5).
+#[wasm_bindgen]
+pub struct PdfOfdDocument {
+    held: Held<tinker_pdf::ofd::OfdDocument>,
+}
+
+tinker_pdf_values::holds!(PdfOfdDocument, tinker_pdf::ofd::OfdDocument);
+
+/// A package of documents, whose entry file is read (7.4).
+#[wasm_bindgen]
+pub struct PdfOfdPackage {
+    held: Held<tinker_pdf::ofd::OfdPackage>,
+}
+
+tinker_pdf_values::holds!(PdfOfdPackage, tinker_pdf::ofd::OfdPackage);
+
+/// A page's file, or a template's (7.7).
+#[wasm_bindgen]
+pub struct PdfOfdPage {
+    held: Held<tinker_pdf::ofd::OfdPage>,
+}
+
+tinker_pdf_values::holds!(PdfOfdPage, tinker_pdf::ofd::OfdPage);
 
 use crate::objects::PdfDocument;
 
@@ -1485,6 +2011,791 @@ pub fn markdown_to_xhtml(
     let text = crossing::node(text, "t", "text")?;
     let text: &str = crossing::made(&text, "text", &cx)?;
     crossing::give(tinker_pdf::markdown::to_xhtml(text), "(t[(#433;z))", &cx)
+}
+
+#[wasm_bindgen]
+impl PdfExthRecord {
+    /// What it is of, by its number: 100 is an author, 101 the publisher, 103 a
+    /// description, 105 a subject, 503 the title, 524 the language.
+    #[wasm_bindgen(js_name = kind, unchecked_return_type = "number")]
+    pub fn kind(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "exthRecord")?;
+        crossing::give(own.kind.clone(), "u32", &cx)
+    }
+
+    /// What it says: text in the book's encoding, or a number, by its kind.
+    #[wasm_bindgen(js_name = data, unchecked_return_type = "Uint8Array")]
+    pub fn data(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "exthRecord")?;
+        crossing::give(own.data.clone(), "y", &cx)
+    }
+
+    /// What it says as a number, where that is of four bytes.
+    #[wasm_bindgen(js_name = number, unchecked_return_type = "number | undefined")]
+    pub fn number(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "exthRecord")?;
+        crossing::give(tinker_pdf::mobi::ExthRecord::number(own), "?u32", &cx)
+    }
+}
+
+#[wasm_bindgen]
+impl PdfMobiBook {
+    /// The database it is.
+    #[wasm_bindgen(js_name = database, unchecked_return_type = "PdfPalmDatabase")]
+    pub fn database(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiBook")?;
+        crossing::give(own.database.clone(), "#1385;", &cx)
+    }
+
+    /// What its first record begins with.
+    #[wasm_bindgen(js_name = header, unchecked_return_type = "TextHeader")]
+    pub fn header(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiBook")?;
+        crossing::give(own.header.clone(), "#1389;", &cx)
+    }
+
+    /// What it has besides, which a PalmDOC has not.
+    #[wasm_bindgen(js_name = mobi, unchecked_return_type = "PdfMobiHeader | undefined")]
+    pub fn mobi(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiBook")?;
+        crossing::give(own.mobi.clone(), "?#1384;", &cx)
+    }
+
+    /// What the text and the metadata are in: what the header says, and windows-1252
+    /// where there is none.
+    #[wasm_bindgen(js_name = encoding, unchecked_return_type = "MobiTextEncoding")]
+    pub fn encoding(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiBook")?;
+        crossing::give(
+            tinker_pdf::mobi::MobiBook::encoding(own)
+                .map_err(|error| crossing::refused(error, "#1383;", &cx))?,
+            "#1388;",
+            &cx,
+        )
+    }
+
+    /// The book's metadata, in the order of the file: none where its header says that
+    /// there are none, or there is no header.
+    #[wasm_bindgen(js_name = metadata, unchecked_return_type = "PdfExthRecord[]")]
+    pub fn metadata(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiBook")?;
+        crossing::give(
+            tinker_pdf::mobi::MobiBook::metadata(own)
+                .map_err(|error| crossing::refused(error, "#1383;", &cx))?,
+            "[#1381;",
+            &cx,
+        )
+    }
+
+    /// Reads a database and the headers of the book that it is.
+    #[wasm_bindgen(js_name = read, unchecked_return_type = "PdfMobiBook")]
+    pub fn read(
+        #[wasm_bindgen(js_name = bytes, unchecked_param_type = "Uint8Array")] bytes: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let bytes = crossing::node(bytes, "y", "bytes")?;
+        let bytes: std::sync::Arc<[u8]> = crossing::made(&bytes, "bytes", &cx)?;
+        crossing::give(
+            tinker_pdf::mobi::MobiBook::read(bytes)
+                .map_err(|error| crossing::refused(error, "#1383;", &cx))?,
+            "#1382;",
+            &cx,
+        )
+    }
+
+    /// All of the text: every record of it, one after another.
+    #[wasm_bindgen(js_name = text, unchecked_return_type = "Uint8Array")]
+    pub fn text(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiBook")?;
+        crossing::give(
+            tinker_pdf::mobi::MobiBook::text(own)
+                .map_err(|error| crossing::refused(error, "#1383;", &cx))?,
+            "y",
+            &cx,
+        )
+    }
+
+    /// The bytes of a record of the text, the first of which is nought, as they were
+    /// before they were compressed. What stands behind them for other uses is left out,
+    /// and so is the rest of a character that is cut in two, with which the next record
+    /// begins.
+    #[wasm_bindgen(js_name = textRecord, unchecked_return_type = "Uint8Array")]
+    pub fn text_record(
+        &self,
+        #[wasm_bindgen(js_name = number, unchecked_param_type = "number")] number: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiBook")?;
+        let number = crossing::node(number, "z", "number")?;
+        let number: usize = crossing::made(&number, "number", &cx)?;
+        crossing::give(
+            tinker_pdf::mobi::MobiBook::text_record(own, number)
+                .map_err(|error| crossing::refused(error, "#1383;", &cx))?,
+            "y",
+            &cx,
+        )
+    }
+
+    /// The name of the book, whole, where its header has one, and else that of the
+    /// database.
+    #[wasm_bindgen(js_name = title, unchecked_return_type = "string")]
+    pub fn title(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiBook")?;
+        crossing::give(
+            tinker_pdf::mobi::MobiBook::title(own)
+                .map_err(|error| crossing::refused(error, "#1383;", &cx))?,
+            "t",
+            &cx,
+        )
+    }
+}
+
+#[wasm_bindgen]
+impl PdfMobiHeader {
+    /// What kind of publication this is, by its number: 2 is a book of Mobipocket's, and
+    /// 248 one of the format 8.
+    #[wasm_bindgen(js_name = kind, unchecked_return_type = "number")]
+    pub fn kind(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.kind.clone(), "u32", &cx)
+    }
+
+    /// What the text is in, by its number (`MobiBook::encoding`).
+    #[wasm_bindgen(js_name = encoding, unchecked_return_type = "number")]
+    pub fn encoding(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.encoding.clone(), "u32", &cx)
+    }
+
+    /// The number that is this book's.
+    #[wasm_bindgen(js_name = uniqueId, unchecked_return_type = "number")]
+    pub fn unique_id(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.unique_id.clone(), "u32", &cx)
+    }
+
+    /// The version of the format that the file is in.
+    #[wasm_bindgen(js_name = version, unchecked_return_type = "number")]
+    pub fn version(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.version.clone(), "u32", &cx)
+    }
+
+    /// The first record that is none of the text's.
+    #[wasm_bindgen(js_name = firstNonText, unchecked_return_type = "number | undefined")]
+    pub fn first_non_text(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.first_non_text.clone(), "?u32", &cx)
+    }
+
+    /// The language that the book is in, a Windows locale: the main one in its lowest
+    /// byte and the dialect in the next.
+    #[wasm_bindgen(js_name = locale, unchecked_return_type = "number | undefined")]
+    pub fn locale(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.locale.clone(), "?u32", &cx)
+    }
+
+    /// The version of the format that a reader has to know.
+    #[wasm_bindgen(js_name = minimumVersion, unchecked_return_type = "number | undefined")]
+    pub fn minimum_version(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.minimum_version.clone(), "?u32", &cx)
+    }
+
+    /// The first record that is a picture.
+    #[wasm_bindgen(js_name = firstImage, unchecked_return_type = "number | undefined")]
+    pub fn first_image(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.first_image.clone(), "?u32", &cx)
+    }
+
+    /// The first record of the tables that a `TextCompression::Huffman` text is read
+    /// by.
+    #[wasm_bindgen(js_name = firstHuffman, unchecked_return_type = "number | undefined")]
+    pub fn first_huffman(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.first_huffman.clone(), "?u32", &cx)
+    }
+
+    /// How many of them there are.
+    #[wasm_bindgen(js_name = huffmanRecords, unchecked_return_type = "number | undefined")]
+    pub fn huffman_records(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.huffman_records.clone(), "?u32", &cx)
+    }
+
+    /// The first record of the index that the book's table of contents is.
+    #[wasm_bindgen(js_name = contentsIndex, unchecked_return_type = "number | undefined")]
+    pub fn contents_index(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.contents_index.clone(), "?u32", &cx)
+    }
+
+    /// What stands behind the text in each of its records, a bit to each.
+    #[wasm_bindgen(js_name = trailers, unchecked_return_type = "number")]
+    pub fn trailers(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        crossing::give(own.trailers.clone(), "u32", &cx)
+    }
+
+    /// The four bytes at `offset` of the first record as a number, the way the format's
+    /// descriptions count: the header begins at 16. `None` for what is not inside it.
+    #[wasm_bindgen(js_name = word, unchecked_return_type = "number | undefined")]
+    pub fn word(
+        &self,
+        #[wasm_bindgen(js_name = offset, unchecked_param_type = "number")] offset: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "mobiHeader")?;
+        let offset = crossing::node(offset, "z", "offset")?;
+        let offset: usize = crossing::made(&offset, "offset", &cx)?;
+        crossing::give(tinker_pdf::mobi::MobiHeader::word(own, offset), "?u32", &cx)
+    }
+}
+
+#[wasm_bindgen]
+impl PdfPalmDatabase {
+    /// What the database is called, of 31 characters at the most: for a book its title as
+    /// a rule, as much of it as that has room for. Its bytes past ASCII are read as
+    /// windows-1252, since nothing says what they are in.
+    #[wasm_bindgen(js_name = name, unchecked_return_type = "string")]
+    pub fn name(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "palmDatabase")?;
+        crossing::give(own.name.clone(), "t", &cx)
+    }
+
+    /// Its attributes, a bit to each.
+    #[wasm_bindgen(js_name = attributes, unchecked_return_type = "number")]
+    pub fn attributes(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "palmDatabase")?;
+        crossing::give(own.attributes.clone(), "u16", &cx)
+    }
+
+    /// The version of its application's format that it is in.
+    #[wasm_bindgen(js_name = version, unchecked_return_type = "number")]
+    pub fn version(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "palmDatabase")?;
+        crossing::give(own.version.clone(), "u16", &cx)
+    }
+
+    /// When it was made, in seconds from the beginning of 1970; `None` where it does not
+    /// say. The format has these times count from 1904 and many a writer from 1970, and
+    /// which of the two one does is told by its highest bit.
+    #[wasm_bindgen(js_name = created, unchecked_return_type = "bigint | undefined")]
+    pub fn created(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "palmDatabase")?;
+        crossing::give(own.created.clone(), "?i64", &cx)
+    }
+
+    /// When it was last changed, likewise.
+    #[wasm_bindgen(js_name = modified, unchecked_return_type = "bigint | undefined")]
+    pub fn modified(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "palmDatabase")?;
+        crossing::give(own.modified.clone(), "?i64", &cx)
+    }
+
+    /// When it was last backed up, likewise.
+    #[wasm_bindgen(js_name = backedUp, unchecked_return_type = "bigint | undefined")]
+    pub fn backed_up(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "palmDatabase")?;
+        crossing::give(own.backed_up.clone(), "?i64", &cx)
+    }
+
+    /// What kind of database it is, by four characters.
+    #[wasm_bindgen(js_name = kind, unchecked_return_type = "Uint8Array")]
+    pub fn kind(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "palmDatabase")?;
+        crossing::give(own.kind.clone(), "y", &cx)
+    }
+
+    /// The application whose it is, likewise.
+    #[wasm_bindgen(js_name = creator, unchecked_return_type = "Uint8Array")]
+    pub fn creator(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "palmDatabase")?;
+        crossing::give(own.creator.clone(), "y", &cx)
+    }
+
+    /// What its list says of each record, in their order.
+    #[wasm_bindgen(js_name = records, unchecked_return_type = "PalmRecord[]")]
+    pub fn records(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "palmDatabase")?;
+        crossing::give(own.records.clone(), "[#1386;", &cx)
+    }
+
+    /// Reads a database's header and the list of its records.
+    #[wasm_bindgen(js_name = read, unchecked_return_type = "PdfPalmDatabase")]
+    pub fn read(
+        #[wasm_bindgen(js_name = bytes, unchecked_param_type = "Uint8Array")] bytes: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let bytes = crossing::node(bytes, "y", "bytes")?;
+        let bytes: std::sync::Arc<[u8]> = crossing::made(&bytes, "bytes", &cx)?;
+        crossing::give(
+            tinker_pdf::mobi::PalmDatabase::read(bytes)
+                .map_err(|error| crossing::refused(error, "#1383;", &cx))?,
+            "#1385;",
+            &cx,
+        )
+    }
+
+    /// The bytes of the record of that number, the first of which is nought.
+    #[wasm_bindgen(js_name = record, unchecked_return_type = "Uint8Array | undefined")]
+    pub fn record(
+        &self,
+        #[wasm_bindgen(js_name = number, unchecked_param_type = "number")] number: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "palmDatabase")?;
+        let number = crossing::node(number, "z", "number")?;
+        let number: usize = crossing::made(&number, "number", &cx)?;
+        crossing::give(
+            tinker_pdf::mobi::PalmDatabase::record(own, number),
+            "?y",
+            &cx,
+        )
+    }
+}
+
+/// Bytes in this encoding as text, what is none of it as U+FFFD.
+#[wasm_bindgen(js_name = mobiTextEncodingDecode, unchecked_return_type = "string")]
+pub fn mobi_text_encoding_decode(
+    #[wasm_bindgen(js_name = mobiTextEncoding, unchecked_param_type = "MobiTextEncoding")]
+    mobi_text_encoding: &JsValue,
+    #[wasm_bindgen(js_name = bytes, unchecked_param_type = "Uint8Array")] bytes: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let mobi_text_encoding = crossing::node(mobi_text_encoding, "#1388;", "mobiTextEncoding")?;
+    let mobi_text_encoding: tinker_pdf::mobi::TextEncoding =
+        crossing::made(&mobi_text_encoding, "mobiTextEncoding", &cx)?;
+    let bytes = crossing::node(bytes, "y", "bytes")?;
+    let bytes: Vec<u8> = crossing::made(&bytes, "bytes", &cx)?;
+    crossing::give(
+        tinker_pdf::mobi::TextEncoding::decode(mobi_text_encoding, &bytes),
+        "t",
+        &cx,
+    )
+}
+
+#[wasm_bindgen]
+impl PdfOfdDocument {
+    /// Its path.
+    #[wasm_bindgen(js_name = path, unchecked_return_type = "string")]
+    pub fn path(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.path.clone(), "t", &cx)
+    }
+
+    /// The largest identifier that is taken in the document.
+    #[wasm_bindgen(js_name = maxId, unchecked_return_type = "number | undefined")]
+    pub fn max_id(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.max_id.clone(), "?u32", &cx)
+    }
+
+    /// The areas of a page that states none, and whose templates state none
+    /// (`OfdPackage::area`).
+    #[wasm_bindgen(js_name = area, unchecked_return_type = "OfdPageArea | undefined")]
+    pub fn area(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.area.clone(), "?#1410;", &cx)
+    }
+
+    /// The paths of the files of resources that the whole document has, for
+    /// `OfdPackage::resources`.
+    #[wasm_bindgen(js_name = resources, unchecked_return_type = "string[]")]
+    pub fn resources(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.resources.clone(), "[t", &cx)
+    }
+
+    /// Its templates.
+    #[wasm_bindgen(js_name = templates, unchecked_return_type = "OfdTemplate[]")]
+    pub fn templates(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.templates.clone(), "[#1413;", &cx)
+    }
+
+    /// The colour space, by its identifier, of a colour that names none. Where this names
+    /// none either it is RGB.
+    #[wasm_bindgen(js_name = colorSpace, unchecked_return_type = "number | undefined")]
+    pub fn color_space(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.color_space.clone(), "?u32", &cx)
+    }
+
+    /// Its pages, in their order.
+    #[wasm_bindgen(js_name = pages, unchecked_return_type = "OfdPageEntry[]")]
+    pub fn pages(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.pages.clone(), "[#1411;", &cx)
+    }
+
+    /// Its outline (7.8), as the file has it.
+    #[wasm_bindgen(js_name = outline, unchecked_return_type = "OfdElement | undefined")]
+    pub fn outline(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.outline.clone(), "?#1398;", &cx)
+    }
+
+    /// The path of the file that lists its annotations.
+    #[wasm_bindgen(js_name = annotations, unchecked_return_type = "string | undefined")]
+    pub fn annotations(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.annotations.clone(), "?t", &cx)
+    }
+
+    /// The path of the file that lists its custom tags.
+    #[wasm_bindgen(js_name = customTags, unchecked_return_type = "string | undefined")]
+    pub fn custom_tags(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.custom_tags.clone(), "?t", &cx)
+    }
+
+    /// The path of the file of its extensions.
+    #[wasm_bindgen(js_name = extensions, unchecked_return_type = "string | undefined")]
+    pub fn extensions(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.extensions.clone(), "?t", &cx)
+    }
+
+    /// What of the file is not as the draft has it.
+    #[wasm_bindgen(js_name = warnings, unchecked_return_type = "OfdWarning[]")]
+    pub fn warnings(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.warnings.clone(), "[#1417;", &cx)
+    }
+
+    /// The elements of it that are not among the draft's.
+    #[wasm_bindgen(js_name = unknown, unchecked_return_type = "OfdUnknown[]")]
+    pub fn unknown(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        crossing::give(own.unknown.clone(), "[#1416;", &cx)
+    }
+
+    /// One as the facade's default has it.
+    #[wasm_bindgen(js_name = default, unchecked_return_type = "PdfOfdDocument")]
+    pub fn default() -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        crossing::give(<tinker_pdf::ofd::OfdDocument>::default(), "#1395;", &cx)
+    }
+
+    /// The template of this identifier.
+    #[wasm_bindgen(js_name = template, unchecked_return_type = "OfdTemplate | undefined")]
+    pub fn template(
+        &self,
+        #[wasm_bindgen(js_name = id, unchecked_param_type = "number")] id: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdDocument")?;
+        let id = crossing::node(id, "u32", "id")?;
+        let id: u32 = crossing::made(&id, "id", &cx)?;
+        crossing::give(
+            tinker_pdf::ofd::OfdDocument::template(own, id),
+            "?#1413;",
+            &cx,
+        )
+    }
+}
+
+/// What the attribute of that name says, of those in no namespace.
+#[wasm_bindgen(js_name = ofdElementAttribute, unchecked_return_type = "string | undefined")]
+pub fn ofd_element_attribute(
+    #[wasm_bindgen(js_name = ofdElement, unchecked_param_type = "Partial<OfdElement>")] ofd_element: &JsValue,
+    #[wasm_bindgen(js_name = name, unchecked_param_type = "string")] name: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let ofd_element = crossing::node(ofd_element, "#1398;", "ofdElement")?;
+    let ofd_element: tinker_pdf::ofd::OfdElement = crossing::made(&ofd_element, "ofdElement", &cx)?;
+    let name = crossing::node(name, "t", "name")?;
+    let name: &str = crossing::made(&name, "name", &cx)?;
+    crossing::give(
+        tinker_pdf::ofd::OfdElement::attribute(&ofd_element, name),
+        "?t",
+        &cx,
+    )
+}
+
+#[wasm_bindgen]
+impl PdfOfdPackage {
+    /// The version of the format that it says it is of, where it says one. The draft's own
+    /// is `1.0`.
+    #[wasm_bindgen(js_name = version, unchecked_return_type = "string | undefined")]
+    pub fn version(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPackage")?;
+        crossing::give(own.version.clone(), "?t", &cx)
+    }
+
+    /// The subset of the format that it says it is of. The draft has one, `OFD`.
+    #[wasm_bindgen(js_name = subset, unchecked_return_type = "string | undefined")]
+    pub fn subset(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPackage")?;
+        crossing::give(own.subset.clone(), "?t", &cx)
+    }
+
+    /// The documents, in their order.
+    #[wasm_bindgen(js_name = documents, unchecked_return_type = "OfdDocumentEntry[]")]
+    pub fn documents(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPackage")?;
+        crossing::give(own.documents.clone(), "[#1396;", &cx)
+    }
+
+    /// What of the entry file is not as the draft has it.
+    #[wasm_bindgen(js_name = warnings, unchecked_return_type = "OfdWarning[]")]
+    pub fn warnings(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPackage")?;
+        crossing::give(own.warnings.clone(), "[#1417;", &cx)
+    }
+
+    /// The elements of it that are not among the draft's.
+    #[wasm_bindgen(js_name = unknown, unchecked_return_type = "OfdUnknown[]")]
+    pub fn unknown(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPackage")?;
+        crossing::give(own.unknown.clone(), "[#1416;", &cx)
+    }
+
+    /// The areas of a page: those it states, or else its template's, or else its
+    /// document's (table 9). The draft does not say which of several templates: it is the
+    /// first that states some. A template is read once for this, however many pages ask.
+    #[wasm_bindgen(js_name = area, unchecked_return_type = "OfdPageArea | undefined")]
+    pub fn area(
+        &mut self,
+        #[wasm_bindgen(js_name = document)] document: &crate::projected::openers::PdfOfdDocument,
+        #[wasm_bindgen(js_name = page)] page: &crate::projected::openers::PdfOfdPage,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "ofdPackage")?;
+        let document = crossing::lent(document, "document")?;
+        let page = crossing::lent(page, "page")?;
+        crossing::give(
+            tinker_pdf::ofd::OfdPackage::area(own, document, page)
+                .map_err(|error| crossing::refused(error, "#1399;", &cx))?,
+            "?#1410;",
+            &cx,
+        )
+    }
+
+    /// Reads the root file of a document, by its path (`OfdDocumentEntry::root`).
+    #[wasm_bindgen(js_name = document, unchecked_return_type = "PdfOfdDocument")]
+    pub fn document(
+        &mut self,
+        #[wasm_bindgen(js_name = path, unchecked_param_type = "string")] path: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "ofdPackage")?;
+        let path = crossing::node(path, "t", "path")?;
+        let path: &str = crossing::made(&path, "path", &cx)?;
+        crossing::give(
+            tinker_pdf::ofd::OfdPackage::document(own, path)
+                .map_err(|error| crossing::refused(error, "#1399;", &cx))?,
+            "#1395;",
+            &cx,
+        )
+    }
+
+    /// The bytes of a file, by its path: a font's, a picture's, a profile's.
+    #[wasm_bindgen(js_name = file, unchecked_return_type = "Uint8Array")]
+    pub fn file(
+        &mut self,
+        #[wasm_bindgen(js_name = path, unchecked_param_type = "string")] path: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "ofdPackage")?;
+        let path = crossing::node(path, "t", "path")?;
+        let path: &str = crossing::made(&path, "path", &cx)?;
+        crossing::give(
+            tinker_pdf::ofd::OfdPackage::file(own, path)
+                .map_err(|error| crossing::refused(error, "#1399;", &cx))?,
+            "y",
+            &cx,
+        )
+    }
+
+    /// Reads the file of a page, by its path (`OfdPageEntry::path`), or that of a
+    /// template (`OfdTemplate::path`).
+    #[wasm_bindgen(js_name = page, unchecked_return_type = "PdfOfdPage")]
+    pub fn page(
+        &mut self,
+        #[wasm_bindgen(js_name = path, unchecked_param_type = "string")] path: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "ofdPackage")?;
+        let path = crossing::node(path, "t", "path")?;
+        let path: &str = crossing::made(&path, "path", &cx)?;
+        crossing::give(
+            tinker_pdf::ofd::OfdPackage::page(own, path)
+                .map_err(|error| crossing::refused(error, "#1399;", &cx))?,
+            "#1409;",
+            &cx,
+        )
+    }
+
+    /// The paths of all the files in the package.
+    #[wasm_bindgen(js_name = paths, unchecked_return_type = "string[]")]
+    pub fn paths(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPackage")?;
+        crossing::give(tinker_pdf::ofd::OfdPackage::paths(own), "[t", &cx)
+    }
+
+    /// Opens a package and reads its entry file.
+    #[wasm_bindgen(js_name = read, unchecked_return_type = "PdfOfdPackage")]
+    pub fn read(
+        #[wasm_bindgen(js_name = bytes, unchecked_param_type = "Uint8Array")] bytes: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let bytes = crossing::node(bytes, "y", "bytes")?;
+        let bytes: std::sync::Arc<[u8]> = crossing::made(&bytes, "bytes", &cx)?;
+        crossing::give(
+            tinker_pdf::ofd::OfdPackage::read(bytes)
+                .map_err(|error| crossing::refused(error, "#1399;", &cx))?,
+            "#1408;",
+            &cx,
+        )
+    }
+
+    /// Reads a file of resources, by its path (`OfdDocument::resources` and
+    /// `OfdPage::resources`).
+    #[wasm_bindgen(js_name = resources, unchecked_return_type = "OfdResources")]
+    pub fn resources(
+        &mut self,
+        #[wasm_bindgen(js_name = path, unchecked_param_type = "string")] path: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "ofdPackage")?;
+        let path = crossing::node(path, "t", "path")?;
+        let path: &str = crossing::made(&path, "path", &cx)?;
+        crossing::give(
+            tinker_pdf::ofd::OfdPackage::resources(own, path)
+                .map_err(|error| crossing::refused(error, "#1399;", &cx))?,
+            "#1412;",
+            &cx,
+        )
+    }
+}
+
+#[wasm_bindgen]
+impl PdfOfdPage {
+    /// Its path.
+    #[wasm_bindgen(js_name = path, unchecked_return_type = "string")]
+    pub fn path(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPage")?;
+        crossing::give(own.path.clone(), "t", &cx)
+    }
+
+    /// The templates that are on it, in their order. Those of a template mean nothing.
+    #[wasm_bindgen(js_name = templates, unchecked_return_type = "OfdTemplateUse[]")]
+    pub fn templates(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPage")?;
+        crossing::give(own.templates.clone(), "[#1414;", &cx)
+    }
+
+    /// The areas that it states for itself (`OfdPackage::area`).
+    #[wasm_bindgen(js_name = area, unchecked_return_type = "OfdPageArea | undefined")]
+    pub fn area(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPage")?;
+        crossing::give(own.area.clone(), "?#1410;", &cx)
+    }
+
+    /// The paths of the files of resources that it has for itself, for
+    /// `OfdPackage::resources`.
+    #[wasm_bindgen(js_name = resources, unchecked_return_type = "string[]")]
+    pub fn resources(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPage")?;
+        crossing::give(own.resources.clone(), "[t", &cx)
+    }
+
+    /// Its layers, in their order. A page of none is blank.
+    #[wasm_bindgen(js_name = layers, unchecked_return_type = "OfdLayer[]")]
+    pub fn layers(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPage")?;
+        crossing::give(own.layers.clone(), "[#1402;", &cx)
+    }
+
+    /// What is done when it is opened (14), as the file has it.
+    #[wasm_bindgen(js_name = actions, unchecked_return_type = "OfdElement | undefined")]
+    pub fn actions(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPage")?;
+        crossing::give(own.actions.clone(), "?#1398;", &cx)
+    }
+
+    /// What of the file is not as the draft has it.
+    #[wasm_bindgen(js_name = warnings, unchecked_return_type = "OfdWarning[]")]
+    pub fn warnings(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPage")?;
+        crossing::give(own.warnings.clone(), "[#1417;", &cx)
+    }
+
+    /// The elements of it that are not among the draft's.
+    #[wasm_bindgen(js_name = unknown, unchecked_return_type = "OfdUnknown[]")]
+    pub fn unknown(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ofdPage")?;
+        crossing::give(own.unknown.clone(), "[#1416;", &cx)
+    }
+
+    /// One as the facade's default has it.
+    #[wasm_bindgen(js_name = default, unchecked_return_type = "PdfOfdPage")]
+    pub fn default() -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        crossing::give(<tinker_pdf::ofd::OfdPage>::default(), "#1409;", &cx)
+    }
 }
 
 /// RFC 4648 §4's base64, decoded.

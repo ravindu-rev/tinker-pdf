@@ -225,7 +225,8 @@ module TinkerPdf
   # keep_object_streams:: Keep each object in the object stream that it came in (7.5.7), on a rewrite of a document that was read from a file.
   # original_numbers:: Say after each object, in a comment (7.2.4), what it was in the file that the document was read from: `endobj % was 12 3`, its number there and its generation. Off by default.
   # newline_before_endstream:: End the line that the data of a stream ends on before `endstream`, in every stream the save writes, its containers and its cross-reference stream among them. On by default, as 7.3.8.1 has it that there should be an end of line there and ISO 19005 that there has to be.
-  WriteOptionsValue = Values.struct(197, 'WriteOptionsValue', mode: '#196;', linearize: 'b', version: '(u8u8)', object_streams: 'b', compress: 'b', coding: '#186;', effort: '#118;', undo_filters: 'b', roles: '#187;', syntax: '#151;', armour: 'b', verbatim_metadata: 'b', identifier: '#123;', encryption: '?#122;', garbage_collect: 'b', deduplicate_streams: 'b', parallelism: '#154;', keep_object_streams: 'b', original_numbers: 'b', newline_before_endstream: 'b')
+  # legacy_encryption:: Encrypt on save as the revisions before 6 do, for readers that know no newer one: in place of `WriteOptions::encryption` where both are asked for.
+  WriteOptionsValue = Values.struct(197, 'WriteOptionsValue', mode: '#196;', linearize: 'b', version: '(u8u8)', object_streams: 'b', compress: 'b', coding: '#186;', effort: '#118;', undo_filters: 'b', roles: '#187;', syntax: '#151;', armour: 'b', verbatim_metadata: 'b', identifier: '#123;', encryption: '?#122;', garbage_collect: 'b', deduplicate_streams: 'b', parallelism: '#154;', keep_object_streams: 'b', original_numbers: 'b', newline_before_endstream: 'b', legacy_encryption: '?#1377;')
 
   class Bitmap
     # `Bitmap::to_png`, counting: the file, and what writing it held

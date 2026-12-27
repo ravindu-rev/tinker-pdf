@@ -769,6 +769,12 @@ export interface WriteOptions {
    * there and ISO 19005 that there has to be.
    */
   newlineBeforeEndstream: boolean;
+  /**
+   * Encrypt on save as the revisions before 6 do, for readers that know no
+   * newer one: in place of `WriteOptions::encryption` where both are asked
+   * for.
+   */
+  legacyEncryption?: PdfLegacyEncryption;
 }
 "##;
 

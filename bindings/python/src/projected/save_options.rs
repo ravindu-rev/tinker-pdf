@@ -18,6 +18,14 @@ pub struct PyAppended {
 
 tinker_pdf_values::holds!(PyAppended, tinker_pdf::Appended);
 
+/// An encryption older than revision 6 (`super::WriteOptions::legacy_encryption`).
+#[pyclass(name = "LegacyEncryption", module = "tinker_pdf")]
+pub struct PyLegacyEncryption {
+    held: Held<tinker_pdf::LegacyEncryption>,
+}
+
+tinker_pdf_values::holds!(PyLegacyEncryption, tinker_pdf::LegacyEncryption);
+
 /// The update section: the bytes an incremental save appends to the
 /// document's own, its offsets counted from the document's start, so the
 /// document's bytes followed by these are the save
@@ -283,6 +291,79 @@ fn document_editor_set_viewer_preferences(
 fn file_identifier_static(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let cx = Cx::new();
     crossing::give(py, tinker_pdf::FileIdentifier::STATIC, "y", &cx)
+}
+
+/// What is weak about it, the worst first. Never empty.
+#[pyfunction]
+#[pyo3(name = "weaknesses", signature = (this))]
+fn legacy_cipher_weaknesses(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1376;", "legacy_cipher")?;
+    let this: tinker_pdf::LegacyCipher = crossing::made(&this, "legacy_cipher", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::LegacyCipher::weaknesses(this),
+        "[#1374;",
+        &cx,
+    )
+}
+
+/// The cipher it was made with.
+#[pyfunction]
+#[pyo3(name = "cipher", signature = (this))]
+fn legacy_encryption_cipher(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::save_options::PyLegacyEncryption>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "legacy_encryption")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::LegacyEncryption::cipher(this)),
+        "#1376;",
+        &cx,
+    )
+}
+
+/// `encryption`'s passwords and permissions under `cipher`.
+#[pyfunction]
+#[pyo3(name = "new", signature = (cipher, encryption))]
+fn legacy_encryption_new(
+    py: Python<'_>,
+    cipher: &Bound<'_, PyAny>,
+    encryption: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let cipher = crossing::node(cipher, "#1376;", "cipher")?;
+    let cipher: tinker_pdf::LegacyCipher = crossing::made(&cipher, "cipher", &cx)?;
+    let encryption = crossing::node(encryption, "#122;", "encryption")?;
+    let encryption: tinker_pdf::Encryption = crossing::made(&encryption, "encryption", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::LegacyEncryption::new(cipher, encryption))
+            .map_err(|error| crossing::refused(py, error, "#1378;", &cx))?,
+        "#1377;",
+        &cx,
+    )
+}
+
+/// The permission bits, as `/P` stores them.
+#[pyfunction]
+#[pyo3(name = "permissions", signature = (this))]
+fn legacy_encryption_permissions(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::save_options::PyLegacyEncryption>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "legacy_encryption")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::LegacyEncryption::permissions(this)),
+        "i32",
+        &cx,
+    )
 }
 
 /// The Table 22 permissions the owner withholds, by name, in the
@@ -584,6 +665,7 @@ fn write_snapshot(
 /// Puts what the area has in the module.
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyAppended>()?;
+    module.add_class::<PyLegacyEncryption>()?;
     method(
         module,
         "Appended",
@@ -667,6 +749,30 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "FileIdentifier",
         "static",
         wrap_pyfunction!(file_identifier_static, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "LegacyCipher",
+        "weaknesses",
+        wrap_pyfunction!(legacy_cipher_weaknesses, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "LegacyEncryption",
+        "cipher",
+        wrap_pyfunction!(legacy_encryption_cipher, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "LegacyEncryption",
+        "new",
+        wrap_pyfunction!(legacy_encryption_new, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "LegacyEncryption",
+        "permissions",
+        wrap_pyfunction!(legacy_encryption_permissions, module)?.into_any(),
     )?;
     method(
         module,

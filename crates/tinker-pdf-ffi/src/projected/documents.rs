@@ -202,6 +202,33 @@ pub type TpdfTrigger = TpdfValue;
 /// they say. Every rule is about one of them (`DefectKind::category`).
 pub type TpdfDefectCategory = TpdfValue;
 
+/// `EncryptionCipher`.
+///
+/// The cipher a crypt filter puts a document's bytes through (7.6.5, Table 25).
+pub type TpdfEncryptionCipher = TpdfValue;
+
+/// `EncryptionReport`.
+///
+/// How a document is encrypted, and what opened it
+/// (`crate::CosDocument::encryption`).
+pub type TpdfEncryptionReport = TpdfValue;
+
+/// `FileKeyError`.
+///
+/// Why a document was not opened with a file key.
+pub type TpdfFileKeyError = TpdfValue;
+
+/// `OpenedBy`.
+///
+/// What opened an encrypted document. It says how and never with what: neither
+/// a password nor a key is in it.
+pub type TpdfOpenedBy = TpdfValue;
+
+/// `PasswordEncoding`.
+///
+/// How a password's characters were spelled when it opened a document.
+pub type TpdfPasswordEncoding = TpdfValue;
+
 /// The facade's default of `Date`, to set the fields of.
 ///
 /// # Safety
@@ -419,6 +446,83 @@ pub unsafe extern "C" fn tpdf_document_auth_level(
         crossing::ready(out)?;
         let document = crossing::held(document, "document")?;
         *out = crossing::arm_of(tinker_pdf::Document::auth_level(document), cx);
+        Ok(())
+    })
+}
+
+/// `Document::authenticate_with_file_key`.
+///
+/// Opens an encrypted document with its file key: the key everything in it
+/// is encrypted with, which a password or a recipient's private key only
+/// leads to, and which `Document::file_key` gives of a document that is
+/// open.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_authenticate_with_file_key(
+    document: *const TpdfDocument,
+    key: *const u8,
+    key_len: usize,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        let key: Vec<u8> = crossing::there(crossing::bytes(key, key_len), "key")?
+            .to_vec()
+            .into();
+        *out = crossing::arm_of(
+            tinker_pdf::Document::authenticate_with_file_key(document, &key)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `Document::encryption`.
+///
+/// How the document is encrypted, and what opened it: `None` where it is
+/// not encrypted.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_encryption(
+    document: *const TpdfDocument,
+    out: *mut *mut TpdfEncryptionReport,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        crossing::hand(out, tinker_pdf::Document::encryption(document), cx);
+        Ok(())
+    })
+}
+
+/// `Document::file_key`.
+///
+/// The file key of an encrypted document that is open, or `None` where it
+/// is not encrypted or nothing has opened it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_file_key(
+    document: *const TpdfDocument,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        crossing::hand_bytes(
+            out,
+            tinker_pdf::Document::file_key(document).map(|own| own.to_vec()),
+        );
         Ok(())
     })
 }

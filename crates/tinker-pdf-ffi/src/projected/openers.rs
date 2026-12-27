@@ -312,6 +312,364 @@ pub type TpdfGzipError = TpdfValue;
 /// Why a gzip file did not open as the document it wraps.
 pub type TpdfGzipRefusal = TpdfValue;
 
+/// `mobi::ExthRecord`.
+///
+/// One record of a book's metadata, of the header that begins with `EXTH`.
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_exth_record_free`].
+pub struct TpdfExthRecord {
+    held: Held<tinker_pdf::mobi::ExthRecord>,
+}
+
+tinker_pdf_values::holds!(TpdfExthRecord, tinker_pdf::mobi::ExthRecord);
+crossing::shared!(TpdfExthRecord);
+
+/// Releases a `mobi::ExthRecord`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_exth_record_free(exth_record: *mut TpdfExthRecord) {
+    crossing::free(exth_record);
+}
+
+/// The `mobi::ExthRecord` that stands at `place` among the live objects of a
+/// value, taken out of it: the caller's, once.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_exth_record_take(
+    value: *const TpdfValue,
+    place: u32,
+    out: *mut *mut TpdfExthRecord,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        crossing::hand_object(
+            out,
+            Some(crossing::take_object::<tinker_pdf::mobi::ExthRecord>(
+                value, place,
+            )?),
+        );
+        Ok(())
+    })
+}
+
+/// A value that is a `mobi::ExthRecord`, for a value that holds one.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_exth_record_value(
+    exth_record: *const TpdfExthRecord,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, crossing::held(exth_record, "exth_record")?.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `mobi::MobiBook`.
+///
+/// The database of a book, and the headers in its first record.
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_mobi_book_free`].
+pub struct TpdfMobiBook {
+    held: Held<tinker_pdf::mobi::MobiBook>,
+}
+
+tinker_pdf_values::holds!(TpdfMobiBook, tinker_pdf::mobi::MobiBook);
+crossing::shared!(TpdfMobiBook);
+
+/// Releases a `mobi::MobiBook`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_book_free(mobi_book: *mut TpdfMobiBook) {
+    crossing::free(mobi_book);
+}
+
+/// `mobi::MobiError`.
+///
+/// Why something of a book cannot be read.
+pub type TpdfMobiError = TpdfValue;
+
+/// `mobi::MobiHeader`.
+///
+/// The header that begins with `MOBI`, behind the `TextHeader`: what it says that is
+/// known, each `None` where it is too short to have it, and where it says that there is
+/// none.
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_mobi_header_free`].
+pub struct TpdfMobiHeader {
+    held: Held<tinker_pdf::mobi::MobiHeader>,
+}
+
+tinker_pdf_values::holds!(TpdfMobiHeader, tinker_pdf::mobi::MobiHeader);
+crossing::shared!(TpdfMobiHeader);
+
+/// Releases a `mobi::MobiHeader`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_free(mobi_header: *mut TpdfMobiHeader) {
+    crossing::free(mobi_header);
+}
+
+/// `mobi::PalmDatabase`.
+///
+/// A Palm database: a file of records, each a run of bytes with a number for a name.
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_palm_database_free`].
+pub struct TpdfPalmDatabase {
+    held: Held<tinker_pdf::mobi::PalmDatabase>,
+}
+
+tinker_pdf_values::holds!(TpdfPalmDatabase, tinker_pdf::mobi::PalmDatabase);
+crossing::shared!(TpdfPalmDatabase);
+
+/// Releases a `mobi::PalmDatabase`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_free(palm_database: *mut TpdfPalmDatabase) {
+    crossing::free(palm_database);
+}
+
+/// `mobi::PalmRecord`.
+///
+/// What a database's list says of one record.
+pub type TpdfPalmRecord = TpdfValue;
+
+/// `mobi::TextCompression`.
+///
+/// How the records of a book's text are compressed.
+pub type TpdfTextCompression = TpdfValue;
+
+/// `mobi::TextEncoding`.
+///
+/// What encoding a book's text and its metadata are in.
+pub type TpdfMobiTextEncoding = TpdfValue;
+
+/// `mobi::TextHeader`.
+///
+/// What the first sixteen bytes of a book's first record say.
+pub type TpdfTextHeader = TpdfValue;
+
+/// `ofd::OfdAttribute`.
+///
+/// An attribute of an `OfdElement`.
+pub type TpdfOfdAttribute = TpdfValue;
+
+/// `ofd::OfdBox`.
+///
+/// A rectangle (`ST_Box`, 7.3), in millimetres from the left and from the top.
+pub type TpdfOfdBox = TpdfValue;
+
+/// `ofd::OfdColorSpace`.
+///
+/// A colour space (8.3.1).
+pub type TpdfOfdColorSpace = TpdfValue;
+
+/// `ofd::OfdColorSpaceKind`.
+///
+/// What the channels of a colour space are of.
+pub type TpdfOfdColorSpaceKind = TpdfValue;
+
+/// `ofd::OfdCustomData`.
+///
+/// Something that a document's maker says of it by a name of its own (`CustomData`).
+pub type TpdfOfdCustomData = TpdfValue;
+
+/// `ofd::OfdDocument`.
+///
+/// A document's root file (7.5).
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_ofd_document_free`].
+pub struct TpdfOfdDocument {
+    held: Held<tinker_pdf::ofd::OfdDocument>,
+}
+
+tinker_pdf_values::holds!(TpdfOfdDocument, tinker_pdf::ofd::OfdDocument);
+crossing::shared!(TpdfOfdDocument);
+
+/// Releases a `ofd::OfdDocument`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_free(ofd_document: *mut TpdfOfdDocument) {
+    crossing::free(ofd_document);
+}
+
+/// `ofd::OfdDocumentEntry`.
+///
+/// What the entry file says of one document (`DocBody`, 7.4).
+pub type TpdfOfdDocumentEntry = TpdfValue;
+
+/// `ofd::OfdDrawParam`.
+///
+/// A set of drawing parameters (8.2). What it does not state is what the set that it goes
+/// back to states, and what the draft has where none does.
+pub type TpdfOfdDrawParam = TpdfValue;
+
+/// `ofd::OfdElement`.
+///
+/// An element as a file has it.
+pub type TpdfOfdElement = TpdfValue;
+
+/// `ofd::OfdError`.
+///
+/// Why something of a package cannot be read.
+pub type TpdfOfdError = TpdfValue;
+
+/// `ofd::OfdFont`.
+///
+/// A font (11.1).
+pub type TpdfOfdFont = TpdfValue;
+
+/// `ofd::OfdInfo`.
+///
+/// What a document is (`DocInfo`, table 4), each as it is written.
+pub type TpdfOfdInfo = TpdfValue;
+
+/// `ofd::OfdLayer`.
+///
+/// A layer of a page (table 11).
+pub type TpdfOfdLayer = TpdfValue;
+
+/// `ofd::OfdMedium`.
+///
+/// A picture, a sound or a film (table 16).
+pub type TpdfOfdMedium = TpdfValue;
+
+/// `ofd::OfdMediumKind`.
+///
+/// What a medium is.
+pub type TpdfOfdMediumKind = TpdfValue;
+
+/// `ofd::OfdObject`.
+///
+/// An object on a page (8.5): what it is, where it is, and what it asks for.
+pub type TpdfOfdObject = TpdfValue;
+
+/// `ofd::OfdObjectKind`.
+///
+/// What an object on a page is (table 13).
+pub type TpdfOfdObjectKind = TpdfValue;
+
+/// `ofd::OfdOrder`.
+///
+/// Where a layer or a template lies on a page (table 12, figure 13). Of what lies alike a
+/// template is below a layer, and otherwise the first is the lowest.
+pub type TpdfOfdOrder = TpdfValue;
+
+/// `ofd::OfdPackage`.
+///
+/// A package of documents, whose entry file is read (7.4).
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_ofd_package_free`].
+pub struct TpdfOfdPackage {
+    held: Held<tinker_pdf::ofd::OfdPackage>,
+}
+
+tinker_pdf_values::holds!(TpdfOfdPackage, tinker_pdf::ofd::OfdPackage);
+crossing::shared!(TpdfOfdPackage);
+
+/// Releases a `ofd::OfdPackage`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_free(ofd_package: *mut TpdfOfdPackage) {
+    crossing::free(ofd_package);
+}
+
+/// `ofd::OfdPage`.
+///
+/// A page's file, or a template's (7.7).
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_ofd_page_free`].
+pub struct TpdfOfdPage {
+    held: Held<tinker_pdf::ofd::OfdPage>,
+}
+
+tinker_pdf_values::holds!(TpdfOfdPage, tinker_pdf::ofd::OfdPage);
+crossing::shared!(TpdfOfdPage);
+
+/// Releases a `ofd::OfdPage`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_free(ofd_page: *mut TpdfOfdPage) {
+    crossing::free(ofd_page);
+}
+
+/// `ofd::OfdPageArea`.
+///
+/// The areas of a page (`CT_PageArea`, table 7), those that are stated.
+pub type TpdfOfdPageArea = TpdfValue;
+
+/// `ofd::OfdPageEntry`.
+///
+/// What a document's root says of one page (table 8).
+pub type TpdfOfdPageEntry = TpdfValue;
+
+/// `ofd::OfdResources`.
+///
+/// A file of resources (7.9).
+pub type TpdfOfdResources = TpdfValue;
+
+/// `ofd::OfdTemplate`.
+///
+/// What a document's root says of one template (`TemplatePage`, table 10).
+pub type TpdfOfdTemplate = TpdfValue;
+
+/// `ofd::OfdTemplateUse`.
+///
+/// A template on a page (table 9).
+pub type TpdfOfdTemplateUse = TpdfValue;
+
+/// `ofd::OfdUnit`.
+///
+/// A graphic unit, which is drawn wherever a page asks for it (13).
+pub type TpdfOfdUnit = TpdfValue;
+
+/// `ofd::OfdUnknown`.
+///
+/// An element that is not among those the draft has where it stands, whole.
+pub type TpdfOfdUnknown = TpdfValue;
+
+/// `ofd::OfdWarning`.
+///
+/// Something of a file that is not as the draft has it. `place` is where, by the names of
+/// the elements from the root on: `Document/CommonData/PageArea`. The name of something in
+/// a namespace that is not the draft's has that before it, in braces.
+pub type TpdfOfdWarning = TpdfValue;
+
 /// The facade's default of `OpenOptions`, to set the fields of.
 ///
 /// # Safety
@@ -352,6 +710,200 @@ pub unsafe extern "C" fn tpdf_placed_element_default(
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::PlacedElement>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdAttribute`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_attribute_default(out: *mut *mut TpdfOfdAttribute) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdAttribute>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdColorSpace`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_color_space_default(
+    out: *mut *mut TpdfOfdColorSpace,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdColorSpace>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdCustomData`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_custom_data_default(
+    out: *mut *mut TpdfOfdCustomData,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdCustomData>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdDocumentEntry`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_entry_default(
+    out: *mut *mut TpdfOfdDocumentEntry,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdDocumentEntry>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdDrawParam`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_draw_param_default(
+    out: *mut *mut TpdfOfdDrawParam,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdDrawParam>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdElement`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_element_default(out: *mut *mut TpdfOfdElement) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdElement>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdFont`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_font_default(out: *mut *mut TpdfOfdFont) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdFont>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdInfo`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_info_default(out: *mut *mut TpdfOfdInfo) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdInfo>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdMedium`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_medium_default(out: *mut *mut TpdfOfdMedium) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdMedium>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdOrder`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_order_default(out: *mut *mut TpdfOfdOrder) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdOrder>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdPageEntry`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_entry_default(
+    out: *mut *mut TpdfOfdPageEntry,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdPageEntry>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdTemplate`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_template_default(out: *mut *mut TpdfOfdTemplate) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdTemplate>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ofd::OfdTemplateUse`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_template_use_default(
+    out: *mut *mut TpdfOfdTemplateUse,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ofd::OfdTemplateUse>::default(), cx);
         Ok(())
     })
 }
@@ -2211,6 +2763,1759 @@ pub unsafe extern "C" fn tpdf_markdown_to_xhtml(
         crossing::ready(out)?;
         let text: &str = crossing::there(crossing::text(text, "text")?, "text")?.into();
         crossing::hand(out, tinker_pdf::markdown::to_xhtml(text), cx);
+        Ok(())
+    })
+}
+
+/// `mobi::ExthRecord::kind`.
+///
+/// What it is of, by its number: 100 is an author, 101 the publisher, 103 a
+/// description, 105 a subject, 503 the title, 524 the language.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_exth_record_kind(
+    exth_record: *const TpdfExthRecord,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let exth_record = crossing::held(exth_record, "exth_record")?;
+        *out = crossing::plain(exth_record.kind.clone());
+        Ok(())
+    })
+}
+
+/// `mobi::ExthRecord::data`.
+///
+/// What it says: text in the book's encoding, or a number, by its kind.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_exth_record_data(
+    exth_record: *const TpdfExthRecord,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let exth_record = crossing::held(exth_record, "exth_record")?;
+        crossing::hand_bytes(out, Some(exth_record.data.clone().to_vec()));
+        Ok(())
+    })
+}
+
+/// `mobi::ExthRecord::number`.
+///
+/// What it says as a number, where that is of four bytes.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_exth_record_number(
+    exth_record: *const TpdfExthRecord,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let exth_record = crossing::held(exth_record, "exth_record")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            tinker_pdf::mobi::ExthRecord::number(exth_record).map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiBook::database`.
+///
+/// The database it is.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_book_database(
+    mobi_book: *const TpdfMobiBook,
+    out: *mut *mut TpdfPalmDatabase,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let mobi_book = crossing::held(mobi_book, "mobi_book")?;
+        crossing::hand_object(out, Some(mobi_book.database.clone()));
+        Ok(())
+    })
+}
+
+/// `mobi::MobiBook::header`.
+///
+/// What its first record begins with.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_book_header(
+    mobi_book: *const TpdfMobiBook,
+    out: *mut *mut TpdfTextHeader,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let mobi_book = crossing::held(mobi_book, "mobi_book")?;
+        crossing::hand(out, mobi_book.header.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `mobi::MobiBook::mobi`.
+///
+/// What it has besides, which a PalmDOC has not.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_book_mobi(
+    mobi_book: *const TpdfMobiBook,
+    out: *mut *mut TpdfMobiHeader,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let mobi_book = crossing::held(mobi_book, "mobi_book")?;
+        crossing::hand_object(out, mobi_book.mobi.clone());
+        Ok(())
+    })
+}
+
+/// `mobi::MobiBook::encoding`.
+///
+/// What the text and the metadata are in: what the header says, and windows-1252
+/// where there is none.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_book_encoding(
+    mobi_book: *const TpdfMobiBook,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let mobi_book = crossing::held(mobi_book, "mobi_book")?;
+        *out = crossing::arm_of(
+            tinker_pdf::mobi::MobiBook::encoding(mobi_book)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiBook::metadata`.
+///
+/// The book's metadata, in the order of the file: none where its header says that
+/// there are none, or there is no header.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_book_metadata(
+    mobi_book: *const TpdfMobiBook,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let mobi_book = crossing::held(mobi_book, "mobi_book")?;
+        crossing::hand(
+            out,
+            tinker_pdf::mobi::MobiBook::metadata(mobi_book)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiBook::read`.
+///
+/// Reads a database and the headers of the book that it is.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_book_read(
+    bytes: *const u8,
+    bytes_len: usize,
+    out: *mut *mut TpdfMobiBook,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let bytes: std::sync::Arc<[u8]> =
+            crossing::there(crossing::bytes(bytes, bytes_len), "bytes")?
+                .to_vec()
+                .into();
+        crossing::hand_object(
+            out,
+            Some(
+                tinker_pdf::mobi::MobiBook::read(bytes)
+                    .map_err(|error| crossing::refused(error, cx))?,
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiBook::text`.
+///
+/// All of the text: every record of it, one after another.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_book_text(
+    mobi_book: *const TpdfMobiBook,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let mobi_book = crossing::held(mobi_book, "mobi_book")?;
+        crossing::hand_bytes(
+            out,
+            Some(
+                tinker_pdf::mobi::MobiBook::text(mobi_book)
+                    .map_err(|error| crossing::refused(error, cx))?
+                    .to_vec(),
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiBook::text_record`.
+///
+/// The bytes of a record of the text, the first of which is nought, as they were
+/// before they were compressed. What stands behind them for other uses is left out,
+/// and so is the rest of a character that is cut in two, with which the next record
+/// begins.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_book_text_record(
+    mobi_book: *const TpdfMobiBook,
+    number: u64,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let mobi_book = crossing::held(mobi_book, "mobi_book")?;
+        let number = Node::Uint(number);
+        let number: usize = crossing::made(&number, "number", cx)?;
+        crossing::hand_bytes(
+            out,
+            Some(
+                tinker_pdf::mobi::MobiBook::text_record(mobi_book, number)
+                    .map_err(|error| crossing::refused(error, cx))?
+                    .to_vec(),
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiBook::title`.
+///
+/// The name of the book, whole, where its header has one, and else that of the
+/// database.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_book_title(
+    mobi_book: *const TpdfMobiBook,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let mobi_book = crossing::held(mobi_book, "mobi_book")?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(
+                tinker_pdf::mobi::MobiBook::title(mobi_book)
+                    .map_err(|error| crossing::refused(error, cx))?
+                    .to_string(),
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::kind`.
+///
+/// What kind of publication this is, by its number: 2 is a book of Mobipocket's, and
+/// 248 one of the format 8.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_kind(
+    mobi_header: *const TpdfMobiHeader,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        *out = crossing::plain(mobi_header.kind.clone());
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::encoding`.
+///
+/// What the text is in, by its number (`MobiBook::encoding`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_encoding(
+    mobi_header: *const TpdfMobiHeader,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        *out = crossing::plain(mobi_header.encoding.clone());
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::unique_id`.
+///
+/// The number that is this book's.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_unique_id(
+    mobi_header: *const TpdfMobiHeader,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        *out = crossing::plain(mobi_header.unique_id.clone());
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::version`.
+///
+/// The version of the format that the file is in.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_version(
+    mobi_header: *const TpdfMobiHeader,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        *out = crossing::plain(mobi_header.version.clone());
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::first_non_text`.
+///
+/// The first record that is none of the text's.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_first_non_text(
+    mobi_header: *const TpdfMobiHeader,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            mobi_header.first_non_text.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::locale`.
+///
+/// The language that the book is in, a Windows locale: the main one in its lowest
+/// byte and the dialect in the next.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_locale(
+    mobi_header: *const TpdfMobiHeader,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            mobi_header.locale.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::minimum_version`.
+///
+/// The version of the format that a reader has to know.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_minimum_version(
+    mobi_header: *const TpdfMobiHeader,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            mobi_header.minimum_version.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::first_image`.
+///
+/// The first record that is a picture.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_first_image(
+    mobi_header: *const TpdfMobiHeader,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            mobi_header.first_image.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::first_huffman`.
+///
+/// The first record of the tables that a `TextCompression::Huffman` text is read
+/// by.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_first_huffman(
+    mobi_header: *const TpdfMobiHeader,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            mobi_header.first_huffman.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::huffman_records`.
+///
+/// How many of them there are.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_huffman_records(
+    mobi_header: *const TpdfMobiHeader,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            mobi_header.huffman_records.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::contents_index`.
+///
+/// The first record of the index that the book's table of contents is.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_contents_index(
+    mobi_header: *const TpdfMobiHeader,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            mobi_header.contents_index.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::trailers`.
+///
+/// What stands behind the text in each of its records, a bit to each.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_trailers(
+    mobi_header: *const TpdfMobiHeader,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        *out = crossing::plain(mobi_header.trailers.clone());
+        Ok(())
+    })
+}
+
+/// `mobi::MobiHeader::word`.
+///
+/// The four bytes at `offset` of the first record as a number, the way the format's
+/// descriptions count: the header begins at 16. `None` for what is not inside it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_header_word(
+    mobi_header: *const TpdfMobiHeader,
+    offset: u64,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let mobi_header = crossing::held(mobi_header, "mobi_header")?;
+        let offset = Node::Uint(offset);
+        let offset: usize = crossing::made(&offset, "offset", cx)?;
+        crossing::hand_option(
+            has_out,
+            out,
+            tinker_pdf::mobi::MobiHeader::word(mobi_header, offset).map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::name`.
+///
+/// What the database is called, of 31 characters at the most: for a book its title as
+/// a rule, as much of it as that has room for. Its bytes past ASCII are read as
+/// windows-1252, since nothing says what they are in.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_name(
+    palm_database: *const TpdfPalmDatabase,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let palm_database = crossing::held(palm_database, "palm_database")?;
+        crossing::hand_text(out, out_len, Some(palm_database.name.clone().to_string()));
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::attributes`.
+///
+/// Its attributes, a bit to each.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_attributes(
+    palm_database: *const TpdfPalmDatabase,
+    out: *mut u16,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let palm_database = crossing::held(palm_database, "palm_database")?;
+        *out = crossing::plain(palm_database.attributes.clone());
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::version`.
+///
+/// The version of its application's format that it is in.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_version(
+    palm_database: *const TpdfPalmDatabase,
+    out: *mut u16,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let palm_database = crossing::held(palm_database, "palm_database")?;
+        *out = crossing::plain(palm_database.version.clone());
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::created`.
+///
+/// When it was made, in seconds from the beginning of 1970; `None` where it does not
+/// say. The format has these times count from 1904 and many a writer from 1970, and
+/// which of the two one does is told by its highest bit.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_created(
+    palm_database: *const TpdfPalmDatabase,
+    has_out: *mut c_int,
+    out: *mut i64,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let palm_database = crossing::held(palm_database, "palm_database")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            palm_database.created.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::modified`.
+///
+/// When it was last changed, likewise.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_modified(
+    palm_database: *const TpdfPalmDatabase,
+    has_out: *mut c_int,
+    out: *mut i64,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let palm_database = crossing::held(palm_database, "palm_database")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            palm_database.modified.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::backed_up`.
+///
+/// When it was last backed up, likewise.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_backed_up(
+    palm_database: *const TpdfPalmDatabase,
+    has_out: *mut c_int,
+    out: *mut i64,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let palm_database = crossing::held(palm_database, "palm_database")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            palm_database.backed_up.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::kind`.
+///
+/// What kind of database it is, by four characters.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_kind(
+    palm_database: *const TpdfPalmDatabase,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let palm_database = crossing::held(palm_database, "palm_database")?;
+        crossing::hand_bytes(out, Some(palm_database.kind.clone().to_vec()));
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::creator`.
+///
+/// The application whose it is, likewise.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_creator(
+    palm_database: *const TpdfPalmDatabase,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let palm_database = crossing::held(palm_database, "palm_database")?;
+        crossing::hand_bytes(out, Some(palm_database.creator.clone().to_vec()));
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::records`.
+///
+/// What its list says of each record, in their order.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_records(
+    palm_database: *const TpdfPalmDatabase,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let palm_database = crossing::held(palm_database, "palm_database")?;
+        crossing::hand(out, palm_database.records.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::read`.
+///
+/// Reads a database's header and the list of its records.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_read(
+    bytes: *const u8,
+    bytes_len: usize,
+    out: *mut *mut TpdfPalmDatabase,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let bytes: std::sync::Arc<[u8]> =
+            crossing::there(crossing::bytes(bytes, bytes_len), "bytes")?
+                .to_vec()
+                .into();
+        crossing::hand_object(
+            out,
+            Some(
+                tinker_pdf::mobi::PalmDatabase::read(bytes)
+                    .map_err(|error| crossing::refused(error, cx))?,
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::PalmDatabase::record`.
+///
+/// The bytes of the record of that number, the first of which is nought.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_palm_database_record(
+    palm_database: *const TpdfPalmDatabase,
+    number: u64,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let palm_database = crossing::held(palm_database, "palm_database")?;
+        let number = Node::Uint(number);
+        let number: usize = crossing::made(&number, "number", cx)?;
+        crossing::hand_bytes(
+            out,
+            tinker_pdf::mobi::PalmDatabase::record(palm_database, number).map(|own| own.to_vec()),
+        );
+        Ok(())
+    })
+}
+
+/// `mobi::TextEncoding::decode`.
+///
+/// Bytes in this encoding as text, what is none of it as U+FFFD.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mobi_text_encoding_decode(
+    mobi_text_encoding: c_int,
+    bytes: *const u8,
+    bytes_len: usize,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let mobi_text_encoding = crossing::arm(1388, mobi_text_encoding);
+        let mobi_text_encoding: tinker_pdf::mobi::TextEncoding =
+            crossing::made(&mobi_text_encoding, "mobi_text_encoding", cx)?;
+        let bytes: Vec<u8> = crossing::there(crossing::bytes(bytes, bytes_len), "bytes")?
+            .to_vec()
+            .into();
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(tinker_pdf::mobi::TextEncoding::decode(mobi_text_encoding, &bytes).to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::path`.
+///
+/// Its path.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_path(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand_text(out, out_len, Some(ofd_document.path.clone().to_string()));
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::max_id`.
+///
+/// The largest identifier that is taken in the document.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_max_id(
+    ofd_document: *const TpdfOfdDocument,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            ofd_document.max_id.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::area`.
+///
+/// The areas of a page that states none, and whose templates state none
+/// (`OfdPackage::area`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_area(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut TpdfOfdPageArea,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand(out, ofd_document.area.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::resources`.
+///
+/// The paths of the files of resources that the whole document has, for
+/// `OfdPackage::resources`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_resources(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand(out, ofd_document.resources.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::templates`.
+///
+/// Its templates.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_templates(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand(out, ofd_document.templates.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::color_space`.
+///
+/// The colour space, by its identifier, of a colour that names none. Where this names
+/// none either it is RGB.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_color_space(
+    ofd_document: *const TpdfOfdDocument,
+    has_out: *mut c_int,
+    out: *mut u32,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            ofd_document.color_space.clone().map(crossing::plain),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::pages`.
+///
+/// Its pages, in their order.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_pages(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand(out, ofd_document.pages.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::outline`.
+///
+/// Its outline (7.8), as the file has it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_outline(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut TpdfOfdElement,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand(out, ofd_document.outline.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::annotations`.
+///
+/// The path of the file that lists its annotations.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_annotations(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand_text(
+            out,
+            out_len,
+            ofd_document.annotations.clone().map(|own| own.to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::custom_tags`.
+///
+/// The path of the file that lists its custom tags.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_custom_tags(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand_text(
+            out,
+            out_len,
+            ofd_document.custom_tags.clone().map(|own| own.to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::extensions`.
+///
+/// The path of the file of its extensions.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_extensions(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand_text(
+            out,
+            out_len,
+            ofd_document.extensions.clone().map(|own| own.to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::warnings`.
+///
+/// What of the file is not as the draft has it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_warnings(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand(out, ofd_document.warnings.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::unknown`.
+///
+/// The elements of it that are not among the draft's.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_unknown(
+    ofd_document: *const TpdfOfdDocument,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        crossing::hand(out, ofd_document.unknown.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::default`.
+///
+/// One as the facade's default has it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_default(out: *mut *mut TpdfOfdDocument) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        crossing::hand_object(out, Some(<tinker_pdf::ofd::OfdDocument>::default()));
+        Ok(())
+    })
+}
+
+/// `ofd::OfdDocument::template`.
+///
+/// The template of this identifier.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_document_template(
+    ofd_document: *const TpdfOfdDocument,
+    id: u32,
+    out: *mut *mut TpdfOfdTemplate,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_document = crossing::held(ofd_document, "ofd_document")?;
+        let id = Node::Uint(u64::from(id));
+        let id: u32 = crossing::made(&id, "id", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::ofd::OfdDocument::template(ofd_document, id),
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdElement::attribute`.
+///
+/// What the attribute of that name says, of those in no namespace.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_element_attribute(
+    ofd_element: *const TpdfOfdElement,
+    name: *const c_char,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_element: tinker_pdf::ofd::OfdElement = crossing::made(
+            crossing::given(ofd_element, "ofd_element")?,
+            "ofd_element",
+            cx,
+        )?;
+        let name: &str = crossing::there(crossing::text(name, "name")?, "name")?.into();
+        crossing::hand_text(
+            out,
+            out_len,
+            tinker_pdf::ofd::OfdElement::attribute(&ofd_element, name).map(|own| own.to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::version`.
+///
+/// The version of the format that it says it is of, where it says one. The draft's own
+/// is `1.0`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_version(
+    ofd_package: *const TpdfOfdPackage,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::held(ofd_package, "ofd_package")?;
+        crossing::hand_text(
+            out,
+            out_len,
+            ofd_package.version.clone().map(|own| own.to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::subset`.
+///
+/// The subset of the format that it says it is of. The draft has one, `OFD`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_subset(
+    ofd_package: *const TpdfOfdPackage,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::held(ofd_package, "ofd_package")?;
+        crossing::hand_text(
+            out,
+            out_len,
+            ofd_package.subset.clone().map(|own| own.to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::documents`.
+///
+/// The documents, in their order.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_documents(
+    ofd_package: *const TpdfOfdPackage,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::held(ofd_package, "ofd_package")?;
+        crossing::hand(out, ofd_package.documents.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::warnings`.
+///
+/// What of the entry file is not as the draft has it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_warnings(
+    ofd_package: *const TpdfOfdPackage,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::held(ofd_package, "ofd_package")?;
+        crossing::hand(out, ofd_package.warnings.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::unknown`.
+///
+/// The elements of it that are not among the draft's.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_unknown(
+    ofd_package: *const TpdfOfdPackage,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::held(ofd_package, "ofd_package")?;
+        crossing::hand(out, ofd_package.unknown.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::area`.
+///
+/// The areas of a page: those it states, or else its template's, or else its
+/// document's (table 9). The draft does not say which of several templates: it is the
+/// first that states some. A template is read once for this, however many pages ask.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_area(
+    ofd_package: *mut TpdfOfdPackage,
+    document: *const TpdfOfdDocument,
+    page: *const TpdfOfdPage,
+    out: *mut *mut TpdfOfdPageArea,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::changed(ofd_package, "ofd_package")?;
+        let document = crossing::held(document, "document")?;
+        let page = crossing::held(page, "page")?;
+        crossing::hand(
+            out,
+            tinker_pdf::ofd::OfdPackage::area(ofd_package, document, page)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::document`.
+///
+/// Reads the root file of a document, by its path (`OfdDocumentEntry::root`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_document(
+    ofd_package: *mut TpdfOfdPackage,
+    path: *const c_char,
+    out: *mut *mut TpdfOfdDocument,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::changed(ofd_package, "ofd_package")?;
+        let path: &str = crossing::there(crossing::text(path, "path")?, "path")?.into();
+        crossing::hand_object(
+            out,
+            Some(
+                tinker_pdf::ofd::OfdPackage::document(ofd_package, path)
+                    .map_err(|error| crossing::refused(error, cx))?,
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::file`.
+///
+/// The bytes of a file, by its path: a font's, a picture's, a profile's.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_file(
+    ofd_package: *mut TpdfOfdPackage,
+    path: *const c_char,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::changed(ofd_package, "ofd_package")?;
+        let path: &str = crossing::there(crossing::text(path, "path")?, "path")?.into();
+        crossing::hand_bytes(
+            out,
+            Some(
+                tinker_pdf::ofd::OfdPackage::file(ofd_package, path)
+                    .map_err(|error| crossing::refused(error, cx))?
+                    .to_vec(),
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::page`.
+///
+/// Reads the file of a page, by its path (`OfdPageEntry::path`), or that of a
+/// template (`OfdTemplate::path`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_page(
+    ofd_package: *mut TpdfOfdPackage,
+    path: *const c_char,
+    out: *mut *mut TpdfOfdPage,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::changed(ofd_package, "ofd_package")?;
+        let path: &str = crossing::there(crossing::text(path, "path")?, "path")?.into();
+        crossing::hand_object(
+            out,
+            Some(
+                tinker_pdf::ofd::OfdPackage::page(ofd_package, path)
+                    .map_err(|error| crossing::refused(error, cx))?,
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::paths`.
+///
+/// The paths of all the files in the package.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_paths(
+    ofd_package: *const TpdfOfdPackage,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::held(ofd_package, "ofd_package")?;
+        crossing::hand(out, tinker_pdf::ofd::OfdPackage::paths(ofd_package), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::read`.
+///
+/// Opens a package and reads its entry file.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_read(
+    bytes: *const u8,
+    bytes_len: usize,
+    out: *mut *mut TpdfOfdPackage,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let bytes: std::sync::Arc<[u8]> =
+            crossing::there(crossing::bytes(bytes, bytes_len), "bytes")?
+                .to_vec()
+                .into();
+        crossing::hand_object(
+            out,
+            Some(
+                tinker_pdf::ofd::OfdPackage::read(bytes)
+                    .map_err(|error| crossing::refused(error, cx))?,
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPackage::resources`.
+///
+/// Reads a file of resources, by its path (`OfdDocument::resources` and
+/// `OfdPage::resources`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_package_resources(
+    ofd_package: *mut TpdfOfdPackage,
+    path: *const c_char,
+    out: *mut *mut TpdfOfdResources,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_package = crossing::changed(ofd_package, "ofd_package")?;
+        let path: &str = crossing::there(crossing::text(path, "path")?, "path")?.into();
+        crossing::hand(
+            out,
+            tinker_pdf::ofd::OfdPackage::resources(ofd_package, path)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPage::path`.
+///
+/// Its path.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_path(
+    ofd_page: *const TpdfOfdPage,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let ofd_page = crossing::held(ofd_page, "ofd_page")?;
+        crossing::hand_text(out, out_len, Some(ofd_page.path.clone().to_string()));
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPage::templates`.
+///
+/// The templates that are on it, in their order. Those of a template mean nothing.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_templates(
+    ofd_page: *const TpdfOfdPage,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_page = crossing::held(ofd_page, "ofd_page")?;
+        crossing::hand(out, ofd_page.templates.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPage::area`.
+///
+/// The areas that it states for itself (`OfdPackage::area`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_area(
+    ofd_page: *const TpdfOfdPage,
+    out: *mut *mut TpdfOfdPageArea,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_page = crossing::held(ofd_page, "ofd_page")?;
+        crossing::hand(out, ofd_page.area.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPage::resources`.
+///
+/// The paths of the files of resources that it has for itself, for
+/// `OfdPackage::resources`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_resources(
+    ofd_page: *const TpdfOfdPage,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_page = crossing::held(ofd_page, "ofd_page")?;
+        crossing::hand(out, ofd_page.resources.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPage::layers`.
+///
+/// Its layers, in their order. A page of none is blank.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_layers(
+    ofd_page: *const TpdfOfdPage,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_page = crossing::held(ofd_page, "ofd_page")?;
+        crossing::hand(out, ofd_page.layers.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPage::actions`.
+///
+/// What is done when it is opened (14), as the file has it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_actions(
+    ofd_page: *const TpdfOfdPage,
+    out: *mut *mut TpdfOfdElement,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_page = crossing::held(ofd_page, "ofd_page")?;
+        crossing::hand(out, ofd_page.actions.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPage::warnings`.
+///
+/// What of the file is not as the draft has it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_warnings(
+    ofd_page: *const TpdfOfdPage,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_page = crossing::held(ofd_page, "ofd_page")?;
+        crossing::hand(out, ofd_page.warnings.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPage::unknown`.
+///
+/// The elements of it that are not among the draft's.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_unknown(
+    ofd_page: *const TpdfOfdPage,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ofd_page = crossing::held(ofd_page, "ofd_page")?;
+        crossing::hand(out, ofd_page.unknown.clone(), cx);
+        Ok(())
+    })
+}
+
+/// `ofd::OfdPage::default`.
+///
+/// One as the facade's default has it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ofd_page_default(out: *mut *mut TpdfOfdPage) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        crossing::hand_object(out, Some(<tinker_pdf::ofd::OfdPage>::default()));
         Ok(())
     })
 }

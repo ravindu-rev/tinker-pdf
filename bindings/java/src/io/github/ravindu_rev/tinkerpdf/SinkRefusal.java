@@ -42,7 +42,12 @@ public enum SinkRefusal {
      * Another sink has the document already
      * (<code>crate::DocumentBuilder::stream_to</code>).
      */
-    STREAMED;
+    STREAMED,
+    /**
+     * <code>WriteOptions::legacy_encryption</code>: before revision 6 the key is made of the file's
+     * identifier too, and that of every object.
+     */
+    LEGACY_ENCRYPTION;
 
     /**
      * The first thing <code>options</code> ask for that is refused, and <code>None</code> for options a document

@@ -48,6 +48,8 @@ final class Projected {
         each.accept("forms", Projected::formsScript);
         each.accept("save-options", Projected::saveOptionsScript);
         each.accept("openers", Projected::openersScript);
+        each.accept("mobipocket", Projected::mobipocketScript);
+        each.accept("fixed-layout", Projected::fixedLayoutScript);
         each.accept("page-marks", Projected::pageMarksScript);
         each.accept("content", Projected::contentScript);
         each.accept("host-resources", Projected::hostResourcesScript);
@@ -167,7 +169,10 @@ final class Projected {
     private static void documentsScript(Shown shown) {
         Document doc_ = Shown.givenOpen(Shown.file("testdata/form-fields.pdf"));
         shown.line(Shown.arm(6, doc_.authLevel()));
-        shown.line(Shown.option(doc_.page(1L), v0 -> Shown.object(34)));
+        shown.tries(() -> { var v = doc_.authenticateWithFileKey(new byte[] {1, 0, -1}); return Shown.arm(6, v); }, e -> ((FileKeyError) e).show());
+        shown.line(Shown.option(doc_.encryption(), v0 -> v0.show()));
+        shown.line(Shown.option(doc_.fileKey(), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(doc_.page(2L), v0 -> Shown.object(34)));
         shown.line(Shown.list(doc_.pages(), v0 -> Shown.object(34)));
         shown.line(doc_.permissions().show());
         shown.tries(() -> { doc_.readable(); return "none"; }, e -> Shown.arm(20, ((DocumentError) e)));
@@ -206,10 +211,18 @@ final class Projected {
         shown.fails(() -> locked_.readable(), e -> Shown.arm(20, ((DocumentError) e)));
         shown.line(Shown.bool(Shown.givenUnlock(locked_, "not this one")));
         shown.line(Shown.arm(6, locked_.authLevel()));
-        shown.line(Shown.option(locked_.page(1L), v0 -> Shown.object(34)));
+        shown.tries(() -> { var v = locked_.authenticateWithFileKey(new byte[] {1, 0, -1}); return Shown.arm(6, v); }, e -> ((FileKeyError) e).show());
+        shown.line(Shown.option(locked_.encryption(), v0 -> v0.show()));
+        shown.line(Shown.option(locked_.fileKey(), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(locked_.page(2L), v0 -> Shown.object(34)));
         shown.line(Shown.list(locked_.pages(), v0 -> Shown.object(34)));
         shown.line(locked_.permissions().show());
         shown.tries(() -> { locked_.readable(); return "none"; }, e -> Shown.arm(20, ((DocumentError) e)));
+        shown.line(Shown.option(locked_.encryption(), v0 -> v0.show()));
+        shown.fails(() -> locked_.authenticateWithFileKey(new byte[] {116, 111, 111, 32, 115, 104, 111, 114, 116}), e -> ((FileKeyError) e).show());
+        shown.line(Shown.bool(Shown.givenUnlock(locked_, "open-sesame")));
+        shown.line(Shown.option(locked_.encryption(), v0 -> v0.show()));
+        shown.line(Shown.arm(6, Shown.givenOpen(Shown.file("testdata/encrypted-aes256.pdf")).authenticateWithFileKey(locked_.fileKey())));
         Document held_ = Shown.givenOpen(Shown.file("testdata/permissions-noprint.pdf"));
         Permissions may_ = held_.permissions();
         shown.line(may_.show());
@@ -335,6 +348,18 @@ final class Projected {
         }
         for (TinkerPdf.AuthLevel one_ : java.util.List.of(TinkerPdf.AuthLevel.NONE, TinkerPdf.AuthLevel.USER, TinkerPdf.AuthLevel.OWNER)) {
             shown.line(Shown.arm(6, one_));
+        }
+        for (EncryptionCipher one_ : java.util.List.of(EncryptionCipher.NONE, EncryptionCipher.RC4, EncryptionCipher.AES128, EncryptionCipher.AES256)) {
+            shown.line(Shown.arm(1372, one_));
+        }
+        for (OpenedBy one_ : java.util.List.of(new OpenedBy.UserPassword(PasswordEncoding.UTF8), new OpenedBy.OwnerPassword(PasswordEncoding.PDF_DOC), new OpenedBy.Recipient(), new OpenedBy.FileKey())) {
+            shown.line(one_.show());
+        }
+        for (PasswordEncoding one_ : java.util.List.of(PasswordEncoding.UTF8, PasswordEncoding.PDF_DOC, PasswordEncoding.WIN_ANSI, PasswordEncoding.MAC_ROMAN)) {
+            shown.line(Shown.arm(1380, one_));
+        }
+        for (FileKeyError one_ : java.util.List.of(new FileKeyError.NotEncrypted(), new FileKeyError.UnsupportedAlgorithm(-1L), new FileKeyError.WrongLength(2L, 3L), new FileKeyError.WrongKey())) {
+            shown.line(one_.show());
         }
         for (CalcError one_ : java.util.List.of(new CalcError.Script("t1\u00e9", ScriptError.TOO_LONG), new CalcError.Rejected(new FillRejection("t4\u00e9", FillError.VALUE_REFUSED)), new CalcError.TooManyFields(6L), new CalcError.NoSuchField(), new CalcError.Invalid("t7\u00e9", "t8\u00e9"), new CalcError.DocumentScript("t9\u00e9", ScriptError.OUT_OF_STEPS), new CalcError.Refused(Trigger.CALCULATE, "t12\u00e9"))) {
             shown.line(one_.show());
@@ -2207,7 +2232,7 @@ final class Projected {
         shown.line(Shown.object(688));
         shown.line(SplitModule.byBlankPages(doc_).show());
         shown.tries(() -> { var v = SplitModule.byOutline(doc_); return v.show(); }, e -> ((SplitError) e).show());
-        shown.tries(() -> { var v = SplitModule.bySize(doc_, 19L, new SaveOptions(new WriteOptions(TinkerPdf.WriteMode.REWRITE, true, new Tuple2<>(25, 26), true, false, new StreamCoding.Flate(), DeflateLevel.FAST, true, new StreamRoles(true, false, true), ObjectSyntax.PLAIN, true, false, FileIdentifier.REVISED, null, true, false, new Parallelism.Serial(), false, true, false), new ExternalStreams.Keep(), new ContentPolicy.Minify(), FontPolicy.KEEP, Type1Programs.CONVERT, true, Standard14Programs.DROP, new ImagePolicy.Recode(new ImageRecoding(new ContinuousCodec.Keep(), JpegProcess.BASELINE, JpegHuffman.ANNEX_K, BilevelCodec.KEEP, null, Resampling.BOX, null, MeasuredAt.SMALLEST)), new FontEmbedding.Leave(), false, true, new Parallelism.Threads(67L))); return v.show(); }, e -> ((SplitError) e).show());
+        shown.tries(() -> { var v = SplitModule.bySize(doc_, 19L, new SaveOptions(new WriteOptions(TinkerPdf.WriteMode.REWRITE, true, new Tuple2<>(25, 26), true, false, new StreamCoding.Flate(), DeflateLevel.FAST, true, new StreamRoles(true, false, true), ObjectSyntax.PLAIN, true, false, FileIdentifier.REVISED, null, true, false, new Parallelism.Serial(), false, true, false, null), new ExternalStreams.Keep(), new ContentPolicy.Minify(), FontPolicy.KEEP, Type1Programs.CONVERT, false, Standard14Programs.DROP, new ImagePolicy.Recode(new ImageRecoding(new ContinuousCodec.Keep(), JpegProcess.BASELINE, JpegHuffman.ANNEX_K, BilevelCodec.KEEP, null, Resampling.BOX, null, MeasuredAt.SMALLEST)), new FontEmbedding.Leave(), true, false, new Parallelism.Threads(68L))); return v.show(); }, e -> ((SplitError) e).show());
     }
 
     private static void settingsScript(Shown shown) {
@@ -3252,6 +3277,25 @@ final class Projected {
         shown.line(Shown.bytes(Write.saveArchival(Shown.givenEdit(blank_), SaveOptions.defaults(), archive_).bytes()));
         shown.fails(() -> Write.saveArchival(Shown.givenEdit(source_), SaveOptions.defaults(), archive_), e -> ((NotArchival) e).show());
         shown.fails(() -> Write.saveArchival(Shown.givenEdit(blank_), SaveOptions.defaults(), archive_.withPart(ArchivalPart.FOUR).withLevel(ArchivalLevel.A)), e -> ((NotArchival) e).show());
+        Encryption passwords_ = new Encryption("open", "own", -4, new byte[] {48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102});
+        LegacyEncryption older_ = LegacyEncryption.new_(LegacyCipher.AES128, passwords_);
+        shown.line(Shown.arm(1376, older_.cipher()));
+        shown.line(Shown.signed(older_.permissions()));
+        shown.line(Shown.list(LegacyCipher.RC4_OF40_BITS.weaknesses(), v0 -> Shown.arm(1374, v0)));
+        Saved sealed_ = Write.save(Shown.givenEdit(blank_), SaveOptions.defaults().withWrite(WriteOptions.defaults().withLegacyEncryption(older_)));
+        shown.line(Shown.list(sealed_.encryptionWeaknesses(), v0 -> Shown.arm(1374, v0)));
+        shown.line(Shown.bool(Shown.givenUnlock(Shown.givenOpen(sealed_.bytes()), "open")));
+        shown.fails(() -> LegacyEncryption.new_(LegacyCipher.AES128, passwords_.withUserPassword("\u4e2d")), e -> ((LegacyPasswordError) e).show());
+        for (LegacyCipher one_ : java.util.List.of(LegacyCipher.RC4_OF40_BITS, LegacyCipher.RC4_OF128_BITS, LegacyCipher.AES128)) {
+            shown.line(Shown.arm(1376, one_));
+            shown.line(Shown.list(one_.weaknesses(), v0 -> Shown.arm(1374, v0)));
+        }
+        for (EncryptionWeakness one_ : java.util.List.of(EncryptionWeakness.KEY_OF40_BITS, EncryptionWeakness.RC4, EncryptionWeakness.PASSWORDS_BY_MD5)) {
+            shown.line(Shown.arm(1374, one_));
+        }
+        for (LegacyPasswordError one_ : java.util.List.of(new LegacyPasswordError.User(1L), new LegacyPasswordError.Owner(2L))) {
+            shown.line(one_.show());
+        }
         appended_.document();
         shown.line(Shown.object(17));
         shown.line(Shown.option(appended_.fullOpen(), v0 -> Shown.arm(73, v0)));
@@ -3389,8 +3433,80 @@ final class Projected {
         for (DataUrls one_ : java.util.List.of(new DataUrls(files_), new DataUrls(files_))) {
             shown.line(one_.show());
         }
+        for (MobiError one_ : java.util.List.of(new MobiError.Truncated(), new MobiError.RecordOutOfPlace(1L), new MobiError.NotABook(), new MobiError.NoSuchRecord(2L), new MobiError.HeaderCut(), new MobiError.TooFewRecords(), new MobiError.UnknownCompression(3), new MobiError.HuffmanCompressed(), new MobiError.Encrypted(4), new MobiError.UnknownEncoding(5L), new MobiError.MetadataMalformed(), new MobiError.TitleOutOfPlace(), new MobiError.TrailerMalformed(6L), new MobiError.TextMalformed(7L))) {
+            shown.line(one_.show());
+        }
+        for (TextCompression one_ : java.util.List.of(TextCompression.STORED, TextCompression.PALM_DOC, TextCompression.HUFFMAN)) {
+            shown.line(Shown.arm(1387, one_));
+        }
+        for (MobiTextEncoding one_ : java.util.List.of(MobiTextEncoding.WINDOWS1252, MobiTextEncoding.UTF8)) {
+            shown.line(Shown.arm(1388, one_));
+            shown.line(Shown.text(one_.decode(new byte[] {1, 0, -1})));
+        }
+        for (OfdAttribute one_ : java.util.List.of(new OfdAttribute("t1\u00e9", "t2\u00e9", "t3\u00e9"), new OfdAttribute("t4\u00e9", "t5\u00e9", "t6\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (OfdColorSpace one_ : java.util.List.of(new OfdColorSpace(2L, new OfdColorSpaceKind.Gray(), 5L, "t7\u00e9", java.util.List.of("t9\u00e9", "t10\u00e9")), new OfdColorSpace(null, null, 13L, null, java.util.List.of("t16\u00e9", "t17\u00e9")))) {
+            shown.line(one_.show());
+        }
+        for (OfdColorSpaceKind one_ : java.util.List.of(new OfdColorSpaceKind.Gray(), new OfdColorSpaceKind.Rgb(), new OfdColorSpaceKind.Cmyk(), new OfdColorSpaceKind.Unknown("t1\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (OfdCustomData one_ : java.util.List.of(new OfdCustomData("t2\u00e9", "t3\u00e9"), new OfdCustomData(null, "t5\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (OfdDocumentEntry one_ : java.util.List.of(new OfdDocumentEntry(new OfdInfo("t3\u00e9", "t5\u00e9", "t7\u00e9", "t9\u00e9", "t11\u00e9", "t13\u00e9", "t15\u00e9", "t17\u00e9", "t19\u00e9", java.util.List.of("t21\u00e9", "t22\u00e9"), "t24\u00e9", "t26\u00e9", java.util.List.of(new OfdCustomData(null, "t30\u00e9"), new OfdCustomData(null, "t33\u00e9"))), "t35\u00e9", "t37\u00e9"), new OfdDocumentEntry(new OfdInfo(null, null, null, null, null, null, null, null, null, java.util.List.of("t49\u00e9", "t50\u00e9"), null, null, java.util.List.of(new OfdCustomData(null, "t56\u00e9"), new OfdCustomData(null, "t59\u00e9"))), null, null))) {
+            shown.line(one_.show());
+        }
+        for (OfdDrawParam one_ : java.util.List.of(new OfdDrawParam(2L, 4L, 5.75, "t8\u00e9", "t10\u00e9", 11.75, java.util.List.of(14.75, 15.75), 17.75, new OfdElement("t21\u00e9", "t22\u00e9", java.util.List.of(new OfdAttribute("t25\u00e9", "t26\u00e9", "t27\u00e9"), new OfdAttribute("t29\u00e9", "t30\u00e9", "t31\u00e9")), "t32\u00e9", java.util.List.of(new OfdElement("t35\u00e9", "t36\u00e9", java.util.List.of(), "t38\u00e9", java.util.List.of()), new OfdElement("t41\u00e9", "t42\u00e9", java.util.List.of(), "t44\u00e9", java.util.List.of()))), new OfdElement("t48\u00e9", "t49\u00e9", java.util.List.of(new OfdAttribute("t52\u00e9", "t53\u00e9", "t54\u00e9"), new OfdAttribute("t56\u00e9", "t57\u00e9", "t58\u00e9")), "t59\u00e9", java.util.List.of(new OfdElement("t62\u00e9", "t63\u00e9", java.util.List.of(), "t65\u00e9", java.util.List.of()), new OfdElement("t68\u00e9", "t69\u00e9", java.util.List.of(), "t71\u00e9", java.util.List.of())))), new OfdDrawParam(null, null, null, null, null, null, null, null, null, null))) {
+            shown.line(one_.show());
+        }
+        for (OfdElement one_ : java.util.List.of(new OfdElement("t1\u00e9", "t2\u00e9", java.util.List.of(new OfdAttribute("t5\u00e9", "t6\u00e9", "t7\u00e9"), new OfdAttribute("t9\u00e9", "t10\u00e9", "t11\u00e9")), "t12\u00e9", java.util.List.of(new OfdElement("t15\u00e9", "t16\u00e9", java.util.List.of(new OfdAttribute("t19\u00e9", "t20\u00e9", "t21\u00e9"), new OfdAttribute("t23\u00e9", "t24\u00e9", "t25\u00e9")), "t26\u00e9", java.util.List.of(new OfdElement("t29\u00e9", "t30\u00e9", java.util.List.of(), "t32\u00e9", java.util.List.of()), new OfdElement("t35\u00e9", "t36\u00e9", java.util.List.of(), "t38\u00e9", java.util.List.of()))), new OfdElement("t41\u00e9", "t42\u00e9", java.util.List.of(new OfdAttribute("t45\u00e9", "t46\u00e9", "t47\u00e9"), new OfdAttribute("t49\u00e9", "t50\u00e9", "t51\u00e9")), "t52\u00e9", java.util.List.of(new OfdElement("t55\u00e9", "t56\u00e9", java.util.List.of(), "t58\u00e9", java.util.List.of()), new OfdElement("t61\u00e9", "t62\u00e9", java.util.List.of(), "t64\u00e9", java.util.List.of()))))), new OfdElement("t66\u00e9", "t67\u00e9", java.util.List.of(new OfdAttribute("t70\u00e9", "t71\u00e9", "t72\u00e9"), new OfdAttribute("t74\u00e9", "t75\u00e9", "t76\u00e9")), "t77\u00e9", java.util.List.of(new OfdElement("t80\u00e9", "t81\u00e9", java.util.List.of(new OfdAttribute("t84\u00e9", "t85\u00e9", "t86\u00e9"), new OfdAttribute("t88\u00e9", "t89\u00e9", "t90\u00e9")), "t91\u00e9", java.util.List.of(new OfdElement("t94\u00e9", "t95\u00e9", java.util.List.of(), "t97\u00e9", java.util.List.of()), new OfdElement("t100\u00e9", "t101\u00e9", java.util.List.of(), "t103\u00e9", java.util.List.of()))), new OfdElement("t106\u00e9", "t107\u00e9", java.util.List.of(new OfdAttribute("t110\u00e9", "t111\u00e9", "t112\u00e9"), new OfdAttribute("t114\u00e9", "t115\u00e9", "t116\u00e9")), "t117\u00e9", java.util.List.of(new OfdElement("t120\u00e9", "t121\u00e9", java.util.List.of(), "t123\u00e9", java.util.List.of()), new OfdElement("t126\u00e9", "t127\u00e9", java.util.List.of(), "t129\u00e9", java.util.List.of()))))))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.attribute("t131\u00e9"), v0 -> Shown.text(v0)));
+        }
+        for (OfdError one_ : java.util.List.of(new OfdError.Archive(ArchiveRefusal.NOT_A_ZIP), new OfdError.NotAnOfd(), new OfdError.NoSuchFile("t2\u00e9"), new OfdError.Unreadable("t3\u00e9"), new OfdError.Malformed("t4\u00e9"), new OfdError.WrongRoot("t5\u00e9", "t6\u00e9", "t7\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (OfdFont one_ : java.util.List.of(new OfdFont(2L, "t4\u00e9", "t6\u00e9", "t7\u00e9", false, true, false, true, "t13\u00e9"), new OfdFont(null, null, null, "t17\u00e9", false, true, false, true, null))) {
+            shown.line(one_.show());
+        }
+        for (OfdInfo one_ : java.util.List.of(new OfdInfo("t2\u00e9", "t4\u00e9", "t6\u00e9", "t8\u00e9", "t10\u00e9", "t12\u00e9", "t14\u00e9", "t16\u00e9", "t18\u00e9", java.util.List.of("t20\u00e9", "t21\u00e9"), "t23\u00e9", "t25\u00e9", java.util.List.of(new OfdCustomData(null, "t29\u00e9"), new OfdCustomData("t32\u00e9", "t33\u00e9"))), new OfdInfo(null, null, null, null, null, null, null, null, null, java.util.List.of("t44\u00e9", "t45\u00e9"), null, null, java.util.List.of(new OfdCustomData("t51\u00e9", "t52\u00e9"), new OfdCustomData(null, "t55\u00e9"))))) {
+            shown.line(one_.show());
+        }
+        for (OfdMedium one_ : java.util.List.of(new OfdMedium(2L, new OfdMediumKind.Image(), "t6\u00e9", "t8\u00e9"), new OfdMedium(null, null, null, null))) {
+            shown.line(one_.show());
+        }
+        for (OfdMediumKind one_ : java.util.List.of(new OfdMediumKind.Image(), new OfdMediumKind.Audio(), new OfdMediumKind.Video(), new OfdMediumKind.Unknown("t1\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (OfdObjectKind one_ : java.util.List.of(OfdObjectKind.TEXT, OfdObjectKind.PATH, OfdObjectKind.IMAGE, OfdObjectKind.VIDEO, OfdObjectKind.COMPOSITE, OfdObjectKind.BLOCK)) {
+            shown.line(Shown.arm(1406, one_));
+        }
+        for (OfdOrder one_ : java.util.List.of(new OfdOrder.Background(), new OfdOrder.Body(), new OfdOrder.Foreground(), new OfdOrder.Custom(), new OfdOrder.Unknown("t1\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (OfdPageEntry one_ : java.util.List.of(new OfdPageEntry(2L, "t4\u00e9"), new OfdPageEntry(null, null))) {
+            shown.line(one_.show());
+        }
+        for (OfdTemplate one_ : java.util.List.of(new OfdTemplate(2L, "t4\u00e9", "t6\u00e9", new OfdOrder.Background()), new OfdTemplate(null, null, null, new OfdOrder.Body()))) {
+            shown.line(one_.show());
+        }
+        for (OfdTemplateUse one_ : java.util.List.of(new OfdTemplateUse(2L, new OfdOrder.Background()), new OfdTemplateUse(null, null))) {
+            shown.line(one_.show());
+        }
+        for (OfdWarning one_ : java.util.List.of(new OfdWarning.UnknownElement("t1\u00e9", "t2\u00e9"), new OfdWarning.RepeatedElement("t3\u00e9", "t4\u00e9"), new OfdWarning.UnknownAttribute("t5\u00e9", "t6\u00e9", "t7\u00e9"), new OfdWarning.UnknownValue("t8\u00e9", "t9\u00e9", "t10\u00e9"), new OfdWarning.BadValue("t11\u00e9", "t12\u00e9", "t13\u00e9"), new OfdWarning.Missing("t14\u00e9", "t15\u00e9"), new OfdWarning.RepeatedId("t16\u00e9", 17L), new OfdWarning.More(18L))) {
+            shown.line(one_.show());
+        }
         HtmlTree.new_();
         shown.line(Shown.object(890));
+        shown.tries(() -> { var v = MobiBook.read_(new byte[] {1, 0, -1}); return Shown.object(1382); }, e -> ((MobiError) e).show());
+        shown.tries(() -> { var v = PalmDatabase.read_(new byte[] {2, 0, -1}); return Shown.object(1385); }, e -> ((MobiError) e).show());
+        OfdDocument.default_();
+        shown.line(Shown.object(1395));
+        shown.tries(() -> { var v = OfdPackage.read_(new byte[] {3, 0, -1}); return Shown.object(1408); }, e -> ((OfdError) e).show());
+        OfdPage.default_();
+        shown.line(Shown.object(1409));
         shown.line(Shown.unsigned(Facade.MAX_GUNZIPPED_BYTES));
         shown.line(Shown.unsigned(Facade.MAX_GZIP_NESTING));
         shown.line(Shown.unsigned(Facade.MAX_MAIL_NESTING));
@@ -3402,6 +3518,141 @@ final class Projected {
         shown.line(Shown.unsigned(Markdown.MAX_MARKDOWN_REFERENCE_BYTES));
         shown.line(Shown.unsigned(StandaloneModule.MAX_PROLOG_BYTES));
         shown.line(Shown.unsigned(StandaloneModule.SNIFF_WINDOW));
+    }
+
+    private static void mobipocketScript(Shown shown) {
+        MobiBook book_ = MobiBook.read_(new byte[] {65, 95, 66, 111, 111, 107, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -48, -99, -61, 0, -48, -99, -61, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 66, 79, 79, 75, 77, 79, 66, 73, 0, 0, 0, 7, 0, 0, 0, 0, 0, 3, 0, 0, 0, 104, 0, 0, 0, 0, 0, 0, 1, -87, 0, 0, 0, 2, 0, 0, 1, -68, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 0, 0, 27, 0, 1, 16, 0, 0, 0, 0, 0, 77, 79, 66, 73, 0, 0, 0, -24, 0, 0, 0, 2, 0, 0, -3, -23, 0, 0, 0, 7, 0, 0, 0, 6, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 2, 0, 0, 1, 44, 0, 0, 0, 19, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, -1, -1, 69, 88, 84, 72, 0, 0, 0, 49, 0, 0, 0, 3, 0, 0, 0, 100, 0, 0, 0, 11, 65, 100, 97, 0, 0, 1, -9, 0, 0, 0, 14, 65, 32, 98, 111, 111, 107, 0, 0, 0, -55, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 65, 32, 98, 111, 111, 107, 32, 111, 102, 32, 116, 119, 111, 32, 119, 111, 114, 100, 115, 0, 0, 60, 112, 62, 116, 119, 111, -9, 111, 114, 100, 115, 44, -12, -128, 93, 60, 47, 112, 62, 80, 78, 71});
+        shown.line(Shown.object(1382));
+        shown.line(Shown.text(book_.title()));
+        shown.line(Shown.arm(1388, book_.encoding()));
+        shown.line(Shown.list(book_.metadata(), v0 -> Shown.object(1381)));
+        shown.line(Shown.option(book_.metadata().get(2).number(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.bytes(book_.textRecord(0L)));
+        shown.line(Shown.bytes(book_.text()));
+        shown.line(Shown.option(book_.mobi().word(20L), v0 -> Shown.signed(v0)));
+        shown.line(Shown.text(book_.encoding().decode(book_.text())));
+        shown.line(Shown.text(MobiTextEncoding.WINDOWS1252.decode(new byte[] {99, 97, 102, -23})));
+        PalmDatabase database_ = PalmDatabase.read_(new byte[] {65, 95, 66, 111, 111, 107, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -48, -99, -61, 0, -48, -99, -61, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 66, 79, 79, 75, 77, 79, 66, 73, 0, 0, 0, 7, 0, 0, 0, 0, 0, 3, 0, 0, 0, 104, 0, 0, 0, 0, 0, 0, 1, -87, 0, 0, 0, 2, 0, 0, 1, -68, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 0, 0, 27, 0, 1, 16, 0, 0, 0, 0, 0, 77, 79, 66, 73, 0, 0, 0, -24, 0, 0, 0, 2, 0, 0, -3, -23, 0, 0, 0, 7, 0, 0, 0, 6, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 2, 0, 0, 1, 44, 0, 0, 0, 19, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, -1, -1, 69, 88, 84, 72, 0, 0, 0, 49, 0, 0, 0, 3, 0, 0, 0, 100, 0, 0, 0, 11, 65, 100, 97, 0, 0, 1, -9, 0, 0, 0, 14, 65, 32, 98, 111, 111, 107, 0, 0, 0, -55, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 65, 32, 98, 111, 111, 107, 32, 111, 102, 32, 116, 119, 111, 32, 119, 111, 114, 100, 115, 0, 0, 60, 112, 62, 116, 119, 111, -9, 111, 114, 100, 115, 44, -12, -128, 93, 60, 47, 112, 62, 80, 78, 71});
+        shown.line(Shown.option(database_.record(1L), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(database_.record(9L), v0 -> Shown.bytes(v0)));
+        shown.fails(() -> PalmDatabase.read_(new byte[] {115, 104, 111, 114, 116}), e -> ((MobiError) e).show());
+        shown.fails(() -> MobiBook.read_(new byte[] {0}), e -> ((MobiError) e).show());
+        shown.fails(() -> book_.textRecord(9L), e -> ((MobiError) e).show());
+        book_.database();
+        shown.line(Shown.object(1385));
+        shown.line(book_.header().show());
+        shown.line(Shown.option(book_.mobi(), v0 -> Shown.object(1384)));
+        shown.tries(() -> { var v = book_.encoding(); return Shown.arm(1388, v); }, e -> ((MobiError) e).show());
+        shown.tries(() -> { var v = book_.metadata(); return Shown.list(v, v0 -> Shown.object(1381)); }, e -> ((MobiError) e).show());
+        shown.tries(() -> { var v = book_.text(); return Shown.bytes(v); }, e -> ((MobiError) e).show());
+        shown.tries(() -> { var v = book_.textRecord(1L); return Shown.bytes(v); }, e -> ((MobiError) e).show());
+        shown.tries(() -> { var v = book_.title(); return Shown.text(v); }, e -> ((MobiError) e).show());
+        MobiHeader own_ = book_.mobi();
+        shown.line(Shown.signed(own_.kind()));
+        shown.line(Shown.signed(own_.encoding()));
+        shown.line(Shown.signed(own_.uniqueId()));
+        shown.line(Shown.signed(own_.version()));
+        shown.line(Shown.option(own_.firstNonText(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(own_.locale(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(own_.minimumVersion(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(own_.firstImage(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(own_.firstHuffman(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(own_.huffmanRecords(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(own_.contentsIndex(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.signed(own_.trailers()));
+        shown.line(Shown.option(own_.word(1L), v0 -> Shown.signed(v0)));
+        ExthRecord record_ = book_.metadata().get(0);
+        shown.line(Shown.signed(record_.kind()));
+        shown.line(Shown.bytes(record_.data()));
+        shown.line(Shown.option(record_.number(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.text(database_.nameValue()));
+        shown.line(Shown.signed(database_.attributes()));
+        shown.line(Shown.signed(database_.version()));
+        shown.line(Shown.option(database_.created(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(database_.modified(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(database_.backedUp(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.bytes(database_.kind()));
+        shown.line(Shown.bytes(database_.creator()));
+        shown.line(Shown.list(database_.records(), v0 -> v0.show()));
+        shown.line(Shown.option(database_.record(1L), v0 -> Shown.bytes(v0)));
+        for (MobiError one_ : java.util.List.of(new MobiError.Truncated(), new MobiError.RecordOutOfPlace(1L), new MobiError.NotABook(), new MobiError.NoSuchRecord(2L), new MobiError.HeaderCut(), new MobiError.TooFewRecords(), new MobiError.UnknownCompression(3), new MobiError.HuffmanCompressed(), new MobiError.Encrypted(4), new MobiError.UnknownEncoding(5L), new MobiError.MetadataMalformed(), new MobiError.TitleOutOfPlace(), new MobiError.TrailerMalformed(6L), new MobiError.TextMalformed(7L))) {
+            shown.line(one_.show());
+        }
+        for (TextCompression one_ : java.util.List.of(TextCompression.STORED, TextCompression.PALM_DOC, TextCompression.HUFFMAN)) {
+            shown.line(Shown.arm(1387, one_));
+        }
+        for (MobiTextEncoding one_ : java.util.List.of(MobiTextEncoding.WINDOWS1252, MobiTextEncoding.UTF8)) {
+            shown.line(Shown.arm(1388, one_));
+            shown.line(Shown.text(one_.decode(new byte[] {1, 0, -1})));
+        }
+    }
+
+    private static void fixedLayoutScript(Shown shown) {
+        OfdPackage package_ = OfdPackage.read_(new byte[] {80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 42, 27, -35, -35, -24, 0, 0, 0, -24, 0, 0, 0, 7, 0, 0, 0, 79, 70, 68, 46, 120, 109, 108, 60, 111, 102, 100, 58, 79, 70, 68, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 32, 86, 101, 114, 115, 105, 111, 110, 61, 34, 49, 46, 48, 34, 32, 68, 111, 99, 84, 121, 112, 101, 61, 34, 79, 70, 68, 34, 62, 60, 111, 102, 100, 58, 68, 111, 99, 66, 111, 100, 121, 62, 60, 111, 102, 100, 58, 68, 111, 99, 73, 110, 102, 111, 62, 60, 111, 102, 100, 58, 68, 111, 99, 73, 68, 62, 49, 60, 47, 111, 102, 100, 58, 68, 111, 99, 73, 68, 62, 60, 111, 102, 100, 58, 84, 105, 116, 108, 101, 62, 65, 32, 110, 111, 116, 105, 99, 101, 60, 47, 111, 102, 100, 58, 84, 105, 116, 108, 101, 62, 60, 47, 111, 102, 100, 58, 68, 111, 99, 73, 110, 102, 111, 62, 60, 111, 102, 100, 58, 68, 111, 99, 82, 111, 111, 116, 62, 68, 47, 68, 111, 99, 117, 109, 101, 110, 116, 46, 120, 109, 108, 60, 47, 111, 102, 100, 58, 68, 111, 99, 82, 111, 111, 116, 62, 60, 47, 111, 102, 100, 58, 68, 111, 99, 66, 111, 100, 121, 62, 60, 47, 111, 102, 100, 58, 79, 70, 68, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, -37, -11, 9, 72, 85, 1, 0, 0, 85, 1, 0, 0, 14, 0, 0, 0, 68, 47, 68, 111, 99, 117, 109, 101, 110, 116, 46, 120, 109, 108, 60, 111, 102, 100, 58, 68, 111, 99, 117, 109, 101, 110, 116, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 62, 60, 111, 102, 100, 58, 67, 111, 109, 109, 111, 110, 68, 97, 116, 97, 62, 60, 111, 102, 100, 58, 77, 97, 120, 85, 110, 105, 116, 73, 68, 62, 57, 60, 47, 111, 102, 100, 58, 77, 97, 120, 85, 110, 105, 116, 73, 68, 62, 60, 111, 102, 100, 58, 80, 97, 103, 101, 65, 114, 101, 97, 62, 60, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 48, 32, 48, 32, 50, 49, 48, 32, 50, 57, 55, 60, 47, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 65, 114, 101, 97, 62, 60, 111, 102, 100, 58, 80, 117, 98, 108, 105, 99, 82, 101, 115, 62, 82, 101, 115, 46, 120, 109, 108, 60, 47, 111, 102, 100, 58, 80, 117, 98, 108, 105, 99, 82, 101, 115, 62, 60, 111, 102, 100, 58, 84, 101, 109, 112, 108, 97, 116, 101, 80, 97, 103, 101, 32, 73, 68, 61, 34, 53, 34, 32, 66, 97, 115, 101, 76, 111, 99, 61, 34, 84, 46, 120, 109, 108, 34, 47, 62, 60, 47, 111, 102, 100, 58, 67, 111, 109, 109, 111, 110, 68, 97, 116, 97, 62, 60, 111, 102, 100, 58, 80, 97, 103, 101, 115, 62, 60, 111, 102, 100, 58, 80, 97, 103, 101, 32, 73, 68, 61, 34, 49, 34, 32, 66, 97, 115, 101, 76, 111, 99, 61, 34, 80, 46, 120, 109, 108, 34, 47, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 115, 62, 60, 47, 111, 102, 100, 58, 68, 111, 99, 117, 109, 101, 110, 116, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 124, 58, 51, 99, 26, 1, 0, 0, 26, 1, 0, 0, 7, 0, 0, 0, 68, 47, 80, 46, 120, 109, 108, 60, 111, 102, 100, 58, 80, 97, 103, 101, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 62, 60, 111, 102, 100, 58, 84, 101, 109, 112, 108, 97, 116, 101, 32, 84, 101, 109, 112, 108, 97, 116, 101, 73, 68, 61, 34, 53, 34, 47, 62, 60, 111, 102, 100, 58, 67, 111, 110, 116, 101, 110, 116, 62, 60, 111, 102, 100, 58, 76, 97, 121, 101, 114, 32, 73, 68, 61, 34, 50, 34, 62, 60, 111, 102, 100, 58, 84, 101, 120, 116, 79, 98, 106, 101, 99, 116, 32, 73, 68, 61, 34, 51, 34, 32, 66, 111, 117, 110, 100, 97, 114, 121, 61, 34, 49, 48, 32, 49, 48, 32, 53, 48, 32, 53, 34, 32, 70, 111, 110, 116, 61, 34, 52, 34, 32, 83, 105, 122, 101, 61, 34, 52, 34, 62, 60, 111, 102, 100, 58, 84, 101, 120, 116, 67, 111, 100, 101, 32, 88, 61, 34, 48, 34, 32, 89, 61, 34, 52, 34, 62, 65, 32, 110, 111, 116, 105, 99, 101, 60, 47, 111, 102, 100, 58, 84, 101, 120, 116, 67, 111, 100, 101, 62, 60, 47, 111, 102, 100, 58, 84, 101, 120, 116, 79, 98, 106, 101, 99, 116, 62, 60, 111, 102, 100, 58, 79, 100, 100, 47, 62, 60, 47, 111, 102, 100, 58, 76, 97, 121, 101, 114, 62, 60, 47, 111, 102, 100, 58, 67, 111, 110, 116, 101, 110, 116, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, -43, -38, 82, -74, 123, 0, 0, 0, 123, 0, 0, 0, 7, 0, 0, 0, 68, 47, 84, 46, 120, 109, 108, 60, 111, 102, 100, 58, 80, 97, 103, 101, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 62, 60, 111, 102, 100, 58, 65, 114, 101, 97, 62, 60, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 48, 32, 48, 32, 49, 48, 48, 32, 49, 48, 48, 60, 47, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 60, 47, 111, 102, 100, 58, 65, 114, 101, 97, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, -50, 102, -75, 90, 123, 0, 0, 0, 123, 0, 0, 0, 9, 0, 0, 0, 68, 47, 82, 101, 115, 46, 120, 109, 108, 60, 111, 102, 100, 58, 82, 101, 115, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 32, 66, 97, 115, 101, 76, 111, 99, 61, 34, 46, 34, 62, 60, 111, 102, 100, 58, 70, 111, 110, 116, 115, 62, 60, 111, 102, 100, 58, 70, 111, 110, 116, 32, 73, 68, 61, 34, 52, 34, 32, 70, 111, 110, 116, 78, 97, 109, 101, 61, 34, 83, 111, 110, 103, 34, 47, 62, 60, 47, 111, 102, 100, 58, 70, 111, 110, 116, 115, 62, 60, 47, 111, 102, 100, 58, 82, 101, 115, 62, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 42, 27, -35, -35, -24, 0, 0, 0, -24, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 79, 70, 68, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, -37, -11, 9, 72, 85, 1, 0, 0, 85, 1, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13, 1, 0, 0, 68, 47, 68, 111, 99, 117, 109, 101, 110, 116, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 124, 58, 51, 99, 26, 1, 0, 0, 26, 1, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -114, 2, 0, 0, 68, 47, 80, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, -43, -38, 82, -74, 123, 0, 0, 0, 123, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -51, 3, 0, 0, 68, 47, 84, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, -50, 102, -75, 90, 123, 0, 0, 0, 123, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 109, 4, 0, 0, 68, 47, 82, 101, 115, 46, 120, 109, 108, 80, 75, 5, 6, 0, 0, 0, 0, 5, 0, 5, 0, 18, 1, 0, 0, 15, 5, 0, 0, 0, 0});
+        shown.line(Shown.list(package_.documents(), v0 -> v0.show()));
+        shown.line(Shown.list(package_.paths(), v0 -> Shown.text(v0)));
+        OfdDocument document_ = package_.document("D/Document.xml");
+        shown.line(Shown.object(1395));
+        shown.line(Shown.option(document_.template(5L), v0 -> v0.show()));
+        OfdPage page_ = package_.page("D/P.xml");
+        shown.line(Shown.object(1409));
+        shown.line(Shown.option(page_.layers().get(0).objects().get(0).element().attribute("Size"), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(package_.area(document_, page_), v0 -> v0.show()));
+        shown.line(package_.resources("D/Res.xml").show());
+        shown.line(Shown.bytes(package_.file("D/T.xml")));
+        shown.fails(() -> package_.page("D/none.xml"), e -> ((OfdError) e).show());
+        shown.fails(() -> OfdPackage.read_(new byte[] {110, 111, 32, 112, 97, 99, 107, 97, 103, 101}), e -> ((OfdError) e).show());
+        shown.line(Shown.option(package_.version(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(package_.subset(), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(package_.documents(), v0 -> v0.show()));
+        shown.line(Shown.list(package_.warnings(), v0 -> v0.show()));
+        shown.line(Shown.list(package_.unknown(), v0 -> v0.show()));
+        shown.tries(() -> { var v = package_.area(document_, page_); return Shown.option(v, v0 -> v0.show()); }, e -> ((OfdError) e).show());
+        shown.tries(() -> { var v = package_.document("t1\u00e9"); return Shown.object(1395); }, e -> ((OfdError) e).show());
+        shown.tries(() -> { var v = package_.file("t2\u00e9"); return Shown.bytes(v); }, e -> ((OfdError) e).show());
+        shown.tries(() -> { var v = package_.page("t3\u00e9"); return Shown.object(1409); }, e -> ((OfdError) e).show());
+        shown.line(Shown.list(package_.paths(), v0 -> Shown.text(v0)));
+        shown.tries(() -> { var v = package_.resources("t4\u00e9"); return v.show(); }, e -> ((OfdError) e).show());
+        shown.line(Shown.text(document_.path()));
+        shown.line(Shown.option(document_.maxId(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(document_.area(), v0 -> v0.show()));
+        shown.line(Shown.list(document_.resources(), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(document_.templates(), v0 -> v0.show()));
+        shown.line(Shown.option(document_.colorSpace(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.list(document_.pages(), v0 -> v0.show()));
+        shown.line(Shown.option(document_.outline(), v0 -> v0.show()));
+        shown.line(Shown.option(document_.annotations(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(document_.customTags(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(document_.extensions(), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(document_.warnings(), v0 -> v0.show()));
+        shown.line(Shown.list(document_.unknown(), v0 -> v0.show()));
+        shown.line(Shown.option(document_.template(1L), v0 -> v0.show()));
+        shown.line(Shown.text(page_.path()));
+        shown.line(Shown.list(page_.templates(), v0 -> v0.show()));
+        shown.line(Shown.option(page_.area(), v0 -> v0.show()));
+        shown.line(Shown.list(page_.resources(), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(page_.layers(), v0 -> v0.show()));
+        shown.line(Shown.option(page_.actions(), v0 -> v0.show()));
+        shown.line(Shown.list(page_.warnings(), v0 -> v0.show()));
+        shown.line(Shown.list(page_.unknown(), v0 -> v0.show()));
+        for (OfdError one_ : java.util.List.of(new OfdError.Archive(ArchiveRefusal.NOT_A_ZIP), new OfdError.NotAnOfd(), new OfdError.NoSuchFile("t2\u00e9"), new OfdError.Unreadable("t3\u00e9"), new OfdError.Malformed("t4\u00e9"), new OfdError.WrongRoot("t5\u00e9", "t6\u00e9", "t7\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (OfdWarning one_ : java.util.List.of(new OfdWarning.UnknownElement("t1\u00e9", "t2\u00e9"), new OfdWarning.RepeatedElement("t3\u00e9", "t4\u00e9"), new OfdWarning.UnknownAttribute("t5\u00e9", "t6\u00e9", "t7\u00e9"), new OfdWarning.UnknownValue("t8\u00e9", "t9\u00e9", "t10\u00e9"), new OfdWarning.BadValue("t11\u00e9", "t12\u00e9", "t13\u00e9"), new OfdWarning.Missing("t14\u00e9", "t15\u00e9"), new OfdWarning.RepeatedId("t16\u00e9", 17L), new OfdWarning.More(18L))) {
+            shown.line(one_.show());
+        }
+        for (OfdOrder one_ : java.util.List.of(new OfdOrder.Background(), new OfdOrder.Body(), new OfdOrder.Foreground(), new OfdOrder.Custom(), new OfdOrder.Unknown("t1\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (OfdObjectKind one_ : java.util.List.of(OfdObjectKind.TEXT, OfdObjectKind.PATH, OfdObjectKind.IMAGE, OfdObjectKind.VIDEO, OfdObjectKind.COMPOSITE, OfdObjectKind.BLOCK)) {
+            shown.line(Shown.arm(1406, one_));
+        }
+        for (OfdColorSpaceKind one_ : java.util.List.of(new OfdColorSpaceKind.Gray(), new OfdColorSpaceKind.Rgb(), new OfdColorSpaceKind.Cmyk(), new OfdColorSpaceKind.Unknown("t1\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (OfdMediumKind one_ : java.util.List.of(new OfdMediumKind.Image(), new OfdMediumKind.Audio(), new OfdMediumKind.Video(), new OfdMediumKind.Unknown("t1\u00e9"))) {
+            shown.line(one_.show());
+        }
     }
 
     private static void pageMarksScript(Shown shown) {
@@ -4170,10 +4421,10 @@ final class Projected {
             shown.line(one_.show());
             shown.line(Shown.text(one_.clause()));
         }
-        for (SinkRefusal one_ : java.util.List.of(SinkRefusal.UPDATE, SinkRefusal.LINEARIZED, SinkRefusal.OBJECT_STREAMS, SinkRefusal.GARBAGE_COLLECTION, SinkRefusal.DEDUPLICATION, SinkRefusal.ROLES, SinkRefusal.BROTLI, SinkRefusal.UNDONE_FILTERS, SinkRefusal.VERBATIM_METADATA, SinkRefusal.STREAMED)) {
+        for (SinkRefusal one_ : java.util.List.of(SinkRefusal.UPDATE, SinkRefusal.LINEARIZED, SinkRefusal.OBJECT_STREAMS, SinkRefusal.GARBAGE_COLLECTION, SinkRefusal.DEDUPLICATION, SinkRefusal.ROLES, SinkRefusal.BROTLI, SinkRefusal.UNDONE_FILTERS, SinkRefusal.VERBATIM_METADATA, SinkRefusal.STREAMED, SinkRefusal.LEGACY_ENCRYPTION)) {
             shown.line(Shown.arm(1312, one_));
         }
-        shown.line(Shown.option(SinkRefusal.of(new WriteOptions(TinkerPdf.WriteMode.INCREMENTAL, true, new Tuple2<>(5, 6), true, false, new StreamCoding.Brotli(BrotliLevel.FAST), DeflateLevel.RATIO, false, new StreamRoles(false, true, false), ObjectSyntax.PRETTY, false, true, FileIdentifier.KEPT, null, false, true, new Parallelism.Threads(25L), false, true, false)), v0 -> Shown.arm(1312, v0)));
+        shown.line(Shown.option(SinkRefusal.of(new WriteOptions(TinkerPdf.WriteMode.INCREMENTAL, true, new Tuple2<>(5, 6), true, false, new StreamCoding.Brotli(BrotliLevel.FAST), DeflateLevel.RATIO, false, new StreamRoles(false, true, false), ObjectSyntax.PRETTY, false, true, FileIdentifier.KEPT, null, false, true, new Parallelism.Threads(25L), false, true, false, null)), v0 -> Shown.arm(1312, v0)));
         for (SubsetRefusal one_ : java.util.List.of(SubsetRefusal.NO_GLYPH_RESOLVED, SubsetRefusal.PROGRAM_NOT_REBUILDABLE, SubsetRefusal.SUBSET_NOT_SMALLER)) {
             shown.line(Shown.arm(1317, one_));
         }

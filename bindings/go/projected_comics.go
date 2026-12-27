@@ -131,11 +131,13 @@ const (
 	CbzImageFormatPng CbzImageFormat = 1
 	// CbzImageFormatGif: GIF, 87a or 89a. Read — see `tinker_pdf_cos::gif_image`: the first
 	// image, decoded, because a GIF's LZW is not `/LZWDecode`'s, and kept
-	// `/Indexed` with its transparent index as a colour-key mask.
+	// `/Indexed` with its transparent index as a colour-key mask. A file that
+	// is opened by itself has a page for every image.
 	CbzImageFormatGif CbzImageFormat = 2
 	// CbzImageFormatWebP: WebP. Read — see `tinker_pdf_cos::webp_image`: RFC 9649's lossless
 	// bitstream or RFC 6386's lossy one with its `ALPH`, decoded, and the
-	// first frame of an animation.
+	// first frame of an animation, or in a file that is opened by itself a page
+	// for each.
 	CbzImageFormatWebP CbzImageFormat = 3
 	// CbzImageFormatBmp: Windows bitmap. Read — see `bmp_image`: decoded, because no
 	// `/Filter` reads a bottom-up, four-byte-padded pixel array or either of

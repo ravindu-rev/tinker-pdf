@@ -694,6 +694,101 @@ export type DefectCategory =
    * attachments, and what its pages draw with.
    */
   | "document";
+/** The cipher a crypt filter puts a document's bytes through (7.6.5, Table 25). */
+export type EncryptionCipher =
+  /**
+   * None: `/Identity`, or a filter whose `/CFM` is `/None` or is not one
+   * this engine has. The bytes are read as they are stored.
+   */
+  | "none"
+  /** RC4, with a key of its own for each object. */
+  | "rc4"
+  /** AES-128 in CBC mode, with a key of its own for each object (`/AESV2`). */
+  | "aes128"
+  /** AES-256 in CBC mode, with the file key (`/AESV3`). */
+  | "aes256";
+/**
+ * How a document is encrypted, and what opened it
+ * (`crate::CosDocument::encryption`).
+ */
+export interface EncryptionReport {
+  /**
+   * `/Filter`, the security handler's name: `Standard`, `Adobe.PubSec`, or
+   * a vendor's own. Empty where the file has none.
+   */
+  handler: string;
+  /** `/SubFilter`. */
+  subFilter?: string;
+  /** `/V`, which algorithms are in use (Table 20). 0 where it is absent. */
+  version: bigint;
+  /**
+   * `/R`, the standard handler's revision (Table 21), or the one `/V`
+   * implies where the file has none. `None` for another handler without one.
+   */
+  revision?: bigint;
+  /** How many bits the file key has. */
+  keyBits: number;
+  /** What the streams are encrypted by. */
+  streams: EncryptionCipher;
+  /** What the strings are encrypted by. */
+  strings: EncryptionCipher;
+  /**
+   * What the embedded files are encrypted by: what the streams are, unless
+   * the document has a crypt filter for them (`/EFF`).
+   */
+  files: EncryptionCipher;
+  /**
+   * Whether the document's metadata stream is encrypted with the others
+   * (`/EncryptMetadata`).
+   */
+  metadata: boolean;
+  /**
+   * `/P` as the file states it, whoever has opened it:
+   * `crate::CosDocument::permissions` is what applies to them.
+   */
+  permissions: Permissions;
+  /** What opened the document, or `None` while nothing has. */
+  openedBy?: OpenedBy;
+}
+/** Why a document was not opened with a file key. */
+export type FileKeyError =
+  /** The document is not encrypted, so there is nothing to open. */
+  | { kind: "not_encrypted" }
+  /**
+   * `/V` names no algorithm that ISO 32000 describes, so there is no saying
+   * what the key is for.
+   */
+  | { kind: "unsupported_algorithm"; version: bigint }
+  /** The key is not as long as the document's. */
+  | { kind: "wrong_length"; expected: number; found: number }
+  /**
+   * It is not the document's file key: `/U`, or from revision 5 on
+   * `/Perms`, does not decrypt under it to what every document has there.
+   */
+  | { kind: "wrong_key" };
+/**
+ * What opened an encrypted document. It says how and never with what: neither
+ * a password nor a key is in it.
+ */
+export type OpenedBy =
+  /** The user password, spelled so. */
+  | { kind: "user_password"; value: PasswordEncoding }
+  /** The owner password, spelled so. */
+  | { kind: "owner_password"; value: PasswordEncoding }
+  /** A recipient's private key (7.6.5). */
+  | { kind: "recipient" }
+  /** The file key itself. */
+  | { kind: "file_key" };
+/** How a password's characters were spelled when it opened a document. */
+export type PasswordEncoding =
+  /** UTF-8, which is the password as it was given. */
+  | "utf8"
+  /** PDFDocEncoding (ISO 32000-1 Annex D.3). */
+  | "pdf_doc"
+  /** WinAnsiEncoding (Annex D.2), which is Windows code page 1252. */
+  | "win_ansi"
+  /** MacRomanEncoding (Annex D.2). */
+  | "mac_roman";
 "##;
 
 /// One page.
@@ -790,6 +885,45 @@ impl PdfDocument {
         let cx = Cx::new();
         let own = crossing::lent(self, "document")?;
         crossing::give(tinker_pdf::Document::auth_level(own), "#6;", &cx)
+    }
+
+    /// Opens an encrypted document with its file key: the key everything in it
+    /// is encrypted with, which a password or a recipient's private key only
+    /// leads to, and which `Document::file_key` gives of a document that is
+    /// open.
+    #[wasm_bindgen(js_name = authenticateWithFileKey, unchecked_return_type = "AuthLevel")]
+    pub fn authenticate_with_file_key(
+        &self,
+        #[wasm_bindgen(js_name = key, unchecked_param_type = "Uint8Array")] key: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "document")?;
+        let key = crossing::node(key, "y", "key")?;
+        let key: Vec<u8> = crossing::made(&key, "key", &cx)?;
+        crossing::give(
+            tinker_pdf::Document::authenticate_with_file_key(own, &key)
+                .map_err(|error| crossing::refused(error, "#1375;", &cx))?,
+            "#6;",
+            &cx,
+        )
+    }
+
+    /// How the document is encrypted, and what opened it: `None` where it is
+    /// not encrypted.
+    #[wasm_bindgen(js_name = encryption, unchecked_return_type = "EncryptionReport | undefined")]
+    pub fn encryption(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "document")?;
+        crossing::give(tinker_pdf::Document::encryption(own), "?#1373;", &cx)
+    }
+
+    /// The file key of an encrypted document that is open, or `None` where it
+    /// is not encrypted or nothing has opened it.
+    #[wasm_bindgen(js_name = fileKey, unchecked_return_type = "Uint8Array | undefined")]
+    pub fn file_key(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "document")?;
+        crossing::give(tinker_pdf::Document::file_key(own), "?y", &cx)
     }
 
     /// One page by zero-based index.

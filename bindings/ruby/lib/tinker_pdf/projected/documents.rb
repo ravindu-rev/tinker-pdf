@@ -18,6 +18,9 @@ module TinkerPdf
     extern 'int tpdf_defect_kind_category(void *defect_kind, int *out)'
     extern 'int tpdf_defect_kind_tier(void *defect_kind, int *out)'
     extern 'int tpdf_document_auth_level(void *document, int *out)'
+    extern 'int tpdf_document_authenticate_with_file_key(void *document, const uint8_t *key, size_t key_len, int *out)'
+    extern 'int tpdf_document_encryption(void *document, void **out)'
+    extern 'int tpdf_document_file_key(void *document, void **out)'
     extern 'int tpdf_document_page(void *document, uint32_t index, void **out)'
     extern 'int tpdf_document_pages(void *document, void **out)'
     extern 'int tpdf_document_permissions(void *document, void **out)'
@@ -550,6 +553,77 @@ module TinkerPdf
     DOCUMENT: 9
   )
 
+  # The cipher a crypt filter puts a document's bytes through (7.6.5, Table 25).
+  #
+  # NONE:: None: `/Identity`, or a filter whose `/CFM` is `/None` or is not one this engine has. The bytes are read as they are stored.
+  # RC4:: RC4, with a key of its own for each object.
+  # AES128:: AES-128 in CBC mode, with a key of its own for each object (`/AESV2`).
+  # AES256:: AES-256 in CBC mode, with the file key (`/AESV3`).
+  EncryptionCipher = Values.constants(
+    NONE: 0,
+    RC4: 1,
+    AES128: 2,
+    AES256: 3
+  )
+
+  # How a document is encrypted, and what opened it
+  # (`crate::CosDocument::encryption`).
+  #
+  # handler:: `/Filter`, the security handler's name: `Standard`, `Adobe.PubSec`, or a vendor's own. Empty where the file has none.
+  # sub_filter:: `/SubFilter`.
+  # version:: `/V`, which algorithms are in use (Table 20). 0 where it is absent.
+  # revision:: `/R`, the standard handler's revision (Table 21), or the one `/V` implies where the file has none. `None` for another handler without one.
+  # key_bits:: How many bits the file key has.
+  # streams:: What the streams are encrypted by.
+  # strings:: What the strings are encrypted by.
+  # files:: What the embedded files are encrypted by: what the streams are, unless the document has a crypt filter for them (`/EFF`).
+  # metadata:: Whether the document's metadata stream is encrypted with the others (`/EncryptMetadata`).
+  # permissions:: `/P` as the file states it, whoever has opened it: `crate::CosDocument::permissions` is what applies to them.
+  # opened_by:: What opened the document, or `None` while nothing has.
+  EncryptionReport = Values.struct(1373, 'EncryptionReport', handler: 't', sub_filter: '?t', version: 'i64', revision: '?i64', key_bits: 'z', streams: '#1372;', strings: '#1372;', files: '#1372;', metadata: 'b', permissions: '#39;', opened_by: '?#1379;')
+
+  # Why a document was not opened with a file key.
+  #
+  # NotEncrypted:: The document is not encrypted, so there is nothing to open.
+  # UnsupportedAlgorithm:: `/V` names no algorithm that ISO 32000 describes, so there is no saying what the key is for.
+  # WrongLength:: The key is not as long as the document's.
+  # WrongKey:: It is not the document's file key: `/U`, or from revision 5 on `/Perms`, does not decrypt under it to what every document has there.
+  FileKeyError = Values.arms(
+    1375, 'FileKeyError',
+    NotEncrypted: [0, {}],
+    UnsupportedAlgorithm: [1, { version: 'i64' }],
+    WrongLength: [2, { expected: 'z', found: 'z' }],
+    WrongKey: [3, {}]
+  )
+
+  # What opened an encrypted document. It says how and never with what: neither
+  # a password nor a key is in it.
+  #
+  # UserPassword:: The user password, spelled so.
+  # OwnerPassword:: The owner password, spelled so.
+  # Recipient:: A recipient's private key (7.6.5).
+  # FileKey:: The file key itself.
+  OpenedBy = Values.arms(
+    1379, 'OpenedBy',
+    UserPassword: [0, { value: '#1380;' }],
+    OwnerPassword: [1, { value: '#1380;' }],
+    Recipient: [2, {}],
+    FileKey: [3, {}]
+  )
+
+  # How a password's characters were spelled when it opened a document.
+  #
+  # UTF8:: UTF-8, which is the password as it was given.
+  # PDF_DOC:: PDFDocEncoding (ISO 32000-1 Annex D.3).
+  # WIN_ANSI:: WinAnsiEncoding (Annex D.2), which is Windows code page 1252.
+  # MAC_ROMAN:: MacRomanEncoding (Annex D.2).
+  PasswordEncoding = Values.constants(
+    UTF8: 0,
+    PDF_DOC: 1,
+    WIN_ANSI: 2,
+    MAC_ROMAN: 3
+  )
+
   # How many defects of each category a verdict holds, those with none among them.
   def self.category_counts(defects)
     Crossing.open do |call|
@@ -633,6 +707,32 @@ module TinkerPdf
     def auth_level
       Crossing.open do |call|
         call.answer('#6;') { |out| Native.tpdf_document_auth_level(call.lend(self, 17, 'document'), out) }
+      end
+    end
+
+    # Opens an encrypted document with its file key: the key everything in it
+    # is encrypted with, which a password or a recipient's private key only
+    # leads to, and which `Document::file_key` gives of a document that is
+    # open.
+    def authenticate_with_file_key(key)
+      Crossing.open do |call|
+        call.answer('#6;') { |out| Native.tpdf_document_authenticate_with_file_key(call.lend(self, 17, 'document'), call.bytes(key, 'key'), key.bytesize, out) }
+      end
+    end
+
+    # How the document is encrypted, and what opened it: `None` where it is
+    # not encrypted.
+    def encryption
+      Crossing.open do |call|
+        call.answer('?#1373;') { |out| Native.tpdf_document_encryption(call.lend(self, 17, 'document'), out) }
+      end
+    end
+
+    # The file key of an encrypted document that is open, or `None` where it
+    # is not encrypted or nothing has opened it.
+    def file_key
+      Crossing.open do |call|
+        call.answer('?y') { |out| Native.tpdf_document_file_key(call.lend(self, 17, 'document'), out) }
       end
     end
 

@@ -1747,6 +1747,75 @@ typedef enum TpdfStatus {
   // `ArchiveRefusal::NotAMail`: Bytes opened as a mail that are none: what they begin with is no field of a
   // message's header (RFC 5322 2.2), a name and a colon.
   TPDF_STATUS_ARCHIVE_REFUSAL_NOT_A_MAIL = 590,
+  // `FileKeyError::NotEncrypted`: The document is not encrypted, so there is nothing to open.
+  TPDF_STATUS_FILE_KEY_ERROR_NOT_ENCRYPTED = 591,
+  // `FileKeyError::UnsupportedAlgorithm`: `/V` names no algorithm that ISO 32000 describes, so there is no saying
+  // what the key is for.
+  TPDF_STATUS_FILE_KEY_ERROR_UNSUPPORTED_ALGORITHM = 592,
+  // `FileKeyError::WrongLength`: The key is not as long as the document's.
+  TPDF_STATUS_FILE_KEY_ERROR_WRONG_LENGTH = 593,
+  // `FileKeyError::WrongKey`: It is not the document's file key: `/U`, or from revision 5 on
+  // `/Perms`, does not decrypt under it to what every document has there.
+  TPDF_STATUS_FILE_KEY_ERROR_WRONG_KEY = 594,
+  // `LegacyPasswordError::User`: The user password has one.
+  TPDF_STATUS_LEGACY_PASSWORD_ERROR_USER = 595,
+  // `LegacyPasswordError::Owner`: The owner password has one.
+  TPDF_STATUS_LEGACY_PASSWORD_ERROR_OWNER = 596,
+  // `SinkRefusal::LegacyEncryption`: `WriteOptions::legacy_encryption`: before revision 6 the key is made of the file's
+  // identifier too, and that of every object.
+  TPDF_STATUS_SINK_REFUSAL_LEGACY_ENCRYPTION = 597,
+  // `mobi::MobiError::Truncated`: The bytes end inside the header of a database or its list of records.
+  TPDF_STATUS_MOBI_ERROR_TRUNCATED = 598,
+  // `mobi::MobiError::RecordOutOfPlace`: A record, by its number, that begins before the one in front of it ends, inside
+  // the list of the records, or past the end of the file.
+  TPDF_STATUS_MOBI_ERROR_RECORD_OUT_OF_PLACE = 599,
+  // `mobi::MobiError::NotABook`: The database is none of a book's: its type and its creator are neither
+  // `BOOK` and `MOBI` nor those of a PalmDOC, `TEXt` and `REAd` or `TlDc`.
+  TPDF_STATUS_MOBI_ERROR_NOT_A_BOOK = 600,
+  // `mobi::MobiError::NoSuchRecord`: There is no such record in the database, or, asked for one of the text, none in
+  // that.
+  TPDF_STATUS_MOBI_ERROR_NO_SUCH_RECORD = 601,
+  // `mobi::MobiError::HeaderCut`: The first record ends inside a header that is in it, or the header says that it
+  // is shorter than what says so.
+  TPDF_STATUS_MOBI_ERROR_HEADER_CUT = 602,
+  // `mobi::MobiError::TooFewRecords`: The first record says that there are more records of text than there are records.
+  TPDF_STATUS_MOBI_ERROR_TOO_FEW_RECORDS = 603,
+  // `mobi::MobiError::UnknownCompression`: The text is compressed in a way that none of the format's numbers, which this is,
+  // stands for.
+  TPDF_STATUS_MOBI_ERROR_UNKNOWN_COMPRESSION = 604,
+  // `mobi::MobiError::HuffmanCompressed`: The text is compressed by *HUFF/CDIC*, which is not read here.
+  TPDF_STATUS_MOBI_ERROR_HUFFMAN_COMPRESSED = 605,
+  // `mobi::MobiError::Encrypted`: The text is encrypted, by the scheme of this number.
+  TPDF_STATUS_MOBI_ERROR_ENCRYPTED = 606,
+  // `mobi::MobiError::UnknownEncoding`: The header names an encoding, by this number, that is neither windows-1252
+  // (1252) nor UTF-8 (65001).
+  TPDF_STATUS_MOBI_ERROR_UNKNOWN_ENCODING = 607,
+  // `mobi::MobiError::MetadataMalformed`: The header says that it has records of metadata and they do not stand behind it,
+  // or one of them is not in them whole.
+  TPDF_STATUS_MOBI_ERROR_METADATA_MALFORMED = 608,
+  // `mobi::MobiError::TitleOutOfPlace`: The name of the book is not inside the first record.
+  TPDF_STATUS_MOBI_ERROR_TITLE_OUT_OF_PLACE = 609,
+  // `mobi::MobiError::TrailerMalformed`: What stands behind the text in one of its records, by its number, is longer than
+  // the record is.
+  TPDF_STATUS_MOBI_ERROR_TRAILER_MALFORMED = 610,
+  // `mobi::MobiError::TextMalformed`: A compressed record of the text, by its number, ends inside a pair or a run of
+  // literals, or copies from before its beginning.
+  TPDF_STATUS_MOBI_ERROR_TEXT_MALFORMED = 611,
+  // `ofd::OfdError::Archive`: The bytes are no archive that opens, for this reason.
+  TPDF_STATUS_OFD_ERROR_ARCHIVE = 612,
+  // `ofd::OfdError::NotAnOfd`: The archive has no `OFD.xml` at its root (6.2).
+  TPDF_STATUS_OFD_ERROR_NOT_AN_OFD = 613,
+  // `ofd::OfdError::NoSuchFile`: The package has no file of this path.
+  TPDF_STATUS_OFD_ERROR_NO_SUCH_FILE = 614,
+  // `ofd::OfdError::Unreadable`: The file of this path does not come out of the archive: it is encrypted, or
+  // compressed by another method than Deflate, the only one the draft has (6.1), or
+  // damaged, or past what one archive may inflate to in all, in which a file counts each
+  // time that it is read.
+  TPDF_STATUS_OFD_ERROR_UNREADABLE = 615,
+  // `ofd::OfdError::Malformed`: The file of this path is no well-formed XML, or more of it than is read.
+  TPDF_STATUS_OFD_ERROR_MALFORMED = 616,
+  // `ofd::OfdError::WrongRoot`: The root of a file is not the element of the draft's that it has to be.
+  TPDF_STATUS_OFD_ERROR_WRONG_ROOT = 617,
 } TpdfStatus;
 
 // How far a password got.
@@ -2694,6 +2763,14 @@ typedef struct TpdfEpubPackagePackage TpdfEpubPackagePackage;
 // [`tpdf_external_files_free`].
 typedef struct TpdfExternalFiles TpdfExternalFiles;
 
+// `mobi::ExthRecord`.
+//
+// One record of a book's metadata, of the header that begins with `EXTH`.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_exth_record_free`].
+typedef struct TpdfExthRecord TpdfExthRecord;
+
 // `form_data::FdfData`.
 //
 // The bytes of something that an FDF file has within it: of another file, or of the updates to
@@ -2936,6 +3013,14 @@ typedef struct TpdfLayoutItem TpdfLayoutItem;
 // [`tpdf_layout_paragraph_free`].
 typedef struct TpdfLayoutParagraph TpdfLayoutParagraph;
 
+// `LegacyEncryption`.
+//
+// An encryption older than revision 6 (`super::WriteOptions::legacy_encryption`).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_legacy_encryption_free`].
+typedef struct TpdfLegacyEncryption TpdfLegacyEncryption;
+
 // `three_d::scene::Lights`.
 //
 // What a scene holds of one kind, by name.
@@ -2970,6 +3055,24 @@ typedef struct TpdfMaterials TpdfMaterials;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_mesh_free`].
 typedef struct TpdfMesh TpdfMesh;
+
+// `mobi::MobiBook`.
+//
+// The database of a book, and the headers in its first record.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_mobi_book_free`].
+typedef struct TpdfMobiBook TpdfMobiBook;
+
+// `mobi::MobiHeader`.
+//
+// The header that begins with `MOBI`, behind the `TextHeader`: what it says that is
+// known, each `None` where it is too short to have it, and where it says that there is
+// none.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_mobi_header_free`].
+typedef struct TpdfMobiHeader TpdfMobiHeader;
 
 // `three_d::scene::Model`.
 //
@@ -3047,6 +3150,30 @@ typedef struct TpdfObjectCopy TpdfObjectCopy;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_ocf_free`].
 typedef struct TpdfOcf TpdfOcf;
+
+// `ofd::OfdDocument`.
+//
+// A document's root file (7.5).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_ofd_document_free`].
+typedef struct TpdfOfdDocument TpdfOfdDocument;
+
+// `ofd::OfdPackage`.
+//
+// A package of documents, whose entry file is read (7.4).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_ofd_package_free`].
+typedef struct TpdfOfdPackage TpdfOfdPackage;
+
+// `ofd::OfdPage`.
+//
+// A page's file, or a template's (7.7).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_ofd_page_free`].
+typedef struct TpdfOfdPage TpdfOfdPage;
 
 // `OpenAttempt`.
 //
@@ -3129,6 +3256,14 @@ typedef struct TpdfPageObjects TpdfPageObjects;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_page_ranges_free`].
 typedef struct TpdfPageRanges TpdfPageRanges;
+
+// `mobi::PalmDatabase`.
+//
+// A Palm database: a file of records, each a run of bytes with a number for a name.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_palm_database_free`].
+typedef struct TpdfPalmDatabase TpdfPalmDatabase;
 
 // `xps::opc::PartName`.
 //
@@ -4807,6 +4942,12 @@ typedef TpdfValue TpdfPermissions;
 // The closed set of rules this validator can fail.
 typedef TpdfValue TpdfDefectKind;
 
+// `EncryptionReport`.
+//
+// How a document is encrypted, and what opened it
+// (`crate::CosDocument::encryption`).
+typedef TpdfValue TpdfEncryptionReport;
+
 // `ScriptPolicy`.
 //
 // Which trigger classes a host allows to run.
@@ -5514,6 +5655,73 @@ typedef TpdfValue TpdfOpenOptions;
 // A `LaidElement` by itself (`LaidHtml::placed`).
 typedef TpdfValue TpdfPlacedElement;
 
+// `ofd::OfdAttribute`.
+//
+// An attribute of an `OfdElement`.
+typedef TpdfValue TpdfOfdAttribute;
+
+// `ofd::OfdColorSpace`.
+//
+// A colour space (8.3.1).
+typedef TpdfValue TpdfOfdColorSpace;
+
+// `ofd::OfdCustomData`.
+//
+// Something that a document's maker says of it by a name of its own (`CustomData`).
+typedef TpdfValue TpdfOfdCustomData;
+
+// `ofd::OfdDocumentEntry`.
+//
+// What the entry file says of one document (`DocBody`, 7.4).
+typedef TpdfValue TpdfOfdDocumentEntry;
+
+// `ofd::OfdDrawParam`.
+//
+// A set of drawing parameters (8.2). What it does not state is what the set that it goes
+// back to states, and what the draft has where none does.
+typedef TpdfValue TpdfOfdDrawParam;
+
+// `ofd::OfdElement`.
+//
+// An element as a file has it.
+typedef TpdfValue TpdfOfdElement;
+
+// `ofd::OfdFont`.
+//
+// A font (11.1).
+typedef TpdfValue TpdfOfdFont;
+
+// `ofd::OfdInfo`.
+//
+// What a document is (`DocInfo`, table 4), each as it is written.
+typedef TpdfValue TpdfOfdInfo;
+
+// `ofd::OfdMedium`.
+//
+// A picture, a sound or a film (table 16).
+typedef TpdfValue TpdfOfdMedium;
+
+// `ofd::OfdOrder`.
+//
+// Where a layer or a template lies on a page (table 12, figure 13). Of what lies alike a
+// template is below a layer, and otherwise the first is the lowest.
+typedef TpdfValue TpdfOfdOrder;
+
+// `ofd::OfdPageEntry`.
+//
+// What a document's root says of one page (table 8).
+typedef TpdfValue TpdfOfdPageEntry;
+
+// `ofd::OfdTemplate`.
+//
+// What a document's root says of one template (`TemplatePage`, table 10).
+typedef TpdfValue TpdfOfdTemplate;
+
+// `ofd::OfdTemplateUse`.
+//
+// A template on a page (table 9).
+typedef TpdfValue TpdfOfdTemplateUse;
+
 // `epub::BookCost`.
 //
 // What one book spent against the caps that bound it (gap 31, milestone 13).
@@ -5524,6 +5732,21 @@ typedef TpdfValue TpdfBookCost;
 // A document's cache budget: the most bytes what it keeps across its renders
 // holds at once (`docs/design/performance.md`, P-16).
 typedef TpdfValue TpdfCacheLimits;
+
+// `mobi::TextHeader`.
+//
+// What the first sixteen bytes of a book's first record say.
+typedef TpdfValue TpdfTextHeader;
+
+// `ofd::OfdPageArea`.
+//
+// The areas of a page (`CT_PageArea`, table 7), those that are stated.
+typedef TpdfValue TpdfOfdPageArea;
+
+// `ofd::OfdResources`.
+//
+// A file of resources (7.9).
+typedef TpdfValue TpdfOfdResources;
 
 // `Standalone`.
 //
@@ -6094,6 +6317,11 @@ typedef TpdfValue TpdfNotArchival;
 //
 // What `crate::write::Appended::patch` did to the bitmap it was handed.
 typedef TpdfValue TpdfPatch;
+
+// `Encryption`.
+//
+// How a document should be encrypted on save.
+typedef TpdfValue TpdfEncryptionValue;
 
 // `SaveRefusal`.
 //
@@ -17197,6 +17425,43 @@ enum TpdfStatus tpdf_defect_kind_tier(const TpdfDefectKind *defect_kind, int *ou
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_document_auth_level(const struct TpdfDocument *document, int *out);
 
+// `Document::authenticate_with_file_key`.
+//
+// Opens an encrypted document with its file key: the key everything in it
+// is encrypted with, which a password or a recipient's private key only
+// leads to, and which `Document::file_key` gives of a document that is
+// open.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_authenticate_with_file_key(const struct TpdfDocument *document,
+                                                         const uint8_t *key,
+                                                         size_t key_len,
+                                                         int *out);
+
+// `Document::encryption`.
+//
+// How the document is encrypted, and what opened it: `None` where it is
+// not encrypted.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_encryption(const struct TpdfDocument *document,
+                                         TpdfEncryptionReport **out);
+
+// `Document::file_key`.
+//
+// The file key of an encrypted document that is open, or `None` where it
+// is not encrypted or nothing has opened it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_file_key(const struct TpdfDocument *document,
+                                       struct TpdfBuffer **out);
+
 // `Document::page`.
 //
 // One page by zero-based index.
@@ -27236,6 +27501,72 @@ enum TpdfStatus tpdf_document_handler_take(const TpdfValue *value,
 enum TpdfStatus tpdf_document_handler_value(const struct TpdfDocumentHandler *document_handler,
                                             TpdfValue **out);
 
+// Releases a `mobi::ExthRecord`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_exth_record_free(struct TpdfExthRecord *exth_record);
+
+// The `mobi::ExthRecord` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_exth_record_take(const TpdfValue *value,
+                                      uint32_t place,
+                                      struct TpdfExthRecord **out);
+
+// A value that is a `mobi::ExthRecord`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_exth_record_value(const struct TpdfExthRecord *exth_record, TpdfValue **out);
+
+// Releases a `mobi::MobiBook`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_mobi_book_free(struct TpdfMobiBook *mobi_book);
+
+// Releases a `mobi::MobiHeader`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_mobi_header_free(struct TpdfMobiHeader *mobi_header);
+
+// Releases a `mobi::PalmDatabase`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_palm_database_free(struct TpdfPalmDatabase *palm_database);
+
+// Releases a `ofd::OfdDocument`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_ofd_document_free(struct TpdfOfdDocument *ofd_document);
+
+// Releases a `ofd::OfdPackage`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_ofd_package_free(struct TpdfOfdPackage *ofd_package);
+
+// Releases a `ofd::OfdPage`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_ofd_page_free(struct TpdfOfdPage *ofd_page);
+
 // The facade's default of `OpenOptions`, to set the fields of.
 //
 // # Safety
@@ -27256,6 +27587,97 @@ enum TpdfStatus tpdf_page_box_default(TpdfPageBox **out);
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_placed_element_default(TpdfPlacedElement **out);
+
+// The facade's default of `ofd::OfdAttribute`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_attribute_default(TpdfOfdAttribute **out);
+
+// The facade's default of `ofd::OfdColorSpace`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_color_space_default(TpdfOfdColorSpace **out);
+
+// The facade's default of `ofd::OfdCustomData`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_custom_data_default(TpdfOfdCustomData **out);
+
+// The facade's default of `ofd::OfdDocumentEntry`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_entry_default(TpdfOfdDocumentEntry **out);
+
+// The facade's default of `ofd::OfdDrawParam`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_draw_param_default(TpdfOfdDrawParam **out);
+
+// The facade's default of `ofd::OfdElement`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_element_default(TpdfOfdElement **out);
+
+// The facade's default of `ofd::OfdFont`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_font_default(TpdfOfdFont **out);
+
+// The facade's default of `ofd::OfdInfo`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_info_default(TpdfOfdInfo **out);
+
+// The facade's default of `ofd::OfdMedium`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_medium_default(TpdfOfdMedium **out);
+
+// The facade's default of `ofd::OfdOrder`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_order_default(TpdfOfdOrder **out);
+
+// The facade's default of `ofd::OfdPageEntry`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_page_entry_default(TpdfOfdPageEntry **out);
+
+// The facade's default of `ofd::OfdTemplate`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_template_default(TpdfOfdTemplate **out);
+
+// The facade's default of `ofd::OfdTemplateUse`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_template_use_default(TpdfOfdTemplateUse **out);
 
 // `Document::gzip_layers`.
 //
@@ -28067,6 +28489,788 @@ enum TpdfStatus tpdf_markdown_to_html(const char *text, char **out, size_t *out_
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_markdown_to_xhtml(const char *text, TpdfValue **out);
+
+// `mobi::ExthRecord::kind`.
+//
+// What it is of, by its number: 100 is an author, 101 the publisher, 103 a
+// description, 105 a subject, 503 the title, 524 the language.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_exth_record_kind(const struct TpdfExthRecord *exth_record, uint32_t *out);
+
+// `mobi::ExthRecord::data`.
+//
+// What it says: text in the book's encoding, or a number, by its kind.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_exth_record_data(const struct TpdfExthRecord *exth_record,
+                                      struct TpdfBuffer **out);
+
+// `mobi::ExthRecord::number`.
+//
+// What it says as a number, where that is of four bytes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_exth_record_number(const struct TpdfExthRecord *exth_record,
+                                        int *has_out,
+                                        uint32_t *out);
+
+// `mobi::MobiBook::database`.
+//
+// The database it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_book_database(const struct TpdfMobiBook *mobi_book,
+                                        struct TpdfPalmDatabase **out);
+
+// `mobi::MobiBook::header`.
+//
+// What its first record begins with.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_book_header(const struct TpdfMobiBook *mobi_book, TpdfTextHeader **out);
+
+// `mobi::MobiBook::mobi`.
+//
+// What it has besides, which a PalmDOC has not.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_book_mobi(const struct TpdfMobiBook *mobi_book,
+                                    struct TpdfMobiHeader **out);
+
+// `mobi::MobiBook::encoding`.
+//
+// What the text and the metadata are in: what the header says, and windows-1252
+// where there is none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_book_encoding(const struct TpdfMobiBook *mobi_book, int *out);
+
+// `mobi::MobiBook::metadata`.
+//
+// The book's metadata, in the order of the file: none where its header says that
+// there are none, or there is no header.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_book_metadata(const struct TpdfMobiBook *mobi_book, TpdfValue **out);
+
+// `mobi::MobiBook::read`.
+//
+// Reads a database and the headers of the book that it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_book_read(const uint8_t *bytes,
+                                    size_t bytes_len,
+                                    struct TpdfMobiBook **out);
+
+// `mobi::MobiBook::text`.
+//
+// All of the text: every record of it, one after another.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_book_text(const struct TpdfMobiBook *mobi_book, struct TpdfBuffer **out);
+
+// `mobi::MobiBook::text_record`.
+//
+// The bytes of a record of the text, the first of which is nought, as they were
+// before they were compressed. What stands behind them for other uses is left out,
+// and so is the rest of a character that is cut in two, with which the next record
+// begins.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_book_text_record(const struct TpdfMobiBook *mobi_book,
+                                           uint64_t number,
+                                           struct TpdfBuffer **out);
+
+// `mobi::MobiBook::title`.
+//
+// The name of the book, whole, where its header has one, and else that of the
+// database.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_book_title(const struct TpdfMobiBook *mobi_book,
+                                     char **out,
+                                     size_t *out_len);
+
+// `mobi::MobiHeader::kind`.
+//
+// What kind of publication this is, by its number: 2 is a book of Mobipocket's, and
+// 248 one of the format 8.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_kind(const struct TpdfMobiHeader *mobi_header, uint32_t *out);
+
+// `mobi::MobiHeader::encoding`.
+//
+// What the text is in, by its number (`MobiBook::encoding`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_encoding(const struct TpdfMobiHeader *mobi_header, uint32_t *out);
+
+// `mobi::MobiHeader::unique_id`.
+//
+// The number that is this book's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_unique_id(const struct TpdfMobiHeader *mobi_header, uint32_t *out);
+
+// `mobi::MobiHeader::version`.
+//
+// The version of the format that the file is in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_version(const struct TpdfMobiHeader *mobi_header, uint32_t *out);
+
+// `mobi::MobiHeader::first_non_text`.
+//
+// The first record that is none of the text's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_first_non_text(const struct TpdfMobiHeader *mobi_header,
+                                                int *has_out,
+                                                uint32_t *out);
+
+// `mobi::MobiHeader::locale`.
+//
+// The language that the book is in, a Windows locale: the main one in its lowest
+// byte and the dialect in the next.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_locale(const struct TpdfMobiHeader *mobi_header,
+                                        int *has_out,
+                                        uint32_t *out);
+
+// `mobi::MobiHeader::minimum_version`.
+//
+// The version of the format that a reader has to know.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_minimum_version(const struct TpdfMobiHeader *mobi_header,
+                                                 int *has_out,
+                                                 uint32_t *out);
+
+// `mobi::MobiHeader::first_image`.
+//
+// The first record that is a picture.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_first_image(const struct TpdfMobiHeader *mobi_header,
+                                             int *has_out,
+                                             uint32_t *out);
+
+// `mobi::MobiHeader::first_huffman`.
+//
+// The first record of the tables that a `TextCompression::Huffman` text is read
+// by.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_first_huffman(const struct TpdfMobiHeader *mobi_header,
+                                               int *has_out,
+                                               uint32_t *out);
+
+// `mobi::MobiHeader::huffman_records`.
+//
+// How many of them there are.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_huffman_records(const struct TpdfMobiHeader *mobi_header,
+                                                 int *has_out,
+                                                 uint32_t *out);
+
+// `mobi::MobiHeader::contents_index`.
+//
+// The first record of the index that the book's table of contents is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_contents_index(const struct TpdfMobiHeader *mobi_header,
+                                                int *has_out,
+                                                uint32_t *out);
+
+// `mobi::MobiHeader::trailers`.
+//
+// What stands behind the text in each of its records, a bit to each.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_trailers(const struct TpdfMobiHeader *mobi_header, uint32_t *out);
+
+// `mobi::MobiHeader::word`.
+//
+// The four bytes at `offset` of the first record as a number, the way the format's
+// descriptions count: the header begins at 16. `None` for what is not inside it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_header_word(const struct TpdfMobiHeader *mobi_header,
+                                      uint64_t offset,
+                                      int *has_out,
+                                      uint32_t *out);
+
+// `mobi::PalmDatabase::name`.
+//
+// What the database is called, of 31 characters at the most: for a book its title as
+// a rule, as much of it as that has room for. Its bytes past ASCII are read as
+// windows-1252, since nothing says what they are in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_name(const struct TpdfPalmDatabase *palm_database,
+                                        char **out,
+                                        size_t *out_len);
+
+// `mobi::PalmDatabase::attributes`.
+//
+// Its attributes, a bit to each.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_attributes(const struct TpdfPalmDatabase *palm_database,
+                                              uint16_t *out);
+
+// `mobi::PalmDatabase::version`.
+//
+// The version of its application's format that it is in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_version(const struct TpdfPalmDatabase *palm_database,
+                                           uint16_t *out);
+
+// `mobi::PalmDatabase::created`.
+//
+// When it was made, in seconds from the beginning of 1970; `None` where it does not
+// say. The format has these times count from 1904 and many a writer from 1970, and
+// which of the two one does is told by its highest bit.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_created(const struct TpdfPalmDatabase *palm_database,
+                                           int *has_out,
+                                           int64_t *out);
+
+// `mobi::PalmDatabase::modified`.
+//
+// When it was last changed, likewise.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_modified(const struct TpdfPalmDatabase *palm_database,
+                                            int *has_out,
+                                            int64_t *out);
+
+// `mobi::PalmDatabase::backed_up`.
+//
+// When it was last backed up, likewise.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_backed_up(const struct TpdfPalmDatabase *palm_database,
+                                             int *has_out,
+                                             int64_t *out);
+
+// `mobi::PalmDatabase::kind`.
+//
+// What kind of database it is, by four characters.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_kind(const struct TpdfPalmDatabase *palm_database,
+                                        struct TpdfBuffer **out);
+
+// `mobi::PalmDatabase::creator`.
+//
+// The application whose it is, likewise.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_creator(const struct TpdfPalmDatabase *palm_database,
+                                           struct TpdfBuffer **out);
+
+// `mobi::PalmDatabase::records`.
+//
+// What its list says of each record, in their order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_records(const struct TpdfPalmDatabase *palm_database,
+                                           TpdfValue **out);
+
+// `mobi::PalmDatabase::read`.
+//
+// Reads a database's header and the list of its records.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_read(const uint8_t *bytes,
+                                        size_t bytes_len,
+                                        struct TpdfPalmDatabase **out);
+
+// `mobi::PalmDatabase::record`.
+//
+// The bytes of the record of that number, the first of which is nought.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palm_database_record(const struct TpdfPalmDatabase *palm_database,
+                                          uint64_t number,
+                                          struct TpdfBuffer **out);
+
+// `mobi::TextEncoding::decode`.
+//
+// Bytes in this encoding as text, what is none of it as U+FFFD.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mobi_text_encoding_decode(int mobi_text_encoding,
+                                               const uint8_t *bytes,
+                                               size_t bytes_len,
+                                               char **out,
+                                               size_t *out_len);
+
+// `ofd::OfdDocument::path`.
+//
+// Its path.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_path(const struct TpdfOfdDocument *ofd_document,
+                                       char **out,
+                                       size_t *out_len);
+
+// `ofd::OfdDocument::max_id`.
+//
+// The largest identifier that is taken in the document.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_max_id(const struct TpdfOfdDocument *ofd_document,
+                                         int *has_out,
+                                         uint32_t *out);
+
+// `ofd::OfdDocument::area`.
+//
+// The areas of a page that states none, and whose templates state none
+// (`OfdPackage::area`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_area(const struct TpdfOfdDocument *ofd_document,
+                                       TpdfOfdPageArea **out);
+
+// `ofd::OfdDocument::resources`.
+//
+// The paths of the files of resources that the whole document has, for
+// `OfdPackage::resources`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_resources(const struct TpdfOfdDocument *ofd_document,
+                                            TpdfValue **out);
+
+// `ofd::OfdDocument::templates`.
+//
+// Its templates.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_templates(const struct TpdfOfdDocument *ofd_document,
+                                            TpdfValue **out);
+
+// `ofd::OfdDocument::color_space`.
+//
+// The colour space, by its identifier, of a colour that names none. Where this names
+// none either it is RGB.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_color_space(const struct TpdfOfdDocument *ofd_document,
+                                              int *has_out,
+                                              uint32_t *out);
+
+// `ofd::OfdDocument::pages`.
+//
+// Its pages, in their order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_pages(const struct TpdfOfdDocument *ofd_document,
+                                        TpdfValue **out);
+
+// `ofd::OfdDocument::outline`.
+//
+// Its outline (7.8), as the file has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_outline(const struct TpdfOfdDocument *ofd_document,
+                                          TpdfOfdElement **out);
+
+// `ofd::OfdDocument::annotations`.
+//
+// The path of the file that lists its annotations.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_annotations(const struct TpdfOfdDocument *ofd_document,
+                                              char **out,
+                                              size_t *out_len);
+
+// `ofd::OfdDocument::custom_tags`.
+//
+// The path of the file that lists its custom tags.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_custom_tags(const struct TpdfOfdDocument *ofd_document,
+                                              char **out,
+                                              size_t *out_len);
+
+// `ofd::OfdDocument::extensions`.
+//
+// The path of the file of its extensions.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_extensions(const struct TpdfOfdDocument *ofd_document,
+                                             char **out,
+                                             size_t *out_len);
+
+// `ofd::OfdDocument::warnings`.
+//
+// What of the file is not as the draft has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_warnings(const struct TpdfOfdDocument *ofd_document,
+                                           TpdfValue **out);
+
+// `ofd::OfdDocument::unknown`.
+//
+// The elements of it that are not among the draft's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_unknown(const struct TpdfOfdDocument *ofd_document,
+                                          TpdfValue **out);
+
+// `ofd::OfdDocument::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_default(struct TpdfOfdDocument **out);
+
+// `ofd::OfdDocument::template`.
+//
+// The template of this identifier.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_document_template(const struct TpdfOfdDocument *ofd_document,
+                                           uint32_t id,
+                                           TpdfOfdTemplate **out);
+
+// `ofd::OfdElement::attribute`.
+//
+// What the attribute of that name says, of those in no namespace.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_element_attribute(const TpdfOfdElement *ofd_element,
+                                           const char *name,
+                                           char **out,
+                                           size_t *out_len);
+
+// `ofd::OfdPackage::version`.
+//
+// The version of the format that it says it is of, where it says one. The draft's own
+// is `1.0`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_version(const struct TpdfOfdPackage *ofd_package,
+                                         char **out,
+                                         size_t *out_len);
+
+// `ofd::OfdPackage::subset`.
+//
+// The subset of the format that it says it is of. The draft has one, `OFD`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_subset(const struct TpdfOfdPackage *ofd_package,
+                                        char **out,
+                                        size_t *out_len);
+
+// `ofd::OfdPackage::documents`.
+//
+// The documents, in their order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_documents(const struct TpdfOfdPackage *ofd_package,
+                                           TpdfValue **out);
+
+// `ofd::OfdPackage::warnings`.
+//
+// What of the entry file is not as the draft has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_warnings(const struct TpdfOfdPackage *ofd_package,
+                                          TpdfValue **out);
+
+// `ofd::OfdPackage::unknown`.
+//
+// The elements of it that are not among the draft's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_unknown(const struct TpdfOfdPackage *ofd_package, TpdfValue **out);
+
+// `ofd::OfdPackage::area`.
+//
+// The areas of a page: those it states, or else its template's, or else its
+// document's (table 9). The draft does not say which of several templates: it is the
+// first that states some. A template is read once for this, however many pages ask.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_area(struct TpdfOfdPackage *ofd_package,
+                                      const struct TpdfOfdDocument *document,
+                                      const struct TpdfOfdPage *page,
+                                      TpdfOfdPageArea **out);
+
+// `ofd::OfdPackage::document`.
+//
+// Reads the root file of a document, by its path (`OfdDocumentEntry::root`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_document(struct TpdfOfdPackage *ofd_package,
+                                          const char *path,
+                                          struct TpdfOfdDocument **out);
+
+// `ofd::OfdPackage::file`.
+//
+// The bytes of a file, by its path: a font's, a picture's, a profile's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_file(struct TpdfOfdPackage *ofd_package,
+                                      const char *path,
+                                      struct TpdfBuffer **out);
+
+// `ofd::OfdPackage::page`.
+//
+// Reads the file of a page, by its path (`OfdPageEntry::path`), or that of a
+// template (`OfdTemplate::path`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_page(struct TpdfOfdPackage *ofd_package,
+                                      const char *path,
+                                      struct TpdfOfdPage **out);
+
+// `ofd::OfdPackage::paths`.
+//
+// The paths of all the files in the package.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_paths(const struct TpdfOfdPackage *ofd_package, TpdfValue **out);
+
+// `ofd::OfdPackage::read`.
+//
+// Opens a package and reads its entry file.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_read(const uint8_t *bytes,
+                                      size_t bytes_len,
+                                      struct TpdfOfdPackage **out);
+
+// `ofd::OfdPackage::resources`.
+//
+// Reads a file of resources, by its path (`OfdDocument::resources` and
+// `OfdPage::resources`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_package_resources(struct TpdfOfdPackage *ofd_package,
+                                           const char *path,
+                                           TpdfOfdResources **out);
+
+// `ofd::OfdPage::path`.
+//
+// Its path.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_page_path(const struct TpdfOfdPage *ofd_page, char **out, size_t *out_len);
+
+// `ofd::OfdPage::templates`.
+//
+// The templates that are on it, in their order. Those of a template mean nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_page_templates(const struct TpdfOfdPage *ofd_page, TpdfValue **out);
+
+// `ofd::OfdPage::area`.
+//
+// The areas that it states for itself (`OfdPackage::area`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_page_area(const struct TpdfOfdPage *ofd_page, TpdfOfdPageArea **out);
+
+// `ofd::OfdPage::resources`.
+//
+// The paths of the files of resources that it has for itself, for
+// `OfdPackage::resources`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_page_resources(const struct TpdfOfdPage *ofd_page, TpdfValue **out);
+
+// `ofd::OfdPage::layers`.
+//
+// Its layers, in their order. A page of none is blank.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_page_layers(const struct TpdfOfdPage *ofd_page, TpdfValue **out);
+
+// `ofd::OfdPage::actions`.
+//
+// What is done when it is opened (14), as the file has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_page_actions(const struct TpdfOfdPage *ofd_page, TpdfOfdElement **out);
+
+// `ofd::OfdPage::warnings`.
+//
+// What of the file is not as the draft has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_page_warnings(const struct TpdfOfdPage *ofd_page, TpdfValue **out);
+
+// `ofd::OfdPage::unknown`.
+//
+// The elements of it that are not among the draft's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_page_unknown(const struct TpdfOfdPage *ofd_page, TpdfValue **out);
+
+// `ofd::OfdPage::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ofd_page_default(struct TpdfOfdPage **out);
 
 // `standalone::base64_decode`.
 //
@@ -32792,6 +33996,31 @@ uint32_t tpdf_visual_comparison_format_version(void);
 // As [`crate::projected`] says of every call in it.
 void tpdf_appended_free(struct TpdfAppended *appended);
 
+// Releases a `LegacyEncryption`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_legacy_encryption_free(struct TpdfLegacyEncryption *legacy_encryption);
+
+// The `LegacyEncryption` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_legacy_encryption_take(const TpdfValue *value,
+                                            uint32_t place,
+                                            struct TpdfLegacyEncryption **out);
+
+// A value that is a `LegacyEncryption`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_legacy_encryption_value(const struct TpdfLegacyEncryption *legacy_encryption,
+                                             TpdfValue **out);
+
 // The facade's default of `AppendOptions`, to set the fields of.
 //
 // # Safety
@@ -32993,6 +34222,46 @@ enum TpdfStatus tpdf_editor_set_viewer_preferences(struct TpdfEditor *editor,
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_file_identifier_static(struct TpdfBuffer **out);
+
+// `LegacyCipher::weaknesses`.
+//
+// What is weak about it, the worst first. Never empty.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_legacy_cipher_weaknesses(int legacy_cipher, TpdfValue **out);
+
+// `LegacyEncryption::cipher`.
+//
+// The cipher it was made with.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_legacy_encryption_cipher(const struct TpdfLegacyEncryption *legacy_encryption,
+                                              int *out);
+
+// `LegacyEncryption::new`.
+//
+// `encryption`'s passwords and permissions under `cipher`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_legacy_encryption_new(int cipher,
+                                           const TpdfEncryptionValue *encryption,
+                                           struct TpdfLegacyEncryption **out);
+
+// `LegacyEncryption::permissions`.
+//
+// The permission bits, as `/P` stores them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_legacy_encryption_permissions(const struct TpdfLegacyEncryption *legacy_encryption,
+                                                   int32_t *out);
 
 // `SaveRefusal::withheld`.
 //

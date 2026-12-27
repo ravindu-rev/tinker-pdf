@@ -1,0 +1,77 @@
+[1396.0{1401.0{"1", "A notice", none, none, none, none, none, none, none, [], none, none, []}, "D/Document.xml", none}]
+["D/Document.xml", "D/P.xml", "D/Res.xml", "D/T.xml", "OFD.xml"]
+object 1395
+1413.0{5, "D/T.xml", none, 1407.0{}}
+object 1409
+"4"
+1410.0{1391.0{r0000000000000000, r0000000000000000, r4059000000000000, r4059000000000000}, none, none, none}
+1412.0{"D/Res.xml", [], [], [1400.0{4, "Song", none, "GB18030", false, false, false, false, none}], [], [], [], []}
+<123:4abff86909f9c7ad>
+["the package has no file \x22D/none.xml\x22", 1399.2{"D/none.xml"}]
+["the package does not open: a container this build does not read", 1399.0{55.0}]
+"1.0"
+"OFD"
+[1396.0{1401.0{"1", "A notice", none, none, none, none, none, none, none, [], none, none, []}, "D/Document.xml", none}]
+[]
+[]
+1410.0{1391.0{r0000000000000000, r0000000000000000, r4059000000000000, r4059000000000000}, none, none, none}
+["the package has no file \x22t1\xc3\xa9\x22", 1399.2{"t1\xc3\xa9"}]
+["the package has no file \x22t2\xc3\xa9\x22", 1399.2{"t2\xc3\xa9"}]
+["the package has no file \x22t3\xc3\xa9\x22", 1399.2{"t3\xc3\xa9"}]
+["D/Document.xml", "D/P.xml", "D/Res.xml", "D/T.xml", "OFD.xml"]
+["the package has no file \x22t4\xc3\xa9\x22", 1399.2{"t4\xc3\xa9"}]
+"D/Document.xml"
+9
+1410.0{1391.0{r0000000000000000, r0000000000000000, r406a400000000000, r4072900000000000}, none, none, none}
+["D/Res.xml"]
+[1413.0{5, "D/T.xml", none, 1407.0{}}]
+none
+[1411.0{1, "D/P.xml"}]
+none
+none
+none
+none
+[]
+[]
+none
+"D/P.xml"
+[1414.0{5, none}]
+none
+[]
+[1402.0{2, 1407.1{}, none, [1405.0{1406.0, 3, none, 1391.0{r4024000000000000, r4024000000000000, r4049000000000000, r4014000000000000}, true, none, 4, [], 1398.0{"TextObject", "http://www.ofdspec.org", [1390.0{"ID", "", "3"}, 1390.0{"Boundary", "", "10 10 50 5"}, 1390.0{"Font", "", "4"}, 1390.0{"Size", "", "4"}], "", [1398.0{"TextCode", "http://www.ofdspec.org", [1390.0{"X", "", "0"}, 1390.0{"Y", "", "4"}], "A notice", []}]}}]}]
+none
+[1417.0{"Page/Content/Layer", "Odd"}]
+[1416.0{"Page/Content/Layer", 1398.0{"Odd", "http://www.ofdspec.org", [], "", []}}]
+1399.0{55.0}
+1399.1{}
+1399.2{"t2\xc3\xa9"}
+1399.3{"t3\xc3\xa9"}
+1399.4{"t4\xc3\xa9"}
+1399.5{"t5\xc3\xa9", "t6\xc3\xa9", "t7\xc3\xa9"}
+1417.0{"t1\xc3\xa9", "t2\xc3\xa9"}
+1417.1{"t3\xc3\xa9", "t4\xc3\xa9"}
+1417.2{"t5\xc3\xa9", "t6\xc3\xa9", "t7\xc3\xa9"}
+1417.3{"t8\xc3\xa9", "t9\xc3\xa9", "t10\xc3\xa9"}
+1417.4{"t11\xc3\xa9", "t12\xc3\xa9", "t13\xc3\xa9"}
+1417.5{"t14\xc3\xa9", "t15\xc3\xa9"}
+1417.6{"t16\xc3\xa9", 17}
+1417.7{18}
+1407.0{}
+1407.1{}
+1407.2{}
+1407.3{}
+1407.4{"t1\xc3\xa9"}
+1406.0
+1406.1
+1406.2
+1406.3
+1406.4
+1406.5
+1393.0{}
+1393.1{}
+1393.2{}
+1393.3{"t1\xc3\xa9"}
+1404.0{}
+1404.1{}
+1404.2{}
+1404.3{"t1\xc3\xa9"}

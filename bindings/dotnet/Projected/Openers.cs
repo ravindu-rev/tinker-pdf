@@ -872,6 +872,1413 @@ public abstract partial record GzipRefusal : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+/// <summary>One record of a book's metadata, of the header that begins with <c>EXTH</c>.</summary>
+public sealed partial class ExthRecord : IDisposable
+{
+    private ExthRecord(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_exth_record_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static ExthRecord Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>
+    /// What it is of, by its number: 100 is an author, 101 the publisher, 103 a
+    /// description, 105 a subject, 503 the title, 524 the language.
+    /// </summary>
+    public uint Kind()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_exth_record_kind(call.Lend(Handle), out var answer));
+        return answer;
+    }
+
+    /// <summary>What it says: text in the book's encoding, or a number, by its kind.</summary>
+    public byte[] Data()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_exth_record_data(call.Lend(Handle), out var answer));
+        return Buffers.Take(answer);
+    }
+
+    /// <summary>What it says as a number, where that is of four bytes.</summary>
+    public uint? Number()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_exth_record_number(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+}
+
+/// <summary>The database of a book, and the headers in its first record.</summary>
+public sealed partial class MobiBook : IDisposable
+{
+    private MobiBook(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_mobi_book_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static MobiBook Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>The database it is.</summary>
+    public PalmDatabase Database()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_book_database(call.Lend(Handle), out var answer));
+        return global::TinkerPdf.PalmDatabase.Own(answer);
+    }
+
+    /// <summary>What its first record begins with.</summary>
+    public TextHeader Header()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_book_header(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, Codec.ReadTextHeader);
+    }
+
+    /// <summary>What it has besides, which a PalmDOC has not.</summary>
+    public MobiHeader? Mobi()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_book_mobi(call.Lend(Handle), out var answer));
+        return answer == IntPtr.Zero ? null : global::TinkerPdf.MobiHeader.Own(answer);
+    }
+
+    /// <summary>
+    /// What the text and the metadata are in: what the header says, and windows-1252
+    /// where there is none.
+    /// </summary>
+    public MobiTextEncoding Encoding()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_book_encoding(call.Lend(Handle), out var answer));
+        return (MobiTextEncoding)answer;
+    }
+
+    /// <summary>
+    /// The book's metadata, in the order of the file: none where its header says that
+    /// there are none, or there is no header.
+    /// </summary>
+    public IReadOnlyList<ExthRecord> Metadata()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_book_metadata(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadExthRecord));
+    }
+
+    /// <summary>Reads a database and the headers of the book that it is.</summary>
+    public static MobiBook Read(byte[] bytes)
+    {
+        Native.Check(Native.tpdf_mobi_book_read(Native.Pinned(bytes), (nuint)bytes.Length, out var answer));
+        return global::TinkerPdf.MobiBook.Own(answer);
+    }
+
+    /// <summary>All of the text: every record of it, one after another.</summary>
+    public byte[] Text()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_book_text(call.Lend(Handle), out var answer));
+        return Buffers.Take(answer);
+    }
+
+    /// <summary>
+    /// The bytes of a record of the text, the first of which is nought, as they were
+    /// before they were compressed. What stands behind them for other uses is left out,
+    /// and so is the rest of a character that is cut in two, with which the next record
+    /// begins.
+    /// </summary>
+    public byte[] TextRecord(ulong number)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_book_text_record(call.Lend(Handle), number, out var answer));
+        return Buffers.Take(answer);
+    }
+
+    /// <summary>
+    /// The name of the book, whole, where its header has one, and else that of the
+    /// database.
+    /// </summary>
+    public string Title()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_book_title(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+}
+
+/// <summary>Why something of a book cannot be read.</summary>
+public abstract partial record MobiError : IValue
+{
+    private MobiError() { }
+
+    /// <summary>The bytes end inside the header of a database or its list of records.</summary>
+    public sealed record Truncated() : MobiError;
+
+    /// <summary>
+    /// A record, by its number, that begins before the one in front of it ends, inside
+    /// the list of the records, or past the end of the file.
+    /// </summary>
+    /// <param name="Value">A record, by its number, that begins before the one in front of it ends, inside the list of the records, or past the end of the file.</param>
+    public sealed record RecordOutOfPlace(ulong Value) : MobiError;
+
+    /// <summary>
+    /// The database is none of a book's: its type and its creator are neither
+    /// <c>BOOK</c> and <c>MOBI</c> nor those of a PalmDOC, <c>TEXt</c> and <c>REAd</c> or <c>TlDc</c>.
+    /// </summary>
+    public sealed record NotABook() : MobiError;
+
+    /// <summary>
+    /// There is no such record in the database, or, asked for one of the text, none in
+    /// that.
+    /// </summary>
+    /// <param name="Value">There is no such record in the database, or, asked for one of the text, none in that.</param>
+    public sealed record NoSuchRecord(ulong Value) : MobiError;
+
+    /// <summary>
+    /// The first record ends inside a header that is in it, or the header says that it
+    /// is shorter than what says so.
+    /// </summary>
+    public sealed record HeaderCut() : MobiError;
+
+    /// <summary>The first record says that there are more records of text than there are records.</summary>
+    public sealed record TooFewRecords() : MobiError;
+
+    /// <summary>
+    /// The text is compressed in a way that none of the format's numbers, which this is,
+    /// stands for.
+    /// </summary>
+    /// <param name="Value">The text is compressed in a way that none of the format's numbers, which this is, stands for.</param>
+    public sealed record UnknownCompression(ushort Value) : MobiError;
+
+    /// <summary>The text is compressed by *HUFF/CDIC*, which is not read here.</summary>
+    public sealed record HuffmanCompressed() : MobiError;
+
+    /// <summary>The text is encrypted, by the scheme of this number.</summary>
+    /// <param name="Value">The text is encrypted, by the scheme of this number.</param>
+    public sealed record Encrypted(ushort Value) : MobiError;
+
+    /// <summary>
+    /// The header names an encoding, by this number, that is neither windows-1252
+    /// (1252) nor UTF-8 (65001).
+    /// </summary>
+    /// <param name="Value">The header names an encoding, by this number, that is neither windows-1252 (1252) nor UTF-8 (65001).</param>
+    public sealed record UnknownEncoding(uint Value) : MobiError;
+
+    /// <summary>
+    /// The header says that it has records of metadata and they do not stand behind it,
+    /// or one of them is not in them whole.
+    /// </summary>
+    public sealed record MetadataMalformed() : MobiError;
+
+    /// <summary>The name of the book is not inside the first record.</summary>
+    public sealed record TitleOutOfPlace() : MobiError;
+
+    /// <summary>
+    /// What stands behind the text in one of its records, by its number, is longer than
+    /// the record is.
+    /// </summary>
+    /// <param name="Value">What stands behind the text in one of its records, by its number, is longer than the record is.</param>
+    public sealed record TrailerMalformed(ulong Value) : MobiError;
+
+    /// <summary>
+    /// A compressed record of the text, by its number, ends inside a pair or a run of
+    /// literals, or copies from before its beginning.
+    /// </summary>
+    /// <param name="Value">A compressed record of the text, by its number, ends inside a pair or a run of literals, or copies from before its beginning.</param>
+    public sealed record TextMalformed(ulong Value) : MobiError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// The header that begins with <c>MOBI</c>, behind the <c>TextHeader</c>: what it says that is
+/// known, each <c>None</c> where it is too short to have it, and where it says that there is
+/// none.
+/// </summary>
+public sealed partial class MobiHeader : IDisposable
+{
+    private MobiHeader(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_mobi_header_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static MobiHeader Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>
+    /// What kind of publication this is, by its number: 2 is a book of Mobipocket's, and
+    /// 248 one of the format 8.
+    /// </summary>
+    public uint Kind()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_kind(call.Lend(Handle), out var answer));
+        return answer;
+    }
+
+    /// <summary>What the text is in, by its number (<c>MobiBook::encoding</c>).</summary>
+    public uint Encoding()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_encoding(call.Lend(Handle), out var answer));
+        return answer;
+    }
+
+    /// <summary>The number that is this book's.</summary>
+    public uint UniqueId()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_unique_id(call.Lend(Handle), out var answer));
+        return answer;
+    }
+
+    /// <summary>The version of the format that the file is in.</summary>
+    public uint Version()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_version(call.Lend(Handle), out var answer));
+        return answer;
+    }
+
+    /// <summary>The first record that is none of the text's.</summary>
+    public uint? FirstNonText()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_first_non_text(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>
+    /// The language that the book is in, a Windows locale: the main one in its lowest
+    /// byte and the dialect in the next.
+    /// </summary>
+    public uint? Locale()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_locale(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>The version of the format that a reader has to know.</summary>
+    public uint? MinimumVersion()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_minimum_version(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>The first record that is a picture.</summary>
+    public uint? FirstImage()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_first_image(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>
+    /// The first record of the tables that a <c>TextCompression::Huffman</c> text is read
+    /// by.
+    /// </summary>
+    public uint? FirstHuffman()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_first_huffman(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>How many of them there are.</summary>
+    public uint? HuffmanRecords()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_huffman_records(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>The first record of the index that the book's table of contents is.</summary>
+    public uint? ContentsIndex()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_contents_index(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>What stands behind the text in each of its records, a bit to each.</summary>
+    public uint Trailers()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_trailers(call.Lend(Handle), out var answer));
+        return answer;
+    }
+
+    /// <summary>
+    /// The four bytes at <c>offset</c> of the first record as a number, the way the format's
+    /// descriptions count: the header begins at 16. <c>None</c> for what is not inside it.
+    /// </summary>
+    public uint? Word(ulong offset)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mobi_header_word(call.Lend(Handle), offset, out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+}
+
+/// <summary>A Palm database: a file of records, each a run of bytes with a number for a name.</summary>
+public sealed partial class PalmDatabase : IDisposable
+{
+    private PalmDatabase(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_palm_database_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static PalmDatabase Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>
+    /// What the database is called, of 31 characters at the most: for a book its title as
+    /// a rule, as much of it as that has room for. Its bytes past ASCII are read as
+    /// windows-1252, since nothing says what they are in.
+    /// </summary>
+    public string Name()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_palm_database_name(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+
+    /// <summary>Its attributes, a bit to each.</summary>
+    public ushort Attributes()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_palm_database_attributes(call.Lend(Handle), out var answer));
+        return answer;
+    }
+
+    /// <summary>The version of its application's format that it is in.</summary>
+    public ushort Version()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_palm_database_version(call.Lend(Handle), out var answer));
+        return answer;
+    }
+
+    /// <summary>
+    /// When it was made, in seconds from the beginning of 1970; <c>None</c> where it does not
+    /// say. The format has these times count from 1904 and many a writer from 1970, and
+    /// which of the two one does is told by its highest bit.
+    /// </summary>
+    public long? Created()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_palm_database_created(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>When it was last changed, likewise.</summary>
+    public long? Modified()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_palm_database_modified(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>When it was last backed up, likewise.</summary>
+    public long? BackedUp()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_palm_database_backed_up(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>What kind of database it is, by four characters.</summary>
+    public byte[] Kind()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_palm_database_kind(call.Lend(Handle), out var answer));
+        return Buffers.Take(answer);
+    }
+
+    /// <summary>The application whose it is, likewise.</summary>
+    public byte[] Creator()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_palm_database_creator(call.Lend(Handle), out var answer));
+        return Buffers.Take(answer);
+    }
+
+    /// <summary>What its list says of each record, in their order.</summary>
+    public IReadOnlyList<PalmRecord> Records()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_palm_database_records(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadPalmRecord));
+    }
+
+    /// <summary>Reads a database's header and the list of its records.</summary>
+    public static PalmDatabase Read(byte[] bytes)
+    {
+        Native.Check(Native.tpdf_palm_database_read(Native.Pinned(bytes), (nuint)bytes.Length, out var answer));
+        return global::TinkerPdf.PalmDatabase.Own(answer);
+    }
+
+    /// <summary>The bytes of the record of that number, the first of which is nought.</summary>
+    public byte[]? Record(ulong number)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_palm_database_record(call.Lend(Handle), number, out var answer));
+        return answer == IntPtr.Zero ? null : Buffers.Take(answer);
+    }
+}
+
+/// <summary>What a database's list says of one record.</summary>
+/// <param name="Attributes">Its attributes, and in the lowest four bits the category it is in.</param>
+/// <param name="UniqueId">The number that it keeps whatever its place is.</param>
+/// <param name="Range">Where it is in the file.</param>
+public sealed partial record PalmRecord(byte Attributes, uint UniqueId, (ulong, ulong) Range) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>How the records of a book's text are compressed.</summary>
+public enum TextCompression
+{
+    /// <summary>They are the text.</summary>
+    Stored = 0,
+    /// <summary>By PalmDOC's pairs of a distance and a length.</summary>
+    PalmDoc = 1,
+    /// <summary>By *HUFF/CDIC*, codes of a table that is in records of its own.</summary>
+    Huffman = 2,
+}
+
+/// <summary>What encoding a book's text and its metadata are in.</summary>
+public enum MobiTextEncoding
+{
+    /// <summary>windows-1252, which the header has as 1252, and a book without one is in.</summary>
+    Windows1252 = 0,
+    /// <summary>UTF-8, which it has as 65001.</summary>
+    Utf8 = 1,
+}
+
+/// <summary>The calls of <see cref="MobiTextEncoding"/>.</summary>
+public static partial class MobiTextEncodingCalls
+{
+    /// <summary>Bytes in this encoding as text, what is none of it as U+FFFD.</summary>
+    public static string Decode(this MobiTextEncoding self, byte[] bytes)
+    {
+        Native.Check(Native.tpdf_mobi_text_encoding_decode((int)self, Native.Pinned(bytes), (nuint)bytes.Length, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+}
+
+/// <summary>What the first sixteen bytes of a book's first record say.</summary>
+/// <param name="Compression">How the text is compressed.</param>
+/// <param name="TextLength">How many bytes all of the text is, before it was compressed.</param>
+/// <param name="TextRecords">How many records the text is in, which follow the first.</param>
+/// <param name="RecordSize">How many bytes of the text a record has at the most.</param>
+/// <param name="Encryption">The number of the scheme that the text is encrypted by, and nought where it is not. Of a PalmDOC, which has none, what stands there is where its reader had got to.</param>
+public sealed partial record TextHeader(TextCompression Compression, uint TextLength, ushort TextRecords, ushort RecordSize, ushort Encryption) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>An attribute of an <c>OfdElement</c>.</summary>
+/// <param name="Name">Its local name.</param>
+/// <param name="Namespace">Its namespace, and empty where it has none, as all of the draft's.</param>
+/// <param name="Value">What it says.</param>
+public sealed partial record OfdAttribute(string Name, string Namespace, string Value) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdAttribute Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_attribute_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdAttribute);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A rectangle (<c>ST_Box</c>, 7.3), in millimetres from the left and from the top.</summary>
+/// <param name="X">Its left side.</param>
+/// <param name="Y">Its upper side.</param>
+/// <param name="Width">How wide it is.</param>
+/// <param name="Height">How high it is.</param>
+public sealed partial record OfdBox(double X, double Y, double Width, double Height) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A colour space (8.3.1).</summary>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Kind">What its channels are of.</param>
+/// <param name="Bits">How many bits each of them has: 8 where nothing is said.</param>
+/// <param name="Profile">The path of the file of its profile.</param>
+/// <param name="Palette">The colours that are asked for by their place, each as it is written: <c>#11 #22 #33</c>.</param>
+public sealed partial record OfdColorSpace(uint? Id, OfdColorSpaceKind? Kind, uint Bits, string? Profile, IReadOnlyList<string> Palette) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdColorSpace Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_color_space_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdColorSpace);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What the channels of a colour space are of.</summary>
+public abstract partial record OfdColorSpaceKind : IValue
+{
+    private OfdColorSpaceKind() { }
+
+    /// <summary>Grey, the one of it.</summary>
+    public sealed record Gray() : OfdColorSpaceKind;
+
+    /// <summary>Red, green and blue.</summary>
+    public sealed record Rgb() : OfdColorSpaceKind;
+
+    /// <summary>Cyan, magenta, yellow and black.</summary>
+    public sealed record Cmyk() : OfdColorSpaceKind;
+
+    /// <summary>Something that the draft has no name for: the name.</summary>
+    /// <param name="Value">Something that the draft has no name for: the name.</param>
+    public sealed record Unknown(string Value) : OfdColorSpaceKind;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>Something that a document's maker says of it by a name of its own (<c>CustomData</c>).</summary>
+/// <param name="Name">The name.</param>
+/// <param name="Value">What is said.</param>
+public sealed partial record OfdCustomData(string? Name, string Value) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdCustomData Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_custom_data_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdCustomData);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A document's root file (7.5).</summary>
+public sealed partial class OfdDocument : IDisposable
+{
+    private OfdDocument(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_ofd_document_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static OfdDocument Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>Its path.</summary>
+    public string Path()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_path(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+
+    /// <summary>The largest identifier that is taken in the document.</summary>
+    public uint? MaxId()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_max_id(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>
+    /// The areas of a page that states none, and whose templates state none
+    /// (<c>OfdPackage::area</c>).
+    /// </summary>
+    public OfdPageArea? Area()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_area(call.Lend(Handle), out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadOfdPageArea);
+    }
+
+    /// <summary>
+    /// The paths of the files of resources that the whole document has, for
+    /// <c>OfdPackage::resources</c>.
+    /// </summary>
+    public IReadOnlyList<string> Resources()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_resources(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(r => r.Text()));
+    }
+
+    /// <summary>Its templates.</summary>
+    public IReadOnlyList<OfdTemplate> Templates()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_templates(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdTemplate));
+    }
+
+    /// <summary>
+    /// The colour space, by its identifier, of a colour that names none. Where this names
+    /// none either it is RGB.
+    /// </summary>
+    public uint? ColorSpace()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_color_space(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
+    /// <summary>Its pages, in their order.</summary>
+    public IReadOnlyList<OfdPageEntry> Pages()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_pages(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdPageEntry));
+    }
+
+    /// <summary>Its outline (7.8), as the file has it.</summary>
+    public OfdElement? Outline()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_outline(call.Lend(Handle), out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadOfdElement);
+    }
+
+    /// <summary>The path of the file that lists its annotations.</summary>
+    public string? Annotations()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_annotations(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
+    }
+
+    /// <summary>The path of the file that lists its custom tags.</summary>
+    public string? CustomTags()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_custom_tags(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
+    }
+
+    /// <summary>The path of the file of its extensions.</summary>
+    public string? Extensions()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_extensions(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
+    }
+
+    /// <summary>What of the file is not as the draft has it.</summary>
+    public IReadOnlyList<OfdWarning> Warnings()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_warnings(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdWarning));
+    }
+
+    /// <summary>The elements of it that are not among the draft's.</summary>
+    public IReadOnlyList<OfdUnknown> Unknown()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_unknown(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdUnknown));
+    }
+
+    /// <summary>One as the facade's default has it.</summary>
+    public static OfdDocument Default()
+    {
+        Native.Check(Native.tpdf_ofd_document_default(out var answer));
+        return global::TinkerPdf.OfdDocument.Own(answer);
+    }
+
+    /// <summary>The template of this identifier.</summary>
+    public OfdTemplate? Template(uint id)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_document_template(call.Lend(Handle), id, out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadOfdTemplate);
+    }
+}
+
+/// <summary>What the entry file says of one document (<c>DocBody</c>, 7.4).</summary>
+/// <param name="Info">What the document is.</param>
+/// <param name="Root">The path of its root file, for <c>OfdPackage::document</c>.</param>
+/// <param name="Signatures">The path of the file that lists its signatures.</param>
+public sealed partial record OfdDocumentEntry(OfdInfo Info, string? Root, string? Signatures) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdDocumentEntry Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_document_entry_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdDocumentEntry);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// A set of drawing parameters (8.2). What it does not state is what the set that it goes
+/// back to states, and what the draft has where none does.
+/// </summary>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Relative">The set that it goes back to, by its identifier.</param>
+/// <param name="LineWidth">How wide a line is, in millimetres.</param>
+/// <param name="Join">How two lines meet: <c>Miter</c>, <c>Round</c> or <c>Bevel</c>.</param>
+/// <param name="Cap">How a line ends: <c>Butt</c>, <c>Round</c> or <c>Square</c>.</param>
+/// <param name="DashOffset">Where in the pattern of its dashes a line begins.</param>
+/// <param name="DashPattern">How long the dashes and the gaps between them are.</param>
+/// <param name="MiterLimit">How far the corner of a mitred join may reach.</param>
+/// <param name="Fill">The colour that is filled with (8.3.2), as the file has it.</param>
+/// <param name="Stroke">The colour that is stroked with, as the file has it.</param>
+public sealed partial record OfdDrawParam(uint? Id, uint? Relative, double? LineWidth, string? Join, string? Cap, double? DashOffset, IReadOnlyList<double>? DashPattern, double? MiterLimit, OfdElement? Fill, OfdElement? Stroke) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdDrawParam Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_draw_param_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdDrawParam);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>An element as a file has it.</summary>
+/// <param name="Name">Its local name.</param>
+/// <param name="Namespace">Its namespace, and empty where it has none.</param>
+/// <param name="Attributes">Its attributes, in their order.</param>
+/// <param name="Text">All the text that is right in it, one piece after another.</param>
+/// <param name="Elements">The elements in it, in their order.</param>
+public sealed partial record OfdElement(string Name, string Namespace, IReadOnlyList<OfdAttribute> Attributes, string Text, IReadOnlyList<OfdElement> Elements) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdElement Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_element_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdElement);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>What the attribute of that name says, of those in no namespace.</summary>
+    public string? Attribute(string name)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_element_attribute(call.Value(w => Codec.Write(w, this)), Native.Text(name, nameof(name)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
+    }
+}
+
+/// <summary>Why something of a package cannot be read.</summary>
+public abstract partial record OfdError : IValue
+{
+    private OfdError() { }
+
+    /// <summary>The bytes are no archive that opens, for this reason.</summary>
+    /// <param name="Value">The bytes are no archive that opens, for this reason.</param>
+    public sealed record Archive(ArchiveRefusal Value) : OfdError;
+
+    /// <summary>The archive has no <c>OFD.xml</c> at its root (6.2).</summary>
+    public sealed record NotAnOfd() : OfdError;
+
+    /// <summary>The package has no file of this path.</summary>
+    /// <param name="Value">The package has no file of this path.</param>
+    public sealed record NoSuchFile(string Value) : OfdError;
+
+    /// <summary>
+    /// The file of this path does not come out of the archive: it is encrypted, or
+    /// compressed by another method than Deflate, the only one the draft has (6.1), or
+    /// damaged, or past what one archive may inflate to in all, in which a file counts each
+    /// time that it is read.
+    /// </summary>
+    /// <param name="Value">The file of this path does not come out of the archive: it is encrypted, or compressed by another method than Deflate, the only one the draft has (6.1), or damaged, or past what one archive may inflate to in all, in which a file counts each time that it is read.</param>
+    public sealed record Unreadable(string Value) : OfdError;
+
+    /// <summary>The file of this path is no well-formed XML, or more of it than is read.</summary>
+    /// <param name="Value">The file of this path is no well-formed XML, or more of it than is read.</param>
+    public sealed record Malformed(string Value) : OfdError;
+
+    /// <summary>The root of a file is not the element of the draft's that it has to be.</summary>
+    /// <param name="Path">The file's path.</param>
+    /// <param name="Expected">The element that it has to be.</param>
+    /// <param name="Found">The one that it is, with its namespace before it, in braces, where that is not the draft's.</param>
+    public sealed record WrongRoot(string Path, string Expected, string Found) : OfdError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A font (11.1).</summary>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Name">What it is called.</param>
+/// <param name="Family">The family that it is of.</param>
+/// <param name="Charset">The set of characters it is for: <c>GB18030</c> where nothing is said.</param>
+/// <param name="IsItalic">Whether it slants.</param>
+/// <param name="IsBold">Whether it is bold.</param>
+/// <param name="IsSerif">Whether it has serifs.</param>
+/// <param name="IsFixedWidth">Whether all its characters are of one width.</param>
+/// <param name="File">The path of its file. Where there is none, all that is said of it is there to find another by.</param>
+public sealed partial record OfdFont(uint? Id, string? Name, string? Family, string Charset, bool IsItalic, bool IsBold, bool IsSerif, bool IsFixedWidth, string? File) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdFont Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_font_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdFont);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What a document is (<c>DocInfo</c>, table 4), each as it is written.</summary>
+/// <param name="Id">Its identifier, a UUID.</param>
+/// <param name="Title">Its title.</param>
+/// <param name="Author">Who wrote it.</param>
+/// <param name="Subject">What it is about.</param>
+/// <param name="Summary">What it says in short (<c>Abstract</c>).</param>
+/// <param name="Created">The day it was made.</param>
+/// <param name="Modified">The day it was last changed.</param>
+/// <param name="Usage">What it is for (<c>DocUsage</c>): <c>Normal</c>, <c>Book</c>, <c>NewsPaper</c> or <c>Magzine</c>.</param>
+/// <param name="Cover">The path of the picture on its cover.</param>
+/// <param name="Keywords">The words it is to be found by.</param>
+/// <param name="Creator">The application that made it.</param>
+/// <param name="CreatorVersion">The version of that.</param>
+/// <param name="Custom">What its maker says of it besides.</param>
+public sealed partial record OfdInfo(string? Id, string? Title, string? Author, string? Subject, string? Summary, string? Created, string? Modified, string? Usage, string? Cover, IReadOnlyList<string> Keywords, string? Creator, string? CreatorVersion, IReadOnlyList<OfdCustomData> Custom) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdInfo Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_info_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdInfo);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A layer of a page (table 11).</summary>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Order">Where it lies.</param>
+/// <param name="DrawParam">The drawing parameters, by their identifier, of what names none.</param>
+/// <param name="Objects">What is on it, the lowest first.</param>
+public sealed partial record OfdLayer(uint? Id, OfdOrder Order, uint? DrawParam, IReadOnlyList<OfdObject> Objects) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A picture, a sound or a film (table 16).</summary>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Kind">What it is.</param>
+/// <param name="Format">What the format of its file is called, <c>PNG</c> or <c>JPEG</c> of a picture.</param>
+/// <param name="File">The path of its file.</param>
+public sealed partial record OfdMedium(uint? Id, OfdMediumKind? Kind, string? Format, string? File) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdMedium Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_medium_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdMedium);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What a medium is.</summary>
+public abstract partial record OfdMediumKind : IValue
+{
+    private OfdMediumKind() { }
+
+    /// <summary>A picture.</summary>
+    public sealed record Image() : OfdMediumKind;
+
+    /// <summary>A sound.</summary>
+    public sealed record Audio() : OfdMediumKind;
+
+    /// <summary>A film.</summary>
+    public sealed record Video() : OfdMediumKind;
+
+    /// <summary>Something that the draft has no name for: the name.</summary>
+    /// <param name="Value">Something that the draft has no name for: the name.</param>
+    public sealed record Unknown(string Value) : OfdMediumKind;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>An object on a page (8.5): what it is, where it is, and what it asks for.</summary>
+/// <param name="Kind">What it is.</param>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Name">What it is called.</param>
+/// <param name="Boundary">Where it is on the page, or in the unit that it is in. A block does not say.</param>
+/// <param name="IsVisible">Whether it is to be seen.</param>
+/// <param name="DrawParam">Its drawing parameters, by their identifier.</param>
+/// <param name="Resource">What it is drawn from, by its identifier: a text's font, a picture's or a film's medium, or a composite's unit.</param>
+/// <param name="Objects">What is in a block, the lowest first.</param>
+/// <param name="Element">The element, for who draws it: its attributes, and what is in it. That of a block has the objects left out that are in <c>objects</c>.</param>
+public sealed partial record OfdObject(OfdObjectKind Kind, uint? Id, string? Name, OfdBox? Boundary, bool IsVisible, uint? DrawParam, uint? Resource, IReadOnlyList<OfdObject> Objects, OfdElement Element) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What an object on a page is (table 13).</summary>
+public enum OfdObjectKind
+{
+    /// <summary>Characters (11.2).</summary>
+    Text = 0,
+    /// <summary>A path that is stroked or filled (9.1).</summary>
+    Path = 1,
+    /// <summary>A picture (10).</summary>
+    Image = 2,
+    /// <summary>A film (12).</summary>
+    Video = 3,
+    /// <summary>A graphic unit of the resources (13).</summary>
+    Composite = 4,
+    /// <summary>Objects that are together.</summary>
+    Block = 5,
+}
+
+/// <summary>
+/// Where a layer or a template lies on a page (table 12, figure 13). Of what lies alike a
+/// template is below a layer, and otherwise the first is the lowest.
+/// </summary>
+public abstract partial record OfdOrder : IValue
+{
+    private OfdOrder() { }
+
+    /// <summary>Below the text.</summary>
+    public sealed record Background() : OfdOrder;
+
+    /// <summary>The text.</summary>
+    public sealed record Body() : OfdOrder;
+
+    /// <summary>Above it.</summary>
+    public sealed record Foreground() : OfdOrder;
+
+    /// <summary>Where an extension of the document says (B.9).</summary>
+    public sealed record Custom() : OfdOrder;
+
+    /// <summary>Somewhere that the draft has no name for: the name.</summary>
+    /// <param name="Value">Somewhere that the draft has no name for: the name.</param>
+    public sealed record Unknown(string Value) : OfdOrder;
+
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdOrder Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_order_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdOrder);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A package of documents, whose entry file is read (7.4).</summary>
+public sealed partial class OfdPackage : IDisposable
+{
+    private OfdPackage(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_ofd_package_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static OfdPackage Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>
+    /// The version of the format that it says it is of, where it says one. The draft's own
+    /// is <c>1.0</c>.
+    /// </summary>
+    public string? Version()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_version(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
+    }
+
+    /// <summary>The subset of the format that it says it is of. The draft has one, <c>OFD</c>.</summary>
+    public string? Subset()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_subset(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
+    }
+
+    /// <summary>The documents, in their order.</summary>
+    public IReadOnlyList<OfdDocumentEntry> Documents()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_documents(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdDocumentEntry));
+    }
+
+    /// <summary>What of the entry file is not as the draft has it.</summary>
+    public IReadOnlyList<OfdWarning> Warnings()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_warnings(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdWarning));
+    }
+
+    /// <summary>The elements of it that are not among the draft's.</summary>
+    public IReadOnlyList<OfdUnknown> Unknown()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_unknown(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdUnknown));
+    }
+
+    /// <summary>
+    /// The areas of a page: those it states, or else its template's, or else its
+    /// document's (table 9). The draft does not say which of several templates: it is the
+    /// first that states some. A template is read once for this, however many pages ask.
+    /// </summary>
+    public OfdPageArea? Area(OfdDocument document, OfdPage page)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_area(call.Lend(Handle), call.Lend(document.Handle), call.Lend(page.Handle), out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadOfdPageArea);
+    }
+
+    /// <summary>Reads the root file of a document, by its path (<c>OfdDocumentEntry::root</c>).</summary>
+    public OfdDocument Document(string path)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_document(call.Lend(Handle), Native.Text(path, nameof(path)), out var answer));
+        return global::TinkerPdf.OfdDocument.Own(answer);
+    }
+
+    /// <summary>The bytes of a file, by its path: a font's, a picture's, a profile's.</summary>
+    public byte[] File(string path)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_file(call.Lend(Handle), Native.Text(path, nameof(path)), out var answer));
+        return Buffers.Take(answer);
+    }
+
+    /// <summary>
+    /// Reads the file of a page, by its path (<c>OfdPageEntry::path</c>), or that of a
+    /// template (<c>OfdTemplate::path</c>).
+    /// </summary>
+    public OfdPage Page(string path)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_page(call.Lend(Handle), Native.Text(path, nameof(path)), out var answer));
+        return global::TinkerPdf.OfdPage.Own(answer);
+    }
+
+    /// <summary>The paths of all the files in the package.</summary>
+    public IReadOnlyList<string> Paths()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_paths(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(r => r.Text()));
+    }
+
+    /// <summary>Opens a package and reads its entry file.</summary>
+    public static OfdPackage Read(byte[] bytes)
+    {
+        Native.Check(Native.tpdf_ofd_package_read(Native.Pinned(bytes), (nuint)bytes.Length, out var answer));
+        return global::TinkerPdf.OfdPackage.Own(answer);
+    }
+
+    /// <summary>
+    /// Reads a file of resources, by its path (<c>OfdDocument::resources</c> and
+    /// <c>OfdPage::resources</c>).
+    /// </summary>
+    public OfdResources Resources(string path)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_package_resources(call.Lend(Handle), Native.Text(path, nameof(path)), out var answer));
+        return Crossing.Take(answer, Codec.ReadOfdResources);
+    }
+}
+
+/// <summary>A page's file, or a template's (7.7).</summary>
+public sealed partial class OfdPage : IDisposable
+{
+    private OfdPage(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_ofd_page_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static OfdPage Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>Its path.</summary>
+    public string Path()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_page_path(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+
+    /// <summary>The templates that are on it, in their order. Those of a template mean nothing.</summary>
+    public IReadOnlyList<OfdTemplateUse> Templates()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_page_templates(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdTemplateUse));
+    }
+
+    /// <summary>The areas that it states for itself (<c>OfdPackage::area</c>).</summary>
+    public OfdPageArea? Area()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_page_area(call.Lend(Handle), out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadOfdPageArea);
+    }
+
+    /// <summary>
+    /// The paths of the files of resources that it has for itself, for
+    /// <c>OfdPackage::resources</c>.
+    /// </summary>
+    public IReadOnlyList<string> Resources()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_page_resources(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(r => r.Text()));
+    }
+
+    /// <summary>Its layers, in their order. A page of none is blank.</summary>
+    public IReadOnlyList<OfdLayer> Layers()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_page_layers(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdLayer));
+    }
+
+    /// <summary>What is done when it is opened (14), as the file has it.</summary>
+    public OfdElement? Actions()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_page_actions(call.Lend(Handle), out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadOfdElement);
+    }
+
+    /// <summary>What of the file is not as the draft has it.</summary>
+    public IReadOnlyList<OfdWarning> Warnings()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_page_warnings(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdWarning));
+    }
+
+    /// <summary>The elements of it that are not among the draft's.</summary>
+    public IReadOnlyList<OfdUnknown> Unknown()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ofd_page_unknown(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadOfdUnknown));
+    }
+
+    /// <summary>One as the facade's default has it.</summary>
+    public static OfdPage Default()
+    {
+        Native.Check(Native.tpdf_ofd_page_default(out var answer));
+        return global::TinkerPdf.OfdPage.Own(answer);
+    }
+}
+
+/// <summary>The areas of a page (<c>CT_PageArea</c>, table 7), those that are stated.</summary>
+/// <param name="Physical">The page itself, from whose upper left corner every place on it is counted.</param>
+/// <param name="Application">What of it is shown and printed.</param>
+/// <param name="Content">Where in that its text is.</param>
+/// <param name="Bleed">What lies round the page, to be cut off.</param>
+public sealed partial record OfdPageArea(OfdBox? Physical, OfdBox? Application, OfdBox? Content, OfdBox? Bleed) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What a document's root says of one page (table 8).</summary>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Path">The path of its file, for <c>OfdPackage::page</c>.</param>
+public sealed partial record OfdPageEntry(uint? Id, string? Path) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdPageEntry Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_page_entry_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdPageEntry);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A file of resources (7.9).</summary>
+/// <param name="Path">Its path.</param>
+/// <param name="ColorSpaces">The colour spaces.</param>
+/// <param name="DrawParams">The sets of drawing parameters.</param>
+/// <param name="Fonts">The fonts.</param>
+/// <param name="Media">The pictures, the sounds and the films.</param>
+/// <param name="Units">The graphic units.</param>
+/// <param name="Warnings">What of the file is not as the draft has it.</param>
+/// <param name="Unknown">The elements of it that are not among the draft's.</param>
+public sealed partial record OfdResources(string Path, IReadOnlyList<OfdColorSpace> ColorSpaces, IReadOnlyList<OfdDrawParam> DrawParams, IReadOnlyList<OfdFont> Fonts, IReadOnlyList<OfdMedium> Media, IReadOnlyList<OfdUnit> Units, IReadOnlyList<OfdWarning> Warnings, IReadOnlyList<OfdUnknown> Unknown) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What a document's root says of one template (<c>TemplatePage</c>, table 10).</summary>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Path">The path of its file, for <c>OfdPackage::page</c>: a template is a page.</param>
+/// <param name="Name">What it is called.</param>
+/// <param name="Order">Where it lies on a page that does not say where.</param>
+public sealed partial record OfdTemplate(uint? Id, string? Path, string? Name, OfdOrder Order) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdTemplate Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_template_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdTemplate);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A template on a page (table 9).</summary>
+/// <param name="Template">The template's identifier.</param>
+/// <param name="Order">Where it lies, where the page says so.</param>
+public sealed partial record OfdTemplateUse(uint? Template, OfdOrder? Order) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OfdTemplateUse Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_ofd_template_use_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOfdTemplateUse);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A graphic unit, which is drawn wherever a page asks for it (13).</summary>
+/// <param name="Id">Its identifier.</param>
+/// <param name="Width">How wide it is, in millimetres: what is outside is cut off.</param>
+/// <param name="Height">How high it is, likewise.</param>
+/// <param name="Thumbnail">A small picture of it, by its identifier, as B.4 has it; table 44 has a location.</param>
+/// <param name="Substitution">A picture that stands for it where there are many pixels, likewise.</param>
+/// <param name="Objects">What is in it, the lowest first.</param>
+public sealed partial record OfdUnit(uint? Id, double? Width, double? Height, uint? Thumbnail, uint? Substitution, IReadOnlyList<OfdObject> Objects) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>An element that is not among those the draft has where it stands, whole.</summary>
+/// <param name="Place">The element that it is in, by the names from the root on.</param>
+/// <param name="Element">The element.</param>
+public sealed partial record OfdUnknown(string Place, OfdElement Element) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// Something of a file that is not as the draft has it. <c>place</c> is where, by the names of
+/// the elements from the root on: <c>Document/CommonData/PageArea</c>. The name of something in
+/// a namespace that is not the draft's has that before it, in braces.
+/// </summary>
+public abstract partial record OfdWarning : IValue
+{
+    private OfdWarning() { }
+
+    /// <summary>
+    /// An element that the draft has none of there. It is kept, among the unknown ones of
+    /// its file.
+    /// </summary>
+    /// <param name="Place">The element that it is in.</param>
+    /// <param name="Name">What it is called.</param>
+    public sealed record UnknownElement(string Place, string Name) : OfdWarning;
+
+    /// <summary>
+    /// A second element where the draft has one. The first is read, and this one is kept
+    /// among the unknown ones.
+    /// </summary>
+    /// <param name="Place">The element that it is in.</param>
+    /// <param name="Name">What it is called.</param>
+    public sealed record RepeatedElement(string Place, string Name) : OfdWarning;
+
+    /// <summary>An attribute that the draft has none of there.</summary>
+    /// <param name="Place">The element whose it is.</param>
+    /// <param name="Name">What it is called.</param>
+    /// <param name="Value">What it says.</param>
+    public sealed record UnknownAttribute(string Place, string Name, string Value) : OfdWarning;
+
+    /// <summary>A value that is none of those the draft lists. It is handed over as it is.</summary>
+    /// <param name="Place">The element that holds it, or whose attribute does.</param>
+    /// <param name="Name">The attribute, and empty for what the element holds.</param>
+    /// <param name="Value">The value.</param>
+    public sealed record UnknownValue(string Place, string Name, string Value) : OfdWarning;
+
+    /// <summary>A value that is not of its type (7.3), and is read as though there were none.</summary>
+    /// <param name="Place">The element that holds it, or whose attribute does.</param>
+    /// <param name="Name">The attribute, and empty for what the element holds.</param>
+    /// <param name="Value">The value.</param>
+    public sealed record BadValue(string Place, string Name, string Value) : OfdWarning;
+
+    /// <summary>An element or an attribute that the draft requires and that is not there.</summary>
+    /// <param name="Place">The element that lacks it.</param>
+    /// <param name="Name">What is lacking.</param>
+    public sealed record Missing(string Place, string Name) : OfdWarning;
+
+    /// <summary>
+    /// An identifier that another of the same file has, which was first. The draft has each
+    /// once in a document (7.3).
+    /// </summary>
+    /// <param name="Place">The second one.</param>
+    /// <param name="Id">The identifier.</param>
+    public sealed record RepeatedId(string Place, uint Id) : OfdWarning;
+
+    /// <summary>
+    /// So many more than the thousand that are kept of one file. An unknown element that no
+    /// warning is kept of is not kept either.
+    /// </summary>
+    /// <param name="Value">So many more than the thousand that are kept of one file. An unknown element that no warning is kept of is not kept either.</param>
+    public sealed record More(ulong Value) : OfdWarning;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -1422,6 +2829,580 @@ internal static partial class Codec
                 break;
         }
     }
+
+    internal static ExthRecord ReadExthRecord(BlockReader r) => ExthRecord.Own(r.Object(Native.tpdf_exth_record_take));
+
+    internal static void Write(BlockWriter w, ExthRecord v) => w.Object(v.Handle, Native.tpdf_exth_record_value);
+
+    internal static MobiError ReadMobiError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1383);
+        return arm switch
+        {
+            0 => r.Done<MobiError>(fields - 0, new MobiError.Truncated()),
+            1 => r.Done<MobiError>(fields - 1, new MobiError.RecordOutOfPlace(r.Uint())),
+            2 => r.Done<MobiError>(fields - 0, new MobiError.NotABook()),
+            3 => r.Done<MobiError>(fields - 1, new MobiError.NoSuchRecord(r.Uint())),
+            4 => r.Done<MobiError>(fields - 0, new MobiError.HeaderCut()),
+            5 => r.Done<MobiError>(fields - 0, new MobiError.TooFewRecords()),
+            6 => r.Done<MobiError>(fields - 1, new MobiError.UnknownCompression(checked((ushort)r.Uint()))),
+            7 => r.Done<MobiError>(fields - 0, new MobiError.HuffmanCompressed()),
+            8 => r.Done<MobiError>(fields - 1, new MobiError.Encrypted(checked((ushort)r.Uint()))),
+            9 => r.Done<MobiError>(fields - 1, new MobiError.UnknownEncoding(checked((uint)r.Uint()))),
+            10 => r.Done<MobiError>(fields - 0, new MobiError.MetadataMalformed()),
+            11 => r.Done<MobiError>(fields - 0, new MobiError.TitleOutOfPlace()),
+            12 => r.Done<MobiError>(fields - 1, new MobiError.TrailerMalformed(r.Uint())),
+            13 => r.Done<MobiError>(fields - 1, new MobiError.TextMalformed(r.Uint())),
+            _ => throw r.Unknown("MobiError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, MobiError v)
+    {
+        switch (v)
+        {
+            case MobiError.Truncated arm:
+                w.Record(1383, 0, 0);
+                break;
+            case MobiError.RecordOutOfPlace arm:
+                w.Record(1383, 1, 1);
+                w.Uint(arm.Value);
+                break;
+            case MobiError.NotABook arm:
+                w.Record(1383, 2, 0);
+                break;
+            case MobiError.NoSuchRecord arm:
+                w.Record(1383, 3, 1);
+                w.Uint(arm.Value);
+                break;
+            case MobiError.HeaderCut arm:
+                w.Record(1383, 4, 0);
+                break;
+            case MobiError.TooFewRecords arm:
+                w.Record(1383, 5, 0);
+                break;
+            case MobiError.UnknownCompression arm:
+                w.Record(1383, 6, 1);
+                w.Uint(arm.Value);
+                break;
+            case MobiError.HuffmanCompressed arm:
+                w.Record(1383, 7, 0);
+                break;
+            case MobiError.Encrypted arm:
+                w.Record(1383, 8, 1);
+                w.Uint(arm.Value);
+                break;
+            case MobiError.UnknownEncoding arm:
+                w.Record(1383, 9, 1);
+                w.Uint(arm.Value);
+                break;
+            case MobiError.MetadataMalformed arm:
+                w.Record(1383, 10, 0);
+                break;
+            case MobiError.TitleOutOfPlace arm:
+                w.Record(1383, 11, 0);
+                break;
+            case MobiError.TrailerMalformed arm:
+                w.Record(1383, 12, 1);
+                w.Uint(arm.Value);
+                break;
+            case MobiError.TextMalformed arm:
+                w.Record(1383, 13, 1);
+                w.Uint(arm.Value);
+                break;
+        }
+    }
+
+    internal static PalmRecord ReadPalmRecord(BlockReader r)
+        => r.Done(r.Record(1386) - 3, new PalmRecord(checked((byte)r.Uint()), checked((uint)r.Uint()), r.Parts(2, r => (r.Uint(), r.Uint()))));
+
+    internal static void Write(BlockWriter w, PalmRecord v)
+    {
+        w.Record(1386, 0, 3);
+        w.Uint(v.Attributes);
+        w.Uint(v.UniqueId);
+        w.Parts(2); w.Uint(v.Range.Item1); w.Uint(v.Range.Item2);
+    }
+
+    internal static TextHeader ReadTextHeader(BlockReader r)
+        => r.Done(r.Record(1389) - 5, new TextHeader((TextCompression)r.Arm(1387), checked((uint)r.Uint()), checked((ushort)r.Uint()), checked((ushort)r.Uint()), checked((ushort)r.Uint())));
+
+    internal static void Write(BlockWriter w, TextHeader v)
+    {
+        w.Record(1389, 0, 5);
+        w.Arm(1387, (int)v.Compression);
+        w.Uint(v.TextLength);
+        w.Uint(v.TextRecords);
+        w.Uint(v.RecordSize);
+        w.Uint(v.Encryption);
+    }
+
+    internal static OfdAttribute ReadOfdAttribute(BlockReader r)
+        => r.Done(r.Record(1390) - 3, new OfdAttribute(r.Text(), r.Text(), r.Text()));
+
+    internal static void Write(BlockWriter w, OfdAttribute v)
+    {
+        w.Record(1390, 0, 3);
+        w.Text(v.Name);
+        w.Text(v.Namespace);
+        w.Text(v.Value);
+    }
+
+    internal static OfdBox ReadOfdBox(BlockReader r)
+        => r.Done(r.Record(1391) - 4, new OfdBox(r.Real(), r.Real(), r.Real(), r.Real()));
+
+    internal static void Write(BlockWriter w, OfdBox v)
+    {
+        w.Record(1391, 0, 4);
+        w.Real(v.X);
+        w.Real(v.Y);
+        w.Real(v.Width);
+        w.Real(v.Height);
+    }
+
+    internal static OfdColorSpace ReadOfdColorSpace(BlockReader r)
+        => r.Done(r.Record(1392) - 5, new OfdColorSpace(r.OptionValue(r => checked((uint)r.Uint())), r.Option(Codec.ReadOfdColorSpaceKind), checked((uint)r.Uint()), r.Option(r => r.Text()), r.List(r => r.Text())));
+
+    internal static void Write(BlockWriter w, OfdColorSpace v)
+    {
+        w.Record(1392, 0, 5);
+        w.OptionValue(v.Id, (w, v) => w.Uint(v));
+        w.Option(v.Kind, Codec.Write);
+        w.Uint(v.Bits);
+        w.Option(v.Profile, (w, v) => w.Text(v));
+        w.List(v.Palette, (w, v) => w.Text(v));
+    }
+
+    internal static OfdColorSpaceKind ReadOfdColorSpaceKind(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1393);
+        return arm switch
+        {
+            0 => r.Done<OfdColorSpaceKind>(fields - 0, new OfdColorSpaceKind.Gray()),
+            1 => r.Done<OfdColorSpaceKind>(fields - 0, new OfdColorSpaceKind.Rgb()),
+            2 => r.Done<OfdColorSpaceKind>(fields - 0, new OfdColorSpaceKind.Cmyk()),
+            3 => r.Done<OfdColorSpaceKind>(fields - 1, new OfdColorSpaceKind.Unknown(r.Text())),
+            _ => throw r.Unknown("OfdColorSpaceKind", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, OfdColorSpaceKind v)
+    {
+        switch (v)
+        {
+            case OfdColorSpaceKind.Gray arm:
+                w.Record(1393, 0, 0);
+                break;
+            case OfdColorSpaceKind.Rgb arm:
+                w.Record(1393, 1, 0);
+                break;
+            case OfdColorSpaceKind.Cmyk arm:
+                w.Record(1393, 2, 0);
+                break;
+            case OfdColorSpaceKind.Unknown arm:
+                w.Record(1393, 3, 1);
+                w.Text(arm.Value);
+                break;
+        }
+    }
+
+    internal static OfdCustomData ReadOfdCustomData(BlockReader r)
+        => r.Done(r.Record(1394) - 2, new OfdCustomData(r.Option(r => r.Text()), r.Text()));
+
+    internal static void Write(BlockWriter w, OfdCustomData v)
+    {
+        w.Record(1394, 0, 2);
+        w.Option(v.Name, (w, v) => w.Text(v));
+        w.Text(v.Value);
+    }
+
+    internal static OfdDocumentEntry ReadOfdDocumentEntry(BlockReader r)
+        => r.Done(r.Record(1396) - 3, new OfdDocumentEntry(Codec.ReadOfdInfo(r), r.Option(r => r.Text()), r.Option(r => r.Text())));
+
+    internal static void Write(BlockWriter w, OfdDocumentEntry v)
+    {
+        w.Record(1396, 0, 3);
+        Codec.Write(w, v.Info);
+        w.Option(v.Root, (w, v) => w.Text(v));
+        w.Option(v.Signatures, (w, v) => w.Text(v));
+    }
+
+    internal static OfdDrawParam ReadOfdDrawParam(BlockReader r)
+        => r.Done(r.Record(1397) - 10, new OfdDrawParam(r.OptionValue(r => checked((uint)r.Uint())), r.OptionValue(r => checked((uint)r.Uint())), r.OptionValue(r => r.Real()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.OptionValue(r => r.Real()), r.Option(r => r.List(r => r.Real())), r.OptionValue(r => r.Real()), r.Option(Codec.ReadOfdElement), r.Option(Codec.ReadOfdElement)));
+
+    internal static void Write(BlockWriter w, OfdDrawParam v)
+    {
+        w.Record(1397, 0, 10);
+        w.OptionValue(v.Id, (w, v) => w.Uint(v));
+        w.OptionValue(v.Relative, (w, v) => w.Uint(v));
+        w.OptionValue(v.LineWidth, (w, v) => w.Real(v));
+        w.Option(v.Join, (w, v) => w.Text(v));
+        w.Option(v.Cap, (w, v) => w.Text(v));
+        w.OptionValue(v.DashOffset, (w, v) => w.Real(v));
+        w.Option(v.DashPattern, (w, v) => w.List(v, (w, v) => w.Real(v)));
+        w.OptionValue(v.MiterLimit, (w, v) => w.Real(v));
+        w.Option(v.Fill, Codec.Write);
+        w.Option(v.Stroke, Codec.Write);
+    }
+
+    internal static OfdElement ReadOfdElement(BlockReader r)
+        => r.Done(r.Record(1398) - 5, new OfdElement(r.Text(), r.Text(), r.List(Codec.ReadOfdAttribute), r.Text(), r.List(Codec.ReadOfdElement)));
+
+    internal static void Write(BlockWriter w, OfdElement v)
+    {
+        w.Record(1398, 0, 5);
+        w.Text(v.Name);
+        w.Text(v.Namespace);
+        w.List(v.Attributes, Codec.Write);
+        w.Text(v.Text);
+        w.List(v.Elements, Codec.Write);
+    }
+
+    internal static OfdError ReadOfdError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1399);
+        return arm switch
+        {
+            0 => r.Done<OfdError>(fields - 1, new OfdError.Archive((ArchiveRefusal)r.Arm(55))),
+            1 => r.Done<OfdError>(fields - 0, new OfdError.NotAnOfd()),
+            2 => r.Done<OfdError>(fields - 1, new OfdError.NoSuchFile(r.Text())),
+            3 => r.Done<OfdError>(fields - 1, new OfdError.Unreadable(r.Text())),
+            4 => r.Done<OfdError>(fields - 1, new OfdError.Malformed(r.Text())),
+            5 => r.Done<OfdError>(fields - 3, new OfdError.WrongRoot(r.Text(), r.Text(), r.Text())),
+            _ => throw r.Unknown("OfdError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, OfdError v)
+    {
+        switch (v)
+        {
+            case OfdError.Archive arm:
+                w.Record(1399, 0, 1);
+                w.Arm(55, (int)arm.Value);
+                break;
+            case OfdError.NotAnOfd arm:
+                w.Record(1399, 1, 0);
+                break;
+            case OfdError.NoSuchFile arm:
+                w.Record(1399, 2, 1);
+                w.Text(arm.Value);
+                break;
+            case OfdError.Unreadable arm:
+                w.Record(1399, 3, 1);
+                w.Text(arm.Value);
+                break;
+            case OfdError.Malformed arm:
+                w.Record(1399, 4, 1);
+                w.Text(arm.Value);
+                break;
+            case OfdError.WrongRoot arm:
+                w.Record(1399, 5, 3);
+                w.Text(arm.Path);
+                w.Text(arm.Expected);
+                w.Text(arm.Found);
+                break;
+        }
+    }
+
+    internal static OfdFont ReadOfdFont(BlockReader r)
+        => r.Done(r.Record(1400) - 9, new OfdFont(r.OptionValue(r => checked((uint)r.Uint())), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Text(), r.Bool(), r.Bool(), r.Bool(), r.Bool(), r.Option(r => r.Text())));
+
+    internal static void Write(BlockWriter w, OfdFont v)
+    {
+        w.Record(1400, 0, 9);
+        w.OptionValue(v.Id, (w, v) => w.Uint(v));
+        w.Option(v.Name, (w, v) => w.Text(v));
+        w.Option(v.Family, (w, v) => w.Text(v));
+        w.Text(v.Charset);
+        w.Bool(v.IsItalic);
+        w.Bool(v.IsBold);
+        w.Bool(v.IsSerif);
+        w.Bool(v.IsFixedWidth);
+        w.Option(v.File, (w, v) => w.Text(v));
+    }
+
+    internal static OfdInfo ReadOfdInfo(BlockReader r)
+        => r.Done(r.Record(1401) - 13, new OfdInfo(r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.List(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.List(Codec.ReadOfdCustomData)));
+
+    internal static void Write(BlockWriter w, OfdInfo v)
+    {
+        w.Record(1401, 0, 13);
+        w.Option(v.Id, (w, v) => w.Text(v));
+        w.Option(v.Title, (w, v) => w.Text(v));
+        w.Option(v.Author, (w, v) => w.Text(v));
+        w.Option(v.Subject, (w, v) => w.Text(v));
+        w.Option(v.Summary, (w, v) => w.Text(v));
+        w.Option(v.Created, (w, v) => w.Text(v));
+        w.Option(v.Modified, (w, v) => w.Text(v));
+        w.Option(v.Usage, (w, v) => w.Text(v));
+        w.Option(v.Cover, (w, v) => w.Text(v));
+        w.List(v.Keywords, (w, v) => w.Text(v));
+        w.Option(v.Creator, (w, v) => w.Text(v));
+        w.Option(v.CreatorVersion, (w, v) => w.Text(v));
+        w.List(v.Custom, Codec.Write);
+    }
+
+    internal static OfdLayer ReadOfdLayer(BlockReader r)
+        => r.Done(r.Record(1402) - 4, new OfdLayer(r.OptionValue(r => checked((uint)r.Uint())), Codec.ReadOfdOrder(r), r.OptionValue(r => checked((uint)r.Uint())), r.List(Codec.ReadOfdObject)));
+
+    internal static void Write(BlockWriter w, OfdLayer v)
+    {
+        w.Record(1402, 0, 4);
+        w.OptionValue(v.Id, (w, v) => w.Uint(v));
+        Codec.Write(w, v.Order);
+        w.OptionValue(v.DrawParam, (w, v) => w.Uint(v));
+        w.List(v.Objects, Codec.Write);
+    }
+
+    internal static OfdMedium ReadOfdMedium(BlockReader r)
+        => r.Done(r.Record(1403) - 4, new OfdMedium(r.OptionValue(r => checked((uint)r.Uint())), r.Option(Codec.ReadOfdMediumKind), r.Option(r => r.Text()), r.Option(r => r.Text())));
+
+    internal static void Write(BlockWriter w, OfdMedium v)
+    {
+        w.Record(1403, 0, 4);
+        w.OptionValue(v.Id, (w, v) => w.Uint(v));
+        w.Option(v.Kind, Codec.Write);
+        w.Option(v.Format, (w, v) => w.Text(v));
+        w.Option(v.File, (w, v) => w.Text(v));
+    }
+
+    internal static OfdMediumKind ReadOfdMediumKind(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1404);
+        return arm switch
+        {
+            0 => r.Done<OfdMediumKind>(fields - 0, new OfdMediumKind.Image()),
+            1 => r.Done<OfdMediumKind>(fields - 0, new OfdMediumKind.Audio()),
+            2 => r.Done<OfdMediumKind>(fields - 0, new OfdMediumKind.Video()),
+            3 => r.Done<OfdMediumKind>(fields - 1, new OfdMediumKind.Unknown(r.Text())),
+            _ => throw r.Unknown("OfdMediumKind", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, OfdMediumKind v)
+    {
+        switch (v)
+        {
+            case OfdMediumKind.Image arm:
+                w.Record(1404, 0, 0);
+                break;
+            case OfdMediumKind.Audio arm:
+                w.Record(1404, 1, 0);
+                break;
+            case OfdMediumKind.Video arm:
+                w.Record(1404, 2, 0);
+                break;
+            case OfdMediumKind.Unknown arm:
+                w.Record(1404, 3, 1);
+                w.Text(arm.Value);
+                break;
+        }
+    }
+
+    internal static OfdObject ReadOfdObject(BlockReader r)
+        => r.Done(r.Record(1405) - 9, new OfdObject((OfdObjectKind)r.Arm(1406), r.OptionValue(r => checked((uint)r.Uint())), r.Option(r => r.Text()), r.Option(Codec.ReadOfdBox), r.Bool(), r.OptionValue(r => checked((uint)r.Uint())), r.OptionValue(r => checked((uint)r.Uint())), r.List(Codec.ReadOfdObject), Codec.ReadOfdElement(r)));
+
+    internal static void Write(BlockWriter w, OfdObject v)
+    {
+        w.Record(1405, 0, 9);
+        w.Arm(1406, (int)v.Kind);
+        w.OptionValue(v.Id, (w, v) => w.Uint(v));
+        w.Option(v.Name, (w, v) => w.Text(v));
+        w.Option(v.Boundary, Codec.Write);
+        w.Bool(v.IsVisible);
+        w.OptionValue(v.DrawParam, (w, v) => w.Uint(v));
+        w.OptionValue(v.Resource, (w, v) => w.Uint(v));
+        w.List(v.Objects, Codec.Write);
+        Codec.Write(w, v.Element);
+    }
+
+    internal static OfdOrder ReadOfdOrder(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1407);
+        return arm switch
+        {
+            0 => r.Done<OfdOrder>(fields - 0, new OfdOrder.Background()),
+            1 => r.Done<OfdOrder>(fields - 0, new OfdOrder.Body()),
+            2 => r.Done<OfdOrder>(fields - 0, new OfdOrder.Foreground()),
+            3 => r.Done<OfdOrder>(fields - 0, new OfdOrder.Custom()),
+            4 => r.Done<OfdOrder>(fields - 1, new OfdOrder.Unknown(r.Text())),
+            _ => throw r.Unknown("OfdOrder", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, OfdOrder v)
+    {
+        switch (v)
+        {
+            case OfdOrder.Background arm:
+                w.Record(1407, 0, 0);
+                break;
+            case OfdOrder.Body arm:
+                w.Record(1407, 1, 0);
+                break;
+            case OfdOrder.Foreground arm:
+                w.Record(1407, 2, 0);
+                break;
+            case OfdOrder.Custom arm:
+                w.Record(1407, 3, 0);
+                break;
+            case OfdOrder.Unknown arm:
+                w.Record(1407, 4, 1);
+                w.Text(arm.Value);
+                break;
+        }
+    }
+
+    internal static OfdPageArea ReadOfdPageArea(BlockReader r)
+        => r.Done(r.Record(1410) - 4, new OfdPageArea(r.Option(Codec.ReadOfdBox), r.Option(Codec.ReadOfdBox), r.Option(Codec.ReadOfdBox), r.Option(Codec.ReadOfdBox)));
+
+    internal static void Write(BlockWriter w, OfdPageArea v)
+    {
+        w.Record(1410, 0, 4);
+        w.Option(v.Physical, Codec.Write);
+        w.Option(v.Application, Codec.Write);
+        w.Option(v.Content, Codec.Write);
+        w.Option(v.Bleed, Codec.Write);
+    }
+
+    internal static OfdPageEntry ReadOfdPageEntry(BlockReader r)
+        => r.Done(r.Record(1411) - 2, new OfdPageEntry(r.OptionValue(r => checked((uint)r.Uint())), r.Option(r => r.Text())));
+
+    internal static void Write(BlockWriter w, OfdPageEntry v)
+    {
+        w.Record(1411, 0, 2);
+        w.OptionValue(v.Id, (w, v) => w.Uint(v));
+        w.Option(v.Path, (w, v) => w.Text(v));
+    }
+
+    internal static OfdResources ReadOfdResources(BlockReader r)
+        => r.Done(r.Record(1412) - 8, new OfdResources(r.Text(), r.List(Codec.ReadOfdColorSpace), r.List(Codec.ReadOfdDrawParam), r.List(Codec.ReadOfdFont), r.List(Codec.ReadOfdMedium), r.List(Codec.ReadOfdUnit), r.List(Codec.ReadOfdWarning), r.List(Codec.ReadOfdUnknown)));
+
+    internal static void Write(BlockWriter w, OfdResources v)
+    {
+        w.Record(1412, 0, 8);
+        w.Text(v.Path);
+        w.List(v.ColorSpaces, Codec.Write);
+        w.List(v.DrawParams, Codec.Write);
+        w.List(v.Fonts, Codec.Write);
+        w.List(v.Media, Codec.Write);
+        w.List(v.Units, Codec.Write);
+        w.List(v.Warnings, Codec.Write);
+        w.List(v.Unknown, Codec.Write);
+    }
+
+    internal static OfdTemplate ReadOfdTemplate(BlockReader r)
+        => r.Done(r.Record(1413) - 4, new OfdTemplate(r.OptionValue(r => checked((uint)r.Uint())), r.Option(r => r.Text()), r.Option(r => r.Text()), Codec.ReadOfdOrder(r)));
+
+    internal static void Write(BlockWriter w, OfdTemplate v)
+    {
+        w.Record(1413, 0, 4);
+        w.OptionValue(v.Id, (w, v) => w.Uint(v));
+        w.Option(v.Path, (w, v) => w.Text(v));
+        w.Option(v.Name, (w, v) => w.Text(v));
+        Codec.Write(w, v.Order);
+    }
+
+    internal static OfdTemplateUse ReadOfdTemplateUse(BlockReader r)
+        => r.Done(r.Record(1414) - 2, new OfdTemplateUse(r.OptionValue(r => checked((uint)r.Uint())), r.Option(Codec.ReadOfdOrder)));
+
+    internal static void Write(BlockWriter w, OfdTemplateUse v)
+    {
+        w.Record(1414, 0, 2);
+        w.OptionValue(v.Template, (w, v) => w.Uint(v));
+        w.Option(v.Order, Codec.Write);
+    }
+
+    internal static OfdUnit ReadOfdUnit(BlockReader r)
+        => r.Done(r.Record(1415) - 6, new OfdUnit(r.OptionValue(r => checked((uint)r.Uint())), r.OptionValue(r => r.Real()), r.OptionValue(r => r.Real()), r.OptionValue(r => checked((uint)r.Uint())), r.OptionValue(r => checked((uint)r.Uint())), r.List(Codec.ReadOfdObject)));
+
+    internal static void Write(BlockWriter w, OfdUnit v)
+    {
+        w.Record(1415, 0, 6);
+        w.OptionValue(v.Id, (w, v) => w.Uint(v));
+        w.OptionValue(v.Width, (w, v) => w.Real(v));
+        w.OptionValue(v.Height, (w, v) => w.Real(v));
+        w.OptionValue(v.Thumbnail, (w, v) => w.Uint(v));
+        w.OptionValue(v.Substitution, (w, v) => w.Uint(v));
+        w.List(v.Objects, Codec.Write);
+    }
+
+    internal static OfdUnknown ReadOfdUnknown(BlockReader r)
+        => r.Done(r.Record(1416) - 2, new OfdUnknown(r.Text(), Codec.ReadOfdElement(r)));
+
+    internal static void Write(BlockWriter w, OfdUnknown v)
+    {
+        w.Record(1416, 0, 2);
+        w.Text(v.Place);
+        Codec.Write(w, v.Element);
+    }
+
+    internal static OfdWarning ReadOfdWarning(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1417);
+        return arm switch
+        {
+            0 => r.Done<OfdWarning>(fields - 2, new OfdWarning.UnknownElement(r.Text(), r.Text())),
+            1 => r.Done<OfdWarning>(fields - 2, new OfdWarning.RepeatedElement(r.Text(), r.Text())),
+            2 => r.Done<OfdWarning>(fields - 3, new OfdWarning.UnknownAttribute(r.Text(), r.Text(), r.Text())),
+            3 => r.Done<OfdWarning>(fields - 3, new OfdWarning.UnknownValue(r.Text(), r.Text(), r.Text())),
+            4 => r.Done<OfdWarning>(fields - 3, new OfdWarning.BadValue(r.Text(), r.Text(), r.Text())),
+            5 => r.Done<OfdWarning>(fields - 2, new OfdWarning.Missing(r.Text(), r.Text())),
+            6 => r.Done<OfdWarning>(fields - 2, new OfdWarning.RepeatedId(r.Text(), checked((uint)r.Uint()))),
+            7 => r.Done<OfdWarning>(fields - 1, new OfdWarning.More(r.Uint())),
+            _ => throw r.Unknown("OfdWarning", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, OfdWarning v)
+    {
+        switch (v)
+        {
+            case OfdWarning.UnknownElement arm:
+                w.Record(1417, 0, 2);
+                w.Text(arm.Place);
+                w.Text(arm.Name);
+                break;
+            case OfdWarning.RepeatedElement arm:
+                w.Record(1417, 1, 2);
+                w.Text(arm.Place);
+                w.Text(arm.Name);
+                break;
+            case OfdWarning.UnknownAttribute arm:
+                w.Record(1417, 2, 3);
+                w.Text(arm.Place);
+                w.Text(arm.Name);
+                w.Text(arm.Value);
+                break;
+            case OfdWarning.UnknownValue arm:
+                w.Record(1417, 3, 3);
+                w.Text(arm.Place);
+                w.Text(arm.Name);
+                w.Text(arm.Value);
+                break;
+            case OfdWarning.BadValue arm:
+                w.Record(1417, 4, 3);
+                w.Text(arm.Place);
+                w.Text(arm.Name);
+                w.Text(arm.Value);
+                break;
+            case OfdWarning.Missing arm:
+                w.Record(1417, 5, 2);
+                w.Text(arm.Place);
+                w.Text(arm.Name);
+                break;
+            case OfdWarning.RepeatedId arm:
+                w.Record(1417, 6, 2);
+                w.Text(arm.Place);
+                w.Uint(arm.Id);
+                break;
+            case OfdWarning.More arm:
+                w.Record(1417, 7, 1);
+                w.Uint(arm.Value);
+                break;
+        }
+    }
 }
 
 internal static partial class Native
@@ -1467,6 +3448,72 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_document_handler_value(IntPtr documentHandler, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern void tpdf_exth_record_free(IntPtr exthRecord);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_exth_record_take(IntPtr value, uint place, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_exth_record_value(IntPtr exthRecord, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern void tpdf_mobi_book_free(IntPtr mobiBook);
+
+    [DllImport(Library)]
+    internal static extern void tpdf_mobi_header_free(IntPtr mobiHeader);
+
+    [DllImport(Library)]
+    internal static extern void tpdf_palm_database_free(IntPtr palmDatabase);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_attribute_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_color_space_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_custom_data_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern void tpdf_ofd_document_free(IntPtr ofdDocument);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_entry_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_draw_param_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_element_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_font_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_info_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_medium_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_order_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern void tpdf_ofd_package_free(IntPtr ofdPackage);
+
+    [DllImport(Library)]
+    internal static extern void tpdf_ofd_page_free(IntPtr ofdPage);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_page_entry_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_template_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_template_use_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_gzip_layers(IntPtr document, out ulong @out);
@@ -1671,6 +3718,228 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_markdown_to_xhtml(byte[]? text, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_exth_record_kind(IntPtr exthRecord, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_exth_record_data(IntPtr exthRecord, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_exth_record_number(IntPtr exthRecord, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_book_database(IntPtr mobiBook, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_book_header(IntPtr mobiBook, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_book_mobi(IntPtr mobiBook, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_book_encoding(IntPtr mobiBook, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_book_metadata(IntPtr mobiBook, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_book_read(byte[]? bytes, nuint bytesLen, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_book_text(IntPtr mobiBook, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_book_text_record(IntPtr mobiBook, ulong number, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_book_title(IntPtr mobiBook, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_kind(IntPtr mobiHeader, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_encoding(IntPtr mobiHeader, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_unique_id(IntPtr mobiHeader, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_version(IntPtr mobiHeader, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_first_non_text(IntPtr mobiHeader, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_locale(IntPtr mobiHeader, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_minimum_version(IntPtr mobiHeader, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_first_image(IntPtr mobiHeader, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_first_huffman(IntPtr mobiHeader, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_huffman_records(IntPtr mobiHeader, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_contents_index(IntPtr mobiHeader, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_trailers(IntPtr mobiHeader, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_header_word(IntPtr mobiHeader, ulong offset, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_name(IntPtr palmDatabase, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_attributes(IntPtr palmDatabase, out ushort @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_version(IntPtr palmDatabase, out ushort @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_created(IntPtr palmDatabase, out int hasOut, out long @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_modified(IntPtr palmDatabase, out int hasOut, out long @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_backed_up(IntPtr palmDatabase, out int hasOut, out long @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_kind(IntPtr palmDatabase, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_creator(IntPtr palmDatabase, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_records(IntPtr palmDatabase, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_read(byte[]? bytes, nuint bytesLen, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_palm_database_record(IntPtr palmDatabase, ulong number, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mobi_text_encoding_decode(int mobiTextEncoding, byte[]? bytes, nuint bytesLen, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_path(IntPtr ofdDocument, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_max_id(IntPtr ofdDocument, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_area(IntPtr ofdDocument, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_resources(IntPtr ofdDocument, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_templates(IntPtr ofdDocument, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_color_space(IntPtr ofdDocument, out int hasOut, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_pages(IntPtr ofdDocument, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_outline(IntPtr ofdDocument, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_annotations(IntPtr ofdDocument, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_custom_tags(IntPtr ofdDocument, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_extensions(IntPtr ofdDocument, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_warnings(IntPtr ofdDocument, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_unknown(IntPtr ofdDocument, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_document_template(IntPtr ofdDocument, uint id, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_element_attribute(IntPtr ofdElement, byte[]? name, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_version(IntPtr ofdPackage, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_subset(IntPtr ofdPackage, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_documents(IntPtr ofdPackage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_warnings(IntPtr ofdPackage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_unknown(IntPtr ofdPackage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_area(IntPtr ofdPackage, IntPtr document, IntPtr page, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_document(IntPtr ofdPackage, byte[]? path, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_file(IntPtr ofdPackage, byte[]? path, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_page(IntPtr ofdPackage, byte[]? path, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_paths(IntPtr ofdPackage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_read(byte[]? bytes, nuint bytesLen, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_package_resources(IntPtr ofdPackage, byte[]? path, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_page_path(IntPtr ofdPage, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_page_templates(IntPtr ofdPage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_page_area(IntPtr ofdPage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_page_resources(IntPtr ofdPage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_page_layers(IntPtr ofdPage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_page_actions(IntPtr ofdPage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_page_warnings(IntPtr ofdPage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_page_unknown(IntPtr ofdPage, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ofd_page_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_standalone_base64_decode(byte[]? text, nuint textLen, out IntPtr @out);

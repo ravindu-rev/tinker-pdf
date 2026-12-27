@@ -370,7 +370,8 @@ public sealed partial class Work : IDisposable
 /// <param name="KeepObjectStreams">Keep each object in the object stream that it came in (7.5.7), on a rewrite of a document that was read from a file.</param>
 /// <param name="OriginalNumbers">Say after each object, in a comment (7.2.4), what it was in the file that the document was read from: <c>endobj % was 12 3</c>, its number there and its generation. Off by default.</param>
 /// <param name="NewlineBeforeEndstream">End the line that the data of a stream ends on before <c>endstream</c>, in every stream the save writes, its containers and its cross-reference stream among them. On by default, as 7.3.8.1 has it that there should be an end of line there and ISO 19005 that there has to be.</param>
-public sealed partial record WriteOptionsValue(WriteMode Mode, bool Linearize, (byte, byte) Version, bool ObjectStreams, bool Compress, StreamCoding Coding, DeflateLevel Effort, bool UndoFilters, StreamRoles Roles, ObjectSyntax Syntax, bool Armour, bool VerbatimMetadata, FileIdentifier Identifier, EncryptionValue? Encryption, bool GarbageCollect, bool DeduplicateStreams, Parallelism Parallelism, bool KeepObjectStreams, bool OriginalNumbers, bool NewlineBeforeEndstream) : IValue
+/// <param name="LegacyEncryption">Encrypt on save as the revisions before 6 do, for readers that know no newer one: in place of <c>WriteOptions::encryption</c> where both are asked for.</param>
+public sealed partial record WriteOptionsValue(WriteMode Mode, bool Linearize, (byte, byte) Version, bool ObjectStreams, bool Compress, StreamCoding Coding, DeflateLevel Effort, bool UndoFilters, StreamRoles Roles, ObjectSyntax Syntax, bool Armour, bool VerbatimMetadata, FileIdentifier Identifier, EncryptionValue? Encryption, bool GarbageCollect, bool DeduplicateStreams, Parallelism Parallelism, bool KeepObjectStreams, bool OriginalNumbers, bool NewlineBeforeEndstream, LegacyEncryption? LegacyEncryption) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static WriteOptionsValue Default
@@ -711,11 +712,11 @@ internal static partial class Codec
     }
 
     internal static WriteOptionsValue ReadWriteOptions(BlockReader r)
-        => r.Done(r.Record(197) - 20, new WriteOptionsValue((WriteMode)r.Arm(196), r.Bool(), r.Parts(2, r => (checked((byte)r.Uint()), checked((byte)r.Uint()))), r.Bool(), r.Bool(), Codec.ReadStreamCoding(r), (DeflateLevel)r.Arm(118), r.Bool(), Codec.ReadStreamRoles(r), (ObjectSyntax)r.Arm(151), r.Bool(), r.Bool(), (FileIdentifier)r.Arm(123), r.Option(Codec.ReadEncryption), r.Bool(), r.Bool(), Codec.ReadParallelism(r), r.Bool(), r.Bool(), r.Bool()));
+        => r.Done(r.Record(197) - 21, new WriteOptionsValue((WriteMode)r.Arm(196), r.Bool(), r.Parts(2, r => (checked((byte)r.Uint()), checked((byte)r.Uint()))), r.Bool(), r.Bool(), Codec.ReadStreamCoding(r), (DeflateLevel)r.Arm(118), r.Bool(), Codec.ReadStreamRoles(r), (ObjectSyntax)r.Arm(151), r.Bool(), r.Bool(), (FileIdentifier)r.Arm(123), r.Option(Codec.ReadEncryption), r.Bool(), r.Bool(), Codec.ReadParallelism(r), r.Bool(), r.Bool(), r.Bool(), r.Option(Codec.ReadLegacyEncryption)));
 
     internal static void Write(BlockWriter w, WriteOptionsValue v)
     {
-        w.Record(197, 0, 20);
+        w.Record(197, 0, 21);
         w.Arm(196, (int)v.Mode);
         w.Bool(v.Linearize);
         w.Parts(2); w.Uint(v.Version.Item1); w.Uint(v.Version.Item2);
@@ -736,6 +737,7 @@ internal static partial class Codec
         w.Bool(v.KeepObjectStreams);
         w.Bool(v.OriginalNumbers);
         w.Bool(v.NewlineBeforeEndstream);
+        w.Option(v.LegacyEncryption, Codec.Write);
     }
 }
 

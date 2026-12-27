@@ -460,7 +460,7 @@ what it says to a line:
 | `wraps <type> <read> <make>` | the same of a type that is any other value behind calls: a `Dict`, which is its entries |
 | `made <type> <call> <field>…` | the call that makes a struct no other crate can write out, and the field each of its arguments is, where its names are not the fields' own |
 | `arms <type> of <type> <arm>=<arm>…` | an enum whose arms no other crate can write out, since each may grow: it is made by its `of` from an arm of the other type, the one of its own name or the one said, and its fields are set in what that hands over |
-| `object <type>` | a type that crosses as a live object though all its fields are public, since a copy of one costs what a page's pixels do |
+| `object <type>` | a type that crosses as a live object though all its fields are public: a copy of one costs what a page's pixels do, or it has calls and only the engine makes one (`#[non_exhaustive]`) |
 | `shared <type>…` | the live objects a handle has a share of, since another part of the facade has one too |
 | `trait <trait> <type>…` | a trait an object of which crosses as a live object, whatever its type, and the types one is made of; `fn` among them is a function of the host's, which the object keeps (*Closures*) |
 | `function <trait>` | a trait whose one call a function of the host's answers while the call that takes it runs: an argument of it is that function, and the trait is no item of its own |

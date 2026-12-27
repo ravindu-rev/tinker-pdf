@@ -51,4 +51,15 @@ let blank = open(finish(page))
 show write::save_archival(edit(blank), SaveOptions::default(), archive).bytes
 fails write::save_archival(edit(source), SaveOptions::default(), archive)
 fails write::save_archival(edit(blank), SaveOptions::default(), ArchivalProfile { level: ArchivalLevel::A, part: ArchivalPart::Four, ..archive })
+# A file for a reader that stops at PDF 1.6, and what is weak about it.
+let passwords = Encryption { user_password: "open", owner_password: "own", permissions: -4, entropy: b"0123456789abcdef0123456789abcdef0123456789abcdef" }
+let older = LegacyEncryption::new(LegacyCipher::Aes128, passwords)
+show older.cipher()
+show older.permissions()
+show LegacyCipher::Rc4Of40Bits.weaknesses()
+let sealed = write::save(edit(blank), SaveOptions { write: WriteOptions { legacy_encryption: older, .. }, .. })
+show sealed.encryption_weaknesses
+show unlock(open(sealed.bytes), "open")
+fails LegacyEncryption::new(LegacyCipher::Aes128, Encryption { user_password: "中", ..passwords })
+every LegacyCipher EncryptionWeakness LegacyPasswordError
 rest

@@ -949,6 +949,1848 @@ func readGzipRefusal(r *blockReader) GzipRefusal {
 	panic(r.unknown("GzipRefusal", arm))
 }
 
+// ExthRecord: One record of a book's metadata, of the header that begins with `EXTH`.
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type ExthRecord struct {
+	ptr *C.TpdfExthRecord
+}
+
+// Close releases it. A second call does nothing.
+func (v *ExthRecord) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_exth_record_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownExthRecord(ptr *C.TpdfExthRecord) *ExthRecord {
+	if ptr == nil {
+		return nil
+	}
+	v := &ExthRecord{ptr: ptr}
+	runtime.SetFinalizer(v, (*ExthRecord).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *ExthRecord) lent() *C.TpdfExthRecord {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+func readExthRecord(r *blockReader) *ExthRecord {
+	var out *C.TpdfExthRecord
+	r.object(func(value *C.TpdfValue, place C.uint32_t) C.enum_TpdfStatus {
+		return C.tpdf_exth_record_take(value, place, &out)
+	})
+	return ownExthRecord(out)
+}
+
+func (v *ExthRecord) write(w *blockWriter) {
+	defer runtime.KeepAlive(v)
+	w.object(func(out **C.TpdfValue) C.enum_TpdfStatus { return C.tpdf_exth_record_value(v.lent(), out) })
+}
+
+// MobiBook: The database of a book, and the headers in its first record.
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type MobiBook struct {
+	ptr *C.TpdfMobiBook
+}
+
+// Close releases it. A second call does nothing.
+func (v *MobiBook) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_mobi_book_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownMobiBook(ptr *C.TpdfMobiBook) *MobiBook {
+	if ptr == nil {
+		return nil
+	}
+	v := &MobiBook{ptr: ptr}
+	runtime.SetFinalizer(v, (*MobiBook).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *MobiBook) lent() *C.TpdfMobiBook {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+// MobiError: Why something of a book cannot be read.
+//
+// It is one of MobiErrorTruncated, MobiErrorRecordOutOfPlace, MobiErrorNotABook, MobiErrorNoSuchRecord, MobiErrorHeaderCut, MobiErrorTooFewRecords, MobiErrorUnknownCompression, MobiErrorHuffmanCompressed, MobiErrorEncrypted, MobiErrorUnknownEncoding, MobiErrorMetadataMalformed, MobiErrorTitleOutOfPlace, MobiErrorTrailerMalformed, MobiErrorTextMalformed.
+type MobiError interface {
+	Value
+	isMobiError()
+}
+
+// MobiErrorTruncated: The bytes end inside the header of a database or its list of records.
+type MobiErrorTruncated struct{}
+
+func (MobiErrorTruncated) isMobiError() {}
+
+func (v MobiErrorTruncated) write(w *blockWriter) {
+	w.record(1383, 0, 0)
+}
+
+// MobiErrorRecordOutOfPlace: A record, by its number, that begins before the one in front of it ends, inside
+// the list of the records, or past the end of the file.
+type MobiErrorRecordOutOfPlace struct {
+	// Value: A record, by its number, that begins before the one in front of it ends, inside
+	// the list of the records, or past the end of the file.
+	Value uint64
+}
+
+func (MobiErrorRecordOutOfPlace) isMobiError() {}
+
+func (v MobiErrorRecordOutOfPlace) write(w *blockWriter) {
+	w.record(1383, 1, 1)
+	w.uint(v.Value)
+}
+
+// MobiErrorNotABook: The database is none of a book's: its type and its creator are neither
+// `BOOK` and `MOBI` nor those of a PalmDOC, `TEXt` and `REAd` or `TlDc`.
+type MobiErrorNotABook struct{}
+
+func (MobiErrorNotABook) isMobiError() {}
+
+func (v MobiErrorNotABook) write(w *blockWriter) {
+	w.record(1383, 2, 0)
+}
+
+// MobiErrorNoSuchRecord: There is no such record in the database, or, asked for one of the text, none in
+// that.
+type MobiErrorNoSuchRecord struct {
+	// Value: There is no such record in the database, or, asked for one of the text, none in
+	// that.
+	Value uint64
+}
+
+func (MobiErrorNoSuchRecord) isMobiError() {}
+
+func (v MobiErrorNoSuchRecord) write(w *blockWriter) {
+	w.record(1383, 3, 1)
+	w.uint(v.Value)
+}
+
+// MobiErrorHeaderCut: The first record ends inside a header that is in it, or the header says that it
+// is shorter than what says so.
+type MobiErrorHeaderCut struct{}
+
+func (MobiErrorHeaderCut) isMobiError() {}
+
+func (v MobiErrorHeaderCut) write(w *blockWriter) {
+	w.record(1383, 4, 0)
+}
+
+// MobiErrorTooFewRecords: The first record says that there are more records of text than there are records.
+type MobiErrorTooFewRecords struct{}
+
+func (MobiErrorTooFewRecords) isMobiError() {}
+
+func (v MobiErrorTooFewRecords) write(w *blockWriter) {
+	w.record(1383, 5, 0)
+}
+
+// MobiErrorUnknownCompression: The text is compressed in a way that none of the format's numbers, which this is,
+// stands for.
+type MobiErrorUnknownCompression struct {
+	// Value: The text is compressed in a way that none of the format's numbers, which this is,
+	// stands for.
+	Value uint16
+}
+
+func (MobiErrorUnknownCompression) isMobiError() {}
+
+func (v MobiErrorUnknownCompression) write(w *blockWriter) {
+	w.record(1383, 6, 1)
+	w.uint(uint64(v.Value))
+}
+
+// MobiErrorHuffmanCompressed: The text is compressed by *HUFF/CDIC*, which is not read here.
+type MobiErrorHuffmanCompressed struct{}
+
+func (MobiErrorHuffmanCompressed) isMobiError() {}
+
+func (v MobiErrorHuffmanCompressed) write(w *blockWriter) {
+	w.record(1383, 7, 0)
+}
+
+// MobiErrorEncrypted: The text is encrypted, by the scheme of this number.
+type MobiErrorEncrypted struct {
+	// Value: The text is encrypted, by the scheme of this number.
+	Value uint16
+}
+
+func (MobiErrorEncrypted) isMobiError() {}
+
+func (v MobiErrorEncrypted) write(w *blockWriter) {
+	w.record(1383, 8, 1)
+	w.uint(uint64(v.Value))
+}
+
+// MobiErrorUnknownEncoding: The header names an encoding, by this number, that is neither windows-1252
+// (1252) nor UTF-8 (65001).
+type MobiErrorUnknownEncoding struct {
+	// Value: The header names an encoding, by this number, that is neither windows-1252
+	// (1252) nor UTF-8 (65001).
+	Value uint32
+}
+
+func (MobiErrorUnknownEncoding) isMobiError() {}
+
+func (v MobiErrorUnknownEncoding) write(w *blockWriter) {
+	w.record(1383, 9, 1)
+	w.uint(uint64(v.Value))
+}
+
+// MobiErrorMetadataMalformed: The header says that it has records of metadata and they do not stand behind it,
+// or one of them is not in them whole.
+type MobiErrorMetadataMalformed struct{}
+
+func (MobiErrorMetadataMalformed) isMobiError() {}
+
+func (v MobiErrorMetadataMalformed) write(w *blockWriter) {
+	w.record(1383, 10, 0)
+}
+
+// MobiErrorTitleOutOfPlace: The name of the book is not inside the first record.
+type MobiErrorTitleOutOfPlace struct{}
+
+func (MobiErrorTitleOutOfPlace) isMobiError() {}
+
+func (v MobiErrorTitleOutOfPlace) write(w *blockWriter) {
+	w.record(1383, 11, 0)
+}
+
+// MobiErrorTrailerMalformed: What stands behind the text in one of its records, by its number, is longer than
+// the record is.
+type MobiErrorTrailerMalformed struct {
+	// Value: What stands behind the text in one of its records, by its number, is longer than
+	// the record is.
+	Value uint64
+}
+
+func (MobiErrorTrailerMalformed) isMobiError() {}
+
+func (v MobiErrorTrailerMalformed) write(w *blockWriter) {
+	w.record(1383, 12, 1)
+	w.uint(v.Value)
+}
+
+// MobiErrorTextMalformed: A compressed record of the text, by its number, ends inside a pair or a run of
+// literals, or copies from before its beginning.
+type MobiErrorTextMalformed struct {
+	// Value: A compressed record of the text, by its number, ends inside a pair or a run of
+	// literals, or copies from before its beginning.
+	Value uint64
+}
+
+func (MobiErrorTextMalformed) isMobiError() {}
+
+func (v MobiErrorTextMalformed) write(w *blockWriter) {
+	w.record(1383, 13, 1)
+	w.uint(v.Value)
+}
+
+func readMobiError(r *blockReader) MobiError {
+	arm, fields := r.arms(1383)
+	switch arm {
+	case 0:
+		v := MobiErrorTruncated{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := MobiErrorRecordOutOfPlace{Value: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	case 2:
+		v := MobiErrorNotABook{}
+		r.skip(fields - 0)
+		return v
+	case 3:
+		v := MobiErrorNoSuchRecord{Value: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	case 4:
+		v := MobiErrorHeaderCut{}
+		r.skip(fields - 0)
+		return v
+	case 5:
+		v := MobiErrorTooFewRecords{}
+		r.skip(fields - 0)
+		return v
+	case 6:
+		v := MobiErrorUnknownCompression{Value: readUint[uint16](r)}
+		r.skip(fields - 1)
+		return v
+	case 7:
+		v := MobiErrorHuffmanCompressed{}
+		r.skip(fields - 0)
+		return v
+	case 8:
+		v := MobiErrorEncrypted{Value: readUint[uint16](r)}
+		r.skip(fields - 1)
+		return v
+	case 9:
+		v := MobiErrorUnknownEncoding{Value: readUint[uint32](r)}
+		r.skip(fields - 1)
+		return v
+	case 10:
+		v := MobiErrorMetadataMalformed{}
+		r.skip(fields - 0)
+		return v
+	case 11:
+		v := MobiErrorTitleOutOfPlace{}
+		r.skip(fields - 0)
+		return v
+	case 12:
+		v := MobiErrorTrailerMalformed{Value: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	case 13:
+		v := MobiErrorTextMalformed{Value: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("MobiError", arm))
+}
+
+// MobiHeader: The header that begins with `MOBI`, behind the `TextHeader`: what it says that is
+// known, each `None` where it is too short to have it, and where it says that there is
+// none.
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type MobiHeader struct {
+	ptr *C.TpdfMobiHeader
+}
+
+// Close releases it. A second call does nothing.
+func (v *MobiHeader) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_mobi_header_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownMobiHeader(ptr *C.TpdfMobiHeader) *MobiHeader {
+	if ptr == nil {
+		return nil
+	}
+	v := &MobiHeader{ptr: ptr}
+	runtime.SetFinalizer(v, (*MobiHeader).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *MobiHeader) lent() *C.TpdfMobiHeader {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+// PalmDatabase: A Palm database: a file of records, each a run of bytes with a number for a name.
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type PalmDatabase struct {
+	ptr *C.TpdfPalmDatabase
+}
+
+// Close releases it. A second call does nothing.
+func (v *PalmDatabase) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_palm_database_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownPalmDatabase(ptr *C.TpdfPalmDatabase) *PalmDatabase {
+	if ptr == nil {
+		return nil
+	}
+	v := &PalmDatabase{ptr: ptr}
+	runtime.SetFinalizer(v, (*PalmDatabase).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *PalmDatabase) lent() *C.TpdfPalmDatabase {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+// PalmRecord: What a database's list says of one record.
+type PalmRecord struct {
+	// Attributes: Its attributes, and in the lowest four bits the category it is in.
+	Attributes uint8
+	// UniqueId: The number that it keeps whatever its place is.
+	UniqueId uint32
+	// Range: Where it is in the file.
+	Range [2]uint64
+}
+
+func (v PalmRecord) write(w *blockWriter) {
+	w.record(1386, 0, 3)
+	w.uint(uint64(v.Attributes))
+	w.uint(uint64(v.UniqueId))
+	w.parts(2)
+	w.uint(v.Range[0])
+	w.uint(v.Range[1])
+}
+
+func readPalmRecord(r *blockReader) PalmRecord {
+	more := r.record(1386, 3)
+	v := PalmRecord{Attributes: readUint[uint8](r), UniqueId: readUint[uint32](r), Range: (func(r *blockReader) [2]uint64 { r.parts(2); return [2]uint64{readUint[uint64](r), readUint[uint64](r)} })(r)}
+	r.skip(more)
+	return v
+}
+
+// TextCompression: How the records of a book's text are compressed.
+type TextCompression int
+
+// The arms of TextCompression.
+const (
+	// TextCompressionStored: They are the text.
+	TextCompressionStored TextCompression = 0
+	// TextCompressionPalmDoc: By PalmDOC's pairs of a distance and a length.
+	TextCompressionPalmDoc TextCompression = 1
+	// TextCompressionHuffman: By *HUFF/CDIC*, codes of a table that is in records of its own.
+	TextCompressionHuffman TextCompression = 2
+)
+
+// MobiTextEncoding: What encoding a book's text and its metadata are in.
+type MobiTextEncoding int
+
+// The arms of MobiTextEncoding.
+const (
+	// MobiTextEncodingWindows1252: windows-1252, which the header has as 1252, and a book without one is in.
+	MobiTextEncodingWindows1252 MobiTextEncoding = 0
+	// MobiTextEncodingUtf8: UTF-8, which it has as 65001.
+	MobiTextEncodingUtf8 MobiTextEncoding = 1
+)
+
+// TextHeader: What the first sixteen bytes of a book's first record say.
+type TextHeader struct {
+	// Compression: How the text is compressed.
+	Compression TextCompression
+	// TextLength: How many bytes all of the text is, before it was compressed.
+	TextLength uint32
+	// TextRecords: How many records the text is in, which follow the first.
+	TextRecords uint16
+	// RecordSize: How many bytes of the text a record has at the most.
+	RecordSize uint16
+	// Encryption: The number of the scheme that the text is encrypted by, and nought where it is not.
+	// Of a PalmDOC, which has none, what stands there is where its reader had got to.
+	Encryption uint16
+}
+
+func (v TextHeader) write(w *blockWriter) {
+	w.record(1389, 0, 5)
+	w.arm(1387, int(v.Compression))
+	w.uint(uint64(v.TextLength))
+	w.uint(uint64(v.TextRecords))
+	w.uint(uint64(v.RecordSize))
+	w.uint(uint64(v.Encryption))
+}
+
+func readTextHeader(r *blockReader) TextHeader {
+	more := r.record(1389, 5)
+	v := TextHeader{Compression: readArm[TextCompression](r, 1387), TextLength: readUint[uint32](r), TextRecords: readUint[uint16](r), RecordSize: readUint[uint16](r), Encryption: readUint[uint16](r)}
+	r.skip(more)
+	return v
+}
+
+// OfdAttribute: An attribute of an `OfdElement`.
+type OfdAttribute struct {
+	// Name: Its local name.
+	Name string
+	// Namespace: Its namespace, and empty where it has none, as all of the draft's.
+	Namespace string
+	// Value: What it says.
+	Value string
+}
+
+func (v OfdAttribute) write(w *blockWriter) {
+	w.record(1390, 0, 3)
+	w.text(v.Name)
+	w.text(v.Namespace)
+	w.text(v.Value)
+}
+
+func readOfdAttribute(r *blockReader) OfdAttribute {
+	more := r.record(1390, 3)
+	v := OfdAttribute{Name: r.text(), Namespace: r.text(), Value: r.text()}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdAttribute is the facade's default OfdAttribute, to set the fields of.
+func DefaultOfdAttribute() (answer OfdAttribute, err error) {
+	var out *C.TpdfOfdAttribute
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_attribute_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdAttribute)
+}
+
+// OfdBox: A rectangle (`ST_Box`, 7.3), in millimetres from the left and from the top.
+type OfdBox struct {
+	// X: Its left side.
+	X float64
+	// Y: Its upper side.
+	Y float64
+	// Width: How wide it is.
+	Width float64
+	// Height: How high it is.
+	Height float64
+}
+
+func (v OfdBox) write(w *blockWriter) {
+	w.record(1391, 0, 4)
+	w.real(v.X)
+	w.real(v.Y)
+	w.real(v.Width)
+	w.real(v.Height)
+}
+
+func readOfdBox(r *blockReader) OfdBox {
+	more := r.record(1391, 4)
+	v := OfdBox{X: r.real(), Y: r.real(), Width: r.real(), Height: r.real()}
+	r.skip(more)
+	return v
+}
+
+// OfdColorSpace: A colour space (8.3.1).
+type OfdColorSpace struct {
+	// Id: Its identifier.
+	Id *uint32
+	// Kind: What its channels are of.
+	Kind OfdColorSpaceKind
+	// Bits: How many bits each of them has: 8 where nothing is said.
+	Bits uint32
+	// Profile: The path of the file of its profile.
+	Profile *string
+	// Palette: The colours that are asked for by their place, each as it is written:
+	// `#11 #22 #33`.
+	Palette []string
+}
+
+func (v OfdColorSpace) write(w *blockWriter) {
+	w.record(1392, 0, 5)
+	writeOption(w, v.Id, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	w.value(v.Kind)
+	w.uint(uint64(v.Bits))
+	writeOption(w, v.Profile, func(w *blockWriter, v string) { w.text(v) })
+	writeList(w, v.Palette, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readOfdColorSpace(r *blockReader) OfdColorSpace {
+	more := r.record(1392, 5)
+	v := OfdColorSpace{Id: readOption(r, readUint[uint32]), Kind: readNilable(r, readOfdColorSpaceKind), Bits: readUint[uint32](r), Profile: readOption(r, (*blockReader).text), Palette: readList(r, (*blockReader).text)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdColorSpace is the facade's default OfdColorSpace, to set the fields of.
+func DefaultOfdColorSpace() (answer OfdColorSpace, err error) {
+	var out *C.TpdfOfdColorSpace
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_color_space_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdColorSpace)
+}
+
+// OfdColorSpaceKind: What the channels of a colour space are of.
+//
+// It is one of OfdColorSpaceKindGray, OfdColorSpaceKindRgb, OfdColorSpaceKindCmyk, OfdColorSpaceKindUnknown.
+type OfdColorSpaceKind interface {
+	Value
+	isOfdColorSpaceKind()
+}
+
+// OfdColorSpaceKindGray: Grey, the one of it.
+type OfdColorSpaceKindGray struct{}
+
+func (OfdColorSpaceKindGray) isOfdColorSpaceKind() {}
+
+func (v OfdColorSpaceKindGray) write(w *blockWriter) {
+	w.record(1393, 0, 0)
+}
+
+// OfdColorSpaceKindRgb: Red, green and blue.
+type OfdColorSpaceKindRgb struct{}
+
+func (OfdColorSpaceKindRgb) isOfdColorSpaceKind() {}
+
+func (v OfdColorSpaceKindRgb) write(w *blockWriter) {
+	w.record(1393, 1, 0)
+}
+
+// OfdColorSpaceKindCmyk: Cyan, magenta, yellow and black.
+type OfdColorSpaceKindCmyk struct{}
+
+func (OfdColorSpaceKindCmyk) isOfdColorSpaceKind() {}
+
+func (v OfdColorSpaceKindCmyk) write(w *blockWriter) {
+	w.record(1393, 2, 0)
+}
+
+// OfdColorSpaceKindUnknown: Something that the draft has no name for: the name.
+type OfdColorSpaceKindUnknown struct {
+	// Value: Something that the draft has no name for: the name.
+	Value string
+}
+
+func (OfdColorSpaceKindUnknown) isOfdColorSpaceKind() {}
+
+func (v OfdColorSpaceKindUnknown) write(w *blockWriter) {
+	w.record(1393, 3, 1)
+	w.text(v.Value)
+}
+
+func readOfdColorSpaceKind(r *blockReader) OfdColorSpaceKind {
+	arm, fields := r.arms(1393)
+	switch arm {
+	case 0:
+		v := OfdColorSpaceKindGray{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := OfdColorSpaceKindRgb{}
+		r.skip(fields - 0)
+		return v
+	case 2:
+		v := OfdColorSpaceKindCmyk{}
+		r.skip(fields - 0)
+		return v
+	case 3:
+		v := OfdColorSpaceKindUnknown{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("OfdColorSpaceKind", arm))
+}
+
+// OfdCustomData: Something that a document's maker says of it by a name of its own (`CustomData`).
+type OfdCustomData struct {
+	// Name: The name.
+	Name *string
+	// Value: What is said.
+	Value string
+}
+
+func (v OfdCustomData) write(w *blockWriter) {
+	w.record(1394, 0, 2)
+	writeOption(w, v.Name, func(w *blockWriter, v string) { w.text(v) })
+	w.text(v.Value)
+}
+
+func readOfdCustomData(r *blockReader) OfdCustomData {
+	more := r.record(1394, 2)
+	v := OfdCustomData{Name: readOption(r, (*blockReader).text), Value: r.text()}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdCustomData is the facade's default OfdCustomData, to set the fields of.
+func DefaultOfdCustomData() (answer OfdCustomData, err error) {
+	var out *C.TpdfOfdCustomData
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_custom_data_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdCustomData)
+}
+
+// OfdDocument: A document's root file (7.5).
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type OfdDocument struct {
+	ptr *C.TpdfOfdDocument
+}
+
+// Close releases it. A second call does nothing.
+func (v *OfdDocument) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_ofd_document_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownOfdDocument(ptr *C.TpdfOfdDocument) *OfdDocument {
+	if ptr == nil {
+		return nil
+	}
+	v := &OfdDocument{ptr: ptr}
+	runtime.SetFinalizer(v, (*OfdDocument).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *OfdDocument) lent() *C.TpdfOfdDocument {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+// OfdDocumentEntry: What the entry file says of one document (`DocBody`, 7.4).
+type OfdDocumentEntry struct {
+	// Info: What the document is.
+	Info OfdInfo
+	// Root: The path of its root file, for `OfdPackage::document`.
+	Root *string
+	// Signatures: The path of the file that lists its signatures.
+	Signatures *string
+}
+
+func (v OfdDocumentEntry) write(w *blockWriter) {
+	w.record(1396, 0, 3)
+	v.Info.write(w)
+	writeOption(w, v.Root, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Signatures, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readOfdDocumentEntry(r *blockReader) OfdDocumentEntry {
+	more := r.record(1396, 3)
+	v := OfdDocumentEntry{Info: readOfdInfo(r), Root: readOption(r, (*blockReader).text), Signatures: readOption(r, (*blockReader).text)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdDocumentEntry is the facade's default OfdDocumentEntry, to set the fields of.
+func DefaultOfdDocumentEntry() (answer OfdDocumentEntry, err error) {
+	var out *C.TpdfOfdDocumentEntry
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_entry_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdDocumentEntry)
+}
+
+// OfdDrawParam: A set of drawing parameters (8.2). What it does not state is what the set that it goes
+// back to states, and what the draft has where none does.
+type OfdDrawParam struct {
+	// Id: Its identifier.
+	Id *uint32
+	// Relative: The set that it goes back to, by its identifier.
+	Relative *uint32
+	// LineWidth: How wide a line is, in millimetres.
+	LineWidth *float64
+	// Join: How two lines meet: `Miter`, `Round` or `Bevel`.
+	Join *string
+	// Cap: How a line ends: `Butt`, `Round` or `Square`.
+	Cap *string
+	// DashOffset: Where in the pattern of its dashes a line begins.
+	DashOffset *float64
+	// DashPattern: How long the dashes and the gaps between them are.
+	DashPattern []float64
+	// MiterLimit: How far the corner of a mitred join may reach.
+	MiterLimit *float64
+	// Fill: The colour that is filled with (8.3.2), as the file has it.
+	Fill *OfdElement
+	// Stroke: The colour that is stroked with, as the file has it.
+	Stroke *OfdElement
+}
+
+func (v OfdDrawParam) write(w *blockWriter) {
+	w.record(1397, 0, 10)
+	writeOption(w, v.Id, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeOption(w, v.Relative, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeOption(w, v.LineWidth, func(w *blockWriter, v float64) { w.real(v) })
+	writeOption(w, v.Join, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Cap, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.DashOffset, func(w *blockWriter, v float64) { w.real(v) })
+	if v.DashPattern == nil {
+		w.nothing()
+	} else {
+		writeList(w, v.DashPattern, func(w *blockWriter, v float64) { w.real(v) })
+	}
+	writeOption(w, v.MiterLimit, func(w *blockWriter, v float64) { w.real(v) })
+	writeOption(w, v.Fill, func(w *blockWriter, v OfdElement) { v.write(w) })
+	writeOption(w, v.Stroke, func(w *blockWriter, v OfdElement) { v.write(w) })
+}
+
+func readOfdDrawParam(r *blockReader) OfdDrawParam {
+	more := r.record(1397, 10)
+	v := OfdDrawParam{Id: readOption(r, readUint[uint32]), Relative: readOption(r, readUint[uint32]), LineWidth: readOption(r, (*blockReader).real), Join: readOption(r, (*blockReader).text), Cap: readOption(r, (*blockReader).text), DashOffset: readOption(r, (*blockReader).real), DashPattern: readNilable(r, func(r *blockReader) []float64 { return readList(r, (*blockReader).real) }), MiterLimit: readOption(r, (*blockReader).real), Fill: readOption(r, readOfdElement), Stroke: readOption(r, readOfdElement)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdDrawParam is the facade's default OfdDrawParam, to set the fields of.
+func DefaultOfdDrawParam() (answer OfdDrawParam, err error) {
+	var out *C.TpdfOfdDrawParam
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_draw_param_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdDrawParam)
+}
+
+// OfdElement: An element as a file has it.
+type OfdElement struct {
+	// Name: Its local name.
+	Name string
+	// Namespace: Its namespace, and empty where it has none.
+	Namespace string
+	// Attributes: Its attributes, in their order.
+	Attributes []OfdAttribute
+	// Text: All the text that is right in it, one piece after another.
+	Text string
+	// Elements: The elements in it, in their order.
+	Elements []OfdElement
+}
+
+func (v OfdElement) write(w *blockWriter) {
+	w.record(1398, 0, 5)
+	w.text(v.Name)
+	w.text(v.Namespace)
+	writeList(w, v.Attributes, func(w *blockWriter, v OfdAttribute) { v.write(w) })
+	w.text(v.Text)
+	writeList(w, v.Elements, func(w *blockWriter, v OfdElement) { v.write(w) })
+}
+
+func readOfdElement(r *blockReader) OfdElement {
+	more := r.record(1398, 5)
+	v := OfdElement{Name: r.text(), Namespace: r.text(), Attributes: readList(r, readOfdAttribute), Text: r.text(), Elements: readList(r, readOfdElement)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdElement is the facade's default OfdElement, to set the fields of.
+func DefaultOfdElement() (answer OfdElement, err error) {
+	var out *C.TpdfOfdElement
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_element_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdElement)
+}
+
+// OfdError: Why something of a package cannot be read.
+//
+// It is one of OfdErrorArchive, OfdErrorNotAnOfd, OfdErrorNoSuchFile, OfdErrorUnreadable, OfdErrorMalformed, OfdErrorWrongRoot.
+type OfdError interface {
+	Value
+	isOfdError()
+}
+
+// OfdErrorArchive: The bytes are no archive that opens, for this reason.
+type OfdErrorArchive struct {
+	// Value: The bytes are no archive that opens, for this reason.
+	Value ArchiveRefusal
+}
+
+func (OfdErrorArchive) isOfdError() {}
+
+func (v OfdErrorArchive) write(w *blockWriter) {
+	w.record(1399, 0, 1)
+	w.arm(55, int(v.Value))
+}
+
+// OfdErrorNotAnOfd: The archive has no `OFD.xml` at its root (6.2).
+type OfdErrorNotAnOfd struct{}
+
+func (OfdErrorNotAnOfd) isOfdError() {}
+
+func (v OfdErrorNotAnOfd) write(w *blockWriter) {
+	w.record(1399, 1, 0)
+}
+
+// OfdErrorNoSuchFile: The package has no file of this path.
+type OfdErrorNoSuchFile struct {
+	// Value: The package has no file of this path.
+	Value string
+}
+
+func (OfdErrorNoSuchFile) isOfdError() {}
+
+func (v OfdErrorNoSuchFile) write(w *blockWriter) {
+	w.record(1399, 2, 1)
+	w.text(v.Value)
+}
+
+// OfdErrorUnreadable: The file of this path does not come out of the archive: it is encrypted, or
+// compressed by another method than Deflate, the only one the draft has (6.1), or
+// damaged, or past what one archive may inflate to in all, in which a file counts each
+// time that it is read.
+type OfdErrorUnreadable struct {
+	// Value: The file of this path does not come out of the archive: it is encrypted, or
+	// compressed by another method than Deflate, the only one the draft has (6.1), or
+	// damaged, or past what one archive may inflate to in all, in which a file counts each
+	// time that it is read.
+	Value string
+}
+
+func (OfdErrorUnreadable) isOfdError() {}
+
+func (v OfdErrorUnreadable) write(w *blockWriter) {
+	w.record(1399, 3, 1)
+	w.text(v.Value)
+}
+
+// OfdErrorMalformed: The file of this path is no well-formed XML, or more of it than is read.
+type OfdErrorMalformed struct {
+	// Value: The file of this path is no well-formed XML, or more of it than is read.
+	Value string
+}
+
+func (OfdErrorMalformed) isOfdError() {}
+
+func (v OfdErrorMalformed) write(w *blockWriter) {
+	w.record(1399, 4, 1)
+	w.text(v.Value)
+}
+
+// OfdErrorWrongRoot: The root of a file is not the element of the draft's that it has to be.
+type OfdErrorWrongRoot struct {
+	// Path: The file's path.
+	Path string
+	// Expected: The element that it has to be.
+	Expected string
+	// Found: The one that it is, with its namespace before it, in braces, where that is not
+	// the draft's.
+	Found string
+}
+
+func (OfdErrorWrongRoot) isOfdError() {}
+
+func (v OfdErrorWrongRoot) write(w *blockWriter) {
+	w.record(1399, 5, 3)
+	w.text(v.Path)
+	w.text(v.Expected)
+	w.text(v.Found)
+}
+
+func readOfdError(r *blockReader) OfdError {
+	arm, fields := r.arms(1399)
+	switch arm {
+	case 0:
+		v := OfdErrorArchive{Value: readArm[ArchiveRefusal](r, 55)}
+		r.skip(fields - 1)
+		return v
+	case 1:
+		v := OfdErrorNotAnOfd{}
+		r.skip(fields - 0)
+		return v
+	case 2:
+		v := OfdErrorNoSuchFile{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 3:
+		v := OfdErrorUnreadable{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 4:
+		v := OfdErrorMalformed{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 5:
+		v := OfdErrorWrongRoot{Path: r.text(), Expected: r.text(), Found: r.text()}
+		r.skip(fields - 3)
+		return v
+	}
+	panic(r.unknown("OfdError", arm))
+}
+
+// OfdFont: A font (11.1).
+type OfdFont struct {
+	// Id: Its identifier.
+	Id *uint32
+	// Name: What it is called.
+	Name *string
+	// Family: The family that it is of.
+	Family *string
+	// Charset: The set of characters it is for: `GB18030` where nothing is said.
+	Charset string
+	// IsItalic: Whether it slants.
+	IsItalic bool
+	// IsBold: Whether it is bold.
+	IsBold bool
+	// IsSerif: Whether it has serifs.
+	IsSerif bool
+	// IsFixedWidth: Whether all its characters are of one width.
+	IsFixedWidth bool
+	// File: The path of its file. Where there is none, all that is said of it is there to find
+	// another by.
+	File *string
+}
+
+func (v OfdFont) write(w *blockWriter) {
+	w.record(1400, 0, 9)
+	writeOption(w, v.Id, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeOption(w, v.Name, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Family, func(w *blockWriter, v string) { w.text(v) })
+	w.text(v.Charset)
+	w.bool(v.IsItalic)
+	w.bool(v.IsBold)
+	w.bool(v.IsSerif)
+	w.bool(v.IsFixedWidth)
+	writeOption(w, v.File, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readOfdFont(r *blockReader) OfdFont {
+	more := r.record(1400, 9)
+	v := OfdFont{Id: readOption(r, readUint[uint32]), Name: readOption(r, (*blockReader).text), Family: readOption(r, (*blockReader).text), Charset: r.text(), IsItalic: r.bool(), IsBold: r.bool(), IsSerif: r.bool(), IsFixedWidth: r.bool(), File: readOption(r, (*blockReader).text)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdFont is the facade's default OfdFont, to set the fields of.
+func DefaultOfdFont() (answer OfdFont, err error) {
+	var out *C.TpdfOfdFont
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_font_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdFont)
+}
+
+// OfdInfo: What a document is (`DocInfo`, table 4), each as it is written.
+type OfdInfo struct {
+	// Id: Its identifier, a UUID.
+	Id *string
+	// Title: Its title.
+	Title *string
+	// Author: Who wrote it.
+	Author *string
+	// Subject: What it is about.
+	Subject *string
+	// Summary: What it says in short (`Abstract`).
+	Summary *string
+	// Created: The day it was made.
+	Created *string
+	// Modified: The day it was last changed.
+	Modified *string
+	// Usage: What it is for (`DocUsage`): `Normal`, `Book`, `NewsPaper` or `Magzine`.
+	Usage *string
+	// Cover: The path of the picture on its cover.
+	Cover *string
+	// Keywords: The words it is to be found by.
+	Keywords []string
+	// Creator: The application that made it.
+	Creator *string
+	// CreatorVersion: The version of that.
+	CreatorVersion *string
+	// Custom: What its maker says of it besides.
+	Custom []OfdCustomData
+}
+
+func (v OfdInfo) write(w *blockWriter) {
+	w.record(1401, 0, 13)
+	writeOption(w, v.Id, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Title, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Author, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Subject, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Summary, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Created, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Modified, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Usage, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Cover, func(w *blockWriter, v string) { w.text(v) })
+	writeList(w, v.Keywords, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Creator, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.CreatorVersion, func(w *blockWriter, v string) { w.text(v) })
+	writeList(w, v.Custom, func(w *blockWriter, v OfdCustomData) { v.write(w) })
+}
+
+func readOfdInfo(r *blockReader) OfdInfo {
+	more := r.record(1401, 13)
+	v := OfdInfo{Id: readOption(r, (*blockReader).text), Title: readOption(r, (*blockReader).text), Author: readOption(r, (*blockReader).text), Subject: readOption(r, (*blockReader).text), Summary: readOption(r, (*blockReader).text), Created: readOption(r, (*blockReader).text), Modified: readOption(r, (*blockReader).text), Usage: readOption(r, (*blockReader).text), Cover: readOption(r, (*blockReader).text), Keywords: readList(r, (*blockReader).text), Creator: readOption(r, (*blockReader).text), CreatorVersion: readOption(r, (*blockReader).text), Custom: readList(r, readOfdCustomData)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdInfo is the facade's default OfdInfo, to set the fields of.
+func DefaultOfdInfo() (answer OfdInfo, err error) {
+	var out *C.TpdfOfdInfo
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_info_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdInfo)
+}
+
+// OfdLayer: A layer of a page (table 11).
+type OfdLayer struct {
+	// Id: Its identifier.
+	Id *uint32
+	// Order: Where it lies.
+	Order OfdOrder
+	// DrawParam: The drawing parameters, by their identifier, of what names none.
+	DrawParam *uint32
+	// Objects: What is on it, the lowest first.
+	Objects []OfdObject
+}
+
+func (v OfdLayer) write(w *blockWriter) {
+	w.record(1402, 0, 4)
+	writeOption(w, v.Id, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	w.value(v.Order)
+	writeOption(w, v.DrawParam, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeList(w, v.Objects, func(w *blockWriter, v OfdObject) { v.write(w) })
+}
+
+func readOfdLayer(r *blockReader) OfdLayer {
+	more := r.record(1402, 4)
+	v := OfdLayer{Id: readOption(r, readUint[uint32]), Order: readOfdOrder(r), DrawParam: readOption(r, readUint[uint32]), Objects: readList(r, readOfdObject)}
+	r.skip(more)
+	return v
+}
+
+// OfdMedium: A picture, a sound or a film (table 16).
+type OfdMedium struct {
+	// Id: Its identifier.
+	Id *uint32
+	// Kind: What it is.
+	Kind OfdMediumKind
+	// Format: What the format of its file is called, `PNG` or `JPEG` of a picture.
+	Format *string
+	// File: The path of its file.
+	File *string
+}
+
+func (v OfdMedium) write(w *blockWriter) {
+	w.record(1403, 0, 4)
+	writeOption(w, v.Id, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	w.value(v.Kind)
+	writeOption(w, v.Format, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.File, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readOfdMedium(r *blockReader) OfdMedium {
+	more := r.record(1403, 4)
+	v := OfdMedium{Id: readOption(r, readUint[uint32]), Kind: readNilable(r, readOfdMediumKind), Format: readOption(r, (*blockReader).text), File: readOption(r, (*blockReader).text)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdMedium is the facade's default OfdMedium, to set the fields of.
+func DefaultOfdMedium() (answer OfdMedium, err error) {
+	var out *C.TpdfOfdMedium
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_medium_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdMedium)
+}
+
+// OfdMediumKind: What a medium is.
+//
+// It is one of OfdMediumKindImage, OfdMediumKindAudio, OfdMediumKindVideo, OfdMediumKindUnknown.
+type OfdMediumKind interface {
+	Value
+	isOfdMediumKind()
+}
+
+// OfdMediumKindImage: A picture.
+type OfdMediumKindImage struct{}
+
+func (OfdMediumKindImage) isOfdMediumKind() {}
+
+func (v OfdMediumKindImage) write(w *blockWriter) {
+	w.record(1404, 0, 0)
+}
+
+// OfdMediumKindAudio: A sound.
+type OfdMediumKindAudio struct{}
+
+func (OfdMediumKindAudio) isOfdMediumKind() {}
+
+func (v OfdMediumKindAudio) write(w *blockWriter) {
+	w.record(1404, 1, 0)
+}
+
+// OfdMediumKindVideo: A film.
+type OfdMediumKindVideo struct{}
+
+func (OfdMediumKindVideo) isOfdMediumKind() {}
+
+func (v OfdMediumKindVideo) write(w *blockWriter) {
+	w.record(1404, 2, 0)
+}
+
+// OfdMediumKindUnknown: Something that the draft has no name for: the name.
+type OfdMediumKindUnknown struct {
+	// Value: Something that the draft has no name for: the name.
+	Value string
+}
+
+func (OfdMediumKindUnknown) isOfdMediumKind() {}
+
+func (v OfdMediumKindUnknown) write(w *blockWriter) {
+	w.record(1404, 3, 1)
+	w.text(v.Value)
+}
+
+func readOfdMediumKind(r *blockReader) OfdMediumKind {
+	arm, fields := r.arms(1404)
+	switch arm {
+	case 0:
+		v := OfdMediumKindImage{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := OfdMediumKindAudio{}
+		r.skip(fields - 0)
+		return v
+	case 2:
+		v := OfdMediumKindVideo{}
+		r.skip(fields - 0)
+		return v
+	case 3:
+		v := OfdMediumKindUnknown{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("OfdMediumKind", arm))
+}
+
+// OfdObject: An object on a page (8.5): what it is, where it is, and what it asks for.
+type OfdObject struct {
+	// Kind: What it is.
+	Kind OfdObjectKind
+	// Id: Its identifier.
+	Id *uint32
+	// Name: What it is called.
+	Name *string
+	// Boundary: Where it is on the page, or in the unit that it is in. A block does not say.
+	Boundary *OfdBox
+	// IsVisible: Whether it is to be seen.
+	IsVisible bool
+	// DrawParam: Its drawing parameters, by their identifier.
+	DrawParam *uint32
+	// Resource: What it is drawn from, by its identifier: a text's font, a picture's or a film's
+	// medium, or a composite's unit.
+	Resource *uint32
+	// Objects: What is in a block, the lowest first.
+	Objects []OfdObject
+	// Element: The element, for who draws it: its attributes, and what is in it. That of a block has
+	// the objects left out that are in `objects`.
+	Element OfdElement
+}
+
+func (v OfdObject) write(w *blockWriter) {
+	w.record(1405, 0, 9)
+	w.arm(1406, int(v.Kind))
+	writeOption(w, v.Id, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeOption(w, v.Name, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Boundary, func(w *blockWriter, v OfdBox) { v.write(w) })
+	w.bool(v.IsVisible)
+	writeOption(w, v.DrawParam, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeOption(w, v.Resource, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeList(w, v.Objects, func(w *blockWriter, v OfdObject) { v.write(w) })
+	v.Element.write(w)
+}
+
+func readOfdObject(r *blockReader) OfdObject {
+	more := r.record(1405, 9)
+	v := OfdObject{Kind: readArm[OfdObjectKind](r, 1406), Id: readOption(r, readUint[uint32]), Name: readOption(r, (*blockReader).text), Boundary: readOption(r, readOfdBox), IsVisible: r.bool(), DrawParam: readOption(r, readUint[uint32]), Resource: readOption(r, readUint[uint32]), Objects: readList(r, readOfdObject), Element: readOfdElement(r)}
+	r.skip(more)
+	return v
+}
+
+// OfdObjectKind: What an object on a page is (table 13).
+type OfdObjectKind int
+
+// The arms of OfdObjectKind.
+const (
+	// OfdObjectKindText: Characters (11.2).
+	OfdObjectKindText OfdObjectKind = 0
+	// OfdObjectKindPath: A path that is stroked or filled (9.1).
+	OfdObjectKindPath OfdObjectKind = 1
+	// OfdObjectKindImage: A picture (10).
+	OfdObjectKindImage OfdObjectKind = 2
+	// OfdObjectKindVideo: A film (12).
+	OfdObjectKindVideo OfdObjectKind = 3
+	// OfdObjectKindComposite: A graphic unit of the resources (13).
+	OfdObjectKindComposite OfdObjectKind = 4
+	// OfdObjectKindBlock: Objects that are together.
+	OfdObjectKindBlock OfdObjectKind = 5
+)
+
+// OfdOrder: Where a layer or a template lies on a page (table 12, figure 13). Of what lies alike a
+// template is below a layer, and otherwise the first is the lowest.
+//
+// It is one of OfdOrderBackground, OfdOrderBody, OfdOrderForeground, OfdOrderCustom, OfdOrderUnknown.
+type OfdOrder interface {
+	Value
+	isOfdOrder()
+}
+
+// OfdOrderBackground: Below the text.
+type OfdOrderBackground struct{}
+
+func (OfdOrderBackground) isOfdOrder() {}
+
+func (v OfdOrderBackground) write(w *blockWriter) {
+	w.record(1407, 0, 0)
+}
+
+// OfdOrderBody: The text.
+type OfdOrderBody struct{}
+
+func (OfdOrderBody) isOfdOrder() {}
+
+func (v OfdOrderBody) write(w *blockWriter) {
+	w.record(1407, 1, 0)
+}
+
+// OfdOrderForeground: Above it.
+type OfdOrderForeground struct{}
+
+func (OfdOrderForeground) isOfdOrder() {}
+
+func (v OfdOrderForeground) write(w *blockWriter) {
+	w.record(1407, 2, 0)
+}
+
+// OfdOrderCustom: Where an extension of the document says (B.9).
+type OfdOrderCustom struct{}
+
+func (OfdOrderCustom) isOfdOrder() {}
+
+func (v OfdOrderCustom) write(w *blockWriter) {
+	w.record(1407, 3, 0)
+}
+
+// OfdOrderUnknown: Somewhere that the draft has no name for: the name.
+type OfdOrderUnknown struct {
+	// Value: Somewhere that the draft has no name for: the name.
+	Value string
+}
+
+func (OfdOrderUnknown) isOfdOrder() {}
+
+func (v OfdOrderUnknown) write(w *blockWriter) {
+	w.record(1407, 4, 1)
+	w.text(v.Value)
+}
+
+func readOfdOrder(r *blockReader) OfdOrder {
+	arm, fields := r.arms(1407)
+	switch arm {
+	case 0:
+		v := OfdOrderBackground{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := OfdOrderBody{}
+		r.skip(fields - 0)
+		return v
+	case 2:
+		v := OfdOrderForeground{}
+		r.skip(fields - 0)
+		return v
+	case 3:
+		v := OfdOrderCustom{}
+		r.skip(fields - 0)
+		return v
+	case 4:
+		v := OfdOrderUnknown{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("OfdOrder", arm))
+}
+
+// DefaultOfdOrder is the facade's default OfdOrder, to set the fields of.
+func DefaultOfdOrder() (answer OfdOrder, err error) {
+	var out *C.TpdfOfdOrder
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_order_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdOrder)
+}
+
+// OfdPackage: A package of documents, whose entry file is read (7.4).
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type OfdPackage struct {
+	ptr *C.TpdfOfdPackage
+}
+
+// Close releases it. A second call does nothing.
+func (v *OfdPackage) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_ofd_package_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownOfdPackage(ptr *C.TpdfOfdPackage) *OfdPackage {
+	if ptr == nil {
+		return nil
+	}
+	v := &OfdPackage{ptr: ptr}
+	runtime.SetFinalizer(v, (*OfdPackage).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *OfdPackage) lent() *C.TpdfOfdPackage {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+// OfdPage: A page's file, or a template's (7.7).
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type OfdPage struct {
+	ptr *C.TpdfOfdPage
+}
+
+// Close releases it. A second call does nothing.
+func (v *OfdPage) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_ofd_page_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownOfdPage(ptr *C.TpdfOfdPage) *OfdPage {
+	if ptr == nil {
+		return nil
+	}
+	v := &OfdPage{ptr: ptr}
+	runtime.SetFinalizer(v, (*OfdPage).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *OfdPage) lent() *C.TpdfOfdPage {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+// OfdPageArea: The areas of a page (`CT_PageArea`, table 7), those that are stated.
+type OfdPageArea struct {
+	// Physical: The page itself, from whose upper left corner every place on it is counted.
+	Physical *OfdBox
+	// Application: What of it is shown and printed.
+	Application *OfdBox
+	// Content: Where in that its text is.
+	Content *OfdBox
+	// Bleed: What lies round the page, to be cut off.
+	Bleed *OfdBox
+}
+
+func (v OfdPageArea) write(w *blockWriter) {
+	w.record(1410, 0, 4)
+	writeOption(w, v.Physical, func(w *blockWriter, v OfdBox) { v.write(w) })
+	writeOption(w, v.Application, func(w *blockWriter, v OfdBox) { v.write(w) })
+	writeOption(w, v.Content, func(w *blockWriter, v OfdBox) { v.write(w) })
+	writeOption(w, v.Bleed, func(w *blockWriter, v OfdBox) { v.write(w) })
+}
+
+func readOfdPageArea(r *blockReader) OfdPageArea {
+	more := r.record(1410, 4)
+	v := OfdPageArea{Physical: readOption(r, readOfdBox), Application: readOption(r, readOfdBox), Content: readOption(r, readOfdBox), Bleed: readOption(r, readOfdBox)}
+	r.skip(more)
+	return v
+}
+
+// OfdPageEntry: What a document's root says of one page (table 8).
+type OfdPageEntry struct {
+	// Id: Its identifier.
+	Id *uint32
+	// Path: The path of its file, for `OfdPackage::page`.
+	Path *string
+}
+
+func (v OfdPageEntry) write(w *blockWriter) {
+	w.record(1411, 0, 2)
+	writeOption(w, v.Id, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeOption(w, v.Path, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readOfdPageEntry(r *blockReader) OfdPageEntry {
+	more := r.record(1411, 2)
+	v := OfdPageEntry{Id: readOption(r, readUint[uint32]), Path: readOption(r, (*blockReader).text)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdPageEntry is the facade's default OfdPageEntry, to set the fields of.
+func DefaultOfdPageEntry() (answer OfdPageEntry, err error) {
+	var out *C.TpdfOfdPageEntry
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_page_entry_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdPageEntry)
+}
+
+// OfdResources: A file of resources (7.9).
+type OfdResources struct {
+	// Path: Its path.
+	Path string
+	// ColorSpaces: The colour spaces.
+	ColorSpaces []OfdColorSpace
+	// DrawParams: The sets of drawing parameters.
+	DrawParams []OfdDrawParam
+	// Fonts: The fonts.
+	Fonts []OfdFont
+	// Media: The pictures, the sounds and the films.
+	Media []OfdMedium
+	// Units: The graphic units.
+	Units []OfdUnit
+	// Warnings: What of the file is not as the draft has it.
+	Warnings []OfdWarning
+	// Unknown: The elements of it that are not among the draft's.
+	Unknown []OfdUnknown
+}
+
+func (v OfdResources) write(w *blockWriter) {
+	w.record(1412, 0, 8)
+	w.text(v.Path)
+	writeList(w, v.ColorSpaces, func(w *blockWriter, v OfdColorSpace) { v.write(w) })
+	writeList(w, v.DrawParams, func(w *blockWriter, v OfdDrawParam) { v.write(w) })
+	writeList(w, v.Fonts, func(w *blockWriter, v OfdFont) { v.write(w) })
+	writeList(w, v.Media, func(w *blockWriter, v OfdMedium) { v.write(w) })
+	writeList(w, v.Units, func(w *blockWriter, v OfdUnit) { v.write(w) })
+	writeList(w, v.Warnings, func(w *blockWriter, v OfdWarning) { w.value(v) })
+	writeList(w, v.Unknown, func(w *blockWriter, v OfdUnknown) { v.write(w) })
+}
+
+func readOfdResources(r *blockReader) OfdResources {
+	more := r.record(1412, 8)
+	v := OfdResources{Path: r.text(), ColorSpaces: readList(r, readOfdColorSpace), DrawParams: readList(r, readOfdDrawParam), Fonts: readList(r, readOfdFont), Media: readList(r, readOfdMedium), Units: readList(r, readOfdUnit), Warnings: readList(r, readOfdWarning), Unknown: readList(r, readOfdUnknown)}
+	r.skip(more)
+	return v
+}
+
+// OfdTemplate: What a document's root says of one template (`TemplatePage`, table 10).
+type OfdTemplate struct {
+	// Id: Its identifier.
+	Id *uint32
+	// Path: The path of its file, for `OfdPackage::page`: a template is a page.
+	Path *string
+	// Name: What it is called.
+	Name *string
+	// Order: Where it lies on a page that does not say where.
+	Order OfdOrder
+}
+
+func (v OfdTemplate) write(w *blockWriter) {
+	w.record(1413, 0, 4)
+	writeOption(w, v.Id, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeOption(w, v.Path, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Name, func(w *blockWriter, v string) { w.text(v) })
+	w.value(v.Order)
+}
+
+func readOfdTemplate(r *blockReader) OfdTemplate {
+	more := r.record(1413, 4)
+	v := OfdTemplate{Id: readOption(r, readUint[uint32]), Path: readOption(r, (*blockReader).text), Name: readOption(r, (*blockReader).text), Order: readOfdOrder(r)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdTemplate is the facade's default OfdTemplate, to set the fields of.
+func DefaultOfdTemplate() (answer OfdTemplate, err error) {
+	var out *C.TpdfOfdTemplate
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_template_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdTemplate)
+}
+
+// OfdTemplateUse: A template on a page (table 9).
+type OfdTemplateUse struct {
+	// Template: The template's identifier.
+	Template *uint32
+	// Order: Where it lies, where the page says so.
+	Order OfdOrder
+}
+
+func (v OfdTemplateUse) write(w *blockWriter) {
+	w.record(1414, 0, 2)
+	writeOption(w, v.Template, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	w.value(v.Order)
+}
+
+func readOfdTemplateUse(r *blockReader) OfdTemplateUse {
+	more := r.record(1414, 2)
+	v := OfdTemplateUse{Template: readOption(r, readUint[uint32]), Order: readNilable(r, readOfdOrder)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOfdTemplateUse is the facade's default OfdTemplateUse, to set the fields of.
+func DefaultOfdTemplateUse() (answer OfdTemplateUse, err error) {
+	var out *C.TpdfOfdTemplateUse
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_template_use_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdTemplateUse)
+}
+
+// OfdUnit: A graphic unit, which is drawn wherever a page asks for it (13).
+type OfdUnit struct {
+	// Id: Its identifier.
+	Id *uint32
+	// Width: How wide it is, in millimetres: what is outside is cut off.
+	Width *float64
+	// Height: How high it is, likewise.
+	Height *float64
+	// Thumbnail: A small picture of it, by its identifier, as B.4 has it; table 44 has a location.
+	Thumbnail *uint32
+	// Substitution: A picture that stands for it where there are many pixels, likewise.
+	Substitution *uint32
+	// Objects: What is in it, the lowest first.
+	Objects []OfdObject
+}
+
+func (v OfdUnit) write(w *blockWriter) {
+	w.record(1415, 0, 6)
+	writeOption(w, v.Id, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeOption(w, v.Width, func(w *blockWriter, v float64) { w.real(v) })
+	writeOption(w, v.Height, func(w *blockWriter, v float64) { w.real(v) })
+	writeOption(w, v.Thumbnail, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeOption(w, v.Substitution, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeList(w, v.Objects, func(w *blockWriter, v OfdObject) { v.write(w) })
+}
+
+func readOfdUnit(r *blockReader) OfdUnit {
+	more := r.record(1415, 6)
+	v := OfdUnit{Id: readOption(r, readUint[uint32]), Width: readOption(r, (*blockReader).real), Height: readOption(r, (*blockReader).real), Thumbnail: readOption(r, readUint[uint32]), Substitution: readOption(r, readUint[uint32]), Objects: readList(r, readOfdObject)}
+	r.skip(more)
+	return v
+}
+
+// OfdUnknown: An element that is not among those the draft has where it stands, whole.
+type OfdUnknown struct {
+	// Place: The element that it is in, by the names from the root on.
+	Place string
+	// Element: The element.
+	Element OfdElement
+}
+
+func (v OfdUnknown) write(w *blockWriter) {
+	w.record(1416, 0, 2)
+	w.text(v.Place)
+	v.Element.write(w)
+}
+
+func readOfdUnknown(r *blockReader) OfdUnknown {
+	more := r.record(1416, 2)
+	v := OfdUnknown{Place: r.text(), Element: readOfdElement(r)}
+	r.skip(more)
+	return v
+}
+
+// OfdWarning: Something of a file that is not as the draft has it. `place` is where, by the names of
+// the elements from the root on: `Document/CommonData/PageArea`. The name of something in
+// a namespace that is not the draft's has that before it, in braces.
+//
+// It is one of OfdWarningUnknownElement, OfdWarningRepeatedElement, OfdWarningUnknownAttribute, OfdWarningUnknownValue, OfdWarningBadValue, OfdWarningMissing, OfdWarningRepeatedId, OfdWarningMore.
+type OfdWarning interface {
+	Value
+	isOfdWarning()
+}
+
+// OfdWarningUnknownElement: An element that the draft has none of there. It is kept, among the unknown ones of
+// its file.
+type OfdWarningUnknownElement struct {
+	// Place: The element that it is in.
+	Place string
+	// Name: What it is called.
+	Name string
+}
+
+func (OfdWarningUnknownElement) isOfdWarning() {}
+
+func (v OfdWarningUnknownElement) write(w *blockWriter) {
+	w.record(1417, 0, 2)
+	w.text(v.Place)
+	w.text(v.Name)
+}
+
+// OfdWarningRepeatedElement: A second element where the draft has one. The first is read, and this one is kept
+// among the unknown ones.
+type OfdWarningRepeatedElement struct {
+	// Place: The element that it is in.
+	Place string
+	// Name: What it is called.
+	Name string
+}
+
+func (OfdWarningRepeatedElement) isOfdWarning() {}
+
+func (v OfdWarningRepeatedElement) write(w *blockWriter) {
+	w.record(1417, 1, 2)
+	w.text(v.Place)
+	w.text(v.Name)
+}
+
+// OfdWarningUnknownAttribute: An attribute that the draft has none of there.
+type OfdWarningUnknownAttribute struct {
+	// Place: The element whose it is.
+	Place string
+	// Name: What it is called.
+	Name string
+	// Value: What it says.
+	Value string
+}
+
+func (OfdWarningUnknownAttribute) isOfdWarning() {}
+
+func (v OfdWarningUnknownAttribute) write(w *blockWriter) {
+	w.record(1417, 2, 3)
+	w.text(v.Place)
+	w.text(v.Name)
+	w.text(v.Value)
+}
+
+// OfdWarningUnknownValue: A value that is none of those the draft lists. It is handed over as it is.
+type OfdWarningUnknownValue struct {
+	// Place: The element that holds it, or whose attribute does.
+	Place string
+	// Name: The attribute, and empty for what the element holds.
+	Name string
+	// Value: The value.
+	Value string
+}
+
+func (OfdWarningUnknownValue) isOfdWarning() {}
+
+func (v OfdWarningUnknownValue) write(w *blockWriter) {
+	w.record(1417, 3, 3)
+	w.text(v.Place)
+	w.text(v.Name)
+	w.text(v.Value)
+}
+
+// OfdWarningBadValue: A value that is not of its type (7.3), and is read as though there were none.
+type OfdWarningBadValue struct {
+	// Place: The element that holds it, or whose attribute does.
+	Place string
+	// Name: The attribute, and empty for what the element holds.
+	Name string
+	// Value: The value.
+	Value string
+}
+
+func (OfdWarningBadValue) isOfdWarning() {}
+
+func (v OfdWarningBadValue) write(w *blockWriter) {
+	w.record(1417, 4, 3)
+	w.text(v.Place)
+	w.text(v.Name)
+	w.text(v.Value)
+}
+
+// OfdWarningMissing: An element or an attribute that the draft requires and that is not there.
+type OfdWarningMissing struct {
+	// Place: The element that lacks it.
+	Place string
+	// Name: What is lacking.
+	Name string
+}
+
+func (OfdWarningMissing) isOfdWarning() {}
+
+func (v OfdWarningMissing) write(w *blockWriter) {
+	w.record(1417, 5, 2)
+	w.text(v.Place)
+	w.text(v.Name)
+}
+
+// OfdWarningRepeatedId: An identifier that another of the same file has, which was first. The draft has each
+// once in a document (7.3).
+type OfdWarningRepeatedId struct {
+	// Place: The second one.
+	Place string
+	// Id: The identifier.
+	Id uint32
+}
+
+func (OfdWarningRepeatedId) isOfdWarning() {}
+
+func (v OfdWarningRepeatedId) write(w *blockWriter) {
+	w.record(1417, 6, 2)
+	w.text(v.Place)
+	w.uint(uint64(v.Id))
+}
+
+// OfdWarningMore: So many more than the thousand that are kept of one file. An unknown element that no
+// warning is kept of is not kept either.
+type OfdWarningMore struct {
+	// Value: So many more than the thousand that are kept of one file. An unknown element that no
+	// warning is kept of is not kept either.
+	Value uint64
+}
+
+func (OfdWarningMore) isOfdWarning() {}
+
+func (v OfdWarningMore) write(w *blockWriter) {
+	w.record(1417, 7, 1)
+	w.uint(v.Value)
+}
+
+func readOfdWarning(r *blockReader) OfdWarning {
+	arm, fields := r.arms(1417)
+	switch arm {
+	case 0:
+		v := OfdWarningUnknownElement{Place: r.text(), Name: r.text()}
+		r.skip(fields - 2)
+		return v
+	case 1:
+		v := OfdWarningRepeatedElement{Place: r.text(), Name: r.text()}
+		r.skip(fields - 2)
+		return v
+	case 2:
+		v := OfdWarningUnknownAttribute{Place: r.text(), Name: r.text(), Value: r.text()}
+		r.skip(fields - 3)
+		return v
+	case 3:
+		v := OfdWarningUnknownValue{Place: r.text(), Name: r.text(), Value: r.text()}
+		r.skip(fields - 3)
+		return v
+	case 4:
+		v := OfdWarningBadValue{Place: r.text(), Name: r.text(), Value: r.text()}
+		r.skip(fields - 3)
+		return v
+	case 5:
+		v := OfdWarningMissing{Place: r.text(), Name: r.text()}
+		r.skip(fields - 2)
+		return v
+	case 6:
+		v := OfdWarningRepeatedId{Place: r.text(), Id: readUint[uint32](r)}
+		r.skip(fields - 2)
+		return v
+	case 7:
+		v := OfdWarningMore{Value: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("OfdWarning", arm))
+}
+
 // GzipLayers: How many gzip files, one inside the other, this document was taken out of:
 // none where the bytes it was opened from are the document.
 func (v *Document) GzipLayers() (answer uint64, err error) {
@@ -1867,6 +3709,868 @@ func MarkdownToXhtml(text string) (answer Tuple2[string, []Tuple2[TranslationDef
 			return Tuple2[TranslationDefect, uint64]{readArm[TranslationDefect](r, 433), readUint[uint64](r)}
 		})}
 	})
+}
+
+// Kind: What it is of, by its number: 100 is an author, 101 the publisher, 103 a
+// description, 105 a subject, 503 the title, 524 the language.
+func (v *ExthRecord) Kind() (answer uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_exth_record_kind(v.lent(), &out) }); err != nil {
+		return
+	}
+	return uint32(out), nil
+}
+
+// Data: What it says: text in the book's encoding, or a number, by its kind.
+func (v *ExthRecord) Data() (answer []byte, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_exth_record_data(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
+}
+
+// Number: What it says as a number, where that is of four bytes.
+func (v *ExthRecord) Number() (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_exth_record_number(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// Database: The database it is.
+func (v *MobiBook) Database() (answer *PalmDatabase, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfPalmDatabase
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_book_database(v.lent(), &out) }); err != nil {
+		return
+	}
+	return ownPalmDatabase(out), nil
+}
+
+// Header: What its first record begins with.
+func (v *MobiBook) Header() (answer TextHeader, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfTextHeader
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_book_header(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readTextHeader)
+}
+
+// Mobi: What it has besides, which a PalmDOC has not.
+func (v *MobiBook) Mobi() (answer *MobiHeader, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfMobiHeader
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_book_mobi(v.lent(), &out) }); err != nil {
+		return
+	}
+	return ownMobiHeader(out), nil
+}
+
+// Encoding: What the text and the metadata are in: what the header says, and windows-1252
+// where there is none.
+func (v *MobiBook) Encoding() (answer MobiTextEncoding, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.int
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_book_encoding(v.lent(), &out) }); err != nil {
+		return
+	}
+	return MobiTextEncoding(out), nil
+}
+
+// Metadata: The book's metadata, in the order of the file: none where its header says that
+// there are none, or there is no header.
+func (v *MobiBook) Metadata() (answer []*ExthRecord, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_book_metadata(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []*ExthRecord { return readList(r, readExthRecord) })
+}
+
+// MobiBookRead: Reads a database and the headers of the book that it is.
+func MobiBookRead(bytes []byte) (answer *MobiBook, err error) {
+	c_bytes, c_bytes_len := bytesArg(bytes)
+	var out *C.TpdfMobiBook
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_book_read(c_bytes, c_bytes_len, &out) }); err != nil {
+		return
+	}
+	return ownMobiBook(out), nil
+}
+
+// Text: All of the text: every record of it, one after another.
+func (v *MobiBook) Text() (answer []byte, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_book_text(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
+}
+
+// TextRecord: The bytes of a record of the text, the first of which is nought, as they were
+// before they were compressed. What stands behind them for other uses is left out,
+// and so is the rest of a character that is cut in two, with which the next record
+// begins.
+func (v *MobiBook) TextRecord(number uint64) (answer []byte, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_book_text_record(v.lent(), C.uint64_t(number), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
+}
+
+// Title: The name of the book, whole, where its header has one, and else that of the
+// database.
+func (v *MobiBook) Title() (answer string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_book_title(v.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
+// Kind: What kind of publication this is, by its number: 2 is a book of Mobipocket's, and
+// 248 one of the format 8.
+func (v *MobiHeader) Kind() (answer uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_kind(v.lent(), &out) }); err != nil {
+		return
+	}
+	return uint32(out), nil
+}
+
+// Encoding: What the text is in, by its number (`MobiBook::encoding`).
+func (v *MobiHeader) Encoding() (answer uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_encoding(v.lent(), &out) }); err != nil {
+		return
+	}
+	return uint32(out), nil
+}
+
+// UniqueId: The number that is this book's.
+func (v *MobiHeader) UniqueId() (answer uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_unique_id(v.lent(), &out) }); err != nil {
+		return
+	}
+	return uint32(out), nil
+}
+
+// Version: The version of the format that the file is in.
+func (v *MobiHeader) Version() (answer uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_version(v.lent(), &out) }); err != nil {
+		return
+	}
+	return uint32(out), nil
+}
+
+// FirstNonText: The first record that is none of the text's.
+func (v *MobiHeader) FirstNonText() (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_first_non_text(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// Locale: The language that the book is in, a Windows locale: the main one in its lowest
+// byte and the dialect in the next.
+func (v *MobiHeader) Locale() (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_locale(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// MinimumVersion: The version of the format that a reader has to know.
+func (v *MobiHeader) MinimumVersion() (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_minimum_version(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// FirstImage: The first record that is a picture.
+func (v *MobiHeader) FirstImage() (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_first_image(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// FirstHuffman: The first record of the tables that a `TextCompression::Huffman` text is read
+// by.
+func (v *MobiHeader) FirstHuffman() (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_first_huffman(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// HuffmanRecords: How many of them there are.
+func (v *MobiHeader) HuffmanRecords() (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_huffman_records(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// ContentsIndex: The first record of the index that the book's table of contents is.
+func (v *MobiHeader) ContentsIndex() (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_contents_index(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// Trailers: What stands behind the text in each of its records, a bit to each.
+func (v *MobiHeader) Trailers() (answer uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_trailers(v.lent(), &out) }); err != nil {
+		return
+	}
+	return uint32(out), nil
+}
+
+// Word: The four bytes at `offset` of the first record as a number, the way the format's
+// descriptions count: the header begins at 16. `None` for what is not inside it.
+func (v *MobiHeader) Word(offset uint64) (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mobi_header_word(v.lent(), C.uint64_t(offset), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// Name: What the database is called, of 31 characters at the most: for a book its title as
+// a rule, as much of it as that has room for. Its bytes past ASCII are read as
+// windows-1252, since nothing says what they are in.
+func (v *PalmDatabase) Name() (answer string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_name(v.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
+// Attributes: Its attributes, a bit to each.
+func (v *PalmDatabase) Attributes() (answer uint16, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.uint16_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_attributes(v.lent(), &out) }); err != nil {
+		return
+	}
+	return uint16(out), nil
+}
+
+// Version: The version of its application's format that it is in.
+func (v *PalmDatabase) Version() (answer uint16, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.uint16_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_version(v.lent(), &out) }); err != nil {
+		return
+	}
+	return uint16(out), nil
+}
+
+// Created: When it was made, in seconds from the beginning of 1970; `None` where it does not
+// say. The format has these times count from 1904 and many a writer from 1970, and
+// which of the two one does is told by its highest bit.
+func (v *PalmDatabase) Created() (answer *int64, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.int64_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_created(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := int64(out)
+		answer = &one
+	}
+	return
+}
+
+// Modified: When it was last changed, likewise.
+func (v *PalmDatabase) Modified() (answer *int64, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.int64_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_modified(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := int64(out)
+		answer = &one
+	}
+	return
+}
+
+// BackedUp: When it was last backed up, likewise.
+func (v *PalmDatabase) BackedUp() (answer *int64, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.int64_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_backed_up(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := int64(out)
+		answer = &one
+	}
+	return
+}
+
+// Kind: What kind of database it is, by four characters.
+func (v *PalmDatabase) Kind() (answer []byte, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_kind(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
+}
+
+// Creator: The application whose it is, likewise.
+func (v *PalmDatabase) Creator() (answer []byte, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_creator(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
+}
+
+// Records: What its list says of each record, in their order.
+func (v *PalmDatabase) Records() (answer []PalmRecord, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_records(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []PalmRecord { return readList(r, readPalmRecord) })
+}
+
+// PalmDatabaseRead: Reads a database's header and the list of its records.
+func PalmDatabaseRead(bytes []byte) (answer *PalmDatabase, err error) {
+	c_bytes, c_bytes_len := bytesArg(bytes)
+	var out *C.TpdfPalmDatabase
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_read(c_bytes, c_bytes_len, &out) }); err != nil {
+		return
+	}
+	return ownPalmDatabase(out), nil
+}
+
+// Record: The bytes of the record of that number, the first of which is nought.
+func (v *PalmDatabase) Record(number uint64) (answer []byte, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_palm_database_record(v.lent(), C.uint64_t(number), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
+}
+
+// Decode: Bytes in this encoding as text, what is none of it as U+FFFD.
+func (v MobiTextEncoding) Decode(bytes []byte) (answer string, err error) {
+	c_bytes, c_bytes_len := bytesArg(bytes)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus {
+		return C.tpdf_mobi_text_encoding_decode(C.int(v), c_bytes, c_bytes_len, &out, &outLen)
+	}); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
+// Path: Its path.
+func (v *OfdDocument) Path() (answer string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_path(v.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
+// MaxId: The largest identifier that is taken in the document.
+func (v *OfdDocument) MaxId() (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_max_id(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// Area: The areas of a page that states none, and whose templates state none
+// (`OfdPackage::area`).
+func (v *OfdDocument) Area() (answer *OfdPageArea, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfOfdPageArea
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_area(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) *OfdPageArea { return readOption(r, readOfdPageArea) })
+}
+
+// Resources: The paths of the files of resources that the whole document has, for
+// `OfdPackage::resources`.
+func (v *OfdDocument) Resources() (answer []string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_resources(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []string { return readList(r, (*blockReader).text) })
+}
+
+// Templates: Its templates.
+func (v *OfdDocument) Templates() (answer []OfdTemplate, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_templates(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdTemplate { return readList(r, readOfdTemplate) })
+}
+
+// ColorSpace: The colour space, by its identifier, of a colour that names none. Where this names
+// none either it is RGB.
+func (v *OfdDocument) ColorSpace() (answer *uint32, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_color_space(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint32(out)
+		answer = &one
+	}
+	return
+}
+
+// Pages: Its pages, in their order.
+func (v *OfdDocument) Pages() (answer []OfdPageEntry, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_pages(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdPageEntry { return readList(r, readOfdPageEntry) })
+}
+
+// Outline: Its outline (7.8), as the file has it.
+func (v *OfdDocument) Outline() (answer *OfdElement, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfOfdElement
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_outline(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) *OfdElement { return readOption(r, readOfdElement) })
+}
+
+// Annotations: The path of the file that lists its annotations.
+func (v *OfdDocument) Annotations() (answer *string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_annotations(v.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return takeText(out, outLen), nil
+}
+
+// CustomTags: The path of the file that lists its custom tags.
+func (v *OfdDocument) CustomTags() (answer *string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_custom_tags(v.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return takeText(out, outLen), nil
+}
+
+// Extensions: The path of the file of its extensions.
+func (v *OfdDocument) Extensions() (answer *string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_extensions(v.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return takeText(out, outLen), nil
+}
+
+// Warnings: What of the file is not as the draft has it.
+func (v *OfdDocument) Warnings() (answer []OfdWarning, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_warnings(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdWarning { return readList(r, readOfdWarning) })
+}
+
+// Unknown: The elements of it that are not among the draft's.
+func (v *OfdDocument) Unknown() (answer []OfdUnknown, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_unknown(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdUnknown { return readList(r, readOfdUnknown) })
+}
+
+// OfdDocumentDefault: One as the facade's default has it.
+func OfdDocumentDefault() (answer *OfdDocument, err error) {
+	var out *C.TpdfOfdDocument
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_default(&out) }); err != nil {
+		return
+	}
+	return ownOfdDocument(out), nil
+}
+
+// Template: The template of this identifier.
+func (v *OfdDocument) Template(id uint32) (answer *OfdTemplate, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfOfdTemplate
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_document_template(v.lent(), C.uint32_t(id), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) *OfdTemplate { return readOption(r, readOfdTemplate) })
+}
+
+// Attribute: What the attribute of that name says, of those in no namespace.
+func (v OfdElement) Attribute(name string) (answer *string, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	c_name := c.text("name", name)
+	var out *C.char
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_ofd_element_attribute(c_v, c_name, &out, &outLen) }); err != nil {
+		return
+	}
+	return takeText(out, outLen), nil
+}
+
+// Version: The version of the format that it says it is of, where it says one. The draft's own
+// is `1.0`.
+func (v *OfdPackage) Version() (answer *string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_version(v.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return takeText(out, outLen), nil
+}
+
+// Subset: The subset of the format that it says it is of. The draft has one, `OFD`.
+func (v *OfdPackage) Subset() (answer *string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_subset(v.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return takeText(out, outLen), nil
+}
+
+// Documents: The documents, in their order.
+func (v *OfdPackage) Documents() (answer []OfdDocumentEntry, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_documents(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdDocumentEntry { return readList(r, readOfdDocumentEntry) })
+}
+
+// Warnings: What of the entry file is not as the draft has it.
+func (v *OfdPackage) Warnings() (answer []OfdWarning, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_warnings(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdWarning { return readList(r, readOfdWarning) })
+}
+
+// Unknown: The elements of it that are not among the draft's.
+func (v *OfdPackage) Unknown() (answer []OfdUnknown, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_unknown(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdUnknown { return readList(r, readOfdUnknown) })
+}
+
+// Area: The areas of a page: those it states, or else its template's, or else its
+// document's (table 9). The draft does not say which of several templates: it is the
+// first that states some. A template is read once for this, however many pages ask.
+func (v *OfdPackage) Area(document *OfdDocument, page *OfdPage) (answer *OfdPageArea, err error) {
+	defer runtime.KeepAlive(v)
+	defer runtime.KeepAlive(document)
+	defer runtime.KeepAlive(page)
+	var out *C.TpdfOfdPageArea
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_area(v.lent(), document.lent(), page.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) *OfdPageArea { return readOption(r, readOfdPageArea) })
+}
+
+// Document: Reads the root file of a document, by its path (`OfdDocumentEntry::root`).
+func (v *OfdPackage) Document(path string) (answer *OfdDocument, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_path := c.text("path", path)
+	var out *C.TpdfOfdDocument
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_document(v.lent(), c_path, &out) }); err != nil {
+		return
+	}
+	return ownOfdDocument(out), nil
+}
+
+// File: The bytes of a file, by its path: a font's, a picture's, a profile's.
+func (v *OfdPackage) File(path string) (answer []byte, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_path := c.text("path", path)
+	var out *C.TpdfBuffer
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_file(v.lent(), c_path, &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
+}
+
+// Page: Reads the file of a page, by its path (`OfdPageEntry::path`), or that of a
+// template (`OfdTemplate::path`).
+func (v *OfdPackage) Page(path string) (answer *OfdPage, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_path := c.text("path", path)
+	var out *C.TpdfOfdPage
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_page(v.lent(), c_path, &out) }); err != nil {
+		return
+	}
+	return ownOfdPage(out), nil
+}
+
+// Paths: The paths of all the files in the package.
+func (v *OfdPackage) Paths() (answer []string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_paths(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []string { return readList(r, (*blockReader).text) })
+}
+
+// OfdPackageRead: Opens a package and reads its entry file.
+func OfdPackageRead(bytes []byte) (answer *OfdPackage, err error) {
+	c_bytes, c_bytes_len := bytesArg(bytes)
+	var out *C.TpdfOfdPackage
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_read(c_bytes, c_bytes_len, &out) }); err != nil {
+		return
+	}
+	return ownOfdPackage(out), nil
+}
+
+// Resources: Reads a file of resources, by its path (`OfdDocument::resources` and
+// `OfdPage::resources`).
+func (v *OfdPackage) Resources(path string) (answer OfdResources, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_path := c.text("path", path)
+	var out *C.TpdfOfdResources
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_ofd_package_resources(v.lent(), c_path, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOfdResources)
+}
+
+// Path: Its path.
+func (v *OfdPage) Path() (answer string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_page_path(v.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
+// Templates: The templates that are on it, in their order. Those of a template mean nothing.
+func (v *OfdPage) Templates() (answer []OfdTemplateUse, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_page_templates(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdTemplateUse { return readList(r, readOfdTemplateUse) })
+}
+
+// Area: The areas that it states for itself (`OfdPackage::area`).
+func (v *OfdPage) Area() (answer *OfdPageArea, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfOfdPageArea
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_page_area(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) *OfdPageArea { return readOption(r, readOfdPageArea) })
+}
+
+// Resources: The paths of the files of resources that it has for itself, for
+// `OfdPackage::resources`.
+func (v *OfdPage) Resources() (answer []string, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_page_resources(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []string { return readList(r, (*blockReader).text) })
+}
+
+// Layers: Its layers, in their order. A page of none is blank.
+func (v *OfdPage) Layers() (answer []OfdLayer, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_page_layers(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdLayer { return readList(r, readOfdLayer) })
+}
+
+// Actions: What is done when it is opened (14), as the file has it.
+func (v *OfdPage) Actions() (answer *OfdElement, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfOfdElement
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_page_actions(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) *OfdElement { return readOption(r, readOfdElement) })
+}
+
+// Warnings: What of the file is not as the draft has it.
+func (v *OfdPage) Warnings() (answer []OfdWarning, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_page_warnings(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdWarning { return readList(r, readOfdWarning) })
+}
+
+// Unknown: The elements of it that are not among the draft's.
+func (v *OfdPage) Unknown() (answer []OfdUnknown, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_page_unknown(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []OfdUnknown { return readList(r, readOfdUnknown) })
+}
+
+// OfdPageDefault: One as the facade's default has it.
+func OfdPageDefault() (answer *OfdPage, err error) {
+	var out *C.TpdfOfdPage
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ofd_page_default(&out) }); err != nil {
+		return
+	}
+	return ownOfdPage(out), nil
 }
 
 // StandaloneBase64Decode: RFC 4648 §4's base64, decoded.

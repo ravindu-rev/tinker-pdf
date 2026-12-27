@@ -405,6 +405,18 @@ public abstract partial record ArchiveWarning : IValue
     /// <param name="Names">How many distinct element names were written as their standard type.</param>
     public sealed record ElementNamesUnmapped(string Item, ulong Names) : ArchiveWarning;
 
+    /// <summary>
+    /// An animated GIF or WebP that was opened by itself, of which each frame is
+    /// a page, has more frames than there are pages. A bound came first: on the
+    /// pages of a document (<c>MAX_CBZ_PAGES</c>), on its size
+    /// (<c>MAX_SYNTHESISED_PDF</c>), on the samples of an animation's frames together
+    /// (<c>tinker_pdf_filters::MAX_ANIMATION_SAMPLES</c>), or on those of one picture,
+    /// where the canvas that the frames are put on is past it. The pages before
+    /// the bound are all there, so the document is one that stops short.
+    /// </summary>
+    /// <param name="Frames">How many frames are on no page.</param>
+    public sealed record FramesLeftOut(ulong Frames) : ArchiveWarning;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -1962,6 +1974,7 @@ internal static partial class Codec
             32 => r.Done<ArchiveWarning>(fields - 0, new ArchiveWarning.OutlineUnwritable()),
             33 => r.Done<ArchiveWarning>(fields - 2, new ArchiveWarning.LanguageTagIgnored(r.Text(), r.Uint())),
             34 => r.Done<ArchiveWarning>(fields - 2, new ArchiveWarning.ElementNamesUnmapped(r.Text(), r.Uint())),
+            35 => r.Done<ArchiveWarning>(fields - 1, new ArchiveWarning.FramesLeftOut(r.Uint())),
             _ => throw r.Unknown("ArchiveWarning", arm),
         };
     }
@@ -2131,6 +2144,10 @@ internal static partial class Codec
                 w.Record(338, 34, 2);
                 w.Text(arm.Item);
                 w.Uint(arm.Names);
+                break;
+            case ArchiveWarning.FramesLeftOut arm:
+                w.Record(338, 35, 1);
+                w.Uint(arm.Frames);
                 break;
         }
     }

@@ -280,6 +280,47 @@ export interface NotArchival {
   /** What else `Document::validate_pdfa` finds against the file that was to be written. */
   findings: ConformanceFinding[];
 }
+/** What is weak about an encryption a save was asked for. */
+export type EncryptionWeakness =
+  /**
+   * The file key has 40 bits. That is few enough to try them all: the file
+   * opens to anybody who wants it to, whatever its passwords are.
+   */
+  | "key_of40_bits"
+  /**
+   * The cipher is RC4. Every string of an object, and its stream, is XORed
+   * with the same bytes, so that any two of them tell of each other; its
+   * output is told from noise; and a bit changed in the file is that bit
+   * changed in what is read from it.
+   */
+  | "rc4"
+  /**
+   * The passwords are made into the key by MD5, fifty-one times at the most,
+   * so that a guess costs next to nothing: a password that can be guessed
+   * will be.
+   */
+  | "passwords_by_md5";
+/** The encryptions before revision 6 that a save can be asked for. */
+export type LegacyCipher =
+  /** RC4 under a key of 40 bits: `/V 1` and `/R 2`, which every reader knows. */
+  | "rc4_of40_bits"
+  /** RC4 under a key of 128 bits: `/V 2` and `/R 3`, from PDF 1.4 on. */
+  | "rc4_of128_bits"
+  /**
+   * AES in CBC mode under a key of 128 bits, by a crypt filter: `/V 4` and
+   * `/R 4`, from PDF 1.6 on.
+   */
+  | "aes128";
+/**
+ * Why a password cannot be written before revision 5, where it is bytes: it has
+ * a character that PDFDocEncoding, the encoding it is written in, has no code
+ * for.
+ */
+export type LegacyPasswordError =
+  /** The user password has one. */
+  | { kind: "user"; character: number }
+  /** The owner password has one. */
+  | { kind: "owner"; character: number };
 "##;
 
 /// An editor's edits written as an incremental update, and the document
@@ -290,6 +331,14 @@ pub struct PdfAppended {
 }
 
 tinker_pdf_values::holds!(PdfAppended, tinker_pdf::Appended);
+
+/// An encryption older than revision 6 (`super::WriteOptions::legacy_encryption`).
+#[wasm_bindgen]
+pub struct PdfLegacyEncryption {
+    held: Held<tinker_pdf::LegacyEncryption>,
+}
+
+tinker_pdf_values::holds!(PdfLegacyEncryption, tinker_pdf::LegacyEncryption);
 
 #[wasm_bindgen]
 impl PdfAppended {
@@ -502,6 +551,62 @@ impl PdfEditor {
 pub fn file_identifier_static() -> Result<JsValue, JsValue> {
     let cx = Cx::new();
     crossing::give(tinker_pdf::FileIdentifier::STATIC, "y", &cx)
+}
+
+/// What is weak about it, the worst first. Never empty.
+#[wasm_bindgen(js_name = legacyCipherWeaknesses, unchecked_return_type = "EncryptionWeakness[]")]
+pub fn legacy_cipher_weaknesses(
+    #[wasm_bindgen(js_name = legacyCipher, unchecked_param_type = "LegacyCipher")]
+    legacy_cipher: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let legacy_cipher = crossing::node(legacy_cipher, "#1376;", "legacyCipher")?;
+    let legacy_cipher: tinker_pdf::LegacyCipher =
+        crossing::made(&legacy_cipher, "legacyCipher", &cx)?;
+    crossing::give(
+        tinker_pdf::LegacyCipher::weaknesses(legacy_cipher),
+        "[#1374;",
+        &cx,
+    )
+}
+
+#[wasm_bindgen]
+impl PdfLegacyEncryption {
+    /// The cipher it was made with.
+    #[wasm_bindgen(js_name = cipher, unchecked_return_type = "LegacyCipher")]
+    pub fn cipher(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "legacyEncryption")?;
+        crossing::give(tinker_pdf::LegacyEncryption::cipher(own), "#1376;", &cx)
+    }
+
+    /// `encryption`'s passwords and permissions under `cipher`.
+    #[wasm_bindgen(js_name = new, unchecked_return_type = "PdfLegacyEncryption")]
+    pub fn new(
+        #[wasm_bindgen(js_name = cipher, unchecked_param_type = "LegacyCipher")] cipher: &JsValue,
+        #[wasm_bindgen(js_name = encryption, unchecked_param_type = "Encryption")]
+        encryption: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let cipher = crossing::node(cipher, "#1376;", "cipher")?;
+        let cipher: tinker_pdf::LegacyCipher = crossing::made(&cipher, "cipher", &cx)?;
+        let encryption = crossing::node(encryption, "#122;", "encryption")?;
+        let encryption: tinker_pdf::Encryption = crossing::made(&encryption, "encryption", &cx)?;
+        crossing::give(
+            tinker_pdf::LegacyEncryption::new(cipher, encryption)
+                .map_err(|error| crossing::refused(error, "#1378;", &cx))?,
+            "#1377;",
+            &cx,
+        )
+    }
+
+    /// The permission bits, as `/P` stores them.
+    #[wasm_bindgen(js_name = permissions, unchecked_return_type = "number")]
+    pub fn permissions(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "legacyEncryption")?;
+        crossing::give(tinker_pdf::LegacyEncryption::permissions(own), "i32", &cx)
+    }
 }
 
 /// The Table 22 permissions the owner withholds, by name, in the

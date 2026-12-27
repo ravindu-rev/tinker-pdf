@@ -481,6 +481,137 @@ func DefaultNotArchival() (answer NotArchival, err error) {
 	return takeValue(out, readNotArchival)
 }
 
+// EncryptionWeakness: What is weak about an encryption a save was asked for.
+type EncryptionWeakness int
+
+// The arms of EncryptionWeakness.
+const (
+	// EncryptionWeaknessKeyOf40Bits: The file key has 40 bits. That is few enough to try them all: the file
+	// opens to anybody who wants it to, whatever its passwords are.
+	EncryptionWeaknessKeyOf40Bits EncryptionWeakness = 0
+	// EncryptionWeaknessRc4: The cipher is RC4. Every string of an object, and its stream, is XORed
+	// with the same bytes, so that any two of them tell of each other; its
+	// output is told from noise; and a bit changed in the file is that bit
+	// changed in what is read from it.
+	EncryptionWeaknessRc4 EncryptionWeakness = 1
+	// EncryptionWeaknessPasswordsByMd5: The passwords are made into the key by MD5, fifty-one times at the most,
+	// so that a guess costs next to nothing: a password that can be guessed
+	// will be.
+	EncryptionWeaknessPasswordsByMd5 EncryptionWeakness = 2
+)
+
+// LegacyCipher: The encryptions before revision 6 that a save can be asked for.
+type LegacyCipher int
+
+// The arms of LegacyCipher.
+const (
+	// LegacyCipherRc4Of40Bits: RC4 under a key of 40 bits: `/V 1` and `/R 2`, which every reader knows.
+	LegacyCipherRc4Of40Bits LegacyCipher = 0
+	// LegacyCipherRc4Of128Bits: RC4 under a key of 128 bits: `/V 2` and `/R 3`, from PDF 1.4 on.
+	LegacyCipherRc4Of128Bits LegacyCipher = 1
+	// LegacyCipherAes128: AES in CBC mode under a key of 128 bits, by a crypt filter: `/V 4` and
+	// `/R 4`, from PDF 1.6 on.
+	LegacyCipherAes128 LegacyCipher = 2
+)
+
+// LegacyEncryption: An encryption older than revision 6 (`super::WriteOptions::legacy_encryption`).
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type LegacyEncryption struct {
+	ptr *C.TpdfLegacyEncryption
+}
+
+// Close releases it. A second call does nothing.
+func (v *LegacyEncryption) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_legacy_encryption_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownLegacyEncryption(ptr *C.TpdfLegacyEncryption) *LegacyEncryption {
+	if ptr == nil {
+		return nil
+	}
+	v := &LegacyEncryption{ptr: ptr}
+	runtime.SetFinalizer(v, (*LegacyEncryption).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *LegacyEncryption) lent() *C.TpdfLegacyEncryption {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+func readLegacyEncryption(r *blockReader) *LegacyEncryption {
+	var out *C.TpdfLegacyEncryption
+	r.object(func(value *C.TpdfValue, place C.uint32_t) C.enum_TpdfStatus {
+		return C.tpdf_legacy_encryption_take(value, place, &out)
+	})
+	return ownLegacyEncryption(out)
+}
+
+func (v *LegacyEncryption) write(w *blockWriter) {
+	defer runtime.KeepAlive(v)
+	w.object(func(out **C.TpdfValue) C.enum_TpdfStatus { return C.tpdf_legacy_encryption_value(v.lent(), out) })
+}
+
+// LegacyPasswordError: Why a password cannot be written before revision 5, where it is bytes: it has
+// a character that PDFDocEncoding, the encoding it is written in, has no code
+// for.
+//
+// It is one of LegacyPasswordErrorUser, LegacyPasswordErrorOwner.
+type LegacyPasswordError interface {
+	Value
+	isLegacyPasswordError()
+}
+
+// LegacyPasswordErrorUser: The user password has one.
+type LegacyPasswordErrorUser struct {
+	// Character: Where in it.
+	Character uint64
+}
+
+func (LegacyPasswordErrorUser) isLegacyPasswordError() {}
+
+func (v LegacyPasswordErrorUser) write(w *blockWriter) {
+	w.record(1378, 0, 1)
+	w.uint(v.Character)
+}
+
+// LegacyPasswordErrorOwner: The owner password has one.
+type LegacyPasswordErrorOwner struct {
+	// Character: Where in it.
+	Character uint64
+}
+
+func (LegacyPasswordErrorOwner) isLegacyPasswordError() {}
+
+func (v LegacyPasswordErrorOwner) write(w *blockWriter) {
+	w.record(1378, 1, 1)
+	w.uint(v.Character)
+}
+
+func readLegacyPasswordError(r *blockReader) LegacyPasswordError {
+	arm, fields := r.arms(1378)
+	switch arm {
+	case 0:
+		v := LegacyPasswordErrorUser{Character: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	case 1:
+		v := LegacyPasswordErrorOwner{Character: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("LegacyPasswordError", arm))
+}
+
 // Update: The update section: the bytes an incremental save appends to the
 // document's own, its offsets counted from the document's start, so the
 // document's bytes followed by these are the save
@@ -668,6 +799,49 @@ func FileIdentifierStaticValue() (answer []byte, err error) {
 		return
 	}
 	return takeBuffer(out), nil
+}
+
+// Weaknesses: What is weak about it, the worst first. Never empty.
+func (v LegacyCipher) Weaknesses() (answer []EncryptionWeakness, err error) {
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_legacy_cipher_weaknesses(C.int(v), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []EncryptionWeakness {
+		return readList(r, func(r *blockReader) EncryptionWeakness { return readArm[EncryptionWeakness](r, 1374) })
+	})
+}
+
+// Cipher: The cipher it was made with.
+func (v *LegacyEncryption) Cipher() (answer LegacyCipher, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.int
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_legacy_encryption_cipher(v.lent(), &out) }); err != nil {
+		return
+	}
+	return LegacyCipher(out), nil
+}
+
+// LegacyEncryptionNew: `encryption`'s passwords and permissions under `cipher`.
+func LegacyEncryptionNew(cipher LegacyCipher, encryption EncryptionValue) (answer *LegacyEncryption, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_encryption := c.value(func(w *blockWriter) { encryption.write(w) })
+	var out *C.TpdfLegacyEncryption
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_legacy_encryption_new(C.int(cipher), c_encryption, &out) }); err != nil {
+		return
+	}
+	return ownLegacyEncryption(out), nil
+}
+
+// Permissions: The permission bits, as `/P` stores them.
+func (v *LegacyEncryption) Permissions() (answer int32, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.int32_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_legacy_encryption_permissions(v.lent(), &out) }); err != nil {
+		return
+	}
+	return int32(out), nil
 }
 
 // SaveRefusalWithheld: The Table 22 permissions the owner withholds, by name, in the

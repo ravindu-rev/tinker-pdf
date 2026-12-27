@@ -125,6 +125,7 @@ impl Take for tinker_pdf::SinkRefusal {
             tinker_pdf::SinkRefusal::UndoneFilters => 7,
             tinker_pdf::SinkRefusal::VerbatimMetadata => 8,
             tinker_pdf::SinkRefusal::Streamed => 9,
+            tinker_pdf::SinkRefusal::LegacyEncryption => 10,
             _ => return Node::Nothing,
         };
         Node::Arm { of: 1312, arm }
@@ -144,6 +145,7 @@ impl<'a> Make<'a> for tinker_pdf::SinkRefusal {
             7 => tinker_pdf::SinkRefusal::UndoneFilters,
             8 => tinker_pdf::SinkRefusal::VerbatimMetadata,
             9 => tinker_pdf::SinkRefusal::Streamed,
+            10 => tinker_pdf::SinkRefusal::LegacyEncryption,
             other => return Err(no_arm(other, "a SinkRefusal")),
         })
     }

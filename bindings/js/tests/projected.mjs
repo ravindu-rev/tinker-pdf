@@ -44,6 +44,8 @@ export const SCRIPTS = {
   "forms": forms_script,
   "save-options": save_options_script,
   "openers": openers_script,
+  "mobipocket": mobipocket_script,
+  "fixed-layout": fixed_layout_script,
   "page-marks": page_marks_script,
   "content": content_script,
   "host-resources": host_resources_script,
@@ -160,7 +162,10 @@ function warning_kinds_script(pdf, shown) {
 function documents_script(pdf, shown) {
   const doc_ = shown.givenOpen(shown.file("testdata/form-fields.pdf"));
   shown.line(pdf.showValue(doc_.authLevel(), "#6;"));
-  shown.line(doc_.page(1) === undefined ? "none" : "object 34");
+  shown.tries(() => doc_.authenticateWithFileKey(new Uint8Array([1, 0, 255])), "#6;", "#1375;");
+  shown.line(pdf.showValue(doc_.encryption(), "?#1373;"));
+  shown.line(pdf.showValue(doc_.fileKey(), "?y"));
+  shown.line(doc_.page(2) === undefined ? "none" : "object 34");
   shown.line(pdf.showValue(doc_.pages(), "[#34;"));
   shown.line(pdf.showValue(doc_.permissions(), "#39;"));
   shown.tries(() => doc_.readable(), "n", "#20;");
@@ -185,10 +190,18 @@ function documents_script(pdf, shown) {
   shown.fails(() => locked_.readable(), "#20;");
   shown.line(pdf.showValue(shown.givenUnlock(locked_, "not this one"), "b"));
   shown.line(pdf.showValue(locked_.authLevel(), "#6;"));
-  shown.line(locked_.page(1) === undefined ? "none" : "object 34");
+  shown.tries(() => locked_.authenticateWithFileKey(new Uint8Array([1, 0, 255])), "#6;", "#1375;");
+  shown.line(pdf.showValue(locked_.encryption(), "?#1373;"));
+  shown.line(pdf.showValue(locked_.fileKey(), "?y"));
+  shown.line(locked_.page(2) === undefined ? "none" : "object 34");
   shown.line(pdf.showValue(locked_.pages(), "[#34;"));
   shown.line(pdf.showValue(locked_.permissions(), "#39;"));
   shown.tries(() => locked_.readable(), "n", "#20;");
+  shown.line(pdf.showValue(locked_.encryption(), "?#1373;"));
+  shown.fails(() => locked_.authenticateWithFileKey(new Uint8Array([116, 111, 111, 32, 115, 104, 111, 114, 116])), "#1375;");
+  shown.line(pdf.showValue(shown.givenUnlock(locked_, "open-sesame"), "b"));
+  shown.line(pdf.showValue(locked_.encryption(), "?#1373;"));
+  shown.line(pdf.showValue(shown.givenOpen(shown.file("testdata/encrypted-aes256.pdf")).authenticateWithFileKey(locked_.fileKey()), "#6;"));
   const held_ = shown.givenOpen(shown.file("testdata/permissions-noprint.pdf"));
   const may_ = held_.permissions();
   shown.line(pdf.showValue(may_, "#39;"));
@@ -313,6 +326,18 @@ function documents_script(pdf, shown) {
   }
   for (const one_ of ["none", "user", "owner"]) {
     shown.line(pdf.showValue(one_, "#6;"));
+  }
+  for (const one_ of ["none", "rc4", "aes128", "aes256"]) {
+    shown.line(pdf.showValue(one_, "#1372;"));
+  }
+  for (const one_ of [{ kind: "user_password", value: "utf8" }, { kind: "owner_password", value: "pdf_doc" }, { kind: "recipient" }, { kind: "file_key" }]) {
+    shown.line(pdf.showValue(one_, "#1379;"));
+  }
+  for (const one_ of ["utf8", "pdf_doc", "win_ansi", "mac_roman"]) {
+    shown.line(pdf.showValue(one_, "#1380;"));
+  }
+  for (const one_ of [{ kind: "not_encrypted" }, { kind: "unsupported_algorithm", version: -1n }, { kind: "wrong_length", expected: 2, found: 3 }, { kind: "wrong_key" }]) {
+    shown.line(pdf.showValue(one_, "#1375;"));
   }
   for (const one_ of [{ kind: "script", field: "t1\u00e9", reason: "too_long" }, { kind: "rejected", value: { field: "t4\u00e9", reason: "value_refused" } }, { kind: "too_many_fields", value: 6 }, { kind: "no_such_field" }, { kind: "invalid", field: "t7\u00e9", value: "t8\u00e9" }, { kind: "document_script", name: "t9\u00e9", reason: "out_of_steps" }, { kind: "refused", trigger: "calculate", subject: "t12\u00e9" }]) {
     shown.line(pdf.showValue(one_, "#9;"));
@@ -2100,7 +2125,7 @@ function page_assembly_script(pdf, shown) {
   shown.line("object 688");
   shown.line(pdf.showValue(pdf.splitByBlankPages(doc_), "#703;"));
   shown.tries(() => pdf.splitByOutline(doc_), "#703;", "#704;");
-  shown.tries(() => pdf.splitBySize(doc_, 19, { write: { mode: "rewrite", linearize: true, version: [25, 26], objectStreams: true, compress: false, coding: { kind: "flate" }, effort: "fast", undoFilters: true, roles: { fonts: true, images: false, others: true }, syntax: "plain", armour: true, verbatimMetadata: false, identifier: "revised", encryption: undefined, garbageCollect: true, deduplicateStreams: false, parallelism: { kind: "serial" }, keepObjectStreams: false, originalNumbers: true, newlineBeforeEndstream: false }, external: { kind: "keep" }, content: { kind: "minify" }, fonts: "keep", type1: "convert", unifyFonts: true, standard14: "drop", images: { kind: "recode", value: { continuous: { kind: "keep" }, jpegProcess: "baseline", jpegHuffman: "annex_k", bilevel: "keep", maxPpi: undefined, resampling: "box", thresholdPpi: undefined, measuredAt: "smallest" } }, embed: { kind: "leave" }, metricMatching: false, stats: true, parallelism: { kind: "threads", value: 67 } }), "#703;", "#704;");
+  shown.tries(() => pdf.splitBySize(doc_, 19, { write: { mode: "rewrite", linearize: true, version: [25, 26], objectStreams: true, compress: false, coding: { kind: "flate" }, effort: "fast", undoFilters: true, roles: { fonts: true, images: false, others: true }, syntax: "plain", armour: true, verbatimMetadata: false, identifier: "revised", encryption: undefined, garbageCollect: true, deduplicateStreams: false, parallelism: { kind: "serial" }, keepObjectStreams: false, originalNumbers: true, newlineBeforeEndstream: false, legacyEncryption: undefined }, external: { kind: "keep" }, content: { kind: "minify" }, fonts: "keep", type1: "convert", unifyFonts: false, standard14: "drop", images: { kind: "recode", value: { continuous: { kind: "keep" }, jpegProcess: "baseline", jpegHuffman: "annex_k", bilevel: "keep", maxPpi: undefined, resampling: "box", thresholdPpi: undefined, measuredAt: "smallest" } }, embed: { kind: "leave" }, metricMatching: true, stats: false, parallelism: { kind: "threads", value: 68 } }), "#703;", "#704;");
 }
 
 function settings_script(pdf, shown) {
@@ -3102,6 +3127,25 @@ function save_options_script(pdf, shown) {
   shown.line(pdf.showValue(pdf.writeSaveArchival(shown.givenEdit(blank_), {}, archive_).bytes, "y"));
   shown.fails(() => pdf.writeSaveArchival(shown.givenEdit(source_), {}, archive_), "#1368;");
   shown.fails(() => pdf.writeSaveArchival(shown.givenEdit(blank_), {}, { ...archive_, part: "four", level: "a" }), "#1368;");
+  const passwords_ = { userPassword: "open", ownerPassword: "own", permissions: -4, entropy: new Uint8Array([48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102]) };
+  const older_ = pdf.PdfLegacyEncryption.new("aes128", passwords_);
+  shown.line(pdf.showValue(older_.cipher(), "#1376;"));
+  shown.line(pdf.showValue(older_.permissions(), "i32"));
+  shown.line(pdf.showValue(pdf.legacyCipherWeaknesses("rc4_of40_bits"), "[#1374;"));
+  const sealed_ = pdf.writeSave(shown.givenEdit(blank_), { write: { legacyEncryption: older_ } });
+  shown.line(pdf.showValue(sealed_.encryptionWeaknesses, "[#1374;"));
+  shown.line(pdf.showValue(shown.givenUnlock(shown.givenOpen(sealed_.bytes), "open"), "b"));
+  shown.fails(() => pdf.PdfLegacyEncryption.new("aes128", { ...passwords_, userPassword: "\u4e2d" }), "#1378;");
+  for (const one_ of ["rc4_of40_bits", "rc4_of128_bits", "aes128"]) {
+    shown.line(pdf.showValue(one_, "#1376;"));
+    shown.line(pdf.showValue(pdf.legacyCipherWeaknesses(one_), "[#1374;"));
+  }
+  for (const one_ of ["key_of40_bits", "rc4", "passwords_by_md5"]) {
+    shown.line(pdf.showValue(one_, "#1374;"));
+  }
+  for (const one_ of [{ kind: "user", character: 1 }, { kind: "owner", character: 2 }]) {
+    shown.line(pdf.showValue(one_, "#1378;"));
+  }
   appended_.document();
   shown.line("object 17");
   shown.line(pdf.showValue(appended_.fullOpen(), "?#73;"));
@@ -3223,8 +3267,80 @@ function openers_script(pdf, shown) {
   for (const one_ of [{ value: files_ }, { value: files_ }]) {
     shown.line(pdf.showValue(one_, "#1178;"));
   }
+  for (const one_ of [{ kind: "truncated" }, { kind: "record_out_of_place", value: 1 }, { kind: "not_a_book" }, { kind: "no_such_record", value: 2 }, { kind: "header_cut" }, { kind: "too_few_records" }, { kind: "unknown_compression", value: 3 }, { kind: "huffman_compressed" }, { kind: "encrypted", value: 4 }, { kind: "unknown_encoding", value: 5 }, { kind: "metadata_malformed" }, { kind: "title_out_of_place" }, { kind: "trailer_malformed", value: 6 }, { kind: "text_malformed", value: 7 }]) {
+    shown.line(pdf.showValue(one_, "#1383;"));
+  }
+  for (const one_ of ["stored", "palm_doc", "huffman"]) {
+    shown.line(pdf.showValue(one_, "#1387;"));
+  }
+  for (const one_ of ["windows1252", "utf8"]) {
+    shown.line(pdf.showValue(one_, "#1388;"));
+    shown.line(pdf.showValue(pdf.mobiTextEncodingDecode(one_, new Uint8Array([1, 0, 255])), "t"));
+  }
+  for (const one_ of [{ name: "t1\u00e9", namespace: "t2\u00e9", value: "t3\u00e9" }, { name: "t4\u00e9", namespace: "t5\u00e9", value: "t6\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1390;"));
+  }
+  for (const one_ of [{ id: 2, kind: { kind: "gray" }, bits: 5, profile: "t7\u00e9", palette: ["t9\u00e9", "t10\u00e9"] }, { id: undefined, kind: undefined, bits: 13, profile: undefined, palette: ["t16\u00e9", "t17\u00e9"] }]) {
+    shown.line(pdf.showValue(one_, "#1392;"));
+  }
+  for (const one_ of [{ kind: "gray" }, { kind: "rgb" }, { kind: "cmyk" }, { kind: "unknown", value: "t1\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1393;"));
+  }
+  for (const one_ of [{ name: "t2\u00e9", value: "t3\u00e9" }, { name: undefined, value: "t5\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1394;"));
+  }
+  for (const one_ of [{ info: { id: "t3\u00e9", title: "t5\u00e9", author: "t7\u00e9", subject: "t9\u00e9", summary: "t11\u00e9", created: "t13\u00e9", modified: "t15\u00e9", usage: "t17\u00e9", cover: "t19\u00e9", keywords: ["t21\u00e9", "t22\u00e9"], creator: "t24\u00e9", creatorVersion: "t26\u00e9", custom: [{ name: undefined, value: "t30\u00e9" }, { name: undefined, value: "t33\u00e9" }] }, root: "t35\u00e9", signatures: "t37\u00e9" }, { info: { id: undefined, title: undefined, author: undefined, subject: undefined, summary: undefined, created: undefined, modified: undefined, usage: undefined, cover: undefined, keywords: ["t49\u00e9", "t50\u00e9"], creator: undefined, creatorVersion: undefined, custom: [{ name: undefined, value: "t56\u00e9" }, { name: undefined, value: "t59\u00e9" }] }, root: undefined, signatures: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1396;"));
+  }
+  for (const one_ of [{ id: 2, relative: 4, lineWidth: 5.75, join: "t8\u00e9", cap: "t10\u00e9", dashOffset: 11.75, dashPattern: [14.75, 15.75], miterLimit: 17.75, fill: { name: "t21\u00e9", namespace: "t22\u00e9", attributes: [{ name: "t25\u00e9", namespace: "t26\u00e9", value: "t27\u00e9" }, { name: "t29\u00e9", namespace: "t30\u00e9", value: "t31\u00e9" }], text: "t32\u00e9", elements: [{ name: "t35\u00e9", namespace: "t36\u00e9", attributes: [], text: "t38\u00e9", elements: [] }, { name: "t41\u00e9", namespace: "t42\u00e9", attributes: [], text: "t44\u00e9", elements: [] }] }, stroke: { name: "t48\u00e9", namespace: "t49\u00e9", attributes: [{ name: "t52\u00e9", namespace: "t53\u00e9", value: "t54\u00e9" }, { name: "t56\u00e9", namespace: "t57\u00e9", value: "t58\u00e9" }], text: "t59\u00e9", elements: [{ name: "t62\u00e9", namespace: "t63\u00e9", attributes: [], text: "t65\u00e9", elements: [] }, { name: "t68\u00e9", namespace: "t69\u00e9", attributes: [], text: "t71\u00e9", elements: [] }] } }, { id: undefined, relative: undefined, lineWidth: undefined, join: undefined, cap: undefined, dashOffset: undefined, dashPattern: undefined, miterLimit: undefined, fill: undefined, stroke: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1397;"));
+  }
+  for (const one_ of [{ name: "t1\u00e9", namespace: "t2\u00e9", attributes: [{ name: "t5\u00e9", namespace: "t6\u00e9", value: "t7\u00e9" }, { name: "t9\u00e9", namespace: "t10\u00e9", value: "t11\u00e9" }], text: "t12\u00e9", elements: [{ name: "t15\u00e9", namespace: "t16\u00e9", attributes: [{ name: "t19\u00e9", namespace: "t20\u00e9", value: "t21\u00e9" }, { name: "t23\u00e9", namespace: "t24\u00e9", value: "t25\u00e9" }], text: "t26\u00e9", elements: [{ name: "t29\u00e9", namespace: "t30\u00e9", attributes: [], text: "t32\u00e9", elements: [] }, { name: "t35\u00e9", namespace: "t36\u00e9", attributes: [], text: "t38\u00e9", elements: [] }] }, { name: "t41\u00e9", namespace: "t42\u00e9", attributes: [{ name: "t45\u00e9", namespace: "t46\u00e9", value: "t47\u00e9" }, { name: "t49\u00e9", namespace: "t50\u00e9", value: "t51\u00e9" }], text: "t52\u00e9", elements: [{ name: "t55\u00e9", namespace: "t56\u00e9", attributes: [], text: "t58\u00e9", elements: [] }, { name: "t61\u00e9", namespace: "t62\u00e9", attributes: [], text: "t64\u00e9", elements: [] }] }] }, { name: "t66\u00e9", namespace: "t67\u00e9", attributes: [{ name: "t70\u00e9", namespace: "t71\u00e9", value: "t72\u00e9" }, { name: "t74\u00e9", namespace: "t75\u00e9", value: "t76\u00e9" }], text: "t77\u00e9", elements: [{ name: "t80\u00e9", namespace: "t81\u00e9", attributes: [{ name: "t84\u00e9", namespace: "t85\u00e9", value: "t86\u00e9" }, { name: "t88\u00e9", namespace: "t89\u00e9", value: "t90\u00e9" }], text: "t91\u00e9", elements: [{ name: "t94\u00e9", namespace: "t95\u00e9", attributes: [], text: "t97\u00e9", elements: [] }, { name: "t100\u00e9", namespace: "t101\u00e9", attributes: [], text: "t103\u00e9", elements: [] }] }, { name: "t106\u00e9", namespace: "t107\u00e9", attributes: [{ name: "t110\u00e9", namespace: "t111\u00e9", value: "t112\u00e9" }, { name: "t114\u00e9", namespace: "t115\u00e9", value: "t116\u00e9" }], text: "t117\u00e9", elements: [{ name: "t120\u00e9", namespace: "t121\u00e9", attributes: [], text: "t123\u00e9", elements: [] }, { name: "t126\u00e9", namespace: "t127\u00e9", attributes: [], text: "t129\u00e9", elements: [] }] }] }]) {
+    shown.line(pdf.showValue(one_, "#1398;"));
+    shown.line(pdf.showValue(pdf.ofdElementAttribute(one_, "t131\u00e9"), "?t"));
+  }
+  for (const one_ of [{ kind: "archive", value: "not_a_zip" }, { kind: "not_an_ofd" }, { kind: "no_such_file", value: "t2\u00e9" }, { kind: "unreadable", value: "t3\u00e9" }, { kind: "malformed", value: "t4\u00e9" }, { kind: "wrong_root", path: "t5\u00e9", expected: "t6\u00e9", found: "t7\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1399;"));
+  }
+  for (const one_ of [{ id: 2, name: "t4\u00e9", family: "t6\u00e9", charset: "t7\u00e9", isItalic: false, isBold: true, isSerif: false, isFixedWidth: true, file: "t13\u00e9" }, { id: undefined, name: undefined, family: undefined, charset: "t17\u00e9", isItalic: false, isBold: true, isSerif: false, isFixedWidth: true, file: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1400;"));
+  }
+  for (const one_ of [{ id: "t2\u00e9", title: "t4\u00e9", author: "t6\u00e9", subject: "t8\u00e9", summary: "t10\u00e9", created: "t12\u00e9", modified: "t14\u00e9", usage: "t16\u00e9", cover: "t18\u00e9", keywords: ["t20\u00e9", "t21\u00e9"], creator: "t23\u00e9", creatorVersion: "t25\u00e9", custom: [{ name: undefined, value: "t29\u00e9" }, { name: "t32\u00e9", value: "t33\u00e9" }] }, { id: undefined, title: undefined, author: undefined, subject: undefined, summary: undefined, created: undefined, modified: undefined, usage: undefined, cover: undefined, keywords: ["t44\u00e9", "t45\u00e9"], creator: undefined, creatorVersion: undefined, custom: [{ name: "t51\u00e9", value: "t52\u00e9" }, { name: undefined, value: "t55\u00e9" }] }]) {
+    shown.line(pdf.showValue(one_, "#1401;"));
+  }
+  for (const one_ of [{ id: 2, kind: { kind: "image" }, format: "t6\u00e9", file: "t8\u00e9" }, { id: undefined, kind: undefined, format: undefined, file: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1403;"));
+  }
+  for (const one_ of [{ kind: "image" }, { kind: "audio" }, { kind: "video" }, { kind: "unknown", value: "t1\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1404;"));
+  }
+  for (const one_ of ["text", "path", "image", "video", "composite", "block"]) {
+    shown.line(pdf.showValue(one_, "#1406;"));
+  }
+  for (const one_ of [{ kind: "background" }, { kind: "body" }, { kind: "foreground" }, { kind: "custom" }, { kind: "unknown", value: "t1\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1407;"));
+  }
+  for (const one_ of [{ id: 2, path: "t4\u00e9" }, { id: undefined, path: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1411;"));
+  }
+  for (const one_ of [{ id: 2, path: "t4\u00e9", name: "t6\u00e9", order: { kind: "background" } }, { id: undefined, path: undefined, name: undefined, order: { kind: "body" } }]) {
+    shown.line(pdf.showValue(one_, "#1413;"));
+  }
+  for (const one_ of [{ template: 2, order: { kind: "background" } }, { template: undefined, order: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1414;"));
+  }
+  for (const one_ of [{ kind: "unknown_element", place: "t1\u00e9", name: "t2\u00e9" }, { kind: "repeated_element", place: "t3\u00e9", name: "t4\u00e9" }, { kind: "unknown_attribute", place: "t5\u00e9", name: "t6\u00e9", value: "t7\u00e9" }, { kind: "unknown_value", place: "t8\u00e9", name: "t9\u00e9", value: "t10\u00e9" }, { kind: "bad_value", place: "t11\u00e9", name: "t12\u00e9", value: "t13\u00e9" }, { kind: "missing", place: "t14\u00e9", name: "t15\u00e9" }, { kind: "repeated_id", place: "t16\u00e9", id: 17 }, { kind: "more", value: 18 }]) {
+    shown.line(pdf.showValue(one_, "#1417;"));
+  }
   pdf.PdfHtmlTree.new();
   shown.line("object 890");
+  shown.tries(() => pdf.PdfMobiBook.read(new Uint8Array([1, 0, 255])), "#1382;", "#1383;");
+  shown.tries(() => pdf.PdfPalmDatabase.read(new Uint8Array([2, 0, 255])), "#1385;", "#1383;");
+  pdf.PdfOfdDocument.default();
+  shown.line("object 1395");
+  shown.tries(() => pdf.PdfOfdPackage.read(new Uint8Array([3, 0, 255])), "#1408;", "#1399;");
+  pdf.PdfOfdPage.default();
+  shown.line("object 1409");
   shown.line(pdf.showValue(pdf.maxGunzippedBytes(), "z"));
   shown.line(pdf.showValue(pdf.maxGzipNesting(), "z"));
   shown.line(pdf.showValue(pdf.maxMailNesting(), "z"));
@@ -3236,6 +3352,144 @@ function openers_script(pdf, shown) {
   shown.line(pdf.showValue(pdf.markdownMaxMarkdownReferenceBytes(), "z"));
   shown.line(pdf.showValue(pdf.standaloneMaxPrologBytes(), "z"));
   shown.line(pdf.showValue(pdf.standaloneSniffWindow(), "z"));
+}
+
+function mobipocket_script(pdf, shown) {
+  const book_ = pdf.PdfMobiBook.read(new Uint8Array([65, 95, 66, 111, 111, 107, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 208, 157, 195, 0, 208, 157, 195, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 66, 79, 79, 75, 77, 79, 66, 73, 0, 0, 0, 7, 0, 0, 0, 0, 0, 3, 0, 0, 0, 104, 0, 0, 0, 0, 0, 0, 1, 169, 0, 0, 0, 2, 0, 0, 1, 188, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 0, 0, 27, 0, 1, 16, 0, 0, 0, 0, 0, 77, 79, 66, 73, 0, 0, 0, 232, 0, 0, 0, 2, 0, 0, 253, 233, 0, 0, 0, 7, 0, 0, 0, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 2, 0, 0, 1, 44, 0, 0, 0, 19, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 69, 88, 84, 72, 0, 0, 0, 49, 0, 0, 0, 3, 0, 0, 0, 100, 0, 0, 0, 11, 65, 100, 97, 0, 0, 1, 247, 0, 0, 0, 14, 65, 32, 98, 111, 111, 107, 0, 0, 0, 201, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 65, 32, 98, 111, 111, 107, 32, 111, 102, 32, 116, 119, 111, 32, 119, 111, 114, 100, 115, 0, 0, 60, 112, 62, 116, 119, 111, 247, 111, 114, 100, 115, 44, 244, 128, 93, 60, 47, 112, 62, 80, 78, 71]));
+  book_;
+  shown.line("object 1382");
+  shown.line(pdf.showValue(book_.title(), "t"));
+  shown.line(pdf.showValue(book_.encoding(), "#1388;"));
+  shown.line(pdf.showValue(book_.metadata(), "[#1381;"));
+  shown.line(pdf.showValue(book_.metadata()[2].number(), "?u32"));
+  shown.line(pdf.showValue(book_.textRecord(0), "y"));
+  shown.line(pdf.showValue(book_.text(), "y"));
+  shown.line(pdf.showValue(book_.mobi().word(20), "?u32"));
+  shown.line(pdf.showValue(pdf.mobiTextEncodingDecode(book_.encoding(), book_.text()), "t"));
+  shown.line(pdf.showValue(pdf.mobiTextEncodingDecode("windows1252", new Uint8Array([99, 97, 102, 233])), "t"));
+  const database_ = pdf.PdfPalmDatabase.read(new Uint8Array([65, 95, 66, 111, 111, 107, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 208, 157, 195, 0, 208, 157, 195, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 66, 79, 79, 75, 77, 79, 66, 73, 0, 0, 0, 7, 0, 0, 0, 0, 0, 3, 0, 0, 0, 104, 0, 0, 0, 0, 0, 0, 1, 169, 0, 0, 0, 2, 0, 0, 1, 188, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 0, 0, 27, 0, 1, 16, 0, 0, 0, 0, 0, 77, 79, 66, 73, 0, 0, 0, 232, 0, 0, 0, 2, 0, 0, 253, 233, 0, 0, 0, 7, 0, 0, 0, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 2, 0, 0, 1, 44, 0, 0, 0, 19, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 69, 88, 84, 72, 0, 0, 0, 49, 0, 0, 0, 3, 0, 0, 0, 100, 0, 0, 0, 11, 65, 100, 97, 0, 0, 1, 247, 0, 0, 0, 14, 65, 32, 98, 111, 111, 107, 0, 0, 0, 201, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 65, 32, 98, 111, 111, 107, 32, 111, 102, 32, 116, 119, 111, 32, 119, 111, 114, 100, 115, 0, 0, 60, 112, 62, 116, 119, 111, 247, 111, 114, 100, 115, 44, 244, 128, 93, 60, 47, 112, 62, 80, 78, 71]));
+  shown.line(pdf.showValue(database_.record(1), "?y"));
+  shown.line(pdf.showValue(database_.record(9), "?y"));
+  shown.fails(() => pdf.PdfPalmDatabase.read(new Uint8Array([115, 104, 111, 114, 116])), "#1383;");
+  shown.fails(() => pdf.PdfMobiBook.read(new Uint8Array([0])), "#1383;");
+  shown.fails(() => book_.textRecord(9), "#1383;");
+  book_.database();
+  shown.line("object 1385");
+  shown.line(pdf.showValue(book_.header(), "#1389;"));
+  shown.line(book_.mobi() === undefined ? "none" : "object 1384");
+  shown.tries(() => book_.encoding(), "#1388;", "#1383;");
+  shown.tries(() => book_.metadata(), "[#1381;", "#1383;");
+  shown.tries(() => book_.text(), "y", "#1383;");
+  shown.tries(() => book_.textRecord(1), "y", "#1383;");
+  shown.tries(() => book_.title(), "t", "#1383;");
+  const own_ = book_.mobi();
+  shown.line(pdf.showValue(own_.kind(), "u32"));
+  shown.line(pdf.showValue(own_.encoding(), "u32"));
+  shown.line(pdf.showValue(own_.uniqueId(), "u32"));
+  shown.line(pdf.showValue(own_.version(), "u32"));
+  shown.line(pdf.showValue(own_.firstNonText(), "?u32"));
+  shown.line(pdf.showValue(own_.locale(), "?u32"));
+  shown.line(pdf.showValue(own_.minimumVersion(), "?u32"));
+  shown.line(pdf.showValue(own_.firstImage(), "?u32"));
+  shown.line(pdf.showValue(own_.firstHuffman(), "?u32"));
+  shown.line(pdf.showValue(own_.huffmanRecords(), "?u32"));
+  shown.line(pdf.showValue(own_.contentsIndex(), "?u32"));
+  shown.line(pdf.showValue(own_.trailers(), "u32"));
+  shown.line(pdf.showValue(own_.word(1), "?u32"));
+  const record_ = book_.metadata()[0];
+  shown.line(pdf.showValue(record_.kind(), "u32"));
+  shown.line(pdf.showValue(record_.data(), "y"));
+  shown.line(pdf.showValue(record_.number(), "?u32"));
+  shown.line(pdf.showValue(database_.name(), "t"));
+  shown.line(pdf.showValue(database_.attributes(), "u16"));
+  shown.line(pdf.showValue(database_.version(), "u16"));
+  shown.line(pdf.showValue(database_.created(), "?i64"));
+  shown.line(pdf.showValue(database_.modified(), "?i64"));
+  shown.line(pdf.showValue(database_.backedUp(), "?i64"));
+  shown.line(pdf.showValue(database_.kind(), "y"));
+  shown.line(pdf.showValue(database_.creator(), "y"));
+  shown.line(pdf.showValue(database_.records(), "[#1386;"));
+  shown.line(pdf.showValue(database_.record(1), "?y"));
+  for (const one_ of [{ kind: "truncated" }, { kind: "record_out_of_place", value: 1 }, { kind: "not_a_book" }, { kind: "no_such_record", value: 2 }, { kind: "header_cut" }, { kind: "too_few_records" }, { kind: "unknown_compression", value: 3 }, { kind: "huffman_compressed" }, { kind: "encrypted", value: 4 }, { kind: "unknown_encoding", value: 5 }, { kind: "metadata_malformed" }, { kind: "title_out_of_place" }, { kind: "trailer_malformed", value: 6 }, { kind: "text_malformed", value: 7 }]) {
+    shown.line(pdf.showValue(one_, "#1383;"));
+  }
+  for (const one_ of ["stored", "palm_doc", "huffman"]) {
+    shown.line(pdf.showValue(one_, "#1387;"));
+  }
+  for (const one_ of ["windows1252", "utf8"]) {
+    shown.line(pdf.showValue(one_, "#1388;"));
+    shown.line(pdf.showValue(pdf.mobiTextEncodingDecode(one_, new Uint8Array([1, 0, 255])), "t"));
+  }
+}
+
+function fixed_layout_script(pdf, shown) {
+  const package_ = pdf.PdfOfdPackage.read(new Uint8Array([80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 42, 27, 221, 221, 232, 0, 0, 0, 232, 0, 0, 0, 7, 0, 0, 0, 79, 70, 68, 46, 120, 109, 108, 60, 111, 102, 100, 58, 79, 70, 68, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 32, 86, 101, 114, 115, 105, 111, 110, 61, 34, 49, 46, 48, 34, 32, 68, 111, 99, 84, 121, 112, 101, 61, 34, 79, 70, 68, 34, 62, 60, 111, 102, 100, 58, 68, 111, 99, 66, 111, 100, 121, 62, 60, 111, 102, 100, 58, 68, 111, 99, 73, 110, 102, 111, 62, 60, 111, 102, 100, 58, 68, 111, 99, 73, 68, 62, 49, 60, 47, 111, 102, 100, 58, 68, 111, 99, 73, 68, 62, 60, 111, 102, 100, 58, 84, 105, 116, 108, 101, 62, 65, 32, 110, 111, 116, 105, 99, 101, 60, 47, 111, 102, 100, 58, 84, 105, 116, 108, 101, 62, 60, 47, 111, 102, 100, 58, 68, 111, 99, 73, 110, 102, 111, 62, 60, 111, 102, 100, 58, 68, 111, 99, 82, 111, 111, 116, 62, 68, 47, 68, 111, 99, 117, 109, 101, 110, 116, 46, 120, 109, 108, 60, 47, 111, 102, 100, 58, 68, 111, 99, 82, 111, 111, 116, 62, 60, 47, 111, 102, 100, 58, 68, 111, 99, 66, 111, 100, 121, 62, 60, 47, 111, 102, 100, 58, 79, 70, 68, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 219, 245, 9, 72, 85, 1, 0, 0, 85, 1, 0, 0, 14, 0, 0, 0, 68, 47, 68, 111, 99, 117, 109, 101, 110, 116, 46, 120, 109, 108, 60, 111, 102, 100, 58, 68, 111, 99, 117, 109, 101, 110, 116, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 62, 60, 111, 102, 100, 58, 67, 111, 109, 109, 111, 110, 68, 97, 116, 97, 62, 60, 111, 102, 100, 58, 77, 97, 120, 85, 110, 105, 116, 73, 68, 62, 57, 60, 47, 111, 102, 100, 58, 77, 97, 120, 85, 110, 105, 116, 73, 68, 62, 60, 111, 102, 100, 58, 80, 97, 103, 101, 65, 114, 101, 97, 62, 60, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 48, 32, 48, 32, 50, 49, 48, 32, 50, 57, 55, 60, 47, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 65, 114, 101, 97, 62, 60, 111, 102, 100, 58, 80, 117, 98, 108, 105, 99, 82, 101, 115, 62, 82, 101, 115, 46, 120, 109, 108, 60, 47, 111, 102, 100, 58, 80, 117, 98, 108, 105, 99, 82, 101, 115, 62, 60, 111, 102, 100, 58, 84, 101, 109, 112, 108, 97, 116, 101, 80, 97, 103, 101, 32, 73, 68, 61, 34, 53, 34, 32, 66, 97, 115, 101, 76, 111, 99, 61, 34, 84, 46, 120, 109, 108, 34, 47, 62, 60, 47, 111, 102, 100, 58, 67, 111, 109, 109, 111, 110, 68, 97, 116, 97, 62, 60, 111, 102, 100, 58, 80, 97, 103, 101, 115, 62, 60, 111, 102, 100, 58, 80, 97, 103, 101, 32, 73, 68, 61, 34, 49, 34, 32, 66, 97, 115, 101, 76, 111, 99, 61, 34, 80, 46, 120, 109, 108, 34, 47, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 115, 62, 60, 47, 111, 102, 100, 58, 68, 111, 99, 117, 109, 101, 110, 116, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 124, 58, 51, 99, 26, 1, 0, 0, 26, 1, 0, 0, 7, 0, 0, 0, 68, 47, 80, 46, 120, 109, 108, 60, 111, 102, 100, 58, 80, 97, 103, 101, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 62, 60, 111, 102, 100, 58, 84, 101, 109, 112, 108, 97, 116, 101, 32, 84, 101, 109, 112, 108, 97, 116, 101, 73, 68, 61, 34, 53, 34, 47, 62, 60, 111, 102, 100, 58, 67, 111, 110, 116, 101, 110, 116, 62, 60, 111, 102, 100, 58, 76, 97, 121, 101, 114, 32, 73, 68, 61, 34, 50, 34, 62, 60, 111, 102, 100, 58, 84, 101, 120, 116, 79, 98, 106, 101, 99, 116, 32, 73, 68, 61, 34, 51, 34, 32, 66, 111, 117, 110, 100, 97, 114, 121, 61, 34, 49, 48, 32, 49, 48, 32, 53, 48, 32, 53, 34, 32, 70, 111, 110, 116, 61, 34, 52, 34, 32, 83, 105, 122, 101, 61, 34, 52, 34, 62, 60, 111, 102, 100, 58, 84, 101, 120, 116, 67, 111, 100, 101, 32, 88, 61, 34, 48, 34, 32, 89, 61, 34, 52, 34, 62, 65, 32, 110, 111, 116, 105, 99, 101, 60, 47, 111, 102, 100, 58, 84, 101, 120, 116, 67, 111, 100, 101, 62, 60, 47, 111, 102, 100, 58, 84, 101, 120, 116, 79, 98, 106, 101, 99, 116, 62, 60, 111, 102, 100, 58, 79, 100, 100, 47, 62, 60, 47, 111, 102, 100, 58, 76, 97, 121, 101, 114, 62, 60, 47, 111, 102, 100, 58, 67, 111, 110, 116, 101, 110, 116, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 213, 218, 82, 182, 123, 0, 0, 0, 123, 0, 0, 0, 7, 0, 0, 0, 68, 47, 84, 46, 120, 109, 108, 60, 111, 102, 100, 58, 80, 97, 103, 101, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 62, 60, 111, 102, 100, 58, 65, 114, 101, 97, 62, 60, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 48, 32, 48, 32, 49, 48, 48, 32, 49, 48, 48, 60, 47, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 60, 47, 111, 102, 100, 58, 65, 114, 101, 97, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 206, 102, 181, 90, 123, 0, 0, 0, 123, 0, 0, 0, 9, 0, 0, 0, 68, 47, 82, 101, 115, 46, 120, 109, 108, 60, 111, 102, 100, 58, 82, 101, 115, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 32, 66, 97, 115, 101, 76, 111, 99, 61, 34, 46, 34, 62, 60, 111, 102, 100, 58, 70, 111, 110, 116, 115, 62, 60, 111, 102, 100, 58, 70, 111, 110, 116, 32, 73, 68, 61, 34, 52, 34, 32, 70, 111, 110, 116, 78, 97, 109, 101, 61, 34, 83, 111, 110, 103, 34, 47, 62, 60, 47, 111, 102, 100, 58, 70, 111, 110, 116, 115, 62, 60, 47, 111, 102, 100, 58, 82, 101, 115, 62, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 42, 27, 221, 221, 232, 0, 0, 0, 232, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 79, 70, 68, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 219, 245, 9, 72, 85, 1, 0, 0, 85, 1, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13, 1, 0, 0, 68, 47, 68, 111, 99, 117, 109, 101, 110, 116, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 124, 58, 51, 99, 26, 1, 0, 0, 26, 1, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 142, 2, 0, 0, 68, 47, 80, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 213, 218, 82, 182, 123, 0, 0, 0, 123, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 205, 3, 0, 0, 68, 47, 84, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 206, 102, 181, 90, 123, 0, 0, 0, 123, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 109, 4, 0, 0, 68, 47, 82, 101, 115, 46, 120, 109, 108, 80, 75, 5, 6, 0, 0, 0, 0, 5, 0, 5, 0, 18, 1, 0, 0, 15, 5, 0, 0, 0, 0]));
+  shown.line(pdf.showValue(package_.documents(), "[#1396;"));
+  shown.line(pdf.showValue(package_.paths(), "[t"));
+  const document_ = package_.document("D/Document.xml");
+  document_;
+  shown.line("object 1395");
+  shown.line(pdf.showValue(document_.template(5), "?#1413;"));
+  const page_ = package_.page("D/P.xml");
+  page_;
+  shown.line("object 1409");
+  shown.line(pdf.showValue(pdf.ofdElementAttribute(page_.layers()[0].objects[0].element, "Size"), "?t"));
+  shown.line(pdf.showValue(package_.area(document_, page_), "?#1410;"));
+  shown.line(pdf.showValue(package_.resources("D/Res.xml"), "#1412;"));
+  shown.line(pdf.showValue(package_.file("D/T.xml"), "y"));
+  shown.fails(() => package_.page("D/none.xml"), "#1399;");
+  shown.fails(() => pdf.PdfOfdPackage.read(new Uint8Array([110, 111, 32, 112, 97, 99, 107, 97, 103, 101])), "#1399;");
+  shown.line(pdf.showValue(package_.version(), "?t"));
+  shown.line(pdf.showValue(package_.subset(), "?t"));
+  shown.line(pdf.showValue(package_.documents(), "[#1396;"));
+  shown.line(pdf.showValue(package_.warnings(), "[#1417;"));
+  shown.line(pdf.showValue(package_.unknown(), "[#1416;"));
+  shown.tries(() => package_.area(document_, page_), "?#1410;", "#1399;");
+  shown.tries(() => package_.document("t1\u00e9"), "#1395;", "#1399;");
+  shown.tries(() => package_.file("t2\u00e9"), "y", "#1399;");
+  shown.tries(() => package_.page("t3\u00e9"), "#1409;", "#1399;");
+  shown.line(pdf.showValue(package_.paths(), "[t"));
+  shown.tries(() => package_.resources("t4\u00e9"), "#1412;", "#1399;");
+  shown.line(pdf.showValue(document_.path(), "t"));
+  shown.line(pdf.showValue(document_.maxId(), "?u32"));
+  shown.line(pdf.showValue(document_.area(), "?#1410;"));
+  shown.line(pdf.showValue(document_.resources(), "[t"));
+  shown.line(pdf.showValue(document_.templates(), "[#1413;"));
+  shown.line(pdf.showValue(document_.colorSpace(), "?u32"));
+  shown.line(pdf.showValue(document_.pages(), "[#1411;"));
+  shown.line(pdf.showValue(document_.outline(), "?#1398;"));
+  shown.line(pdf.showValue(document_.annotations(), "?t"));
+  shown.line(pdf.showValue(document_.customTags(), "?t"));
+  shown.line(pdf.showValue(document_.extensions(), "?t"));
+  shown.line(pdf.showValue(document_.warnings(), "[#1417;"));
+  shown.line(pdf.showValue(document_.unknown(), "[#1416;"));
+  shown.line(pdf.showValue(document_.template(1), "?#1413;"));
+  shown.line(pdf.showValue(page_.path(), "t"));
+  shown.line(pdf.showValue(page_.templates(), "[#1414;"));
+  shown.line(pdf.showValue(page_.area(), "?#1410;"));
+  shown.line(pdf.showValue(page_.resources(), "[t"));
+  shown.line(pdf.showValue(page_.layers(), "[#1402;"));
+  shown.line(pdf.showValue(page_.actions(), "?#1398;"));
+  shown.line(pdf.showValue(page_.warnings(), "[#1417;"));
+  shown.line(pdf.showValue(page_.unknown(), "[#1416;"));
+  for (const one_ of [{ kind: "archive", value: "not_a_zip" }, { kind: "not_an_ofd" }, { kind: "no_such_file", value: "t2\u00e9" }, { kind: "unreadable", value: "t3\u00e9" }, { kind: "malformed", value: "t4\u00e9" }, { kind: "wrong_root", path: "t5\u00e9", expected: "t6\u00e9", found: "t7\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1399;"));
+  }
+  for (const one_ of [{ kind: "unknown_element", place: "t1\u00e9", name: "t2\u00e9" }, { kind: "repeated_element", place: "t3\u00e9", name: "t4\u00e9" }, { kind: "unknown_attribute", place: "t5\u00e9", name: "t6\u00e9", value: "t7\u00e9" }, { kind: "unknown_value", place: "t8\u00e9", name: "t9\u00e9", value: "t10\u00e9" }, { kind: "bad_value", place: "t11\u00e9", name: "t12\u00e9", value: "t13\u00e9" }, { kind: "missing", place: "t14\u00e9", name: "t15\u00e9" }, { kind: "repeated_id", place: "t16\u00e9", id: 17 }, { kind: "more", value: 18 }]) {
+    shown.line(pdf.showValue(one_, "#1417;"));
+  }
+  for (const one_ of [{ kind: "background" }, { kind: "body" }, { kind: "foreground" }, { kind: "custom" }, { kind: "unknown", value: "t1\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1407;"));
+  }
+  for (const one_ of ["text", "path", "image", "video", "composite", "block"]) {
+    shown.line(pdf.showValue(one_, "#1406;"));
+  }
+  for (const one_ of [{ kind: "gray" }, { kind: "rgb" }, { kind: "cmyk" }, { kind: "unknown", value: "t1\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1393;"));
+  }
+  for (const one_ of [{ kind: "image" }, { kind: "audio" }, { kind: "video" }, { kind: "unknown", value: "t1\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1404;"));
+  }
 }
 
 function page_marks_script(pdf, shown) {
@@ -3980,10 +4234,10 @@ function finishing_script(pdf, shown) {
     shown.line(pdf.showValue(one_, "#99;"));
     shown.line(pdf.showValue(pdf.archivalRefusalClause(one_), "t"));
   }
-  for (const one_ of ["update", "linearized", "object_streams", "garbage_collection", "deduplication", "roles", "brotli", "undone_filters", "verbatim_metadata", "streamed"]) {
+  for (const one_ of ["update", "linearized", "object_streams", "garbage_collection", "deduplication", "roles", "brotli", "undone_filters", "verbatim_metadata", "streamed", "legacy_encryption"]) {
     shown.line(pdf.showValue(one_, "#1312;"));
   }
-  shown.line(pdf.showValue(pdf.sinkRefusalOf({ mode: "incremental", linearize: true, version: [5, 6], objectStreams: true, compress: false, coding: { kind: "brotli", value: "fast" }, effort: "ratio", undoFilters: false, roles: { fonts: false, images: true, others: false }, syntax: "pretty", armour: false, verbatimMetadata: true, identifier: "kept", encryption: undefined, garbageCollect: false, deduplicateStreams: true, parallelism: { kind: "threads", value: 25 }, keepObjectStreams: false, originalNumbers: true, newlineBeforeEndstream: false }), "?#1312;"));
+  shown.line(pdf.showValue(pdf.sinkRefusalOf({ mode: "incremental", linearize: true, version: [5, 6], objectStreams: true, compress: false, coding: { kind: "brotli", value: "fast" }, effort: "ratio", undoFilters: false, roles: { fonts: false, images: true, others: false }, syntax: "pretty", armour: false, verbatimMetadata: true, identifier: "kept", encryption: undefined, garbageCollect: false, deduplicateStreams: true, parallelism: { kind: "threads", value: 25 }, keepObjectStreams: false, originalNumbers: true, newlineBeforeEndstream: false, legacyEncryption: undefined }), "?#1312;"));
   for (const one_ of ["no_glyph_resolved", "program_not_rebuildable", "subset_not_smaller"]) {
     shown.line(pdf.showValue(one_, "#1317;"));
   }

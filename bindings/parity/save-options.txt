@@ -42,7 +42,7 @@ none
 712.0{[708.0{31.0{5, 6}, "t7\xc3\xa9", 8}, 708.0{31.0{11, 12}, "t13\xc3\xa9", 14}], [710.0{31.0{18, 19}, "t20\xc3\xa9", 711.0{}}, 710.0{31.0{24, 25}, "t26\xc3\xa9", 711.0{}}]}
 845.2{712.0{[708.0{31.0{32, 33}, "t34\xc3\xa9", 35}, 708.0{31.0{38, 39}, "t40\xc3\xa9", 41}], [710.0{31.0{45, 46}, "t47\xc3\xa9", 711.0{}}, 710.0{31.0{51, 52}, "t53\xc3\xa9", 711.0{}}]}}
 712.0{[708.0{31.0{32, 33}, "t34\xc3\xa9", 35}, 708.0{31.0{38, 39}, "t40\xc3\xa9", 41}], [710.0{31.0{45, 46}, "t47\xc3\xa9", 711.0{}}, 710.0{31.0{51, 52}, "t53\xc3\xa9", 711.0{}}]}
-197.0{196.0, false, [1, 7], false, false, 186.0{}, 118.1, true, 187.0{true, true, true}, 151.3, false, false, 123.1, none, false, false, 154.0{}, false, true, true}
+197.0{196.0, false, [1, 7], false, false, 186.0{}, 118.1, true, 187.0{true, true, true}, 151.3, false, false, 123.1, none, false, false, 154.0{}, false, true, true, none}
 <16:c9100d620598df28>
 <1605:9837ea6d4f9bf3cb>
 <1421:a65eea672cdcb6c3>
@@ -50,6 +50,23 @@ none
 <3997:f8fde6656f6bd413>
 ["6.3.4: the font resource F0 has no embedded program, and ISO 19005 has no standard-14 exception", 1368.0{[99.0{<2:09050c07b59e224b>}], []}]
 ["6.7.11: the part does not define that conformance level", 1368.0{[99.4{}], []}]
+1376.2
+-4
+[1374.0, 1374.1, 1374.2]
+[1374.2]
+true
+["character 0 of the user password has no code in PDFDocEncoding, which a password older than revision 5 is written in", 1378.0{0}]
+1376.0
+[1374.0, 1374.1, 1374.2]
+1376.1
+[1374.1, 1374.2]
+1376.2
+[1374.2]
+1374.0
+1374.1
+1374.2
+1378.0{1}
+1378.1{2}
 object 17
 none
 none

@@ -50,6 +50,8 @@ internal static class Projected
         ("forms", RunFormsScript),
         ("save-options", RunSaveOptionsScript),
         ("openers", RunOpenersScript),
+        ("mobipocket", RunMobipocketScript),
+        ("fixed-layout", RunFixedLayoutScript),
         ("page-marks", RunPageMarksScript),
         ("content", RunContentScript),
         ("host-resources", RunHostResourcesScript),
@@ -190,7 +192,10 @@ internal static class Projected
     {
         using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
         shown.Line(Shown.Arm(6, (int)@doc.AuthLevel()));
-        shown.Line(Shown.Option(@doc.Page(1u), v => Shown.Object(34)));
+        shown.Tries(() => { var v = @doc.AuthenticateWithFileKey(new byte[] { 1, 0, 255 }); return Shown.Arm(6, (int)v); }, e => Value.Show(((FileKeyError)e)));
+        shown.Line(Shown.Option(@doc.Encryption(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@doc.FileKey(), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(@doc.Page(2u), v => Shown.Object(34)));
         shown.Line(Shown.List(@doc.Pages(), v => Shown.Object(34)));
         shown.Line(Value.Show(@doc.Permissions()));
         shown.Tries(() => { @doc.Readable(); return "none"; }, e => Shown.Arm(20, (int)((DocumentError)e)));
@@ -232,10 +237,18 @@ internal static class Projected
         shown.Fails(() => { @locked.Readable(); }, e => Shown.Arm(20, (int)((DocumentError)e)));
         shown.Line(Shown.Bool(Shown.GivenUnlock(@locked, "not this one")));
         shown.Line(Shown.Arm(6, (int)@locked.AuthLevel()));
-        shown.Line(Shown.Option(@locked.Page(1u), v => Shown.Object(34)));
+        shown.Tries(() => { var v = @locked.AuthenticateWithFileKey(new byte[] { 1, 0, 255 }); return Shown.Arm(6, (int)v); }, e => Value.Show(((FileKeyError)e)));
+        shown.Line(Shown.Option(@locked.Encryption(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@locked.FileKey(), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(@locked.Page(2u), v => Shown.Object(34)));
         shown.Line(Shown.List(@locked.Pages(), v => Shown.Object(34)));
         shown.Line(Value.Show(@locked.Permissions()));
         shown.Tries(() => { @locked.Readable(); return "none"; }, e => Shown.Arm(20, (int)((DocumentError)e)));
+        shown.Line(Shown.Option(@locked.Encryption(), v => Value.Show(v)));
+        shown.Fails(() => { _ = @locked.AuthenticateWithFileKey(new byte[] { 116, 111, 111, 32, 115, 104, 111, 114, 116 }); }, e => Value.Show(((FileKeyError)e)));
+        shown.Line(Shown.Bool(Shown.GivenUnlock(@locked, "open-sesame")));
+        shown.Line(Shown.Option(@locked.Encryption(), v => Value.Show(v)));
+        shown.Line(Shown.Arm(6, (int)Shown.GivenOpen(Shown.File("testdata/encrypted-aes256.pdf")).AuthenticateWithFileKey(@locked.FileKey()!)));
         using var @held = Shown.GivenOpen(Shown.File("testdata/permissions-noprint.pdf"));
         var @may = @held.Permissions();
         shown.Line(Value.Show(@may));
@@ -384,6 +397,22 @@ internal static class Projected
         foreach (var @one in new AuthLevel[] { AuthLevel.None, AuthLevel.User, AuthLevel.Owner })
         {
             shown.Line(Shown.Arm(6, (int)@one));
+        }
+        foreach (var @one in new EncryptionCipher[] { EncryptionCipher.None, EncryptionCipher.Rc4, EncryptionCipher.Aes128, EncryptionCipher.Aes256 })
+        {
+            shown.Line(Shown.Arm(1372, (int)@one));
+        }
+        foreach (var @one in new OpenedBy[] { new OpenedBy.UserPassword(PasswordEncoding.Utf8), new OpenedBy.OwnerPassword(PasswordEncoding.PdfDoc), new OpenedBy.Recipient(), new OpenedBy.FileKey() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new PasswordEncoding[] { PasswordEncoding.Utf8, PasswordEncoding.PdfDoc, PasswordEncoding.WinAnsi, PasswordEncoding.MacRoman })
+        {
+            shown.Line(Shown.Arm(1380, (int)@one));
+        }
+        foreach (var @one in new FileKeyError[] { new FileKeyError.NotEncrypted(), new FileKeyError.UnsupportedAlgorithm(-1L), new FileKeyError.WrongLength(2UL, 3UL), new FileKeyError.WrongKey() })
+        {
+            shown.Line(Value.Show(@one));
         }
         foreach (var @one in new CalcError[] { new CalcError.Script("t1\u00e9", ScriptError.TooLong), new CalcError.Rejected(new FillRejection("t4\u00e9", FillError.ValueRefused)), new CalcError.TooManyFields(6UL), new CalcError.NoSuchField(), new CalcError.Invalid("t7\u00e9", "t8\u00e9"), new CalcError.DocumentScript("t9\u00e9", ScriptError.OutOfSteps), new CalcError.Refused(Trigger.Calculate, "t12\u00e9") })
         {
@@ -2433,7 +2462,7 @@ internal static class Projected
         shown.Line(Shown.Object(688));
         shown.Line(Value.Show(SplitModule.ByBlankPages(@doc)));
         shown.Tries(() => { var v = SplitModule.ByOutline(@doc); return Value.Show(v); }, e => Value.Show(((SplitError)e)));
-        shown.Tries(() => { var v = SplitModule.BySize(@doc, 19UL, new SaveOptions(new WriteOptionsValue(WriteMode.Rewrite, true, ((byte)25, (byte)26), true, false, new StreamCoding.Flate(), DeflateLevel.Fast, true, new StreamRoles(true, false, true), ObjectSyntax.Plain, true, false, FileIdentifier.Revised, (EncryptionValue?)null, true, false, new Parallelism.Serial(), false, true, false), new ExternalStreams.Keep(), new ContentPolicy.Minify(), FontPolicy.Keep, Type1Programs.Convert, true, Standard14Programs.Drop, new ImagePolicy.Recode(new ImageRecoding(new ContinuousCodec.Keep(), JpegProcess.Baseline, JpegHuffman.AnnexK, BilevelCodec.Keep, (double?)null, Resampling.Box, (double?)null, MeasuredAt.Smallest)), new FontEmbedding.Leave(), false, true, new Parallelism.Threads(67UL))); return Value.Show(v); }, e => Value.Show(((SplitError)e)));
+        shown.Tries(() => { var v = SplitModule.BySize(@doc, 19UL, new SaveOptions(new WriteOptionsValue(WriteMode.Rewrite, true, ((byte)25, (byte)26), true, false, new StreamCoding.Flate(), DeflateLevel.Fast, true, new StreamRoles(true, false, true), ObjectSyntax.Plain, true, false, FileIdentifier.Revised, (EncryptionValue?)null, true, false, new Parallelism.Serial(), false, true, false, (LegacyEncryption?)null), new ExternalStreams.Keep(), new ContentPolicy.Minify(), FontPolicy.Keep, Type1Programs.Convert, false, Standard14Programs.Drop, new ImagePolicy.Recode(new ImageRecoding(new ContinuousCodec.Keep(), JpegProcess.Baseline, JpegHuffman.AnnexK, BilevelCodec.Keep, (double?)null, Resampling.Box, (double?)null, MeasuredAt.Smallest)), new FontEmbedding.Leave(), true, false, new Parallelism.Threads(68UL))); return Value.Show(v); }, e => Value.Show(((SplitError)e)));
     }
 
     private static void RunSettingsScript(Shown shown)
@@ -3568,6 +3597,28 @@ internal static class Projected
         shown.Line(Shown.Bytes(Write.SaveArchival(Shown.GivenEdit(@blank), SaveOptions.Default, @archive).Bytes));
         shown.Fails(() => { _ = Write.SaveArchival(Shown.GivenEdit(@source), SaveOptions.Default, @archive); }, e => Value.Show(((NotArchival)e)));
         shown.Fails(() => { _ = Write.SaveArchival(Shown.GivenEdit(@blank), SaveOptions.Default, (@archive with { Part = ArchivalPart.Four, Level = ArchivalLevel.A })); }, e => Value.Show(((NotArchival)e)));
+        var @passwords = new EncryptionValue("open", "own", -4, new byte[] { 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102 });
+        using var @older = LegacyEncryption.New(LegacyCipher.Aes128, @passwords);
+        shown.Line(Shown.Arm(1376, (int)@older.Cipher()));
+        shown.Line(Shown.Int(@older.Permissions()));
+        shown.Line(Shown.List(LegacyCipher.Rc4Of40Bits.Weaknesses(), v => Shown.Arm(1374, (int)v)));
+        var @sealed = Write.Save(Shown.GivenEdit(@blank), (SaveOptions.Default with { Write = (WriteOptionsValue.Default with { LegacyEncryption = @older }) }));
+        shown.Line(Shown.List(@sealed.EncryptionWeaknesses, v => Shown.Arm(1374, (int)v)));
+        shown.Line(Shown.Bool(Shown.GivenUnlock(Shown.GivenOpen(@sealed.Bytes), "open")));
+        shown.Fails(() => { _ = LegacyEncryption.New(LegacyCipher.Aes128, (@passwords with { UserPassword = "\u4e2d" })); }, e => Value.Show(((LegacyPasswordError)e)));
+        foreach (var @one in new LegacyCipher[] { LegacyCipher.Rc4Of40Bits, LegacyCipher.Rc4Of128Bits, LegacyCipher.Aes128 })
+        {
+            shown.Line(Shown.Arm(1376, (int)@one));
+            shown.Line(Shown.List(@one.Weaknesses(), v => Shown.Arm(1374, (int)v)));
+        }
+        foreach (var @one in new EncryptionWeakness[] { EncryptionWeakness.KeyOf40Bits, EncryptionWeakness.Rc4, EncryptionWeakness.PasswordsByMd5 })
+        {
+            shown.Line(Shown.Arm(1374, (int)@one));
+        }
+        foreach (var @one in new LegacyPasswordError[] { new LegacyPasswordError.User(1UL), new LegacyPasswordError.Owner(2UL) })
+        {
+            shown.Line(Value.Show(@one));
+        }
         _ = @appended.Document();
         shown.Line(Shown.Object(17));
         shown.Line(Shown.OptionValue(@appended.FullOpen(), v => Shown.Arm(73, (int)v)));
@@ -3712,8 +3763,101 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
+        foreach (var @one in new MobiError[] { new MobiError.Truncated(), new MobiError.RecordOutOfPlace(1UL), new MobiError.NotABook(), new MobiError.NoSuchRecord(2UL), new MobiError.HeaderCut(), new MobiError.TooFewRecords(), new MobiError.UnknownCompression((ushort)3), new MobiError.HuffmanCompressed(), new MobiError.Encrypted((ushort)4), new MobiError.UnknownEncoding(5u), new MobiError.MetadataMalformed(), new MobiError.TitleOutOfPlace(), new MobiError.TrailerMalformed(6UL), new MobiError.TextMalformed(7UL) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new TextCompression[] { TextCompression.Stored, TextCompression.PalmDoc, TextCompression.Huffman })
+        {
+            shown.Line(Shown.Arm(1387, (int)@one));
+        }
+        foreach (var @one in new MobiTextEncoding[] { MobiTextEncoding.Windows1252, MobiTextEncoding.Utf8 })
+        {
+            shown.Line(Shown.Arm(1388, (int)@one));
+            shown.Line(Shown.Text(@one.Decode(new byte[] { 1, 0, 255 })));
+        }
+        foreach (var @one in new OfdAttribute[] { new OfdAttribute("t1\u00e9", "t2\u00e9", "t3\u00e9"), new OfdAttribute("t4\u00e9", "t5\u00e9", "t6\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdColorSpace[] { new OfdColorSpace(2u, new OfdColorSpaceKind.Gray(), 5u, "t7\u00e9", new string[] { "t9\u00e9", "t10\u00e9" }), new OfdColorSpace((uint?)null, (OfdColorSpaceKind?)null, 13u, (string?)null, new string[] { "t16\u00e9", "t17\u00e9" }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdColorSpaceKind[] { new OfdColorSpaceKind.Gray(), new OfdColorSpaceKind.Rgb(), new OfdColorSpaceKind.Cmyk(), new OfdColorSpaceKind.Unknown("t1\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdCustomData[] { new OfdCustomData("t2\u00e9", "t3\u00e9"), new OfdCustomData((string?)null, "t5\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdDocumentEntry[] { new OfdDocumentEntry(new OfdInfo("t3\u00e9", "t5\u00e9", "t7\u00e9", "t9\u00e9", "t11\u00e9", "t13\u00e9", "t15\u00e9", "t17\u00e9", "t19\u00e9", new string[] { "t21\u00e9", "t22\u00e9" }, "t24\u00e9", "t26\u00e9", new OfdCustomData[] { new OfdCustomData((string?)null, "t30\u00e9"), new OfdCustomData((string?)null, "t33\u00e9") }), "t35\u00e9", "t37\u00e9"), new OfdDocumentEntry(new OfdInfo((string?)null, (string?)null, (string?)null, (string?)null, (string?)null, (string?)null, (string?)null, (string?)null, (string?)null, new string[] { "t49\u00e9", "t50\u00e9" }, (string?)null, (string?)null, new OfdCustomData[] { new OfdCustomData((string?)null, "t56\u00e9"), new OfdCustomData((string?)null, "t59\u00e9") }), (string?)null, (string?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdDrawParam[] { new OfdDrawParam(2u, 4u, 5.75, "t8\u00e9", "t10\u00e9", 11.75, new double[] { 14.75, 15.75 }, 17.75, new OfdElement("t21\u00e9", "t22\u00e9", new OfdAttribute[] { new OfdAttribute("t25\u00e9", "t26\u00e9", "t27\u00e9"), new OfdAttribute("t29\u00e9", "t30\u00e9", "t31\u00e9") }, "t32\u00e9", new OfdElement[] { new OfdElement("t35\u00e9", "t36\u00e9", new OfdAttribute[] {  }, "t38\u00e9", new OfdElement[] {  }), new OfdElement("t41\u00e9", "t42\u00e9", new OfdAttribute[] {  }, "t44\u00e9", new OfdElement[] {  }) }), new OfdElement("t48\u00e9", "t49\u00e9", new OfdAttribute[] { new OfdAttribute("t52\u00e9", "t53\u00e9", "t54\u00e9"), new OfdAttribute("t56\u00e9", "t57\u00e9", "t58\u00e9") }, "t59\u00e9", new OfdElement[] { new OfdElement("t62\u00e9", "t63\u00e9", new OfdAttribute[] {  }, "t65\u00e9", new OfdElement[] {  }), new OfdElement("t68\u00e9", "t69\u00e9", new OfdAttribute[] {  }, "t71\u00e9", new OfdElement[] {  }) })), new OfdDrawParam((uint?)null, (uint?)null, (double?)null, (string?)null, (string?)null, (double?)null, (IReadOnlyList<double>?)null, (double?)null, (OfdElement?)null, (OfdElement?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdElement[] { new OfdElement("t1\u00e9", "t2\u00e9", new OfdAttribute[] { new OfdAttribute("t5\u00e9", "t6\u00e9", "t7\u00e9"), new OfdAttribute("t9\u00e9", "t10\u00e9", "t11\u00e9") }, "t12\u00e9", new OfdElement[] { new OfdElement("t15\u00e9", "t16\u00e9", new OfdAttribute[] { new OfdAttribute("t19\u00e9", "t20\u00e9", "t21\u00e9"), new OfdAttribute("t23\u00e9", "t24\u00e9", "t25\u00e9") }, "t26\u00e9", new OfdElement[] { new OfdElement("t29\u00e9", "t30\u00e9", new OfdAttribute[] {  }, "t32\u00e9", new OfdElement[] {  }), new OfdElement("t35\u00e9", "t36\u00e9", new OfdAttribute[] {  }, "t38\u00e9", new OfdElement[] {  }) }), new OfdElement("t41\u00e9", "t42\u00e9", new OfdAttribute[] { new OfdAttribute("t45\u00e9", "t46\u00e9", "t47\u00e9"), new OfdAttribute("t49\u00e9", "t50\u00e9", "t51\u00e9") }, "t52\u00e9", new OfdElement[] { new OfdElement("t55\u00e9", "t56\u00e9", new OfdAttribute[] {  }, "t58\u00e9", new OfdElement[] {  }), new OfdElement("t61\u00e9", "t62\u00e9", new OfdAttribute[] {  }, "t64\u00e9", new OfdElement[] {  }) }) }), new OfdElement("t66\u00e9", "t67\u00e9", new OfdAttribute[] { new OfdAttribute("t70\u00e9", "t71\u00e9", "t72\u00e9"), new OfdAttribute("t74\u00e9", "t75\u00e9", "t76\u00e9") }, "t77\u00e9", new OfdElement[] { new OfdElement("t80\u00e9", "t81\u00e9", new OfdAttribute[] { new OfdAttribute("t84\u00e9", "t85\u00e9", "t86\u00e9"), new OfdAttribute("t88\u00e9", "t89\u00e9", "t90\u00e9") }, "t91\u00e9", new OfdElement[] { new OfdElement("t94\u00e9", "t95\u00e9", new OfdAttribute[] {  }, "t97\u00e9", new OfdElement[] {  }), new OfdElement("t100\u00e9", "t101\u00e9", new OfdAttribute[] {  }, "t103\u00e9", new OfdElement[] {  }) }), new OfdElement("t106\u00e9", "t107\u00e9", new OfdAttribute[] { new OfdAttribute("t110\u00e9", "t111\u00e9", "t112\u00e9"), new OfdAttribute("t114\u00e9", "t115\u00e9", "t116\u00e9") }, "t117\u00e9", new OfdElement[] { new OfdElement("t120\u00e9", "t121\u00e9", new OfdAttribute[] {  }, "t123\u00e9", new OfdElement[] {  }), new OfdElement("t126\u00e9", "t127\u00e9", new OfdAttribute[] {  }, "t129\u00e9", new OfdElement[] {  }) }) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Attribute("t131\u00e9"), v => Shown.Text(v)));
+        }
+        foreach (var @one in new OfdError[] { new OfdError.Archive(ArchiveRefusal.NotAZip), new OfdError.NotAnOfd(), new OfdError.NoSuchFile("t2\u00e9"), new OfdError.Unreadable("t3\u00e9"), new OfdError.Malformed("t4\u00e9"), new OfdError.WrongRoot("t5\u00e9", "t6\u00e9", "t7\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdFont[] { new OfdFont(2u, "t4\u00e9", "t6\u00e9", "t7\u00e9", false, true, false, true, "t13\u00e9"), new OfdFont((uint?)null, (string?)null, (string?)null, "t17\u00e9", false, true, false, true, (string?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdInfo[] { new OfdInfo("t2\u00e9", "t4\u00e9", "t6\u00e9", "t8\u00e9", "t10\u00e9", "t12\u00e9", "t14\u00e9", "t16\u00e9", "t18\u00e9", new string[] { "t20\u00e9", "t21\u00e9" }, "t23\u00e9", "t25\u00e9", new OfdCustomData[] { new OfdCustomData((string?)null, "t29\u00e9"), new OfdCustomData("t32\u00e9", "t33\u00e9") }), new OfdInfo((string?)null, (string?)null, (string?)null, (string?)null, (string?)null, (string?)null, (string?)null, (string?)null, (string?)null, new string[] { "t44\u00e9", "t45\u00e9" }, (string?)null, (string?)null, new OfdCustomData[] { new OfdCustomData("t51\u00e9", "t52\u00e9"), new OfdCustomData((string?)null, "t55\u00e9") }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdMedium[] { new OfdMedium(2u, new OfdMediumKind.Image(), "t6\u00e9", "t8\u00e9"), new OfdMedium((uint?)null, (OfdMediumKind?)null, (string?)null, (string?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdMediumKind[] { new OfdMediumKind.Image(), new OfdMediumKind.Audio(), new OfdMediumKind.Video(), new OfdMediumKind.Unknown("t1\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdObjectKind[] { OfdObjectKind.Text, OfdObjectKind.Path, OfdObjectKind.Image, OfdObjectKind.Video, OfdObjectKind.Composite, OfdObjectKind.Block })
+        {
+            shown.Line(Shown.Arm(1406, (int)@one));
+        }
+        foreach (var @one in new OfdOrder[] { new OfdOrder.Background(), new OfdOrder.Body(), new OfdOrder.Foreground(), new OfdOrder.Custom(), new OfdOrder.Unknown("t1\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdPageEntry[] { new OfdPageEntry(2u, "t4\u00e9"), new OfdPageEntry((uint?)null, (string?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdTemplate[] { new OfdTemplate(2u, "t4\u00e9", "t6\u00e9", new OfdOrder.Background()), new OfdTemplate((uint?)null, (string?)null, (string?)null, new OfdOrder.Body()) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdTemplateUse[] { new OfdTemplateUse(2u, new OfdOrder.Background()), new OfdTemplateUse((uint?)null, (OfdOrder?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdWarning[] { new OfdWarning.UnknownElement("t1\u00e9", "t2\u00e9"), new OfdWarning.RepeatedElement("t3\u00e9", "t4\u00e9"), new OfdWarning.UnknownAttribute("t5\u00e9", "t6\u00e9", "t7\u00e9"), new OfdWarning.UnknownValue("t8\u00e9", "t9\u00e9", "t10\u00e9"), new OfdWarning.BadValue("t11\u00e9", "t12\u00e9", "t13\u00e9"), new OfdWarning.Missing("t14\u00e9", "t15\u00e9"), new OfdWarning.RepeatedId("t16\u00e9", 17u), new OfdWarning.More(18UL) })
+        {
+            shown.Line(Value.Show(@one));
+        }
         _ = HtmlTree.New();
         shown.Line(Shown.Object(890));
+        shown.Tries(() => { var v = MobiBook.Read(new byte[] { 1, 0, 255 }); return Shown.Object(1382); }, e => Value.Show(((MobiError)e)));
+        shown.Tries(() => { var v = PalmDatabase.Read(new byte[] { 2, 0, 255 }); return Shown.Object(1385); }, e => Value.Show(((MobiError)e)));
+        _ = OfdDocument.Default();
+        shown.Line(Shown.Object(1395));
+        shown.Tries(() => { var v = OfdPackage.Read(new byte[] { 3, 0, 255 }); return Shown.Object(1408); }, e => Value.Show(((OfdError)e)));
+        _ = OfdPage.Default();
+        shown.Line(Shown.Object(1409));
         shown.Line(Shown.Uint(Facade.MaxGunzippedBytes));
         shown.Line(Shown.Uint(Facade.MaxGzipNesting));
         shown.Line(Shown.Uint(Facade.MaxMailNesting));
@@ -3725,6 +3869,155 @@ internal static class Projected
         shown.Line(Shown.Uint(Markdown.MaxMarkdownReferenceBytes));
         shown.Line(Shown.Uint(StandaloneModule.MaxPrologBytes));
         shown.Line(Shown.Uint(StandaloneModule.SniffWindow));
+    }
+
+    private static void RunMobipocketScript(Shown shown)
+    {
+        using var @book = MobiBook.Read(new byte[] { 65, 95, 66, 111, 111, 107, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 208, 157, 195, 0, 208, 157, 195, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 66, 79, 79, 75, 77, 79, 66, 73, 0, 0, 0, 7, 0, 0, 0, 0, 0, 3, 0, 0, 0, 104, 0, 0, 0, 0, 0, 0, 1, 169, 0, 0, 0, 2, 0, 0, 1, 188, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 0, 0, 27, 0, 1, 16, 0, 0, 0, 0, 0, 77, 79, 66, 73, 0, 0, 0, 232, 0, 0, 0, 2, 0, 0, 253, 233, 0, 0, 0, 7, 0, 0, 0, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 2, 0, 0, 1, 44, 0, 0, 0, 19, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 69, 88, 84, 72, 0, 0, 0, 49, 0, 0, 0, 3, 0, 0, 0, 100, 0, 0, 0, 11, 65, 100, 97, 0, 0, 1, 247, 0, 0, 0, 14, 65, 32, 98, 111, 111, 107, 0, 0, 0, 201, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 65, 32, 98, 111, 111, 107, 32, 111, 102, 32, 116, 119, 111, 32, 119, 111, 114, 100, 115, 0, 0, 60, 112, 62, 116, 119, 111, 247, 111, 114, 100, 115, 44, 244, 128, 93, 60, 47, 112, 62, 80, 78, 71 });
+        _ = @book;
+        shown.Line(Shown.Object(1382));
+        shown.Line(Shown.Text(@book.Title()));
+        shown.Line(Shown.Arm(1388, (int)@book.Encoding()));
+        shown.Line(Shown.List(@book.Metadata(), v => Shown.Object(1381)));
+        shown.Line(Shown.OptionValue(@book.Metadata()[2].Number(), v => Shown.Uint(v)));
+        shown.Line(Shown.Bytes(@book.TextRecord(0UL)));
+        shown.Line(Shown.Bytes(@book.Text()));
+        shown.Line(Shown.OptionValue(@book.Mobi()!.Word(20UL), v => Shown.Uint(v)));
+        shown.Line(Shown.Text(@book.Encoding().Decode(@book.Text())));
+        shown.Line(Shown.Text(MobiTextEncoding.Windows1252.Decode(new byte[] { 99, 97, 102, 233 })));
+        using var @database = PalmDatabase.Read(new byte[] { 65, 95, 66, 111, 111, 107, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 208, 157, 195, 0, 208, 157, 195, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 66, 79, 79, 75, 77, 79, 66, 73, 0, 0, 0, 7, 0, 0, 0, 0, 0, 3, 0, 0, 0, 104, 0, 0, 0, 0, 0, 0, 1, 169, 0, 0, 0, 2, 0, 0, 1, 188, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 0, 0, 27, 0, 1, 16, 0, 0, 0, 0, 0, 77, 79, 66, 73, 0, 0, 0, 232, 0, 0, 0, 2, 0, 0, 253, 233, 0, 0, 0, 7, 0, 0, 0, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 2, 0, 0, 1, 44, 0, 0, 0, 19, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 69, 88, 84, 72, 0, 0, 0, 49, 0, 0, 0, 3, 0, 0, 0, 100, 0, 0, 0, 11, 65, 100, 97, 0, 0, 1, 247, 0, 0, 0, 14, 65, 32, 98, 111, 111, 107, 0, 0, 0, 201, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 65, 32, 98, 111, 111, 107, 32, 111, 102, 32, 116, 119, 111, 32, 119, 111, 114, 100, 115, 0, 0, 60, 112, 62, 116, 119, 111, 247, 111, 114, 100, 115, 44, 244, 128, 93, 60, 47, 112, 62, 80, 78, 71 });
+        shown.Line(Shown.Option(@database.Record(1UL), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(@database.Record(9UL), v => Shown.Bytes(v)));
+        shown.Fails(() => { _ = PalmDatabase.Read(new byte[] { 115, 104, 111, 114, 116 }); }, e => Value.Show(((MobiError)e)));
+        shown.Fails(() => { _ = MobiBook.Read(new byte[] { 0 }); }, e => Value.Show(((MobiError)e)));
+        shown.Fails(() => { _ = @book.TextRecord(9UL); }, e => Value.Show(((MobiError)e)));
+        _ = @book.Database();
+        shown.Line(Shown.Object(1385));
+        shown.Line(Value.Show(@book.Header()));
+        shown.Line(Shown.Option(@book.Mobi(), v => Shown.Object(1384)));
+        shown.Tries(() => { var v = @book.Encoding(); return Shown.Arm(1388, (int)v); }, e => Value.Show(((MobiError)e)));
+        shown.Tries(() => { var v = @book.Metadata(); return Shown.List(v, v => Shown.Object(1381)); }, e => Value.Show(((MobiError)e)));
+        shown.Tries(() => { var v = @book.Text(); return Shown.Bytes(v); }, e => Value.Show(((MobiError)e)));
+        shown.Tries(() => { var v = @book.TextRecord(1UL); return Shown.Bytes(v); }, e => Value.Show(((MobiError)e)));
+        shown.Tries(() => { var v = @book.Title(); return Shown.Text(v); }, e => Value.Show(((MobiError)e)));
+        using var @own = @book.Mobi()!;
+        shown.Line(Shown.Uint(@own.Kind()));
+        shown.Line(Shown.Uint(@own.Encoding()));
+        shown.Line(Shown.Uint(@own.UniqueId()));
+        shown.Line(Shown.Uint(@own.Version()));
+        shown.Line(Shown.OptionValue(@own.FirstNonText(), v => Shown.Uint(v)));
+        shown.Line(Shown.OptionValue(@own.Locale(), v => Shown.Uint(v)));
+        shown.Line(Shown.OptionValue(@own.MinimumVersion(), v => Shown.Uint(v)));
+        shown.Line(Shown.OptionValue(@own.FirstImage(), v => Shown.Uint(v)));
+        shown.Line(Shown.OptionValue(@own.FirstHuffman(), v => Shown.Uint(v)));
+        shown.Line(Shown.OptionValue(@own.HuffmanRecords(), v => Shown.Uint(v)));
+        shown.Line(Shown.OptionValue(@own.ContentsIndex(), v => Shown.Uint(v)));
+        shown.Line(Shown.Uint(@own.Trailers()));
+        shown.Line(Shown.OptionValue(@own.Word(1UL), v => Shown.Uint(v)));
+        using var @record = @book.Metadata()[0];
+        shown.Line(Shown.Uint(@record.Kind()));
+        shown.Line(Shown.Bytes(@record.Data()));
+        shown.Line(Shown.OptionValue(@record.Number(), v => Shown.Uint(v)));
+        shown.Line(Shown.Text(@database.Name()));
+        shown.Line(Shown.Uint(@database.Attributes()));
+        shown.Line(Shown.Uint(@database.Version()));
+        shown.Line(Shown.OptionValue(@database.Created(), v => Shown.Int(v)));
+        shown.Line(Shown.OptionValue(@database.Modified(), v => Shown.Int(v)));
+        shown.Line(Shown.OptionValue(@database.BackedUp(), v => Shown.Int(v)));
+        shown.Line(Shown.Bytes(@database.Kind()));
+        shown.Line(Shown.Bytes(@database.Creator()));
+        shown.Line(Shown.List(@database.Records(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@database.Record(1UL), v => Shown.Bytes(v)));
+        foreach (var @one in new MobiError[] { new MobiError.Truncated(), new MobiError.RecordOutOfPlace(1UL), new MobiError.NotABook(), new MobiError.NoSuchRecord(2UL), new MobiError.HeaderCut(), new MobiError.TooFewRecords(), new MobiError.UnknownCompression((ushort)3), new MobiError.HuffmanCompressed(), new MobiError.Encrypted((ushort)4), new MobiError.UnknownEncoding(5u), new MobiError.MetadataMalformed(), new MobiError.TitleOutOfPlace(), new MobiError.TrailerMalformed(6UL), new MobiError.TextMalformed(7UL) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new TextCompression[] { TextCompression.Stored, TextCompression.PalmDoc, TextCompression.Huffman })
+        {
+            shown.Line(Shown.Arm(1387, (int)@one));
+        }
+        foreach (var @one in new MobiTextEncoding[] { MobiTextEncoding.Windows1252, MobiTextEncoding.Utf8 })
+        {
+            shown.Line(Shown.Arm(1388, (int)@one));
+            shown.Line(Shown.Text(@one.Decode(new byte[] { 1, 0, 255 })));
+        }
+    }
+
+    private static void RunFixedLayoutScript(Shown shown)
+    {
+        using var @package = OfdPackage.Read(new byte[] { 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 42, 27, 221, 221, 232, 0, 0, 0, 232, 0, 0, 0, 7, 0, 0, 0, 79, 70, 68, 46, 120, 109, 108, 60, 111, 102, 100, 58, 79, 70, 68, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 32, 86, 101, 114, 115, 105, 111, 110, 61, 34, 49, 46, 48, 34, 32, 68, 111, 99, 84, 121, 112, 101, 61, 34, 79, 70, 68, 34, 62, 60, 111, 102, 100, 58, 68, 111, 99, 66, 111, 100, 121, 62, 60, 111, 102, 100, 58, 68, 111, 99, 73, 110, 102, 111, 62, 60, 111, 102, 100, 58, 68, 111, 99, 73, 68, 62, 49, 60, 47, 111, 102, 100, 58, 68, 111, 99, 73, 68, 62, 60, 111, 102, 100, 58, 84, 105, 116, 108, 101, 62, 65, 32, 110, 111, 116, 105, 99, 101, 60, 47, 111, 102, 100, 58, 84, 105, 116, 108, 101, 62, 60, 47, 111, 102, 100, 58, 68, 111, 99, 73, 110, 102, 111, 62, 60, 111, 102, 100, 58, 68, 111, 99, 82, 111, 111, 116, 62, 68, 47, 68, 111, 99, 117, 109, 101, 110, 116, 46, 120, 109, 108, 60, 47, 111, 102, 100, 58, 68, 111, 99, 82, 111, 111, 116, 62, 60, 47, 111, 102, 100, 58, 68, 111, 99, 66, 111, 100, 121, 62, 60, 47, 111, 102, 100, 58, 79, 70, 68, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 219, 245, 9, 72, 85, 1, 0, 0, 85, 1, 0, 0, 14, 0, 0, 0, 68, 47, 68, 111, 99, 117, 109, 101, 110, 116, 46, 120, 109, 108, 60, 111, 102, 100, 58, 68, 111, 99, 117, 109, 101, 110, 116, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 62, 60, 111, 102, 100, 58, 67, 111, 109, 109, 111, 110, 68, 97, 116, 97, 62, 60, 111, 102, 100, 58, 77, 97, 120, 85, 110, 105, 116, 73, 68, 62, 57, 60, 47, 111, 102, 100, 58, 77, 97, 120, 85, 110, 105, 116, 73, 68, 62, 60, 111, 102, 100, 58, 80, 97, 103, 101, 65, 114, 101, 97, 62, 60, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 48, 32, 48, 32, 50, 49, 48, 32, 50, 57, 55, 60, 47, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 65, 114, 101, 97, 62, 60, 111, 102, 100, 58, 80, 117, 98, 108, 105, 99, 82, 101, 115, 62, 82, 101, 115, 46, 120, 109, 108, 60, 47, 111, 102, 100, 58, 80, 117, 98, 108, 105, 99, 82, 101, 115, 62, 60, 111, 102, 100, 58, 84, 101, 109, 112, 108, 97, 116, 101, 80, 97, 103, 101, 32, 73, 68, 61, 34, 53, 34, 32, 66, 97, 115, 101, 76, 111, 99, 61, 34, 84, 46, 120, 109, 108, 34, 47, 62, 60, 47, 111, 102, 100, 58, 67, 111, 109, 109, 111, 110, 68, 97, 116, 97, 62, 60, 111, 102, 100, 58, 80, 97, 103, 101, 115, 62, 60, 111, 102, 100, 58, 80, 97, 103, 101, 32, 73, 68, 61, 34, 49, 34, 32, 66, 97, 115, 101, 76, 111, 99, 61, 34, 80, 46, 120, 109, 108, 34, 47, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 115, 62, 60, 47, 111, 102, 100, 58, 68, 111, 99, 117, 109, 101, 110, 116, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 124, 58, 51, 99, 26, 1, 0, 0, 26, 1, 0, 0, 7, 0, 0, 0, 68, 47, 80, 46, 120, 109, 108, 60, 111, 102, 100, 58, 80, 97, 103, 101, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 62, 60, 111, 102, 100, 58, 84, 101, 109, 112, 108, 97, 116, 101, 32, 84, 101, 109, 112, 108, 97, 116, 101, 73, 68, 61, 34, 53, 34, 47, 62, 60, 111, 102, 100, 58, 67, 111, 110, 116, 101, 110, 116, 62, 60, 111, 102, 100, 58, 76, 97, 121, 101, 114, 32, 73, 68, 61, 34, 50, 34, 62, 60, 111, 102, 100, 58, 84, 101, 120, 116, 79, 98, 106, 101, 99, 116, 32, 73, 68, 61, 34, 51, 34, 32, 66, 111, 117, 110, 100, 97, 114, 121, 61, 34, 49, 48, 32, 49, 48, 32, 53, 48, 32, 53, 34, 32, 70, 111, 110, 116, 61, 34, 52, 34, 32, 83, 105, 122, 101, 61, 34, 52, 34, 62, 60, 111, 102, 100, 58, 84, 101, 120, 116, 67, 111, 100, 101, 32, 88, 61, 34, 48, 34, 32, 89, 61, 34, 52, 34, 62, 65, 32, 110, 111, 116, 105, 99, 101, 60, 47, 111, 102, 100, 58, 84, 101, 120, 116, 67, 111, 100, 101, 62, 60, 47, 111, 102, 100, 58, 84, 101, 120, 116, 79, 98, 106, 101, 99, 116, 62, 60, 111, 102, 100, 58, 79, 100, 100, 47, 62, 60, 47, 111, 102, 100, 58, 76, 97, 121, 101, 114, 62, 60, 47, 111, 102, 100, 58, 67, 111, 110, 116, 101, 110, 116, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 213, 218, 82, 182, 123, 0, 0, 0, 123, 0, 0, 0, 7, 0, 0, 0, 68, 47, 84, 46, 120, 109, 108, 60, 111, 102, 100, 58, 80, 97, 103, 101, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 62, 60, 111, 102, 100, 58, 65, 114, 101, 97, 62, 60, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 48, 32, 48, 32, 49, 48, 48, 32, 49, 48, 48, 60, 47, 111, 102, 100, 58, 80, 104, 121, 115, 105, 99, 97, 108, 66, 111, 120, 62, 60, 47, 111, 102, 100, 58, 65, 114, 101, 97, 62, 60, 47, 111, 102, 100, 58, 80, 97, 103, 101, 62, 80, 75, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 206, 102, 181, 90, 123, 0, 0, 0, 123, 0, 0, 0, 9, 0, 0, 0, 68, 47, 82, 101, 115, 46, 120, 109, 108, 60, 111, 102, 100, 58, 82, 101, 115, 32, 120, 109, 108, 110, 115, 58, 111, 102, 100, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 111, 102, 100, 115, 112, 101, 99, 46, 111, 114, 103, 34, 32, 66, 97, 115, 101, 76, 111, 99, 61, 34, 46, 34, 62, 60, 111, 102, 100, 58, 70, 111, 110, 116, 115, 62, 60, 111, 102, 100, 58, 70, 111, 110, 116, 32, 73, 68, 61, 34, 52, 34, 32, 70, 111, 110, 116, 78, 97, 109, 101, 61, 34, 83, 111, 110, 103, 34, 47, 62, 60, 47, 111, 102, 100, 58, 70, 111, 110, 116, 115, 62, 60, 47, 111, 102, 100, 58, 82, 101, 115, 62, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 42, 27, 221, 221, 232, 0, 0, 0, 232, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 79, 70, 68, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 219, 245, 9, 72, 85, 1, 0, 0, 85, 1, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13, 1, 0, 0, 68, 47, 68, 111, 99, 117, 109, 101, 110, 116, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 124, 58, 51, 99, 26, 1, 0, 0, 26, 1, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 142, 2, 0, 0, 68, 47, 80, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 213, 218, 82, 182, 123, 0, 0, 0, 123, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 205, 3, 0, 0, 68, 47, 84, 46, 120, 109, 108, 80, 75, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 206, 102, 181, 90, 123, 0, 0, 0, 123, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 109, 4, 0, 0, 68, 47, 82, 101, 115, 46, 120, 109, 108, 80, 75, 5, 6, 0, 0, 0, 0, 5, 0, 5, 0, 18, 1, 0, 0, 15, 5, 0, 0, 0, 0 });
+        shown.Line(Shown.List(@package.Documents(), v => Value.Show(v)));
+        shown.Line(Shown.List(@package.Paths(), v => Shown.Text(v)));
+        using var @document = @package.Document("D/Document.xml");
+        _ = @document;
+        shown.Line(Shown.Object(1395));
+        shown.Line(Shown.Option(@document.Template(5u), v => Value.Show(v)));
+        using var @page = @package.Page("D/P.xml");
+        _ = @page;
+        shown.Line(Shown.Object(1409));
+        shown.Line(Shown.Option(@page.Layers()[0].Objects[0].Element.Attribute("Size"), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@package.Area(@document, @page), v => Value.Show(v)));
+        shown.Line(Value.Show(@package.Resources("D/Res.xml")));
+        shown.Line(Shown.Bytes(@package.File("D/T.xml")));
+        shown.Fails(() => { _ = @package.Page("D/none.xml"); }, e => Value.Show(((OfdError)e)));
+        shown.Fails(() => { _ = OfdPackage.Read(new byte[] { 110, 111, 32, 112, 97, 99, 107, 97, 103, 101 }); }, e => Value.Show(((OfdError)e)));
+        shown.Line(Shown.Option(@package.Version(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@package.Subset(), v => Shown.Text(v)));
+        shown.Line(Shown.List(@package.Documents(), v => Value.Show(v)));
+        shown.Line(Shown.List(@package.Warnings(), v => Value.Show(v)));
+        shown.Line(Shown.List(@package.Unknown(), v => Value.Show(v)));
+        shown.Tries(() => { var v = @package.Area(@document, @page); return Shown.Option(v, v => Value.Show(v)); }, e => Value.Show(((OfdError)e)));
+        shown.Tries(() => { var v = @package.Document("t1\u00e9"); return Shown.Object(1395); }, e => Value.Show(((OfdError)e)));
+        shown.Tries(() => { var v = @package.File("t2\u00e9"); return Shown.Bytes(v); }, e => Value.Show(((OfdError)e)));
+        shown.Tries(() => { var v = @package.Page("t3\u00e9"); return Shown.Object(1409); }, e => Value.Show(((OfdError)e)));
+        shown.Line(Shown.List(@package.Paths(), v => Shown.Text(v)));
+        shown.Tries(() => { var v = @package.Resources("t4\u00e9"); return Value.Show(v); }, e => Value.Show(((OfdError)e)));
+        shown.Line(Shown.Text(@document.Path()));
+        shown.Line(Shown.OptionValue(@document.MaxId(), v => Shown.Uint(v)));
+        shown.Line(Shown.Option(@document.Area(), v => Value.Show(v)));
+        shown.Line(Shown.List(@document.Resources(), v => Shown.Text(v)));
+        shown.Line(Shown.List(@document.Templates(), v => Value.Show(v)));
+        shown.Line(Shown.OptionValue(@document.ColorSpace(), v => Shown.Uint(v)));
+        shown.Line(Shown.List(@document.Pages(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@document.Outline(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@document.Annotations(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@document.CustomTags(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@document.Extensions(), v => Shown.Text(v)));
+        shown.Line(Shown.List(@document.Warnings(), v => Value.Show(v)));
+        shown.Line(Shown.List(@document.Unknown(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@document.Template(1u), v => Value.Show(v)));
+        shown.Line(Shown.Text(@page.Path()));
+        shown.Line(Shown.List(@page.Templates(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@page.Area(), v => Value.Show(v)));
+        shown.Line(Shown.List(@page.Resources(), v => Shown.Text(v)));
+        shown.Line(Shown.List(@page.Layers(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@page.Actions(), v => Value.Show(v)));
+        shown.Line(Shown.List(@page.Warnings(), v => Value.Show(v)));
+        shown.Line(Shown.List(@page.Unknown(), v => Value.Show(v)));
+        foreach (var @one in new OfdError[] { new OfdError.Archive(ArchiveRefusal.NotAZip), new OfdError.NotAnOfd(), new OfdError.NoSuchFile("t2\u00e9"), new OfdError.Unreadable("t3\u00e9"), new OfdError.Malformed("t4\u00e9"), new OfdError.WrongRoot("t5\u00e9", "t6\u00e9", "t7\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdWarning[] { new OfdWarning.UnknownElement("t1\u00e9", "t2\u00e9"), new OfdWarning.RepeatedElement("t3\u00e9", "t4\u00e9"), new OfdWarning.UnknownAttribute("t5\u00e9", "t6\u00e9", "t7\u00e9"), new OfdWarning.UnknownValue("t8\u00e9", "t9\u00e9", "t10\u00e9"), new OfdWarning.BadValue("t11\u00e9", "t12\u00e9", "t13\u00e9"), new OfdWarning.Missing("t14\u00e9", "t15\u00e9"), new OfdWarning.RepeatedId("t16\u00e9", 17u), new OfdWarning.More(18UL) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdOrder[] { new OfdOrder.Background(), new OfdOrder.Body(), new OfdOrder.Foreground(), new OfdOrder.Custom(), new OfdOrder.Unknown("t1\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdObjectKind[] { OfdObjectKind.Text, OfdObjectKind.Path, OfdObjectKind.Image, OfdObjectKind.Video, OfdObjectKind.Composite, OfdObjectKind.Block })
+        {
+            shown.Line(Shown.Arm(1406, (int)@one));
+        }
+        foreach (var @one in new OfdColorSpaceKind[] { new OfdColorSpaceKind.Gray(), new OfdColorSpaceKind.Rgb(), new OfdColorSpaceKind.Cmyk(), new OfdColorSpaceKind.Unknown("t1\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OfdMediumKind[] { new OfdMediumKind.Image(), new OfdMediumKind.Audio(), new OfdMediumKind.Video(), new OfdMediumKind.Unknown("t1\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
     }
 
     private static void RunPageMarksScript(Shown shown)
@@ -4527,11 +4820,11 @@ internal static class Projected
             shown.Line(Value.Show(@one));
             shown.Line(Shown.Text(@one.Clause()));
         }
-        foreach (var @one in new SinkRefusal[] { SinkRefusal.Update, SinkRefusal.Linearized, SinkRefusal.ObjectStreams, SinkRefusal.GarbageCollection, SinkRefusal.Deduplication, SinkRefusal.Roles, SinkRefusal.Brotli, SinkRefusal.UndoneFilters, SinkRefusal.VerbatimMetadata, SinkRefusal.Streamed })
+        foreach (var @one in new SinkRefusal[] { SinkRefusal.Update, SinkRefusal.Linearized, SinkRefusal.ObjectStreams, SinkRefusal.GarbageCollection, SinkRefusal.Deduplication, SinkRefusal.Roles, SinkRefusal.Brotli, SinkRefusal.UndoneFilters, SinkRefusal.VerbatimMetadata, SinkRefusal.Streamed, SinkRefusal.LegacyEncryption })
         {
             shown.Line(Shown.Arm(1312, (int)@one));
         }
-        shown.Line(Shown.OptionValue(SinkRefusalCalls.Of(new WriteOptionsValue(WriteMode.Incremental, true, ((byte)5, (byte)6), true, false, new StreamCoding.Brotli(BrotliLevel.Fast), DeflateLevel.Ratio, false, new StreamRoles(false, true, false), ObjectSyntax.Pretty, false, true, FileIdentifier.Kept, (EncryptionValue?)null, false, true, new Parallelism.Threads(25UL), false, true, false)), v => Shown.Arm(1312, (int)v)));
+        shown.Line(Shown.OptionValue(SinkRefusalCalls.Of(new WriteOptionsValue(WriteMode.Incremental, true, ((byte)5, (byte)6), true, false, new StreamCoding.Brotli(BrotliLevel.Fast), DeflateLevel.Ratio, false, new StreamRoles(false, true, false), ObjectSyntax.Pretty, false, true, FileIdentifier.Kept, (EncryptionValue?)null, false, true, new Parallelism.Threads(25UL), false, true, false, (LegacyEncryption?)null)), v => Shown.Arm(1312, (int)v)));
         foreach (var @one in new SubsetRefusal[] { SubsetRefusal.NoGlyphResolved, SubsetRefusal.ProgramNotRebuildable, SubsetRefusal.SubsetNotSmaller })
         {
             shown.Line(Shown.Arm(1317, (int)@one));
