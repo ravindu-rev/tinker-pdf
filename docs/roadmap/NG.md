@@ -67,19 +67,20 @@ names what would move it.
   `crates/tinker-pdf-filters/src/jpx/tests/bounds.rs` asserts the relation
   rather than the figure, so this entry fails a test if its premise stops
   being true ([features/filters.md](../features/filters.md)).
-- **NG-06 — JPEG XR's unadjudicated list**: the quantised lossy path past
-  QP 1, the first-level overlap filter across a soft tile boundary,
+- **NG-06 — JPEG XR's unadjudicated list**: a lossy image at a quantization
+  parameter no fixture has, at sixteen bits or unscaled, a scaled sample's last
+  rounding, the first-level overlap filter across a soft tile boundary,
   `HARD_TILING_FLAG`, `SHIFT_BITS`, `TRIM_FLEXBITS`, more than one QP per
   tile, and a damaged codestream's surviving values. All of it **decodes**;
-  nothing here checks that the result is *right*, and no amount of testing
-  shrinks the list. Ruling 13 bars a second decoder from adjudicating an
-  output, so the only thing that could close it is T.832's own conformance
-  bitstreams, and those are not freely licensed. It can shrink if that
-  changes (H-99) and by nothing this repository can do meanwhile.
+  nothing here checks that the result is *right*. Ruling 13 bars a second
+  decoder from adjudicating an output, so the only thing that could close it is
+  T.832's own conformance bitstreams, and those are not freely licensed. It can
+  shrink if that changes (H-99), and by the kind of each lossy file that the
+  platform's encoder makes of a raster authored here.
   [features/xps.md](../features/xps.md) and
   [features/filters.md](../features/filters.md) carry the list;
   [design/jpeg-xr.md](../design/jpeg-xr.md) carries the reasoning and the
-  three first-party evidence legs that stand in an oracle's place.
+  four first-party evidence legs that stand in an oracle's place.
 - **NG-07 — The arithmetic JPEG statistical model, adjudicated.** F.1.4.4's
   Tables F.4 and F.5, Table G.2, and B.2.4.3's DAC conditioning are read off
   the clause; the coder under them is pinned by T.81 Annex K.4.1, which

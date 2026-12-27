@@ -197,11 +197,10 @@ other list: configurations that **decode** and that nothing here checks the
 
 All of them are JPEG XR, because it is the only one of 9.1.5's four formats
 with no second implementation available to this repository. Ruling 13 is why
-that matters and why the list will not shrink by testing harder: a third party
-may generate an input and may never adjudicate an output, so "decode it with
-something else and compare" is not a check this project can make. The full
-reasoning, and the evidence that *is* available, is in
-[design/jpeg-xr.md](../design/jpeg-xr.md).
+that matters: a third party may generate an input and may never adjudicate an
+output, so "decode it with something else and compare" is not a check this
+project can make. The full reasoning, and the evidence that *is* available, is
+in [design/jpeg-xr.md](../design/jpeg-xr.md).
 
 So it is a **limit and not owed work**, and it is listed as one under
 [ROADMAP](../ROADMAP.md)'s Named non-goals rather than as a row. One thing
@@ -210,9 +209,10 @@ bitstreams, which are not freely licensed.
 
 | What decodes unchecked | Why nothing checks it |
 | --- | --- |
-| **The quantised lossy path, in general** | The lossless identity pins ITU-T T.832 9.8's dequantization at QP 1 and says nothing about `QuantMap( )` at any other quantizer. The seam property is a *relative* comparison within one image, so a filter wrong by a constant everywhere passes it. The transform round trip is blind to an error mirrored into both directions. Monotonicity only orders three error totals. A decoder exactly right losslessly and wrong at every other quantizer passes everything here |
-| The first-level overlap filter across a **soft tile boundary** | Needs a multi-tile image at `OVERLAP_MODE` 2; both tiled fixtures were encoded at mode 1. It is also the one path where 9.9.3.2's text disagrees with its own geometry, and where this build follows the geometry |
-| `HARD_TILING_FLAG` | The Windows encoder does not expose it, so both settings cannot be produced on this machine and only the soft-tile path has a fixture |
+| **A lossy image of a kind no fixture is** | The coefficients of the six lossy fixtures are held to those of the rasters they were made from, which pins ITU-T T.832 9.8's `QuantMap( )` at the parameters they have, in scaled images of eight bits. Another parameter, sixteen bits, and a lossy image that is not scaled have no fixture |
+| A scaled sample's **last rounding** (9.10.6) | It comes after the coefficients. The seam property is a *relative* comparison within one image, so an error that is everywhere the same passes it, and monotonicity only orders three error totals |
+| The first-level overlap filter across a **soft tile boundary** | Needs a multi-tile image at `OVERLAP_MODE` 2; both tiled fixtures were encoded at mode 1. It is also the one path where 9.9.3.2's text disagrees with its own geometry, and where this build follows the geometry. This engine's own encoder takes it, by Annex D's text; no other's file does |
+| `HARD_TILING_FLAG` | The Windows encoder does not expose it, so only the soft-tile path has a fixture. This engine's own encoder writes both, and they read back |
 | `SHIFT_BITS`, `TRIM_FLEXBITS`, more than one QP per tile | Every fixture carries the value at which each of these does nothing, so the code paths run only in their degenerate form |
 | A damaged codestream's **values** | `fuzz_jxr` proves a damaged file does not panic and that a dropped tile is reported; it does not check that what survives is what a conformant decoder would produce |
 

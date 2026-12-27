@@ -79,7 +79,7 @@ a third party's image.
 | Tiling | `tiled`, `tiled_gray`, `frequency_tiled` | 96 × 64 is six by four macroblocks in a 2 × 2 tile grid — the smallest shape that can see a tile-ordering defect at all. |
 | Frequency mode | `frequency`, `frequency_tiled` | 8.3.7's frequency-ordered codestream layout. |
 | Seams | `seam0`, `seam1`, `seam2` | A horizontal ramp, **lossy**, at each overlap mode. Lossy on purpose: a lossless ramp reconstructs exactly whatever the overlap filter does, so the seam property would only be measuring the identity again. |
-| Monotonicity | `quant48`, `quant16`, `quant4` | One source at three quantization parameters, for the weakest of the three checks. |
+| Quantizers | `quant48`, `quant16`, `quant4` | One source at three quantization parameters: every coefficient of each, and of the seam files, is held to the raster's own, and a coarser one has to decode further from the source. |
 
 **Three encoder knobs do not do what their names say, and a knob that is
 silently ignored looks exactly like a knob that worked.**

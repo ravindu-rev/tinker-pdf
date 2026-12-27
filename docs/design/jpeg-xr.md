@@ -133,7 +133,7 @@ billion macroblocks.
 
 T.832's conformance bitstreams are not freely licensed, so they are not here.
 Ruling 13 forbids running another decoder and diffing. There is no oracle.
-Three first-party checks stand in its place, and what matters about them is
+Four first-party checks stand in its place, and what matters about them is
 what each one *cannot* catch.
 
 ### 1. The lossless identity — the primary gate
@@ -211,11 +211,35 @@ The same source encoded at rising quality must decode monotonically closer to
 it. Three fixtures, one source, `QualityLevel` 48, 16 and 4.
 
 **This check is weak and is here for one reason:** it is the only thing that
-reaches 9.8's dequantization at quantizers the lossless identity never
-exercises. It catches a gross error — a `QuantMap( )` that is inverted, a QP
-index read from the wrong band, a shift in the wrong direction. It would not
-notice an error of a few LSBs, and it is not evidence of correctness at any
-particular quality.
+looks at what a lossy file comes out as. It catches a gross error — a
+`QuantMap( )` that is inverted, a scale left in, a shift in the wrong direction.
+It would not notice an error of a few LSBs, and it is not evidence of correctness
+at any particular quality.
+
+### 4. The rasters' own coefficients
+
+The lossy fixtures were made of rasters this repository authors too. What a
+quantizer takes from a coefficient is gone, but it is no more than a quantizer.
+So:
+
+1. Annex D's forward transform gives the raster's own coefficients. Where nothing
+   is lost it gives the platform's to the last bit (below).
+2. The platform's file says how many quantizers each of them came to, and the
+   decoder says by 9.8.4 how large those are.
+3. The two are held together: every coefficient of the six files is within five
+   eighths of a quantizer of the raster's own.
+
+Nothing third-party adjudicates here either. Step 2's bytes are the platform's,
+and what they are held to is worked out from pixels that are ours.
+
+**What it catches:** a `QuantMap( )` wrong at a parameter that a fixture has, by
+as little as a step of its mantissa; a parameter read of the wrong band or the
+wrong component; a chroma that is not half as large where 9.9.2 doubles it; a
+scale of the samples that is not 9.10.6's. The test puts the parameters on either
+side in each one's place, and says for which of them both are refused.
+
+**What it cannot catch:** what comes after the coefficients, which is 9.10.6's
+last rounding; and a lossy file of a kind there is no fixture of.
 
 ### The encoder's: another's packets
 
@@ -242,7 +266,7 @@ the inverse in another program's file.
 both levels of the overlap over soft ones, and sides that are no multiple of 16;
 and whatever is lost, where an encoder's roundings are its own.
 
-### What none of the three reaches
+### What none of these reaches
 
 Published by name in `docs/features/filters.md` as **decoded but
 unadjudicated**, the treatment `docs/features/fonts.md` gives
@@ -558,19 +582,18 @@ Configurations this decoder will happily decode and **nothing here checks**.
 Named rather than counted as covered, the treatment `docs/features/fonts.md`
 gives shaped-but-unverified scripts.
 
-- **The quantised lossy path in general.** This is the big one. The lossless
-  identity pins the reversible transform and the QP-1 dequantization case and
-  says *nothing* about 9.8's `QuantMap( )` at any other quantizer. The seam
-  property is a *relative* comparison within one image, so a filter wrong by a
-  constant everywhere passes it. The transform round trip is blind to an error
-  mirrored into both directions. And the monotonicity property only orders
-  three error totals — it would not notice an error of a few least significant
-  bits. A decoder that is exactly right losslessly and wrong at every other
-  quantizer passes everything in this repository.
+- **A lossy image of a kind no fixture is.** The rasters' own coefficients hold
+  9.8's `QuantMap( )` at the parameters the six lossy fixtures have, all of them
+  of scaled images at eight bits. At any other parameter, at sixteen bits, and in
+  an image that is lossy and not scaled, where `QuantMap( )` is another function
+  above a parameter of 4, nothing here checks it.
+- **A scaled sample's last rounding** (9.10.6). It comes after the coefficients,
+  and the two properties that see it are blind to it: the seam property is a
+  *relative* comparison within one image, so an error that is everywhere the same
+  passes it, and the monotonicity property only orders three error totals.
 
-  There is no fourth leg available. Ruling 13: WIC generates a fixture and
-  never judges an output, so "decode it with something else and compare" is
-  not a check this project can make.
+  Ruling 13: WIC generates a fixture and never judges an output, so "decode it
+  with something else and compare" is not a check this project can make.
 - **The first-level overlap filter across a soft tile boundary.** Needs a
   multi-tile image at `OVERLAP_MODE` 2, and both tiled fixtures were encoded
   at mode 1. This is also the one path where 9.9.3.2's text disagrees with its
@@ -598,4 +621,6 @@ refusal is a decision, and this list is where decisions are absent.
 **This list is a limit, not a backlog.** It is the roadmap's named non-goal
 NG-06 ([roadmap/NG.md](../roadmap/NG.md)): ruling 13 bars a second decoder
 from adjudicating an output, so nothing but T.832's own conformance bitstreams
-would close it, and those are not freely licensed.
+would close it, and those are not freely licensed. Another file that the
+platform's encoder makes of a raster authored here takes from it what that file
+is like.

@@ -3,7 +3,7 @@
 //!
 //! # What these tests are for, given there is no oracle
 //!
-//! `docs/design/jpeg-xr.md` names three first-party evidence legs, and none
+//! `docs/design/jpeg-xr.md` names four first-party evidence legs, and none
 //! of them reaches *inside* the entropy decoder: the lossless identity is a
 //! whole-image comparison, so a transcription slip in a VLC table shows up as
 //! "the picture is wrong" with no indication of where. These tests close that

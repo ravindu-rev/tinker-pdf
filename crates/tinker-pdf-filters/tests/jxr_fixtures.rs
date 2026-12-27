@@ -594,18 +594,18 @@ fn first_difference(got: &[u8], want: &[u8]) -> (usize, u8, u8) {
     (0, 0, 0)
 }
 
-/// The **monotonicity property**, and the weakest of the three evidence legs.
+/// The **monotonicity property**, and the weakest of the four evidence legs.
 ///
 /// One source encoded at rising quantization must decode monotonically
 /// further from it. It is here for exactly one reason: it is the only thing
-/// that reaches 9.8's `QuantMap( )` at quantizers the lossless identity never
-/// exercises, where QP is 1 and the map returns 1.
+/// that looks at what a lossy file comes out as, past the coefficients that
+/// `src/jxr/tests/encode_coefficients.rs` holds to their raster's own.
 ///
-/// It catches a gross error — an inverted `QuantMap( )`, a QP index read from
-/// the wrong band, a shift in the wrong direction. It would not notice an
-/// error of a few least significant bits, and it is **not** evidence of
-/// correctness at any particular quality. `docs/features/xps.md` records the
-/// quantised path as unadjudicated for that reason.
+/// It catches a gross error — an inverted `QuantMap( )`, a scale left in, a
+/// shift in the wrong direction. It would not notice an error of a few least
+/// significant bits, and it is **not** evidence of correctness at any
+/// particular quality. `docs/features/xps.md` lists what that leaves
+/// unadjudicated.
 #[test]
 fn a_coarser_quantizer_decodes_further_from_the_source() {
     let dir = fixture_dir();

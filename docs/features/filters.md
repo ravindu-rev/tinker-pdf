@@ -1835,15 +1835,15 @@ The refusals above are decisions. This is the other list — what decodes with
 **nothing checking that the result is right** — and it exists because JPEG XR
 is the only codec here with no second implementation available to this
 repository. Ruling 13 forbids asking one: a third party may generate an input
-and may never adjudicate an output. The list, the three first-party evidence
+and may never adjudicate an output. The list, the four first-party evidence
 legs that stand in place of an oracle, and what each of them cannot reach are
 in [design/jpeg-xr.md](../design/jpeg-xr.md) and
-[features/xps.md](xps.md); the largest single gap is the **quantised lossy
-path**, which the lossless identity does not touch at any quantizer but 1.
+[features/xps.md](xps.md); the largest single gap is a **lossy image of a kind no
+fixture is**, whose quantizers nothing holds to a raster's own coefficients.
 
 The list is a **limit rather than owed work** — [ROADMAP](../ROADMAP.md)
 carries it under Named non-goals for that reason. Only T.832's own
-conformance bitstreams would shrink it, and they are not freely licensed.
+conformance bitstreams would close it, and they are not freely licensed.
 
 Every JPX refusal also returns `FilterError::Unsupported(Capability::Jpx)`;
 the warning names the reason, because the refusal is an `Err` and ruling 10
