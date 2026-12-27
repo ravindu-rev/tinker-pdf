@@ -590,6 +590,75 @@ fn a_hidden_scope_still_runs_the_operators_inside_it() {
     );
 }
 
+/// **A soft mask set inside a hidden layer is the mask it is inside one shown**
+/// (11.6.5.2, 8.11.3.2): it is part of the graphics state, which is the same past a
+/// marked-content section *"whether the optional content is visible or not"*, so what
+/// its group draws is drawn, a group and a layer of its own in it too, though nothing
+/// else in the scope is.
+///
+/// The mask keeps the left half of the page, half of it by a group, and nothing of the
+/// strip that a layer of its own hides.
+#[test]
+fn a_soft_mask_set_in_a_hidden_layer_is_the_mask_of_one_shown() {
+    let form = |dict: &str, content: &str| {
+        format!(
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 40 40] {dict} /Length {} >>\n\
+             stream\n{content}\nendstream\nendobj\n",
+            content.len()
+        )
+    };
+    let objects = format!(
+        "6 0 obj\n{}7 0 obj\n{}8 0 obj\n<< /Type /OCG /Name (Never) >>\nendobj\n",
+        form(
+            "/Group << /S /Transparency /CS /DeviceGray >> \
+             /Resources << /XObject << /Half 7 0 R >> /Properties << /Never 8 0 R >> >>",
+            "1 g 0 0 20 20 re f /Half Do /OC /Never BDC 20 0 20 40 re f EMC",
+        ),
+        form("/Group << /S /Transparency >>", "0.5 g 0 20 20 20 re f"),
+    );
+    let page = |on: bool| {
+        let state = if on { "/ON [5 0 R]" } else { "" };
+        build(
+            &format!(
+                "/OCProperties << /OCGs [5 0 R 8 0 R] /D << {state} /OFF [8 0 R {}] >> >>",
+                if on { "" } else { "5 0 R" }
+            ),
+            "/Properties << /MC0 5 0 R >> \
+             /ExtGState << /GM << /SMask << /S /Luminosity /G 6 0 R >> >> >>",
+            "/OC /MC0 BDC /GM gs EMC 1 0 0 rg 0 0 40 40 re f",
+            &objects,
+        )
+    };
+    let (hidden, shown) = (page(false), page(true));
+    let bitmap = render(hidden.clone());
+    assert_eq!(pixel(&bitmap, 10, 30), vec![255, 0, 0], "kept whole");
+    let half = pixel(&bitmap, 10, 10);
+    assert!((126..=128).contains(&half[1]), "kept by half: {half:?}");
+    assert_eq!(
+        pixel(&bitmap, 30, 20),
+        vec![255, 255, 255],
+        "and not at all"
+    );
+
+    let page_of = |bytes: Vec<u8>| {
+        let document = Document::open(bytes).expect("it opens");
+        document.page(0).expect("a page")
+    };
+    let (hidden, shown) = (page_of(hidden), page_of(shown));
+    let options = RenderOptions::default();
+    let expected = shown.render(&options);
+    let stream = tinker_pdf::CommandStream::parse(&hidden.command_stream()).expect("it reads");
+    for (what, got) in [
+        ("as it is", hidden.render(&options)),
+        ("from its list", hidden.display_list().render(&options)),
+        ("from its command stream", stream.render(&options)),
+    ] {
+        assert!(got.data == expected.data, "{what}: the pixels differ");
+    }
+    let svg = tinker_pdf::SvgOptions::default();
+    assert_eq!(hidden.to_svg(&svg).markup, shown.to_svg(&svg).markup);
+}
+
 // ---- Rendering for a usage (RC-13.2) ----------------------------------------
 
 /// A 40x40 page whose optional content group 5 is "Construction lines" with

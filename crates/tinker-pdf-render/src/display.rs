@@ -143,8 +143,12 @@ pub struct Admission {
     /// here.
     marked: Vec<bool>,
     /// How many of `marked` hide, so the question every paint asks is a
-    /// comparison rather than a scan.
+    /// comparison rather than a scan: those round a soft mask's group are put
+    /// aside while it runs.
     hidden_depth: u32,
+    /// What `hidden_depth` was where each open soft mask's group began, innermost
+    /// last.
+    aside: Vec<u32>,
     /// Transparency groups accepted and not yet ended.
     groups: usize,
     /// Soft-mask groups accepted and not yet ended.
@@ -216,10 +220,11 @@ impl Admission {
 
     /// Whether a soft-mask group is accepted, spending a buffer if it is.
     ///
-    /// **Not** declined inside hidden content: the mask is graphics state that
-    /// outlives the scope, and a paint after the scope closes is masked by it.
-    /// Depth counts the groups open as well as the masks, because both hold a
-    /// buffer.
+    /// **Not** declined inside hidden content, and its group is not hidden with it:
+    /// the mask is graphics state, which 8.11.3.2 has be the same past the scope
+    /// *"whether the optional content is visible or not"*, and a paint after the
+    /// scope closes is masked by what the group draws. Depth counts the groups open
+    /// as well as the masks, because both hold a buffer.
     pub fn begin_soft_mask(&mut self) -> bool {
         if self.masks.saturating_add(self.groups) >= MAX_GROUP_DEPTH {
             return false;
@@ -228,12 +233,16 @@ impl Admission {
             return false;
         }
         self.masks = self.masks.saturating_add(1);
+        self.aside.push(std::mem::take(&mut self.hidden_depth));
         true
     }
 
     /// The innermost accepted soft-mask group ended.
     pub fn end_soft_mask(&mut self) {
         self.masks = self.masks.saturating_sub(1);
+        if let Some(outside) = self.aside.pop() {
+            self.hidden_depth = outside;
+        }
     }
 
     /// Group buffers opened so far.

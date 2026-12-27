@@ -2033,7 +2033,10 @@ both XObject kinds hides the whole XObject (8.11.4.4) — expressed as a scope
 around the `Do`, so a hidden image skips its decode. Suppression happens at
 the *paint* (8.11.3.2): hidden content still advances the pen, balances
 `q`/`Q`, installs clips and extracts as text, so the render device and the
-text device cannot disagree about what a page contains. Every fallback resolves
+text device cannot disagree about what a page contains; and a soft mask it sets is
+drawn, for that is graphics state too, which is the same past the layer whether it is
+shown or not (`a_soft_mask_set_in_a_hidden_layer_is_the_mask_of_one_shown`). Every
+fallback resolves
 to visible — a malformed `/VE`, an unknown `/P`, an unlisted group, a cycle
 — because content wrongly hidden is invisible to the reader while content
 wrongly shown is theirs to ignore. A hidden layer is reported by its `/Name`
