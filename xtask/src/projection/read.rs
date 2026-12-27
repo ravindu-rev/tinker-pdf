@@ -241,7 +241,8 @@ pub(crate) fn read_with<'a>(
 }
 
 /// The doc comment that ends on the line before the one byte `offset` is on,
-/// its lines without their slashes.
+/// its lines without their slashes. A note that stands between the two, for who
+/// reads the source, is none of it.
 fn doc_before(text: &str, offset: usize) -> Vec<String> {
     let head = &text[..offset.min(text.len())];
     let head = &head[..head.rfind('\n').map_or(0, |at| at)];
@@ -249,6 +250,7 @@ fn doc_before(text: &str, offset: usize) -> Vec<String> {
         .lines()
         .rev()
         .map(str::trim_start)
+        .skip_while(|line| line.starts_with("//") && !line.starts_with("///"))
         .take_while(|line| line.starts_with("///"))
         .map(|line| {
             let line = &line[3..];

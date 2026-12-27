@@ -98,11 +98,22 @@ pub fn said(doc: &[String]) -> Vec<String> {
     out
 }
 
-/// `text` with `[a](b)`, `[a][b]` and `` [`a`] `` as `a`.
+/// `text` with `[a](b)`, `[a][b]` and `` [`a`] `` as `a`. What is code has no
+/// links in it, whatever brackets it has.
 fn unlinked(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
-    while let Some(open) = rest.find('[') {
+    while let Some(open) = rest.find(['[', '`']) {
+        if rest[open..].starts_with('`') {
+            let code = &rest[open..];
+            let marks = code.len() - code.trim_start_matches('`').len();
+            // Up to as many marks as it begins with, or to the end.
+            let close = code[marks..].find(&code[..marks]);
+            let end = close.map_or(rest.len(), |close| open + close + 2 * marks);
+            out.push_str(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
         out.push_str(&rest[..open]);
         let after = &rest[open + 1..];
         let mut depth = 1usize;
@@ -469,6 +480,11 @@ mod tests {
                 "The matrix `[a b c d e f]`, at [0, 1].",
             ),
             ("An open [ stays.", "An open [ stays."),
+            (
+                "A `[` has no `]`, `a[0]` is [`a`]'s, and `` `[`b`] `` is code.",
+                "A `[` has no `]`, `a[0]` is `a`'s, and `` `[`b`] `` is code.",
+            ),
+            ("An open ` stays, [`a`] too.", "An open ` stays, [`a`] too."),
         ] {
             let lines: Vec<String> = doc.lines().map(str::to_string).collect();
             assert_eq!(said(&lines).join("\n"), said_as);

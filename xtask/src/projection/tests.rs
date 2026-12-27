@@ -472,6 +472,22 @@ fn live_tree() -> Tree {
 }
 
 #[test]
+fn a_note_for_who_reads_the_source_takes_no_comment_away() {
+    let facade = "/// What is wrong.\n///\n/// More.\n// A note.\n// And its end.\n\
+                  #[derive(Clone)]\npub enum Wrong {\n    /// It is late.\n    // A note.\n    \
+                  Late,\n    // No comment at all.\n    Early,\n}\n";
+    let path = "crates/tinker-pdf/src/lib.rs".to_string();
+    let surface = read::read(&Tree::from([(path, facade.to_string())]));
+    let wrong = &surface.types["Wrong"];
+    assert_eq!(wrong.doc, ["What is wrong.", "", "More."]);
+    let read::Kind::Enum(arms) = &wrong.kind else {
+        panic!("{:?}", wrong.kind);
+    };
+    let docs: Vec<&[String]> = arms.iter().map(|arm| &arm.doc[..]).collect();
+    assert_eq!(docs, [&["It is late.".to_string()][..], &[]]);
+}
+
+#[test]
 fn live_objects_and_errors_cross_and_what_is_by_hand_stays() {
     let files = written(&live_tree()).expect("the facade is projected");
     for (path, wanted) in LIVE_WRITTEN {
