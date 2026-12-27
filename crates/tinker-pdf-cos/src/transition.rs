@@ -12,6 +12,31 @@ use crate::resolve::Resolve;
 
 /// A page's transition (`/Trans`, Table 162): how it comes to the screen in the
 /// place of the page before it.
+///
+/// A page that opens like a curtain, in a second and a half:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::transition::page_transition;
+/// use tinker_pdf_cos::{PageTransition, TransitionLines, TransitionMotion, TransitionStyle};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let page = editor.page_ref(0).ok_or("no page")?;
+/// let curtain = TransitionStyle::Split {
+///     lines: TransitionLines::Vertical,
+///     motion: TransitionMotion::Outward,
+/// };
+/// let opening = PageTransition { style: curtain, duration: 1.5 };
+/// assert!(opening.is_writable());
+/// assert!(!PageTransition { duration: -1.5, ..opening }.is_writable());
+///
+/// editor.set_page_transition(0, Some(&opening));
+/// assert_eq!(page_transition(&editor, page), Some(opening));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageTransition {
     /// What is seen of the two while it comes (`/S`).
@@ -31,6 +56,20 @@ impl Default for PageTransition {
 }
 
 /// The styles of a transition (Table 162), each with what it goes by.
+///
+/// What a presenter's notes say of how the next page comes:
+///
+/// ```
+/// use tinker_pdf_cos::{TransitionDirection, TransitionStyle};
+///
+/// let note = |style: &TransitionStyle| match style.direction() {
+///     Some(direction) => format!("{} to {}°", style.name(), direction.degrees()),
+///     None => style.name().to_string(),
+/// };
+/// let push = TransitionStyle::Push { direction: TransitionDirection::TopToBottom };
+/// assert_eq!(note(&push), "Push to 270°");
+/// assert_eq!(note(&TransitionStyle::Fade), "Fade");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TransitionStyle {
     /// `/Split`: two lines go across the screen, and the new page is where they
@@ -101,6 +140,20 @@ pub enum TransitionStyle {
 }
 
 /// How the lines of a transition lie (`/Dm`).
+///
+/// How large a part of the new page there is behind each of six blinds, halfway through:
+///
+/// ```
+/// use tinker_pdf_cos::TransitionLines;
+///
+/// let (width, height) = (1920.0, 1080.0);
+/// let blind = |lines: TransitionLines, count: f64| match lines {
+///     TransitionLines::Horizontal => (width, height / count / 2.0),
+///     TransitionLines::Vertical => (width / count / 2.0, height),
+/// };
+/// assert_eq!(blind(TransitionLines::Horizontal, 6.0), (1920.0, 90.0));
+/// assert_eq!(blind(TransitionLines::Vertical, 6.0), (160.0, 1080.0));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TransitionLines {
     /// `/H`: they lie, and go up or down.
@@ -112,6 +165,20 @@ pub enum TransitionLines {
 
 /// Which way a transition goes between the edges of the screen and its middle
 /// (`/M`).
+///
+/// How wide the box is that a page comes in, after a part `t` of the time:
+///
+/// ```
+/// use tinker_pdf_cos::TransitionMotion;
+///
+/// // Outward it is the new page that is in the box, and inward the old one.
+/// let width = |motion: TransitionMotion, t: f64| match motion {
+///     TransitionMotion::Outward => 1920.0 * t,
+///     TransitionMotion::Inward => 1920.0 * (1.0 - t),
+/// };
+/// assert_eq!(width(TransitionMotion::Outward, 0.25), 480.0);
+/// assert_eq!(width(TransitionMotion::Inward, 0.25), 1440.0);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TransitionMotion {
     /// `/I`: from the edges in.
@@ -123,6 +190,20 @@ pub enum TransitionMotion {
 
 /// Where a transition goes to (`/Di`), which Table 162 has in degrees counted
 /// against the clock from the right.
+///
+/// The ways that a page may be wiped away, for a choice that has no others:
+///
+/// ```
+/// use tinker_pdf_cos::{PageTransition, TransitionDirection, TransitionStyle};
+///
+/// let is_a_wipe = |direction: &TransitionDirection| {
+///     let style = TransitionStyle::Wipe { direction: *direction };
+///     PageTransition { style, duration: 1.0 }.is_writable()
+/// };
+/// let ways = TransitionDirection::ALL.into_iter().filter(is_a_wipe);
+/// let degrees: Vec<u16> = ways.map(|direction| direction.degrees()).collect();
+/// assert_eq!(degrees, [0, 90, 180, 270]);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TransitionDirection {
     /// 0.

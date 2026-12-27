@@ -505,6 +505,23 @@ const TREE_FANOUT: usize = 64;
 /// Every variant means **nothing was added**: the entries are checked before
 /// the first node is handed to the caller's sink, so a refusal leaves no
 /// orphaned leaves behind.
+///
+/// A tree of names for the places of a document, two of which are called the same:
+///
+/// ```
+/// use tinker_pdf_cos::{write_name_tree, NameTable, ObjRef, Object, TreeWriteError};
+///
+/// let names = NameTable::new();
+/// let mut nodes = Vec::new();
+/// let entry = |name: &[u8], page| (name.to_vec(), Object::Ref(ObjRef::new(page, 0)));
+/// let places = vec![entry(b"terms", 4), entry(b"annex", 7), entry(b"terms", 9)];
+/// let written = write_name_tree(places, &names, |node| {
+///     nodes.push(node);
+///     ObjRef::new(100 + nodes.len() as u32, 0)
+/// });
+/// assert_eq!(written, Err(TreeWriteError::DuplicateName(b"terms".to_vec())));
+/// assert!(nodes.is_empty());
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TreeWriteError {

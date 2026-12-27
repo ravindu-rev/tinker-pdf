@@ -192,6 +192,23 @@ pub fn encode_text_string(text: &str, version: (u8, u8)) -> PdfString {
 
 /// A date from a `D:` string (7.9.4), with everything after the year optional
 /// because producers truncate wherever they please.
+///
+/// Two moments that are told in different zones, and one that is told in none:
+///
+/// ```
+/// use tinker_pdf_cos::{parse_date, Date};
+///
+/// let berlin: Date = parse_date("D:20260301100000+01'00'").ok_or("no date")?;
+/// assert_eq!((berlin.year, berlin.month, berlin.hour), (2026, 3, 10));
+/// assert_eq!(berlin.utc_offset_minutes, Some(60));
+///
+/// let london = parse_date("D:20260301090000Z").ok_or("no date")?;
+/// assert_eq!(berlin.unix_seconds(), london.unix_seconds());
+///
+/// let of_a_year = parse_date("D:1998").ok_or("no date")?;
+/// assert_eq!((of_a_year.month, of_a_year.day, of_a_year.utc_offset_minutes), (1, 1, None));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Date {
     /// Four-digit year.

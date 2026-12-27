@@ -22,6 +22,26 @@ use crate::resolve::{behind, integer, Resolve};
 
 /// 12.2 Table 147's `/NonFullScreenPageMode`: the page mode to use on leaving
 /// full-screen mode, when the catalog's `/PageMode` is `/FullScreen`.
+///
+/// A presentation, and what is beside its pages once it is over:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::{viewer_preferences, NonFullScreenPageMode, PageMode, ViewerPreferences};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let after = Some(NonFullScreenPageMode::UseOutlines);
+/// editor.set_page_mode(Some(PageMode::FullScreen));
+/// editor.set_viewer_preferences(&ViewerPreferences {
+///     non_full_screen_page_mode: after,
+///     ..ViewerPreferences::default()
+/// });
+/// assert_eq!(viewer_preferences(&editor).non_full_screen_page_mode, after);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NonFullScreenPageMode {
     /// `/UseNone`: neither outline nor thumbnails. The default.
@@ -36,6 +56,22 @@ pub enum NonFullScreenPageMode {
 
 /// 12.2 Table 147's `/Direction`: the predominant reading order, which
 /// decides how pages are laid side by side.
+///
+/// On which side of two pages the earlier one goes:
+///
+/// ```
+/// # use tinker_pdf_cos::ViewerPreferences;
+/// use tinker_pdf_cos::ReadingDirection;
+///
+/// let sides = |preferences: &ViewerPreferences| match preferences.direction {
+///     Some(ReadingDirection::RightToLeft) => ["second", "first"],
+///     Some(ReadingDirection::LeftToRight) | None => ["first", "second"],
+/// };
+/// let hebrew = Some(ReadingDirection::RightToLeft);
+/// let hebrew = ViewerPreferences { direction: hebrew, ..ViewerPreferences::default() };
+/// assert_eq!(sides(&hebrew), ["second", "first"]);
+/// assert_eq!(sides(&ViewerPreferences::default()), ["first", "second"]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ReadingDirection {
     /// `/L2R`: left to right. The default.
@@ -46,6 +82,23 @@ pub enum ReadingDirection {
 
 /// 12.2 Table 147's `/PrintScaling`: the scaling a print dialog should offer
 /// first.
+///
+/// A ruler, which is wrong at any size but its own:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::{viewer_preferences, PrintScaling, ViewerPreferences};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let scaling = Some(PrintScaling::None);
+/// let ruler = ViewerPreferences { print_scaling: scaling, ..ViewerPreferences::default() };
+/// editor.set_viewer_preferences(&ruler);
+/// assert_eq!(viewer_preferences(&editor).print_scaling, scaling);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PrintScaling {
     /// `/None`: no scaling.
@@ -56,6 +109,25 @@ pub enum PrintScaling {
 
 /// 12.2 Table 147's `/Duplex`: the paper handling a print dialog should offer
 /// first.
+///
+/// Pages wider than they are high are turned over by their short edge, as a calendar is:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::{viewer_preferences, Duplex, ViewerPreferences};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let (width, height) = pages::at(editor.document(), 0).ok_or("no page")?.size();
+/// let over =
+///     if width > height { Duplex::DuplexFlipShortEdge } else { Duplex::DuplexFlipLongEdge };
+/// let both_sides = ViewerPreferences { duplex: Some(over), ..ViewerPreferences::default() };
+/// editor.set_viewer_preferences(&both_sides);
+/// assert_eq!(viewer_preferences(&editor).duplex, Some(Duplex::DuplexFlipShortEdge));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Duplex {
     /// `/Simplex`: one side.
@@ -71,6 +143,26 @@ pub enum Duplex {
 /// The table defines one, and a name it does not define is dropped on read:
 /// there is nothing a caller could do with "enforce something this build
 /// cannot name".
+///
+/// A label that is to be printed at its own size, whatever a user would have:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, PrintScaling};
+/// use tinker_pdf_cos::{viewer_preferences, EnforcedPreference, ViewerPreferences};
+///
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let label = ViewerPreferences {
+///     print_scaling: Some(PrintScaling::None),
+///     enforce: vec![EnforcedPreference::PrintScaling],
+///     ..ViewerPreferences::default()
+/// };
+/// assert!(editor.set_viewer_preferences(&label));
+/// assert_eq!(viewer_preferences(&editor), label);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EnforcedPreference {
     /// `/PrintScaling`: the print dialog shall not offer to change it.
@@ -84,6 +176,32 @@ pub enum EnforcedPreference {
 /// table's default; `Some(default)` is the document saying the default out
 /// loud. [`crate::DocumentEditor::set_viewer_preferences`] writes exactly the
 /// `Some` fields, so a write followed by a read is an equality.
+///
+/// A handout: titled by what it is called, and printed twice, its first two pages alone.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::{viewer_preferences, ViewerPreferences};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let none: ViewerPreferences = viewer_preferences(&editor);
+/// assert!(none.is_empty());
+/// let mut handout = ViewerPreferences {
+///     display_doc_title: Some(true),
+///     print_page_range: Some(vec![(0, 1)]),
+///     num_copies: Some(2),
+///     ..ViewerPreferences::default()
+/// };
+/// // The first page is 1 here.
+/// assert!(!handout.is_writable() && !editor.set_viewer_preferences(&handout));
+/// handout.print_page_range = Some(vec![(1, 2)]);
+/// assert!(editor.set_viewer_preferences(&handout));
+/// assert_eq!(viewer_preferences(&editor), handout);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ViewerPreferences {
     /// `/HideToolbar`.

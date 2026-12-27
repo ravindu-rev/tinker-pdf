@@ -17,6 +17,26 @@ use crate::resolve::Resolve;
 use crate::text_string::decode_text_string;
 
 /// The panel a document opens with, the catalog's `/PageMode` (7.7.2).
+///
+/// A choice of what a document opens with, and what was chosen put into it:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::{settings, PageMode};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let choices: Vec<&str> = PageMode::ALL.iter().map(|mode| mode.name()).collect();
+/// assert!(choices.contains(&"UseThumbs"));
+///
+/// let chosen = PageMode::from_name("UseThumbs").ok_or("no such panel")?;
+/// editor.set_page_mode(Some(chosen));
+/// assert_eq!(settings::page_mode(&editor), Some(PageMode::UseThumbs));
+/// assert_eq!(PageMode::from_name("Sidebar"), None);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PageMode {
     /// `/UseNone`: neither the outline nor the thumbnails. The default.
@@ -67,6 +87,27 @@ impl PageMode {
 
 /// How the pages of a document are arranged when it opens, the catalog's
 /// `/PageLayout` (7.7.2).
+///
+/// A book that opens as one does, its first page by itself on the right:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::{settings, PageArrangement};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let of_two: Vec<PageArrangement> = PageArrangement::ALL
+///     .into_iter()
+///     .filter(|arrangement| arrangement.name().starts_with("TwoPage"))
+///     .collect();
+/// assert_eq!(of_two, [PageArrangement::TwoPageLeft, PageArrangement::TwoPageRight]);
+///
+/// editor.set_page_layout(PageArrangement::from_name("TwoPageRight"));
+/// assert_eq!(settings::page_layout(&editor), Some(PageArrangement::TwoPageRight));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PageArrangement {
     /// `/SinglePage`: one page at a time. The default.
@@ -118,6 +159,21 @@ impl PageArrangement {
 
 /// What a document says of its tags, the catalog's `/MarkInfo` (14.7.1). Each is
 /// `None` where the document says nothing, which means that it is not so.
+///
+/// Whether a document says that it is tagged, and that the tags are to be trusted:
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder};
+/// use tinker_pdf_cos::{settings, MarkInfo};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.tagged(b"P", |page| page.raw(b"0 0 9 9 re f")));
+/// # let doc = CosDocument::open(builder.finish())?;
+/// let info: MarkInfo = settings::mark_info(&doc);
+/// assert_eq!((info.marked, info.suspects), (Some(true), None));
+/// assert!(info.marked == Some(true) && info.suspects != Some(true));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MarkInfo {
     /// `/Marked`: it is a tagged PDF (14.8), one whose structure tree says what

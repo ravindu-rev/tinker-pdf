@@ -12,6 +12,36 @@ use crate::resolve::Resolve;
 use crate::trees::name_tree_of;
 
 /// A page of a document that has a name, to make others of.
+///
+/// A sheet that a document has hidden, and shows a copy of once one is asked for:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     parse_object_at, CosDocument, DocumentBuilder, DocumentEditor, WarningSink,
+/// # };
+/// use tinker_pdf_cos::PageTemplate;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let sheet = editor.allocate();
+/// # let names = editor.name_table();
+/// # let page = b"<< /Type /Template /MediaBox [0 0 200 100] >>";
+/// # let page = parse_object_at(page, 0, &names, &mut WarningSink::new()).object;
+/// # editor.put(sheet, page);
+/// # let tree = format!("<< /Templates << /Names [(sheet) {sheet}] >> >>");
+/// # let tree = parse_object_at(tree.as_bytes(), 0, &names, &mut WarningSink::new()).object;
+/// # editor.set_entry("/Root/Names", tree)?;
+/// let templates: Vec<PageTemplate> = editor.page_templates();
+/// let sheet = templates.iter().find(|template| template.is_hidden()).ok_or("none is hidden")?;
+/// assert_eq!((sheet.name.as_slice(), sheet.page), (&b"sheet"[..], None));
+///
+/// let end = editor.page_count();
+/// editor.spawn_page(&sheet.name, end)?;
+/// assert_eq!(editor.page_count(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PageTemplate {
     /// Its name: the bytes it is filed under, which are what finds it (7.9.6).

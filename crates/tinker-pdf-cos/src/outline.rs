@@ -23,6 +23,27 @@ const BOLD: i64 = 1 << 1;
 /// How the title of an outline entry is shown (12.3.3, Table 153).
 ///
 /// The default is an entry that says nothing of it: upright, and in black.
+///
+/// A bookmark that stands out from the others, in bold and in red:
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder};
+/// use tinker_pdf_cos::{outline, OutlineEntry, OutlineStyle};
+///
+/// let style =
+///     OutlineStyle { color: Some([0.8, 0.0, 0.0]), bold: true, ..OutlineStyle::default() };
+/// let of_paint = OutlineStyle { color: Some([204.0, 0.0, 0.0]), ..style };
+/// assert!(style.is_writable() && !of_paint.is_writable());
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// let entry = |style| OutlineEntry { title: "Overdue".into(), style, ..OutlineEntry::default() };
+/// assert!(!builder.set_outline(vec![entry(of_paint)]));
+/// assert!(builder.set_outline(vec![entry(style)]));
+/// let doc = CosDocument::open(builder.finish())?;
+/// assert_eq!(outline(&doc)[0].style, style);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OutlineStyle {
     /// `/C`: the colour, in DeviceRGB, each component from 0 to 1. `None` for an
@@ -83,6 +104,37 @@ impl OutlineStyle {
 }
 
 /// One entry in the outline tree.
+///
+/// A table of contents of a document's bookmarks, each as far in as it lies deep:
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DestKind, DocumentBuilder, OutlineEntry, Target};
+/// use tinker_pdf_cos::{outline, Destination, OutlineItem};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let entry = |title: &str, index, children| OutlineEntry {
+/// #     title: title.into(),
+/// #     target: Some(Target::Page { index, view: DestKind::Fit }),
+/// #     children,
+/// #     ..OutlineEntry::default()
+/// # };
+/// # let nested = vec![entry("Scope", 1, Vec::new())];
+/// # builder.set_outline(vec![entry("Terms", 0, nested)]);
+/// # let doc = CosDocument::open(builder.finish())?;
+/// let items = outline(&doc);
+/// let mut lines = Vec::new();
+/// for (depth, item) in OutlineItem::flatten(&items) {
+///     let page = match &item.destination {
+///         Some(Destination::Explicit { page_index: Some(page), .. }) => (page + 1).to_string(),
+///         _ => String::new(),
+///     };
+///     lines.push(format!("{}{} {page}", "  ".repeat(depth as usize), item.title));
+/// }
+/// assert_eq!(lines, ["Terms 1", "  Scope 2"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutlineItem {
     /// The entry's visible text, already decoded.
@@ -259,6 +311,30 @@ impl Reading<'_> {
 /// producer wrote an empty string and meant to. A viewer showing "(untitled)"
 /// for the first and an empty field for the second needs both answers, and
 /// nothing downstream can recover one from the other.
+///
+/// A title, an author that was left blank and a subject that nobody asked for, and the day
+/// between the two dates:
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder};
+/// use tinker_pdf_cos::{metadata, Metadata};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.set_info(b"Title", "Harbour rules");
+/// # builder.set_info(b"Author", "");
+/// # builder.set_info(b"CreationDate", "D:20260301090000Z");
+/// # builder.set_info(b"ModDate", "D:20260302090000Z");
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let doc = CosDocument::open(builder.finish())?;
+/// let info: Metadata = metadata(&doc);
+/// assert_eq!(info.title.as_deref(), Some("Harbour rules"));
+/// assert_eq!((info.author.as_deref(), info.subject.as_deref()), (Some(""), None));
+///
+/// let (created, modified) = info.created().zip(info.modified()).ok_or("no dates")?;
+/// assert_eq!((created.day, modified.day), (1, 2));
+/// assert_eq!(modified.unix_seconds() - created.unix_seconds(), 24 * 60 * 60);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Metadata {
     /// `/Title`.
@@ -296,6 +372,24 @@ pub struct Metadata {
 /// document was asked and answered `/Unknown`", which is also what an
 /// unrecognised name reads as, because the file did say something and what it
 /// said was not one of the three.
+///
+/// Whether a printer is still to lay the inks of a document over one another:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::{metadata, Trapped};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let is_ready = |doc: &CosDocument| metadata(doc).trapped == Some(Trapped::True);
+/// assert_eq!(metadata(editor.document()).trapped, None);
+/// let _ = editor.set_trapped(Trapped::True);
+/// let doc = editor.view()?;
+/// assert!(is_ready(&doc));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trapped {
     /// `/True`: the document has been trapped.
@@ -525,6 +619,26 @@ fn decimal(field: &str) -> Option<u32> {
 }
 
 /// How a run of pages is numbered (12.4.2, Table 159).
+///
+/// A preface numbered in small roman figures, and the rest from one on:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::{page_labels, LabelStyle, PageLabelRange};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..4 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let range = |first_page, style| PageLabelRange { first_page, style, prefix: None, start: 1 };
+/// let preface = range(0, LabelStyle::RomanLower);
+/// editor.set_page_labels(&[preface, range(2, LabelStyle::Decimal)])?;
+/// let doc = editor.view()?;
+/// assert_eq!(page_labels(&doc, 4), ["i", "ii", "1", "2"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LabelStyle {
     /// `/D`: 1, 2, 3.
@@ -765,6 +879,35 @@ fn letters(n: i64) -> String {
 }
 
 /// One file attached to the document (7.11.4).
+///
+/// What a document carries, without any of it being read:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile};
+/// use tinker_pdf_cos::{attachments, Attachment};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.attach_file(&EmbeddedFile {
+/// #     name: "sums".into(),
+/// #     filename: "sums.csv".into(),
+/// #     description: Some("The figures of table 2".into()),
+/// #     mime_type: Some("text/csv".into()),
+/// #     created: None,
+/// #     modified: None,
+/// #     data: b"a,b\n1,2\n".to_vec(),
+/// # })?;
+/// # let doc = editor.view()?;
+/// let files: Vec<Attachment> = attachments(&doc);
+/// let list: Vec<String> = files
+///     .iter()
+///     .map(|file| format!("{}, {} bytes", file.filename, file.size.unwrap_or_default()))
+///     .collect();
+/// assert_eq!(list, ["sums.csv, 8 bytes"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Attachment {
     /// The name it was filed under in `/Names /EmbeddedFiles`.

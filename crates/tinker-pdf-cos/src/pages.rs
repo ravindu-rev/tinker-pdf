@@ -23,6 +23,21 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// A rectangle in PDF units, normalized so the corners are ordered.
+///
+/// How much of a picture is on the page that it hangs over the edge of:
+///
+/// ```
+/// use tinker_pdf_cos::Rect;
+///
+/// let page = Rect { x0: 0.0, y0: 0.0, x1: 200.0, y1: 100.0 };
+/// let picture = Rect { x0: 150.0, y0: 20.0, x1: 250.0, y1: 80.0 };
+/// let shown = picture.intersect(&page).ok_or("it is off the page")?;
+/// assert_eq!((shown.width(), shown.height()), (50.0, 60.0));
+///
+/// let beyond = Rect { x0: 300.0, x1: 400.0, ..picture };
+/// assert_eq!(beyond.intersect(&page), None);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     /// Left edge.
@@ -40,6 +55,21 @@ impl Rect {
     ///
     /// 7.7.3.3 makes `/MediaBox` required, so reaching this means the document
     /// is malformed; every surviving reader guesses rather than refuses.
+    ///
+    /// A page whose box has got lost:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// editor.remove_entry("/Root/Pages/Kids/0/MediaBox")?;
+    /// let doc = editor.view()?;
+    /// let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// assert_eq!(page.media_box, Rect::US_LETTER);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub const US_LETTER: Rect = Rect {
         x0: 0.0,
         y0: 0.0,
@@ -48,6 +78,21 @@ impl Rect {
     };
 
     /// Builds a rectangle from a `/MediaBox`-style array, ordering the corners.
+    ///
+    /// Any two opposite corners make one, whichever comes first (7.9.5), and there may be
+    /// nothing in it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{Object, Rect};
+    /// let rect = Rect::from_array(&[200, 100, 0, 0].map(Object::Int)).ok_or("no rectangle")?;
+    /// assert_eq!(rect, Rect { x0: 0.0, y0: 0.0, x1: 200.0, y1: 100.0 });
+    /// assert!(!rect.is_empty() && rect.is_finite());
+    ///
+    /// let line = Rect::from_array(&[20, 50, 180, 50].map(Object::Int)).ok_or("no rectangle")?;
+    /// assert!(line.is_empty());
+    /// assert_eq!(Rect::from_array(&[Object::Int(20)]), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn from_array(values: &[Object]) -> Option<Rect> {
         let n = |i: usize| values.get(i).and_then(Object::as_number);
@@ -55,6 +100,33 @@ impl Rect {
     }
 
     /// The rectangle `dict` has under `key`: [`Rect::of`] what is there.
+    ///
+    /// Where the first annotation of a page is, whose sides are an object of their own:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, Object, Rect, Target,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.link(20.0, 20.0, 80.0, 40.0, &Target::Uri("https://example.org/".into()));
+    /// # });
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let sides = editor.object_at("/Root/Pages/Kids/0/Annots/0/Rect")?;
+    /// # let r = editor.allocate();
+    /// # editor.put(r, sides);
+    /// # editor.set_entry("/Root/Pages/Kids/0/Annots/0/Rect", Object::Ref(r))?;
+    /// let link = editor.object_at("/Root/Pages/Kids/0/Annots/0")?;
+    /// let link = link.as_dict().ok_or("no annotation")?;
+    /// let key = editor.intern(b"Rect");
+    /// let rect = Rect::read(&editor, link, key).ok_or("no rectangle")?;
+    /// assert_eq!((rect.x0, rect.y0), (20.0, 20.0));
+    ///
+    /// let value = link.get(key).ok_or("no rectangle")?;
+    /// assert!(value.as_objref().is_some() && Rect::of(&editor, value) == Some(rect));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn read<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: Name) -> Option<Rect> {
         Rect::of(doc, dict.get(key)?)
@@ -129,6 +201,26 @@ impl Rect {
 /// The same five names are what a viewer preference's `/ViewArea`,
 /// `/ViewClip`, `/PrintArea` and `/PrintClip` hold (12.2 Table 147), which is
 /// why one type serves both.
+///
+/// A page to be cut three units inside its edge, and how large each of its boxes is then:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::PageBoundary;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(206.0, 106.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let trim = PageBoundary::from_key(b"TrimBox").ok_or("no such box")?;
+/// editor.set_page_boundary(0, trim, 3.0, 3.0, 203.0, 103.0);
+/// let doc = editor.view()?;
+/// let page = pages::at(&doc, 0).ok_or("no page")?;
+/// let widths = PageBoundary::ALL.map(|boundary| page.boundary(boundary).width());
+/// assert_eq!(widths, [206.0, 206.0, 206.0, 200.0, 206.0]);
+/// assert_eq!(trim.key(), b"TrimBox");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PageBoundary {
     /// `/MediaBox`: the physical medium.

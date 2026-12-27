@@ -21,6 +21,28 @@ const MOST_SAID: usize = 64 << 20;
 
 /// An article thread (12.4.3): one text that a document has in more than one
 /// place, and the places in the order it is read in.
+///
+/// A story that begins on the first page and goes on beside an advertisement on the second:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Metadata, Rect};
+/// use tinker_pdf_cos::{article_threads, ArticleThread, Bead};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |_| {});
+/// # builder.add_page(200.0, 300.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let column = Rect { x0: 20.0, y0: 20.0, x1: 90.0, y1: 280.0 };
+/// let harbours = ArticleThread {
+///     info: Metadata { title: Some("Harbours".to_string()), ..Metadata::default() },
+///     beads: vec![Bead { page: 0, rect: column }, Bead { page: 1, rect: column }],
+/// };
+/// editor.set_article_threads(&[harbours.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(article_threads(&doc), [harbours]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ArticleThread {
     /// What its information dictionary says of it (`/I`), its title and its author
@@ -31,6 +53,26 @@ pub struct ArticleThread {
 }
 
 /// A bead of an [`ArticleThread`]: a part of a page that its text is on.
+///
+/// Where a reader goes from the end of a column:
+///
+/// ```
+/// # use tinker_pdf_cos::Rect;
+/// use tinker_pdf_cos::Bead;
+///
+/// # let (left, right) = (
+/// #     Rect { x0: 20.0, y0: 20.0, x1: 90.0, y1: 280.0 },
+/// #     Rect { x0: 110.0, y0: 20.0, x1: 180.0, y1: 280.0 },
+/// # );
+/// let beads = [Bead { page: 0, rect: right }, Bead { page: 3, rect: left }];
+/// let is_in = |bead: &Bead, page: u32, x: f64, y: f64| {
+///     let rect = bead.rect;
+///     bead.page == page && (rect.x0..=rect.x1).contains(&x) && (rect.y0..=rect.y1).contains(&y)
+/// };
+/// let here = beads.iter().position(|bead| is_in(bead, 0, 120.0, 30.0));
+/// let next = here.and_then(|here| beads.get(here + 1));
+/// assert_eq!(next.map(|bead| bead.page), Some(3));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bead {
     /// The page, counted from zero.
