@@ -1367,22 +1367,22 @@ is read as the length it is and not as the start of a generic.
 
 `cargo xtask doc-examples` holds every public item of the facade to an example
 that uses it by name: its types, functions, methods and constants, those it
-re-exports from the engine crates among them, and the public fields and the arms
-of its types. An example is a fenced block of a doc comment that rustdoc
-compiles and runs, and it asserts something. It counts where a reader of the
-item finds it: on the item's own page, which for a method, a field or an arm is
-its type's, or in the comment of a public module that has the item. The comment
-of a private module is on no page, and nor is that of an engine crate's module
-that the facade does not re-export. What counts there is what the lines a reader
-is shown do: a line hidden behind `# ` shows nothing, and neither does a `use`,
-which lists names. The check reads an example with the facade's signatures
-beside it, so that a call is of the type of the value it is on and shows no
-other type's method of that name; where it cannot tell the type of a value, a
-call on it counts for the one type on the page that has it and for none where
-several do. `no_run` counts for an item that needs a network or a file of the
-host's and for no other: the engine opens neither, so an example builds the
-document it needs in its own lines, and the table of such items in
-`xtask/src/doc_examples.rs` is empty.
+re-exports from the engine crates among them. A field and an arm are their
+type's: an example of the type uses them as it needs them, and none is owed for
+itself. An example is a fenced block of a doc comment that rustdoc compiles and
+runs, and it asserts something. It counts where a reader of the item finds it:
+on the item's own page, which for a method is its type's, or in the comment of a
+public module that has the item. The comment of a private module is on no page,
+and nor is that of an engine crate's module that the facade does not re-export.
+What counts there is what the lines a reader is shown do: a line hidden behind
+`# ` shows nothing, and neither does a `use`, which lists names. The check reads
+an example with the facade's signatures beside it, so that a call is of the type
+of the value it is on and shows no other type's method of that name; where it
+cannot tell the type of a value, a call on it counts for the one type on the
+page that has it and for none where several do. `no_run` counts for an item that
+needs a network or a file of the host's and for no other: the engine opens
+neither, so an example builds the document it needs in its own lines, and the
+table of such items in `xtask/src/doc_examples.rs` is empty.
 
 `xtask/src/doc_examples_owed.txt` names the modules, one a line, each its crate
 and its source file, that still have items without an example. The list only gets

@@ -7,15 +7,18 @@
 //! of a list is not the `len` of a type of the facade's. What an example does
 //! with the standard library's types is in [`super::standard`].
 //!
-//! It is no compiler. A value whose type it cannot tell has its calls and
-//! fields handed over by their names alone ([`Uses::calls`], [`Uses::fields`]),
-//! and code it does not follow is passed over a token at a time.
+//! A field and an arm are no items, and are followed for the type of what they
+//! hold alone.
+//!
+//! It is no compiler. A value whose type it cannot tell has its calls handed
+//! over by their names alone ([`Uses::calls`]), and code it does not follow is
+//! passed over a token at a time.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::standard::{self, bare, known, unknown};
 use crate::coverage::{items, use_leaves, RawItem, Source, Tok};
-use crate::projection::read::{Arm, Call, Field, Form, Kind, Receiver, Surface, Written};
+use crate::projection::read::{Arm, Call, Field, Kind, Receiver, Surface, Written};
 use crate::projection::types::{Name, Reader, Ty};
 
 /// An example's code: its lines as rustdoc compiles them, and whether each is
@@ -52,13 +55,10 @@ impl Code {
 /// does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Uses {
-    /// Items of the facade, by their paths from its root, a field as
-    /// `Type.field`: a type may have a method of that name too.
+    /// Items of the facade, by their paths from its root.
     pub items: BTreeMap<String, bool>,
-    /// The calls of values whose type the reading cannot tell, by their names,
-    /// and the fields read of such values.
+    /// The calls of values whose type the reading cannot tell, by their names.
     pub calls: BTreeMap<String, bool>,
-    pub fields: BTreeMap<String, bool>,
     /// Whether it asserts anything.
     pub asserts: bool,
 }
@@ -353,12 +353,6 @@ impl<'a> Reading<'a> {
     fn note_call(&mut self, name: &str, place: usize) {
         let is_shown = self.is_shown(place);
         *self.out.calls.entry(name.to_string()).or_default() |= is_shown;
-    }
-
-    /// Notes that the field `name` of such a value is read.
-    fn note_field(&mut self, name: &str, place: usize) {
-        let is_shown = self.is_shown(place);
-        *self.out.fields.entry(name.to_string()).or_default() |= is_shown;
     }
 
     /// The type of the variable `name`, where there is one.
@@ -781,15 +775,18 @@ impl<'a> Reading<'a> {
         };
         match named {
             Named::Item(Name::Facade(item), rest) => {
+                let surface = self.surface;
                 self.note(&item, place(rest.len()));
-                match rest.first() {
-                    Some(name) => {
-                        self.note(&format!("{item}::{name}"), place(rest.len() - 1));
-                        let own = arm(self.surface, &item, name).map(|arm| &arm.fields[..]);
-                        self.parts(None, own.unwrap_or_default());
-                    }
-                    None => self.parts(Some(&item), fields(self.surface, &item)),
+                let Some(name) = rest.first() else {
+                    return self.parts(fields(surface, &item));
+                };
+                // A constant of the type's, or one of its arms.
+                let full = format!("{item}::{name}");
+                if surface.calls.contains_key(&full) {
+                    self.note(&full, place(rest.len() - 1));
                 }
+                let own = arm(surface, &item, name).map(|arm| &arm.fields[..]);
+                self.parts(own.unwrap_or_default());
             }
             _ => {
                 let of = match path.segments.last().map(String::as_str) {
@@ -800,15 +797,15 @@ impl<'a> Reading<'a> {
                 if self.is('(') {
                     self.patterns(&[of]);
                 } else {
-                    self.parts(None, &[]);
+                    self.parts(&[]);
                 }
             }
         }
     }
 
     /// What a pattern takes of a struct's or an arm's `fields`, `(a, b)` or
-    /// `{ a, b: c }`; `of` is the struct's path, whose fields are items.
-    fn parts(&mut self, of: Option<&str>, fields: &[Field]) {
+    /// `{ a, b: c }`.
+    fn parts(&mut self, fields: &[Field]) {
         if self.is('(') {
             let types: Vec<Option<Ty>> = fields.iter().map(told).collect();
             return self.patterns(&types);
@@ -820,12 +817,8 @@ impl<'a> Reading<'a> {
             own.each(|own| {
                 own.attributes();
                 while own.eat_word("ref") || own.eat_word("mut") {}
-                let place = own.at;
                 let Some(name) = own.word() else { return };
                 own.at += 1;
-                if let Some(of) = of {
-                    own.note(&format!("{of}.{name}"), place);
-                }
                 let ty = fields.iter().find(|field| field.name == name);
                 let ty = ty.and_then(told);
                 if own.eat(':') {
@@ -1243,7 +1236,7 @@ impl<'a> Reading<'a> {
                 })
             }
             Named::Own => {
-                self.made(None, &[], until);
+                self.made(&[], until);
                 Some(Ty::Path {
                     name: Name::Inner(String::new(), path.segments.join("::")),
                     args: Vec::new(),
@@ -1251,7 +1244,7 @@ impl<'a> Reading<'a> {
             }
             Named::Item(Name::Facade(item), rest) => self.used(&item, &rest, &path, until),
             Named::Item(name, rest) => {
-                self.made(None, &[], until);
+                self.made(&[], until);
                 // A type below the facade: what it makes of itself is of it.
                 let is_own = matches!(
                     rest.first().map(String::as_str),
@@ -1266,7 +1259,7 @@ impl<'a> Reading<'a> {
                 let args = if self.is('(') {
                     self.arguments(&|_, _| Vec::new())
                 } else {
-                    self.made(None, &[], until);
+                    self.made(&[], until);
                     Vec::new()
                 };
                 standard::function(&self.whole(&path.segments), &args)
@@ -1294,17 +1287,16 @@ impl<'a> Reading<'a> {
         };
         let Some(name) = rest.first() else {
             if let Some(Kind::Alias(of)) = surface.types.get(item).map(|ty| &ty.kind) {
-                self.made(None, &[], until);
+                self.made(&[], until);
                 return known(Some(bare(of)));
             }
-            self.made(Some(item), fields(surface, item), until);
+            self.made(fields(surface, item), until);
             return Some(own);
         };
         let full = format!("{item}::{name}");
         let at = place(rest.len() - 1);
         if let Some(arm) = arm(surface, item, name) {
-            self.note(&full, at);
-            self.made(None, &arm.fields, until);
+            self.made(&arm.fields, until);
             return Some(own);
         }
         if let Some(call) = surface.calls.get(&full) {
@@ -1352,9 +1344,8 @@ impl<'a> Reading<'a> {
     }
 
     /// What is made of a type or an arm with these `fields`, where a value of it
-    /// is written out: `(a, b)`, or `{ a, b: c }`, the fields of the struct at
-    /// `of` being items.
-    fn made(&mut self, of: Option<&str>, fields: &[Field], until: Until) {
+    /// is written out: `(a, b)`, or `{ a, b: c }`.
+    fn made(&mut self, fields: &[Field], until: Until) {
         if self.is('(') {
             let parameters = |at: usize| fields.get(at).map(|field| takes(&field.ty, &[]));
             self.arguments(&|at, _| parameters(at).unwrap_or_default());
@@ -1373,9 +1364,6 @@ impl<'a> Reading<'a> {
                 let place = own.at;
                 let Some(name) = own.word() else { return };
                 own.at += 1;
-                if let Some(of) = of {
-                    own.note(&format!("{of}.{name}"), place);
-                }
                 if own.eat(':') {
                     let field = fields.iter().find(|field| field.name == name);
                     let given = field.map(|field| takes(&field.ty, &[]));
@@ -1544,37 +1532,19 @@ impl<'a> Reading<'a> {
         standard::answer(&of, name, &args, asked)
     }
 
-    /// The field `name` of a value of `ty`.
+    /// What the field `name` of a value of `ty` holds.
     fn field(&mut self, ty: Option<Ty>, name: &str, place: usize) -> Option<Ty> {
-        let Some(ty) = known(ty) else {
-            self.note_field(name, place);
-            return None;
-        };
+        let ty = known(ty)?;
         if let (Ty::Tuple(parts), Ok(at)) = (&ty, name.parse::<usize>()) {
             return known(parts.get(at).map(bare));
         }
+        // A value of its type is what it is read of.
         let (path, given) = facade(&ty)?;
         self.note(path, place);
         let surface = self.surface;
         let own = surface.types.get(path)?;
-        let Some(field) = fields(surface, path)
-            .iter()
-            .find(|field| field.name == name)
-        else {
-            if own.traits.contains("Deref") {
-                self.note_field(name, place);
-            }
-            return None;
-        };
-        if !matches!(
-            own.kind,
-            Kind::Struct {
-                form: Form::Tuple,
-                ..
-            }
-        ) {
-            self.note(&format!("{path}.{name}"), place);
-        }
+        let mut fields = fields(surface, path).iter();
+        let field = fields.find(|field| field.name == name)?;
         let ty = field.ty.with(&|ty| match ty {
             Ty::Path {
                 name: Name::Parameter(name),

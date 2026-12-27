@@ -686,8 +686,7 @@ pub(crate) struct OwnBlock {
 pub struct Items {
     pub items: BTreeMap<String, Item>,
     pub parts: BTreeSet<String>,
-    /// The file each item is written in, where the walk could follow it; a
-    /// variant and a field are in their type's.
+    /// The file each item is written in, where the walk could follow it.
     pub files: BTreeMap<String, String>,
 }
 

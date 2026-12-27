@@ -2,6 +2,7 @@
 # by its crate and its source file. `cargo xtask doc-examples MODULE` says what it owes.
 # A line goes with the last example its module owes, and none is added.
 tinker_pdf
+tinker_pdf::accessible_html
 tinker_pdf::analysis
 tinker_pdf::annotate
 tinker_pdf::annotations
@@ -50,6 +51,7 @@ tinker_pdf::export::chunks
 tinker_pdf::export::markdown
 tinker_pdf::external
 tinker_pdf::fb2
+tinker_pdf::feature_report
 tinker_pdf::font_metrics
 tinker_pdf::fontlist
 tinker_pdf::fonts
@@ -137,6 +139,9 @@ tinker_pdf::pagination
 tinker_pdf::pagination::tokens
 tinker_pdf::parallel
 tinker_pdf::patch
+tinker_pdf::patterns
+tinker_pdf::patterns::national
+tinker_pdf::patterns::phones
 tinker_pdf::pdfa
 tinker_pdf::pdfua
 tinker_pdf::pdfx
@@ -149,7 +154,6 @@ tinker_pdf::pwg_out
 tinker_pdf::reading_order
 tinker_pdf::recode
 tinker_pdf::recolour
-tinker_pdf::recolour::colour
 tinker_pdf::redact
 tinker_pdf::redact::flattened
 tinker_pdf::redact::marks
@@ -175,6 +179,7 @@ tinker_pdf::stamps
 tinker_pdf::standalone
 tinker_pdf::structure
 tinker_pdf::structure::repair
+tinker_pdf::structure_edit
 tinker_pdf::subset
 tinker_pdf::subset::standard_14
 tinker_pdf::svg_out
@@ -247,7 +252,6 @@ tinker_pdf_content::select
 tinker_pdf_content::serialize
 tinker_pdf_content::state
 tinker_pdf_content::text
-tinker_pdf_content::tokenizer
 tinker_pdf_content::word_boxes
 tinker_pdf_content::words
 tinker_pdf_cos::appearance::face

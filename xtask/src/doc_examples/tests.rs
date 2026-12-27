@@ -52,26 +52,18 @@ let picture = Picture { width: 2, format: Format::Grey, ..Picture::BLANK };
 assert_eq!(picture.width * picture.height(), LARGEST);
 assert!(drawn(&picture));";
 
-/// **An example shows what it uses by name, on the page it is on**: the type,
-/// the fields of its literal and those it reads, a constant and a method of it;
-/// what it does not use is not shown, and nor is what is on another page.
+/// **An example shows what it uses by name, on the page it is on**: the type, a
+/// constant and a method of it; what it does not use is not shown, and nor is
+/// what is on another page.
 #[test]
 fn an_example_shows_what_its_page_has_and_it_uses_by_name() {
     let outcome = judge(&lib(&with(DRAWS, PICTURE)), "", &[]);
     assert_eq!(
         shown(&outcome),
-        [
-            "Picture",
-            "Picture.format",
-            "Picture.width",
-            "Picture::BLANK",
-            "Picture::height",
-        ]
+        ["Picture", "Picture::BLANK", "Picture::height"]
     );
-    for path in ["Picture.name", "Picture::turned", "Format::Colour"] {
-        assert_eq!(why(&outcome, path), "no example uses it");
-    }
-    for path in ["Format", "Format::Grey", "LARGEST", "drawn"] {
+    assert_eq!(why(&outcome, "Picture::turned"), "no example uses it");
+    for path in ["Format", "LARGEST", "drawn"] {
         let elsewhere = "the example on `Picture` uses it, on another page";
         assert_eq!(why(&outcome, path), elsewhere, "{path}");
     }
@@ -90,11 +82,8 @@ fn a_module_s_example_shows_what_is_in_the_module() {
         shown(&outcome),
         [
             "Format",
-            "Format::Grey",
             "LARGEST",
             "Picture",
-            "Picture.format",
-            "Picture.width",
             "Picture::BLANK",
             "Picture::height",
             "drawn",
@@ -148,12 +137,12 @@ pub enum Cap { BUTT Butt, Round }
         judge(&lib(&text), "", &[])
     };
     let widens = "assert_eq!(tinker_pdf::Pen::new().wider().width, 1);";
-    let of_pen = ["Pen", "Pen.width", "Pen::new", "Pen::wider"];
+    let of_pen = ["Pen", "Pen::new", "Pen::wider"];
     for mark in ["NARROW", "BLOCK", "WIDER"] {
         assert_eq!(shown(&fill(mark, widens)), of_pen, "{mark}");
     }
     let compares = "assert!(matches!(tinker_pdf::Cap::Butt, tinker_pdf::Cap::Butt));";
-    assert_eq!(shown(&fill("BUTT", compares)), ["Cap", "Cap::Butt"]);
+    assert_eq!(shown(&fill("BUTT", compares)), ["Cap"]);
 }
 
 /// **An example counts where a reader finds the item**: on a `pub use` of the
@@ -248,7 +237,6 @@ pub mod flags {
             "Kept::is_kept",
             "Kept::new",
             "Note",
-            "Note.text",
             "field_flags::READ_ONLY",
             "field_flags::REQUIRED",
         ]
@@ -366,8 +354,8 @@ fn a_block_ends_at_its_own_fence() {
 }
 
 /// **A method is shown by a call of it and not by one of its name**: the type
-/// of the value says whose it is, a list's is none of the facade's, and a type
-/// may have a field and a method of one name, which are two items.
+/// of the value says whose it is, a list's is none of the facade's, and a field
+/// that is read is not the method of its name.
 #[test]
 fn a_call_is_of_the_type_of_its_value() {
     let text = "\
@@ -377,7 +365,7 @@ fn a_call_is_of_the_type_of_its_value() {
 //! let words = Words::read(\"a b\");
 //! assert_eq!(words.len(), words.each.len() + vec![1].len());
 //! assert_eq!(words.each.iter().map(|word| word.first()).count(), 2);
-//! assert_eq!(Lines::read(\"a\").of().color(3).color, 3);
+//! assert_eq!(Lines::read(\"a\").of().color(3).width, 3);
 //! ```
 pub struct Words { pub each: Vec<Word> }
 impl Words { pub fn read(text: &str) -> Words { todo!() } pub fn len(&self) -> usize { 0 } }
@@ -386,7 +374,7 @@ impl Word { pub fn first(&self) -> char { 'a' } pub fn len(&self) -> usize { 0 }
 pub struct Lines(u8);
 impl Lines { pub fn read(text: &str) -> Lines { todo!() } pub fn len(&self) -> usize { 0 }
     pub fn of(&self) -> Rule { todo!() } }
-pub struct Rule { pub color: u8, pub width: u8 }
+pub struct Rule { pub width: u8 }
 impl Rule { pub fn color(self, color: u8) -> Rule { self } pub fn width(self) -> Rule { self } }
 ";
     let outcome = judge(&lib(text), "", &[]);
@@ -397,17 +385,17 @@ impl Rule { pub fn color(self, color: u8) -> Rule { self } pub fn width(self) ->
             "Lines::of",
             "Lines::read",
             "Rule",
-            "Rule.color",
             "Rule::color",
             "Word",
             "Word::first",
             "Words",
-            "Words.each",
             "Words::len",
             "Words::read",
         ]
     );
-    assert_eq!(why(&outcome, "Word::len"), "no example uses it");
+    for path in ["Word::len", "Lines::len", "Rule::width"] {
+        assert_eq!(why(&outcome, path), "no example uses it", "{path}");
+    }
 }
 
 /// **A call on a value whose type is not told counts where one type alone may
@@ -419,27 +407,26 @@ fn a_call_on_a_value_of_no_told_type_counts_for_the_one_type_that_has_it() {
 //! ```
 //! let made = tinker_pdf::made!();
 //! assert_eq!(made.widened().both(), made.len());
-//! assert_eq!(made.ink, made.shade);
 //! ```
-pub struct Pen { pub ink: u8, pub shade: u8 }
+pub struct Pen(u8);
 impl Pen { pub fn widened(&self) -> Pen { todo!() } pub fn both(&self) -> usize { 0 }
     pub fn len(&self) -> usize { 0 } }
-pub struct Brush { pub shade: u8 }
+pub struct Brush(u8);
 impl Brush { pub fn both(&self) -> usize { 0 } }
 ";
     let outcome = judge(&lib(text), "", &[]);
-    assert_eq!(shown(&outcome), ["Pen.ink", "Pen::widened"]);
-    let unsure = "the example on the crate calls or reads that name on a value whose type the \
-                  check cannot tell";
-    for path in ["Pen::both", "Brush::both", "Pen::len", "Pen.shade"] {
+    assert_eq!(shown(&outcome), ["Pen::widened"]);
+    let unsure = "the example on the crate calls that name on a value whose type the check \
+                  cannot tell";
+    for path in ["Pen::both", "Brush::both", "Pen::len"] {
         assert_eq!(why(&outcome, path), unsure, "{path}");
     }
 }
 
-/// **The items are those `bindings-coverage` finds, with the fields and the arms
-/// of their types**, each once: a method and a field of one name are two.
+/// **The items are those `bindings-coverage` finds**, each of its kind and in its
+/// module; a field and an arm are none.
 #[test]
-fn the_items_are_the_coverage_check_s_with_their_parts() {
+fn the_items_are_the_coverage_check_s() {
     let text = "\
 macro_rules! told { ($($name:ident)*) => {$( impl $name {
     /// How it looks.
@@ -451,6 +438,8 @@ pub enum Side { Left, Right { by: u8 } }
 told! { Row Side }
 pub trait Looks { fn look(&self) -> u8; }
 pub type Rows = Vec<Row>;
+pub fn rows() {}
+pub const MOST: u8 = 1;
 ";
     let tree = lib(text);
     let outcome = judge(&tree, "", &[]);
@@ -460,19 +449,18 @@ pub type Rows = Vec<Row>;
         kinds,
         [
             ("Looks", Kind::Type),
+            ("MOST", Kind::Constant),
             ("Row", Kind::Type),
-            ("Row.color", Kind::Field),
             ("Row::LAST", Kind::Method),
             ("Row::color", Kind::Method),
             ("Row::style", Kind::Method),
             ("Side", Kind::Type),
-            ("Side::Left", Kind::Arm),
-            ("Side::Right", Kind::Arm),
             ("Side::style", Kind::Method),
+            ("rows", Kind::Function),
         ]
     );
-    let found = coverage::facade(&tree);
-    assert_eq!(outcome.items.len(), found.items.len() + found.parts.len());
+    let found = crate::coverage::facade(&tree);
+    assert!(outcome.items.keys().eq(found.items.keys()));
 }
 
 /// **An item without an example fails, but in a module on the list; a module on
@@ -589,22 +577,25 @@ fn the_reading_tells_the_type_of_a_value() {
         // Bindings: a pattern, a type that is said, `else`, `if let` and what
         // follows it in one condition.
         ("let Page { kids, look: Some(own), .. } = doc.read_all() else { panic!() }; own.wide(); kids[0].len();",
-         "Document Page Page.kids Page.look Page::len Reads Rect Rect::wide".into()),
+         "Document Page Page::len Reads Rect Rect::wide".into()),
         ("let all: Vec<Page> = Vec::new(); all[0].len();", "Page Page::len".into()),
         ("if let Some(page) = doc.page(0) && let Kind::Held(inner) = page.kind { inner.text(); }",
-         format!("{page} Page.kind Page::text Kind Kind::Held")),
+         format!("{page} Page::text Kind")),
         ("while let Some(step) = doc.steps().next() { step.wide(); }",
          "Document Document::steps Rect Rect::wide Steps Steps::next".into()),
         // A match, its guard and an arm with fields.
         ("match doc.read_all().kind { Kind::Drawn { area, .. } if area.x > 1.0 => area.wide(), Kind::Blank | Kind::Held(_) => 0.0, };",
-         "Document Kind Kind::Blank Kind::Drawn Kind::Held Page Page.kind Reads Rect Rect.x Rect::wide".into()),
+         "Document Kind Page Reads Rect Rect::wide".into()),
+        // A constant of a type's in a pattern is an item, as an arm is not.
+        ("match doc.steps().next() { Some(Rect::UNIT) => 1, _ => 0 };",
+         "Document Document::steps Rect Rect::UNIT Steps Steps::next".into()),
         // Loops and iterators, the facade's own among them.
         ("for page in doc.pages() { page.size.1.wide(); }",
-         "Document Document::pages Page Page.size Rect Rect::wide".into()),
+         "Document Document::pages Page Rect Rect::wide".into()),
         ("for (name, area) in &doc.areas() { name.len(); area.wide(); }",
          "Document Document::areas Rect Rect::wide".into()),
         ("doc.pages().filter(|page| page.kids.is_empty()).map(|page| page.look).flatten().next().unwrap().y;",
-         "Document Document::pages Page Page.kids Page.look Rect Rect.y".into()),
+         "Document Document::pages Page Rect".into()),
         ("let all: Vec<_> = doc.pages().collect(); all.first().map(|page| page.len());",
          "Document Document::pages Page Page::len".into()),
         ("let all: Vec<_> = doc.pages().map(|page| Ok(page)).collect::<Result<_, String>>()?; all[0].len();",
@@ -615,16 +606,16 @@ fn the_reading_tells_the_type_of_a_value() {
          "Document Document::steps Rect Rect::wide Steps".into()),
         // Closures: as an argument, by a bound of the call's, and by a name.
         ("doc.draw(|canvas| canvas.line(Rect { x: 1.0, y: 2.0 }));",
-         "Canvas Canvas::line Document Document::draw Rect Rect.x Rect.y".into()),
+         "Canvas Canvas::line Document Document::draw Rect".into()),
         ("doc.sum(|page, area| page.len() as u32 + area.wide() as u32);",
          "Document Document::sum Page Page::len Rect Rect::wide".into()),
         ("let turn = |page: Page| page.turned(90); turn(doc.read_all()).len();",
          "Document Page Page::len Page::turned Reads".into()),
         // A struct with the rest of another, and the short way to name a field.
-        ("let y = 1.0; let one = Rect { y, ..Rect::UNIT };", "Rect Rect.y Rect::UNIT".into()),
-        ("Rect { x: 0.0, ..Default::default() }.wide();", "Rect Rect.x Rect::wide".into()),
+        ("let y = 1.0; let one = Rect { y, ..Rect::UNIT };", "Rect Rect::UNIT".into()),
+        ("Rect { x: 0.0, ..Default::default() }.wide();", "Rect Rect::wide".into()),
         // Names that begin a literal elsewhere.
-        ("let ink = Ink { r: 1, b: 2 }; let Ink { r, b } = ink; ink.r + ink.b + r;", "Ink Ink.b Ink.r".into()),
+        ("let ink = Ink { r: 1, b: 2 }; let Ink { r, b } = ink; ink.r + ink.b + r;", "Ink".into()),
         // Shared, held and generic values, and a call by its path.
         ("let doc = std::sync::Arc::new(doc); std::sync::Arc::clone(&doc).steps();",
          "Document Document::steps".into()),
@@ -636,9 +627,9 @@ fn the_reading_tells_the_type_of_a_value() {
          "Document Document::pages Page Page::text".into()),
         // Names that a `use` gives, a constant and a macro's argument.
         ("use tinker_pdf::{self as pdf, marks::{self, Mark as Dot}}; Dot { at: 1.0 }.at; pdf::MOST; marks::Mark { at: 1.0 };",
-         "MOST marks::Mark marks::Mark.at".into()),
+         "MOST marks::Mark".into()),
         ("use tinker_pdf::Kind::*; matches!(doc.read_all().kind, Blank);",
-         "Document Kind Kind::Blank Page Page.kind Reads".into()),
+         "Document Kind Page Reads".into()),
         ("assert_eq!(format!(\"{}\", doc.read_all().len()), vec![\"Rect::UNIT\"][0]);",
          "Document Page Page::len Reads".into()),
         // What is no use of a name: a text, a comment, a raw text, a lifetime.
@@ -650,7 +641,7 @@ fn the_reading_tells_the_type_of_a_value() {
         let shown: Vec<&str> = shown.map(|(path, _)| path.as_str()).collect();
         let mut uses: Vec<&str> = uses.split_whitespace().collect();
         uses.sort_unstable();
-        if shown != uses || !found.calls.is_empty() || !found.fields.is_empty() {
+        if shown != uses || !found.calls.is_empty() {
             wrong.push(format!("{code}\n  read {found:?}\n  not {uses:?}"));
         }
     }
@@ -692,7 +683,6 @@ fn made(name: &str) -> Rect { Rect::UNIT }",
             ("Document::open", true),
             ("Document::steps", true),
             ("OpenError", true),
-            ("OpenError.reason", true),
             ("Page", true),
             ("Reads", true),
             ("Rect", true),
@@ -702,8 +692,6 @@ fn made(name: &str) -> Rect { Rect::UNIT }",
         ]
     );
     assert!(found.asserts);
-    // What it is and holds is the example's own.
-    assert_eq!(found.fields.keys().collect::<Vec<_>>(), ["name"]);
 }
 
 /// **Code the reading does not follow is passed over**, and what stands after it

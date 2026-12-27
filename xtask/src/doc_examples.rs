@@ -3,32 +3,30 @@
 //!
 //! # The items
 //!
-//! They are those `cargo xtask bindings-coverage` finds — the facade's types,
+//! They are those `cargo xtask bindings-coverage` finds: the facade's types,
 //! functions, constants, methods and associated constants, those it re-exports
-//! from the engine crates among them — and the public fields and the arms of
-//! those types, which cross a binding with their type and are each a name of
-//! their own to a reader.
+//! from the engine crates among them. A field and an arm are their type's: an
+//! example of a type uses them as it needs them, and none is owed for itself.
 //!
 //! # What shows an item
 //!
 //! An example that uses it by name, where a reader of the item finds the
-//! example: on the item's own page, which for a method, a field or an arm is its
-//! type's, or on the page of a public module the item is in. A page has the
-//! comments of the item, of what is on the page with it, of a type's `impl`
-//! blocks and of a `pub use` of the facade's that brings the item in; a module's
-//! has the comment of the module alone. A comment on a private module, or on a
-//! module of an engine crate that the facade does not re-export, is on no page
-//! of the facade's.
+//! example: on the item's own page, which for a method is its type's, or on the
+//! page of a public module the item is in. A page has the comments of the item,
+//! of what is on the page with it, a type's methods, fields, arms and `impl`
+//! blocks, and of a `pub use` of the facade's that brings the item in; a
+//! module's has the comment of the module alone. A comment on a private module,
+//! or on a module of an engine crate that the facade does not re-export, is on
+//! no page of the facade's.
 //!
 //! By name is: a type where the code names it, or where a value of it stands by
 //! a name or has something called on it or read of it; a trait where the code
-//! names it, or calls what it gives a type; a method where it is called, an
-//! associated constant and an arm by their names, a field in a literal, in a
-//! pattern and where it is read, a function and a constant by theirs. Whose
-//! method a call is, is told from the facade's signatures ([`uses`]). Where that
-//! cannot tell the type of a value, a call or a field of it counts for the one
-//! type on those pages that has it, and for none where several have, or where a
-//! type of the standard library has a call of that name.
+//! names it, or calls what it gives a type; a method and a function where they
+//! are called, or handed on by their names; a constant, a type's own among them,
+//! by its name. Whose method a call is, is told from the facade's signatures
+//! ([`uses`]). Where that cannot tell the type of a value, a call of it counts
+//! for the one type on those pages that has it, and for none where several have,
+//! or where a type of the standard library has a call of that name.
 //!
 //! # What counts as an example
 //!
@@ -61,8 +59,8 @@ use std::path::Path;
 
 use crate::coverage::macros::expanded;
 use crate::coverage::{
-    self, items, listed, module_of, reached, shortest, use_leaves, Def, Facade, Items, Reached,
-    Source, Tree, FACADE,
+    items, listed, module_of, reached, read_tree, shortest, use_leaves, Def, Facade, Items, Kind,
+    Reached, Source, Tree, FACADE,
 };
 use crate::projection::read::{self as signatures, Surface};
 use crate::projection::types::Name;
@@ -76,25 +74,12 @@ pub const OWED: &str = "xtask/src/doc_examples_owed.txt";
 /// as bytes, and what it asks for beside them a host answers. So it has none.
 pub const OUTSIDE: &[(&str, &str)] = &[];
 
-/// What an item is, which says how an example uses it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Kind {
-    Type,
-    Function,
-    Method,
-    Constant,
-    Field,
-    Arm,
-}
-
-/// Every kind, with what the tally calls several of it.
-const KINDS: [(Kind, &str); 6] = [
+/// Every kind of item, with what the tally calls several of it.
+const KINDS: [(Kind, &str); 4] = [
     (Kind::Type, "types"),
     (Kind::Function, "functions"),
     (Kind::Method, "methods"),
     (Kind::Constant, "constants"),
-    (Kind::Field, "fields"),
-    (Kind::Arm, "arms"),
 ];
 
 /// A public item, and where a reader finds it.
@@ -138,8 +123,8 @@ pub enum Miss {
     AssertsNothing,
     /// The example is `no_run`.
     NotRun,
-    /// It calls or reads that name of a value whose type is not told, and more
-    /// than one type here has it, or one of the standard library's.
+    /// It calls that name of a value whose type is not told, and more than one
+    /// type here has it, or one of the standard library's.
     Unsure,
     /// The example is on another page.
     Elsewhere,
@@ -166,8 +151,7 @@ struct Book {
 /// What the check finds.
 #[derive(Debug, Default)]
 pub struct Outcome {
-    /// Every public item by its path from the facade's root, a field as
-    /// `Type.field`, and how it stands.
+    /// Every public item by its path from the facade's root, and how it stands.
     pub items: BTreeMap<String, (Item, Standing)>,
     pub problems: Vec<String>,
 }
@@ -290,11 +274,6 @@ fn parent(path: &str) -> &str {
     path.rsplit_once("::").map_or("", |(parent, _)| parent)
 }
 
-/// The last name of a path, a field's after its `.`.
-fn last(path: &str) -> &str {
-    path.rsplit([':', '.']).next().unwrap_or(path)
-}
-
 /// The module a source file is, its crate's name first.
 fn module_name(file: &str) -> String {
     let krate = file.strip_prefix("crates/").unwrap_or(file);
@@ -304,44 +283,22 @@ fn module_name(file: &str) -> String {
     whole.join("::")
 }
 
-/// The items of `all`, each with its kind, its page and its module. A field is
-/// written `Type.field`, since a type may have a method of that name too.
-fn items_of(all: &Items, surface: &Surface) -> BTreeMap<String, Item> {
-    let module = |path: &str| {
+/// The items of `all`, each with its page and its module.
+fn items_of(all: &Items) -> BTreeMap<String, Item> {
+    let each = all.items.iter().map(|(path, item)| {
+        let page = match item.kind {
+            Kind::Method => parent(path),
+            Kind::Type | Kind::Function | Kind::Constant => path,
+        };
         let file = all.files.get(path);
-        file.map_or_else(|| FACADE.to_string(), |file| module_name(file))
-    };
-    let mut out = BTreeMap::new();
-    for (path, item) in &all.items {
-        let (kind, page) = match item.kind {
-            coverage::Kind::Type => (Kind::Type, path.as_str()),
-            coverage::Kind::Function => (Kind::Function, path.as_str()),
-            coverage::Kind::Constant => (Kind::Constant, path.as_str()),
-            coverage::Kind::Method => (Kind::Method, parent(path)),
-        };
         let item = Item {
-            kind,
+            kind: item.kind,
             page: page.to_string(),
-            module: module(path),
+            module: file.map_or_else(|| FACADE.to_string(), |file| module_name(file)),
         };
-        out.insert(path.clone(), item);
-    }
-    for part in &all.parts {
-        let own = parent(part);
-        let shape = surface.types.get(own).map(|ty| &ty.kind);
-        let (kind, path) = if matches!(shape, Some(signatures::Kind::Enum(_))) {
-            (Kind::Arm, part.clone())
-        } else {
-            (Kind::Field, format!("{own}.{}", last(part)))
-        };
-        let item = Item {
-            kind,
-            page: own.to_string(),
-            module: module(own),
-        };
-        out.insert(path, item);
-    }
-    out
+        (path.clone(), item)
+    });
+    each.collect()
 }
 
 /// What each path of the crates that an example may name names: of the facade
@@ -370,7 +327,8 @@ fn has_fences(text: &str) -> bool {
 }
 
 /// The examples on the pages of the items in `paths`: those in the comments of
-/// each, of its parts and of its methods.
+/// each and of its methods, and on the fields and the arms of a type, which are
+/// on its page too.
 fn examples_of_items(
     tree: &Tree,
     facade: &mut Facade<'_>,
@@ -393,9 +351,8 @@ fn examples_of_items(
                     }
                 }
             }
-            let mark = if def.keyword == "enum" { "::" } else { "." };
             for (part, from) in facade.parts(def) {
-                comments.push((format!("{path}{mark}{part}"), def.file.clone(), from));
+                comments.push((format!("{path}::{part}"), def.file.clone(), from));
             }
         }
         for file in facade.blocks(def) {
@@ -560,7 +517,7 @@ fn read(tree: &Tree) -> Book {
     examples.extend(examples_of_modules(tree, &mut facade, &paths, &modules));
     let crates = crates_named(tree, &examples);
     let names = names_of(&mut facade, &paths, &crates);
-    let items = items_of(&listed(&mut facade, paths, unresolved), &surface);
+    let items = items_of(&listed(&mut facade, paths, unresolved));
     Book {
         items,
         homes,
@@ -580,11 +537,13 @@ fn standings(book: &Book, outside: &[(&str, &str)]) -> BTreeMap<String, Standing
         .keys()
         .map(|path| (path.clone(), Standing::Not(None)))
         .collect();
-    // The items of each kind and name.
-    let mut members: BTreeMap<(Kind, &str), Vec<&String>> = BTreeMap::new();
+    // The methods of each name.
+    let mut methods: BTreeMap<&str, Vec<&String>> = BTreeMap::new();
     for (path, item) in &book.items {
-        let own = members.entry((item.kind, last(path))).or_default();
-        own.push(path);
+        if item.kind == Kind::Method {
+            let name = path.rsplit("::").next().unwrap_or(path);
+            methods.entry(name).or_default().push(path);
+        }
     }
     let none = BTreeSet::new();
     for example in &book.examples {
@@ -597,7 +556,6 @@ fn standings(book: &Book, outside: &[(&str, &str)]) -> BTreeMap<String, Standing
         let Uses {
             items,
             calls,
-            fields,
             asserts,
         } = uses::read(&example.code, &book.names, &book.surface);
         let mut found: Vec<(&str, Option<Miss>)> = Vec::new();
@@ -616,17 +574,10 @@ fn standings(book: &Book, outside: &[(&str, &str)]) -> BTreeMap<String, Standing
             };
             found.push((path, miss));
         }
-        let calls = calls
-            .iter()
-            .map(|(name, shown)| (Kind::Method, name, shown));
-        let fields = fields
-            .iter()
-            .map(|(name, shown)| (Kind::Field, name, shown));
-        for (kind, name, is_shown) in calls.chain(fields) {
-            let all = members.get(&(kind, name.as_str())).into_iter().flatten();
+        for (name, is_shown) in &calls {
+            let all = methods.get(name.as_str()).into_iter().flatten();
             let here: Vec<&&String> = all.filter(|path| is_here(path)).collect();
-            let is_common = kind == Kind::Method && standard::is_common(name);
-            let is_told = here.len() == 1 && !is_common;
+            let is_told = here.len() == 1 && !standard::is_common(name);
             let counts = is_told && *is_shown && asserts && example.run == Run::Runs;
             let miss = (!counts).then_some(Miss::Unsure);
             found.extend(here.into_iter().map(|path| (path.as_str(), miss)));
@@ -661,10 +612,11 @@ fn reason(standing: &Standing) -> String {
         Miss::Hidden => format!("the example on {on} uses it in hidden lines alone"),
         Miss::AssertsNothing => format!("the example on {on} uses it and asserts nothing"),
         Miss::NotRun => format!("the example on {on} uses it and is `no_run`"),
-        Miss::Unsure => format!(
-            "the example on {on} calls or reads that name on a value whose type the check \
-             cannot tell"
-        ),
+        Miss::Unsure => {
+            format!(
+                "the example on {on} calls that name on a value whose type the check cannot tell"
+            )
+        }
         Miss::Elsewhere => format!("the example on {on} uses it, on another page"),
     }
 }
@@ -733,7 +685,7 @@ pub fn judge(tree: &Tree, owed: &str, outside: &[(&str, &str)]) -> Outcome {
 // ---- the task ------------------------------------------------------------------------
 
 fn outcome(root: &Path) -> Result<Outcome, Vec<String>> {
-    let tree = coverage::read_tree(root).map_err(|problem| vec![problem])?;
+    let tree = read_tree(root).map_err(|problem| vec![problem])?;
     let owed = std::fs::read_to_string(root.join(OWED));
     let owed = owed.map_err(|error| vec![format!("{OWED}: {error}")])?;
     Ok(judge(&tree, &owed, OUTSIDE))
