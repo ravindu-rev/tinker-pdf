@@ -169,11 +169,12 @@ It asserts:
 3. **A dishonest `/Length` is recovered.** The offsets are still honest, so
    the file still opens on `Trust`, and each stream whose `/Length` lies reads
    its data whole, with one `StreamLengthRecovered` naming the declared length
-   and the data's, wherever the extent is recoverable at all: its data holds no
-   `endstream`, and the ending before the keyword cannot be read as part of the
-   data — the one ambiguity of 7.3.8.2, data that ends in CR before a lone LF,
-   or ends in an end-of-line with none after it. Every other object reads as
-   in 2.
+   and the data's, wherever the extent is recoverable at all: its data holds
+   neither an `endstream` nor another stream that begins in an object of its
+   own, whose `endstream` the next one would be, and the ending before the
+   keyword cannot be read as part of the data — data that ends in CR before a
+   lone LF, or ends in an end-of-line with none after it. Every other object
+   reads as in 2.
 
 ### Content streams: `content_stream`
 

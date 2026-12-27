@@ -10,11 +10,12 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use crate::doc::CosDocument;
+use crate::ends::Within;
 use crate::lexer::{is_whitespace, Lexer};
 use crate::name::Name;
 use crate::object::{ObjRef, Object};
 use crate::parse::{parse_indirect_at, parse_object_at};
-use crate::repair::Searches;
+use crate::source::Bytes;
 use crate::store::ResolveCtx;
 use crate::streams::resolve_extent;
 use crate::validate::header_at;
@@ -64,11 +65,12 @@ pub fn stretches(doc: &CosDocument) -> Vec<Stretch> {
     });
     let mut entries: Vec<(u64, u32)> = entries.collect();
     crate::sort::ascending(&mut entries);
+    let view = Bytes::Whole(buf);
     let mut walk = Walk {
         doc,
         buf,
         entries,
-        search: Searches::new(buf),
+        within: Within::all(&view, &doc.ends),
         hints: BTreeSet::new(),
         passed: 0,
         out: Vec::new(),
@@ -117,7 +119,8 @@ struct Walk<'a> {
     buf: &'a [u8],
     /// Where the document has its objects, in the order of the offsets, each with its number.
     entries: Vec<(u64, u32)>,
-    search: Searches<'a>,
+    /// Where the streams end is looked for in these.
+    within: Within<'a>,
     /// Where the file says that its hint tables are (Table F.1's `/H`).
     hints: BTreeSet<u64>,
     /// Where the white space and the comments begin that the walk is past.
@@ -260,12 +263,11 @@ impl Walk<'_> {
                 // Its length may be an object of its own.
                 let length = self.doc.resolve_key(&stream.dict, Name::LENGTH).as_int();
                 let length = length.and_then(|length| u64::try_from(length).ok());
-                let search = &mut self.search;
-                let Ok(data) = resolve_extent(search, stream.data_start, length, None, &mut sink);
-                let word = past_space(self.buf, data.end);
-                match self.rest(word).starts_with(b"endstream") {
-                    true => word + b"endstream".len() as u64,
-                    false => data.end,
+                let start = stream.data_start;
+                match resolve_extent(&mut self.within, start, length, None, &mut sink) {
+                    Ok(extent) => extent.closed.unwrap_or(extent.data.end),
+                    // Not of bytes that are all here.
+                    Err(_) => start,
                 }
             }
             _ => parsed.end_offset,

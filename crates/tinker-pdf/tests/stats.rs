@@ -73,6 +73,7 @@
 //!   which counts none.
 
 mod render_support;
+mod seed_support;
 mod written_support;
 
 use std::sync::Arc;
@@ -738,41 +739,17 @@ fn the_shape_that_stalled_a_page_renders_in_work_linear_in_it() {
     assert!(four.work() <= 4 * once.work(), "{four:?} against {once:?}");
 }
 
-/// **A form whose stream reads on into the page that draws it renders in
-/// work the page bounds** (K-20). The `render_page` input a fuzzing run made
-/// of `soft-mask-names-its-own-page.pdf`, kept as a seed: its mutation broke
-/// `/Knock`'s dictionary, so `/Knock` (object 6) is a plain form rather than
-/// a group, and its stream reads on past its length into two copies of the
-/// page's operators — each drawing `/Grp`, drawing `/Knock` itself, and
-/// setting `/GM`, whose soft mask's group is the page's content (object 4).
-/// A depth cap alone let `/Knock` run two to the sixteenth times. Refused
-/// where it is already running, as the mask's group is, a reading is a walk
-/// of a few copies of the page:
+/// What the page of the seed [`seed_support::A_FORM`], or of what was made of it,
+/// costs by each of the doors, with how many of the images it draws were kept from
+/// before.
 ///
-/// - the render runs the page's content once, `/Knock` twice (from the page
-///   and from the mask's group the page sets) and the mask's group three
-///   times (from each of `/Knock`'s copies, and from the page) — eight
-///   copies of the page's operators, each drawing `/Grp` once and asking for
-///   `/Knock` once; image extraction runs the mask's group as the render
-///   does, since an image a soft mask's group draws is listed, and lists
-///   nothing here, `/Grp`'s object being no image;
-/// - text extraction declines the mask, as a device that keeps no pixels
-///   does, so it runs the page's content and `/Knock` once each, and asks for
-///   `/Knock` three times.
-///
-/// The stream decodes follow from the list above: `/Knock` once, at its first
-/// `Do`, every later one, the refused ones included, handed that decode,
-/// since a form's identity comes with its content; and the page's content
-/// twice — once by the door, which reads it before any scope exists and so
-/// outside the decodes the scopes share, and once as the mask's group, at the
-/// graphics state that names it, which every later reading of the group is
-/// handed. `/Grp` names no form, so each copy draws it as an image, decoded
-/// at the first and kept.
-#[test]
-fn a_form_that_draws_itself_renders_in_work_its_page_bounds() {
-    let bytes = include_bytes!(
-        "../../../fuzz/corpus/render_page/form-reads-into-the-page-that-draws-it.pdf"
-    );
+/// The stream decodes are the same for all of them: `/Knock` once, at its first
+/// `Do`, every later one, the refused ones included, handed that decode, since a
+/// form's identity comes with its content; and the page's content twice — once by
+/// the door, which reads it before any scope exists and so outside the decodes the
+/// scopes share, and once as the mask's group, at the graphics state that names
+/// it, which every later reading of the group is handed.
+fn draws_itself_within_its_page(bytes: &[u8], image_hits: u64) {
     let document = Document::open(bytes.to_vec()).expect("it opens, damaged as it is");
     let page = document.page(0).expect("a page");
     let content = Some(ObjRef { num: 4, gen: 0 });
@@ -785,7 +762,8 @@ fn a_form_that_draws_itself_renders_in_work_its_page_bounds() {
     assert_eq!(stats.streams_decoded, 2 + 1, "{stats:?}");
     assert_eq!(stats.most_decoded_stream, content, "{stats:?}");
     assert_eq!(stats.most_decodes_of_one_stream, 2, "{stats:?}");
-    assert_eq!((stats.image_misses, stats.image_hits), (1, 7), "{stats:?}");
+    let images = (stats.image_misses, stats.image_hits);
+    assert_eq!(images, (1, image_hits), "{stats:?}");
     assert!(
         bitmap
             .warnings
@@ -803,6 +781,43 @@ fn a_form_that_draws_itself_renders_in_work_its_page_bounds() {
         assert_eq!(stats.most_decodes_of_one_stream, 2, "{what}: {stats:?}");
     }
     assert!(page.images().is_empty(), "`/Grp`'s object is no image");
+}
+
+/// **A form whose stream reads on into the page that draws it renders in
+/// work the page bounds** (K-20): the seed, whose form says by its length that the
+/// two copies of the page's operators behind it are its data. Each draws the form
+/// itself. A depth cap alone let `/Knock` run two to the sixteenth times. Refused
+/// where it is already running, as the mask's group is, a reading is a walk of a
+/// few copies of the page:
+///
+/// - the render runs the page's content once, `/Knock` twice (from the page
+///   and from the mask's group the page sets) and the mask's group three
+///   times (from each of `/Knock`'s copies, and from the page) — eight
+///   copies of the page's operators, each drawing `/Grp` once and asking for
+///   `/Knock` once; image extraction runs the mask's group as the render
+///   does, since an image a soft mask's group draws is listed, and lists
+///   nothing here, `/Grp`'s object being no image;
+/// - text extraction declines the mask, as a device that keeps no pixels
+///   does, so it runs the page's content and `/Knock` once each, and asks for
+///   `/Knock` three times.
+///
+/// `/Grp` names no form, so each copy draws it as an image, decoded at the
+/// first and kept.
+#[test]
+fn a_form_that_draws_itself_renders_in_work_its_page_bounds() {
+    let bytes = seed_support::that_draws_itself(seed_support::A_FORM, "");
+    draws_itself_within_its_page(&bytes, 7);
+}
+
+/// **A form that has lost its `endstream` does not read on into the page that
+/// draws it**: the seed as it is, whose form ends at its `endobj`. So the object 4
+/// behind that is the document's, the newest there is, and the page's content is
+/// the two copies of its operators in that. The render runs them once for the
+/// page and, at the `/GM` of each, once for the mask's group: six copies, each
+/// drawing `/Grp` once.
+#[test]
+fn a_form_that_lost_its_end_leaves_the_page_behind_it_alone() {
+    draws_itself_within_its_page(seed_support::A_FORM, 5);
 }
 
 /// A tiling pattern's cell is drawn by a renderer of its own over a scope of

@@ -1299,6 +1299,11 @@ impl Bytes<'_> {
 }
 
 impl Bytes<'_> {
+    /// Whether something was asked for that is not here.
+    pub(crate) fn is_missed(&self) -> bool {
+        matches!(self, Bytes::Streamed(_, missed) if missed.get().is_some())
+    }
+
     /// Where the window ends that [`Bytes::window`] hands back for these.
     pub(crate) fn reach(&self, at: u64, want: u64) -> u64 {
         let end = at.saturating_add(want).min(self.len());

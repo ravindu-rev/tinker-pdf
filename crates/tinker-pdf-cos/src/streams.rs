@@ -8,18 +8,18 @@
 //! interpreter eats, and it is the only tier with a decode ceiling.
 
 use core::ops::Range;
+use std::sync::Mutex;
 
 use tinker_pdf_filters as filters;
 
 use crate::doc::{CosDocument, CosError, DocNames};
-use crate::ends::Within;
+use crate::ends::{End, Ends, Within};
+use crate::headers::Further;
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, StreamObj};
-#[cfg(test)]
-use crate::repair::Searches;
 use crate::resolve::Looked;
-use crate::source::Missed;
+use crate::source::{Bytes, Missed};
 use crate::store::{LockExt, ResolveCtx};
 use crate::warn::{WarningKind, WarningSink};
 use crate::work::{Counter, Work};
@@ -43,103 +43,111 @@ pub(crate) fn slice_range<'a>(buf: &'a [u8], range: &Range<u64>) -> &'a [u8] {
     buf.get(start..end).unwrap_or(&[])
 }
 
-/// True when `endstream` follows `at`, optionally after an end-of-line.
-///
-/// 7.3.8.2 requires an EOL before the keyword; blanks are tolerated because
-/// producers pad. The match is anchored, so nothing is scanned for.
-pub(crate) fn endstream_follows(buf: &[u8], at: u64) -> bool {
-    let mut i = usize::try_from(at).unwrap_or(usize::MAX);
-    let mut skipped = 0usize;
-    while skipped < limits::MAX_STREAM_EOL_SKIP
-        && buf.get(i).copied().is_some_and(crate::lexer::is_whitespace)
-    {
-        i += 1;
-        skipped += 1;
-    }
-    buf.get(i..i + b"endstream".len()) == Some(&b"endstream"[..])
-}
-
-/// Where data that begin at `from` end before the `endstream` at `keyword`:
-/// one EOL before the keyword belongs to the file syntax, not to the data
-/// (7.3.8.2).
-pub(crate) fn data_before(buf: &[u8], from: usize, keyword: usize) -> usize {
-    let mut end = keyword;
-    for eol in *b"\n\r" {
-        if end > from && buf.get(end - 1) == Some(&eol) {
-            end -= 1;
-        }
-    }
-    end
-}
-
-/// What tells where the data of a stream end: the bytes behind their first.
-///
-/// Looked for by each stream for itself, an end that is not there would be
-/// looked for to the end of the file as often as there are streams that have
-/// lost theirs. So whoever asks for more than one remembers what was looked
-/// through: the walks that go forward over a buffer in their
-/// [`Searches`](crate::repair::Searches), and a document, whose streams are
-/// read in any order, in its [`Ends`](crate::ends::Ends).
-pub(crate) trait Behind {
-    /// Why something is not told.
-    type Missing;
-
-    /// Where the bytes end that there are.
-    fn end(&self) -> u64;
-
-    /// Whether `endstream` follows `at` ([`endstream_follows`]).
-    fn is_followed(&mut self, at: u64) -> Result<bool, Self::Missing>;
-
-    /// The first `endstream` from `from` on.
-    fn endstream(&mut self, from: u64) -> Result<Option<u64>, Self::Missing>;
-
-    /// Where data that begin at `from` end before `keyword` ([`data_before`]).
-    fn data_before(&mut self, from: u64, keyword: u64) -> Result<u64, Self::Missing>;
-
-    /// The first object header that begins from `from` on.
-    fn header(&mut self, from: u64) -> Result<Option<u64>, Self::Missing>;
+/// Where the data of a stream are, and what closes them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Extent {
+    pub(crate) data: Range<u64>,
+    /// Where its `endstream` ends, if it has not lost that.
+    pub(crate) closed: Option<u64>,
 }
 
 /// The data extent of a stream whose `/Length` has already been resolved.
 ///
 /// 7.3.8.2, verbatim policy: trust `/Length` when the bytes it points at are
-/// `endstream`; otherwise scan forward for the keyword and take that extent,
-/// warning with both lengths; and if there is no `endstream` at all, truncate
-/// at the next `N G obj` header or at end of buffer. Trusting the keyword over
-/// the number is what every surviving reader does, because a declared-but-
-/// wrong length is among the most common real-world damage.
+/// `endstream`, and look at nothing else. Otherwise the data end at the
+/// stream's own `endstream`, whatever is in them, warning with both lengths.
+/// Trusting the keyword over the number is what every surviving reader does,
+/// because a declared-but-wrong length is among the most common real-world
+/// damage. A stream that has lost its `endstream` ends where its object does,
+/// at the `endobj` or where the next object begins ([`Within::end_of`]); and
+/// where the length leads there, with nothing but white space between, the
+/// length says what of that is data.
 ///
 /// # Errors
-/// What `behind` does not tell, and then nothing is said of the stream.
-pub(crate) fn resolve_extent<B: Behind>(
-    behind: &mut B,
+/// The bytes of `within` do not tell it, and then nothing is said of the
+/// stream.
+pub(crate) fn resolve_extent(
+    within: &mut Within<'_>,
     data_start: u64,
     declared: Option<u64>,
     object: Option<ObjRef>,
     sink: &mut WarningSink,
-) -> Result<Range<u64>, B::Missing> {
-    let len = behind.end();
-    let start = data_start.min(len);
-    if let Some(declared) = declared {
-        let end = start.saturating_add(declared);
-        if end <= len && behind.is_followed(end)? {
-            return Ok(start..end);
+) -> Result<Extent, Further> {
+    let start = data_start.min(within.len());
+    let stated = declared.and_then(|declared| start.checked_add(declared));
+    if let Some(end) = stated {
+        if let Some(closed) = within.closed_at(end)? {
+            return Ok(Extent {
+                data: start..end,
+                closed: Some(closed),
+            });
         }
     }
-
-    match behind.endstream(start)? {
-        Some(keyword) => {
-            let end = behind.data_before(start, keyword)?;
+    let (at, end) = match within.end_of(start)? {
+        End::Endstream(keyword) => {
+            let end = within.data_before(start, keyword)?;
             let actual = end.saturating_sub(start);
             let recovered = WarningKind::StreamLengthRecovered { declared, actual };
             sink.warn_at(start, object, recovered);
-            Ok(start..end)
+            return Ok(Extent {
+                data: start..end,
+                closed: Some(keyword + b"endstream".len() as u64),
+            });
         }
-        None => {
-            let end = behind.header(start)?.unwrap_or(len);
-            sink.warn_at(start, object, WarningKind::StreamEndstreamMissing);
-            Ok(start..end)
+        End::Endobj(at) => (at, within.data_before(start, at)?),
+        End::Next(at) => (at, at),
+    };
+    let leads_there = match stated {
+        Some(stated) => within.is_blank(stated, at)?,
+        None => false,
+    };
+    sink.warn_at(start, object, WarningKind::StreamEndstreamMissing);
+    Ok(Extent {
+        data: start..stated.filter(|_| leads_there).unwrap_or(end),
+        closed: None,
+    })
+}
+
+/// The extent of the stream whose data begin at `start` and are said to be
+/// `declared` bytes, in as many bytes of `view` as it takes to tell.
+///
+/// They are as many as the length says, or `first`, and at first no more than
+/// there are before the `ceiling`; and twice as many as long as they do not
+/// tell. Where they end is never taken for the end of the stream. What was
+/// looked through for the end of one stream is not looked through for that of
+/// another ([`crate::ends`]), and a larger window only from where the smaller
+/// one ended.
+///
+/// `None` where the bytes are not here, which the view notes: an extent
+/// computed without them would be cached as this stream's for good.
+pub(crate) fn extent_in(
+    view: &Bytes<'_>,
+    ends: &Mutex<Ends>,
+    (start, declared): (u64, Option<u64>),
+    object: Option<ObjRef>,
+    (first, mut ceiling): (u64, Option<u64>),
+    sink: &mut WarningSink,
+) -> Option<Extent> {
+    let slack = limits::MAX_STREAM_EOL_SKIP as u64 + b"endstream".len() as u64;
+    let mut want = declared.map_or(first, |declared| declared.saturating_add(slack));
+    loop {
+        let asked = match ceiling {
+            Some(end) => want.min(end.saturating_sub(start)).max(1),
+            None => want,
+        };
+        let mut within = Within::reaching(view, ends, start, asked)?;
+        let extent = resolve_extent(&mut within, start, declared, object, sink);
+        sink.scanned(within.gone());
+        if let Ok(extent) = extent {
+            return Some(extent);
         }
+        if within.reaches_the_end() || view.is_missed() {
+            return None;
+        }
+        // The ceiling was a guess; a stream that does not end before it says
+        // otherwise.
+        ceiling = None;
+        want = want.saturating_mul(2);
     }
 }
 
@@ -667,7 +675,7 @@ impl CosDocument {
         let mut ctx = ResolveCtx::new();
         ctx.push(r.num);
         let kept = self.stream_ranges.read_lock().get(&r.num).cloned();
-        let range = kept.or_else(|| self.windowed_extent(r, stream, ctx.noted(), &mut dropped));
+        let range = kept.or_else(|| self.extent_of(r, stream, ctx.noted(), &mut dropped));
         let data = match range {
             Some(range) => self.decrypted_in(r, stream, &range, &mut ctx, &mut dropped),
             None => Vec::new(),
@@ -1031,22 +1039,9 @@ impl CosDocument {
         named.is_none_or(|named| named == names.identity)
     }
 
-    /// The stream's data extent, out of a window that grows until the extent
-    /// ends inside it (7.3.8.2).
-    ///
-    /// The recovery path is why the growth is needed: when `/Length` is wrong
-    /// the extent is whatever `endstream` says, and a window that ended first
-    /// would report the window's end as the stream's -- silently truncating
-    /// the data and warning about a length nobody wrote. A document opened
-    /// from a buffer gets the whole buffer and takes one pass.
-    ///
-    /// What was looked through for the end of one stream is not looked through
-    /// for that of another ([`crate::ends`]), and no window is put together:
-    /// its bytes are fetched, and those that nobody looked at are looked at.
-    ///
-    /// `None` where the bytes are not here yet, which `missed` notes: an extent
-    /// computed without them would be cached as this stream's for good.
-    fn windowed_extent(
+    /// The stream's data extent, read from this document's bytes
+    /// ([`extent_in`]).
+    fn extent_of(
         &self,
         r: ObjRef,
         stream: &StreamObj,
@@ -1057,33 +1052,10 @@ impl CosDocument {
             return None;
         }
         let view = self.buffer.view(missed);
-        let slack = limits::MAX_STREAM_EOL_SKIP as u64 + b"endstream".len() as u64;
-        let mut want = match stream.len_hint {
-            Some(declared) => declared.saturating_add(slack),
-            None => limits::OBJECT_WINDOW,
-        };
-        let mut ceiling = self.head_ceiling(stream.data_start);
-        loop {
-            let asked = match ceiling {
-                Some(end) => want.min(end.saturating_sub(stream.data_start)).max(1),
-                None => want,
-            };
-            let mut within = Within::reaching(&view, &self.ends, stream.data_start, asked)?;
-            let mut scratch = sink.apart();
-            let (start, stated) = (stream.data_start, stream.len_hint);
-            let extent = resolve_extent(&mut within, start, stated, Some(r), &mut scratch);
-            sink.scanned(within.gone());
-            let extent = extent.ok()?;
-            if !within.reaches_the_end() && extent.end >= within.end() {
-                // The head ceiling was a guess; an extent that ran into it is
-                // the stream saying otherwise.
-                ceiling = None;
-                want = want.saturating_mul(2);
-                continue;
-            }
-            sink.extend(scratch.take());
-            return Some(extent);
-        }
+        let of = (stream.data_start, stream.len_hint);
+        let first = (limits::OBJECT_WINDOW, self.head_ceiling(of.0));
+        let extent = extent_in(&view, &self.ends, of, Some(r), first, sink)?;
+        Some(extent.data)
     }
 
     /// The stream's data extent, computed once per object and remembered.
@@ -1108,7 +1080,7 @@ impl CosDocument {
             return Some(range.clone());
         }
         let mut sink = self.sink();
-        let range = self.windowed_extent(r, stream, missed, &mut sink);
+        let range = self.extent_of(r, stream, missed, &mut sink);
         counting.add_steps(sink.steps());
         let range = range?;
         let mut cache = self.stream_ranges.write_lock();
@@ -1130,10 +1102,14 @@ mod tests {
 
     fn extent(buf: &[u8], start: u64, declared: Option<u64>) -> (Range<u64>, Vec<WarningKind>) {
         let mut sink = WarningSink::new();
-        let mut search = Searches::new(buf);
-        let Ok(range) = resolve_extent(&mut search, start, declared, None, &mut sink);
+        let (view, ends) = (Bytes::Whole(buf), Mutex::default());
+        let mut within = Within::all(&view, &ends);
+        let extent = resolve_extent(&mut within, start, declared, None, &mut sink);
+        let extent = extent.expect("all of the bytes are here");
         let kinds = sink.warnings().iter().map(|w| w.kind).collect();
-        (range, kinds)
+        // What closes them is what a length that leads there would find.
+        assert_eq!(within.closed_at(extent.data.end), Ok(extent.closed));
+        (extent.data, kinds)
     }
 
     #[test]
@@ -1200,6 +1176,86 @@ mod tests {
         let (range, warnings) = extent(buf, 0, Some(200));
         assert_eq!(range, 0..6);
         assert_eq!(warnings, [WarningKind::StreamEndstreamMissing]);
+    }
+
+    #[test]
+    fn a_missing_endstream_truncates_at_the_endobj() {
+        for (buf, end) in [
+            (&b"HELLO\nendobj\n7 0 obj (x) endobj"[..], 5),
+            (b"HELLO\r\nendobj", 5),
+            (b"HELLOendobj\n", 5),
+            // One end of line is the file's, and what is before it the data's.
+            (b"HELLO\n\nendobj ", 6),
+            // A longer word is none.
+            (b"HELLO endobjects endobj", 17),
+        ] {
+            for declared in [None, Some(3), Some(200)] {
+                let told = String::from_utf8_lossy(buf);
+                let (range, warnings) = extent(buf, 0, declared);
+                assert_eq!(range, 0..end, "{told}, {declared:?}");
+                assert_eq!(warnings, [WarningKind::StreamEndstreamMissing], "{told}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_length_that_leads_to_the_end_of_the_object_says_what_is_data() {
+        for (buf, declared) in [
+            (&b"HELLO\n\nendobj"[..], 5),
+            (b"HELLO\n\nendobj", 6),
+            (b"HELLO\n\nendobj", 7),
+            (b"HELLO\nendobj", 6),
+            (b"HELLO\n7 0 obj", 5),
+            (b"HELLO \n", 5),
+        ] {
+            let told = String::from_utf8_lossy(buf);
+            let (range, warnings) = extent(buf, 0, Some(declared));
+            assert_eq!(range, 0..declared, "{told}");
+            assert_eq!(warnings, [WarningKind::StreamEndstreamMissing], "{told}");
+        }
+    }
+
+    #[test]
+    fn the_endstream_of_a_later_stream_is_not_its_own() {
+        let later = "8 0 obj << /Length 1 >> stream\nx\nendstream endobj";
+        for (between, end) in [
+            ("HELLO\nendobj\n", 5),
+            ("HELLO\n", 6),
+            ("HELLO\nendobj\n7 0 obj (x) endobj\n", 5),
+            // Neither has the later one one of its own.
+            ("HELLO\nendobj\n7 0 obj << >> stream\ny\nendobj\n", 5),
+        ] {
+            let buf = format!("{between}{later}");
+            let (range, warnings) = extent(buf.as_bytes(), 0, None);
+            assert_eq!(range, 0..end, "{buf}");
+            assert_eq!(warnings, [WarningKind::StreamEndstreamMissing], "{buf}");
+        }
+    }
+
+    #[test]
+    fn a_stream_that_has_its_endstream_keeps_whatever_its_data_look_like() {
+        let later = "\nendstream endobj\n8 0 obj << /Length 1 >> stream\nx\nendstream endobj";
+        for data in [
+            "(7 0 obj) Tj (endobj) Tj",
+            "endobj\n7 0 obj << /Length 5 >> endobj",
+            "a >>stream\n is a word here, and so is stream\n",
+            // Forms data, and a file with streams of its own, one in the other.
+            "%FDF-1.2\n1 0 obj << /FDF << >> >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF",
+            "%PDF-1.7\n1 0 obj << >> stream\nab\nendstream endobj\n%%EOF\n",
+            "%PDF-1.7\n1 0 obj << >> stream\n%PDF-1.4\n1 0 obj << >> stream\nendstream\n\
+             endstream endobj\n2 0 obj << >>\r\nstream\r\nendstream endobj\nmore",
+        ] {
+            let head = "6 0 obj << >> stream\n";
+            let buf = format!("{head}{data}{later}");
+            let start = head.len() as u64;
+            for declared in [None, Some(3), Some(90_000)] {
+                let (range, warnings) = extent(buf.as_bytes(), start, declared);
+                let actual = data.len() as u64;
+                assert_eq!(range, start..start + actual, "{buf}");
+                let recovered = WarningKind::StreamLengthRecovered { declared, actual };
+                assert_eq!(warnings, [recovered], "{buf}");
+            }
+        }
     }
 
     #[test]

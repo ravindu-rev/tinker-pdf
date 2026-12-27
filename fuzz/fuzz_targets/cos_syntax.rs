@@ -39,8 +39,9 @@
 //!   its data whole, with one `StreamLengthRecovered` naming the declared
 //!   length and the data's, where 7.3.8.2 makes the extent recoverable: the
 //!   declared length does not end at an `endstream` of its own accord, the
-//!   data holds no `endstream`, and the ending before the keyword cannot be
-//!   read as the data's last byte. Nothing else warns.
+//!   data holds no `endstream` and no other stream begins in an object in it,
+//!   whose `endstream` the next one would be, and the ending before the
+//!   keyword cannot be read as the data's last byte. Nothing else warns.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -234,8 +235,9 @@ fn declared(stream: &Stream, live: &BTreeMap<u32, &Placed>) -> Option<u64> {
 
 /// Whether 7.3.8.2 lets a reader recover a lying stream's data whole: the
 /// declared length does not end at an `endstream` of its own accord, the data
-/// holds no `endstream`, and the ending before the keyword cannot be read as
-/// the data's last byte.
+/// holds no `endstream` and no words that another stream would begin with in an
+/// object, and the ending before the keyword cannot be read as the data's last
+/// byte.
 fn recoverable(bytes: &[u8], stream: &Stream, data_start: u64, declared: u64) -> bool {
     let lands = data_start
         .checked_add(declared)
@@ -255,7 +257,8 @@ fn recoverable(bytes: &[u8], stream: &Stream, data_start: u64, declared: u64) ->
                 .get(at..)
                 .is_some_and(|rest| rest.starts_with(b"endstream"))
         });
-    let holds_keyword = stream.data.windows(9).any(|w| w == b"endstream");
+    let holds = |word: &[u8]| stream.data.windows(word.len()).any(|w| w == word);
+    let holds_keyword = holds(b"endstream") || holds(b"obj") && holds(b"stream");
     let last = stream.data.last().copied();
     let ambiguous = match stream.ending {
         Ending::Bare => matches!(last, Some(b'\n' | b'\r')),

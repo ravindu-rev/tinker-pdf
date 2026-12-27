@@ -250,6 +250,52 @@ fn a_streamed_document_reports_what_a_buffered_one_reports() {
     }
 }
 
+/// **A stream that has lost its end is drawn as it was**, from a buffer, from a
+/// source, a byte at a time and in a repaired copy: each stream of a document in
+/// turn, the pages' contents among them, has its `endstream` painted over, with a
+/// length that is right and with one that is not. Neither the objects behind it
+/// nor the content of the next page is any of its data.
+#[test]
+fn a_stream_that_lost_its_end_is_drawn_as_it_was() {
+    let sound = two_page_document();
+    let pages = |document: &Document| [0, 1].map(|at| shape_and_pixels(&render(document, at)));
+    let expected = pages(&Document::open(sound.clone()).expect("it opens"));
+    let found = |word: &[u8]| -> Vec<usize> {
+        let windows = sound.windows(word.len()).enumerate();
+        let hits = windows.filter(|(_, bytes)| *bytes == word);
+        hits.map(|(at, _)| at).collect()
+    };
+    let (ends, lengths) = (found(b"endstream"), found(b"/Length "));
+    assert!(ends.len() > 1, "a content for each page, at least");
+    for end in ends {
+        for lies in [false, true] {
+            let mut bytes = sound.clone();
+            bytes[end..end + b"endstream".len()].fill(b' ');
+            if lies {
+                let length = lengths.iter().rfind(|at| **at < end).expect("it has one");
+                let digits = bytes[length + 8..].iter_mut();
+                digits
+                    .take_while(|byte| byte.is_ascii_digit())
+                    .for_each(|byte| *byte = b'0');
+            }
+            let source = || SliceSource::new(bytes.clone());
+            let buffered = Document::open(bytes.clone()).expect("it opens");
+            let repaired = buffered.repaired().expect("it is repaired");
+            let streamed = Document::open_streaming(Arc::new(source())).expect("it opens");
+            let shredded = Document::open_streaming(Arc::new(ShreddedSource::new(source())));
+            let shredded = shredded.expect("it opens");
+            for (how, document) in [
+                ("a buffer", buffered),
+                ("a repair", repaired),
+                ("a source", streamed),
+                ("a byte at a time", shredded),
+            ] {
+                assert!(pages(&document) == expected, "{end}, {lies}, from {how}");
+            }
+        }
+    }
+}
+
 /// Chunking is policy, and policy must not reach a value.
 ///
 /// The counter is between the engine and the bytes, so if anything it measures

@@ -47,7 +47,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use crate::doc::{CosDocument, LadderLevel};
-use crate::ends::{Ends, Within};
+use crate::ends::{End, Ends, Within};
 use crate::headers::{Headers, Placed};
 use crate::lexer::is_whitespace;
 use crate::limits;
@@ -56,7 +56,6 @@ use crate::object::{Dict, ObjRef, Object, StreamObj};
 use crate::parse::{parse_indirect_at, parse_object_at};
 use crate::resolve::{array_at, integer_at, Resolve};
 use crate::source::Bytes;
-use crate::streams::Behind;
 use crate::warn::{ParseSteps, WarningKind, WarningSink};
 use crate::work::Work;
 
@@ -739,7 +738,7 @@ pub enum DefectKind {
         /// What `/Length` claims.
         declared: u64,
         /// Where `endstream` actually is, measured from the first data byte,
-        /// or `None` when there is no `endstream` at all.
+        /// or `None` when the stream has none of its own.
         actual: Option<u64>,
     },
     /// 7.4: the filter chain refused the data.
@@ -1121,7 +1120,10 @@ impl core::fmt::Display for DefectKind {
                     f,
                     "/Length {declared} does not reach endstream, which is at {actual} (7.3.8.1)"
                 ),
-                None => write!(f, "/Length {declared} and no endstream at all (7.3.8.1)"),
+                None => write!(
+                    f,
+                    "/Length {declared} and no endstream of its own (7.3.8.1)"
+                ),
             },
             DefectKind::StreamDoesNotDecode => f.write_str("the filter chain refused it (7.4)"),
             DefectKind::LinearizedParameterWrong { entry } => {
@@ -2620,10 +2622,12 @@ impl Validator<'_> {
         (!behind.starts_with(b"endstream")).then(|| {
             // Any number of streams may have none of their own.
             let view = Bytes::Whole(self.buf);
-            let mut within = Within::of(&view, &self.ends, view.len());
+            let mut within = Within::all(&view, &self.ends);
             let start = start as u64;
-            let actual = within.endstream(start).ok().flatten();
-            let actual = actual.map(|end| end - start);
+            let actual = match within.end_of(start) {
+                Ok(End::Endstream(at)) => Some(at - start),
+                _ => None,
+            };
             self.steps.scanned = self.steps.scanned.saturating_add(within.gone());
             DefectKind::StreamLengthNotExact { declared, actual }
         })

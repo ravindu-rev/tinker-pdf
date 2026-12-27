@@ -8,6 +8,8 @@
 //! here is asserted as a *number* against a control render that differs in one
 //! key rather than as "it drew something".
 
+mod seed_support;
+
 use tinker_pdf::{Document, RenderOptions, RenderWarning};
 
 fn render(bytes: Vec<u8>) -> tinker_pdf::Bitmap {
@@ -1072,42 +1074,46 @@ fn svg_says(warnings: &[tinker_pdf::SvgWarning], warning: &RenderWarning) -> boo
         .any(|w| matches!(w, tinker_pdf::SvgWarning::Render(said) if said == warning))
 }
 
-/// The seed above with 252 bytes mutated by a fuzzing run, and every reading
-/// the `render_page` target makes of it.
+/// The seed above with 252 bytes mutated by a fuzzing run
+/// ([`seed_support::A_GROUP`]), and every reading the `render_page` target makes of
+/// it: as it is, and with a knockout group whose length says that it goes on into a
+/// copy of the page's content.
 ///
-/// The mutation broke object 6's length, so the knockout group reads on into
-/// a copy of the page's content: it draws itself twice and leaves a `q` open
-/// each time. Depth alone let that be two to the sixteenth runs in every
-/// reading, a device that declines groups running them all as content, and
-/// the open `q` cost the SVG writer an element per run it never popped, so
-/// `to_svg` did not return. The interpreter closes what a nested stream
-/// leaves open, and refuses the group where it is already running, whatever
-/// the device answers; the render and the SVG writer both say so.
+/// That one draws itself twice and leaves a `q` open each time. Depth alone let
+/// that be two to the sixteenth runs in every reading, a device that declines
+/// groups running them all as content, and the open `q` cost the SVG writer an
+/// element per run it never popped, so `to_svg` did not return. The interpreter
+/// closes what a nested stream leaves open, and refuses the group where it is
+/// already running, whatever the device answers; the render and the SVG writer
+/// both say so.
 #[test]
 fn a_soft_mask_mutated_past_its_seed_is_bounded_in_every_reading() {
-    let (render, svg) = every_reading(include_bytes!(
-        "../../../fuzz/corpus/render_page/soft-mask-mutated-past-its-seed.pdf"
-    ));
-    let cycle = RenderWarning::RecursiveContent;
-    assert!(render.contains(&cycle), "the render says so: {render:?}");
-    assert!(
-        svg_says(&svg, &cycle),
-        "and so does the SVG writer: {svg:?}"
-    );
+    let group = "/Group << /S /Transparency /I true /K true >>";
+    let seed = seed_support::A_GROUP;
+    for bytes in [seed.to_vec(), seed_support::that_draws_itself(seed, group)] {
+        says_that_it_is_a_cycle(&bytes);
+    }
 }
 
-/// The same seed mutated another way (K-20): `/Knock`'s dictionary broken so
-/// that it is a plain form rather than a group, its stream reading on into two
-/// copies of the page's operators that each draw it. No group budget was
-/// spent on it, so depth alone bounded it, at two to the sixteenth runs in
-/// every reading; refused where it is already running, it draws once on any
-/// path, and the render and the SVG writer say so.
-/// `stats.rs` counts the work.
+/// The same seed mutated another way (K-20, [`seed_support::A_FORM`]): `/Knock`'s
+/// dictionary broken so that it is a plain form rather than a group, as it is and
+/// with a length that takes in the two copies of the page's operators behind it,
+/// which each draw it. No group budget was spent on that one, so depth alone
+/// bounded it, at two to the sixteenth runs in every reading; refused where it is
+/// already running, it draws once on any path, and the render and the SVG writer
+/// say so. `stats.rs` counts the work.
 #[test]
 fn a_form_that_reads_into_the_page_that_draws_it_is_bounded_in_every_reading() {
-    let (render, svg) = every_reading(include_bytes!(
-        "../../../fuzz/corpus/render_page/form-reads-into-the-page-that-draws-it.pdf"
-    ));
+    let seed = seed_support::A_FORM;
+    for bytes in [seed.to_vec(), seed_support::that_draws_itself(seed, "")] {
+        says_that_it_is_a_cycle(&bytes);
+    }
+}
+
+/// Whatever is made of the page of `bytes` ends, and the render and the SVG writer
+/// say what they refused.
+fn says_that_it_is_a_cycle(bytes: &[u8]) {
+    let (render, svg) = every_reading(bytes);
     let cycle = RenderWarning::RecursiveContent;
     assert!(render.contains(&cycle), "the render says so: {render:?}");
     assert!(

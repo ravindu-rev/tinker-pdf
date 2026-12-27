@@ -628,12 +628,13 @@ fn entries_that_lead_into_one_run_cost_work_linear_in_the_file() {
 }
 
 /// `n` streams that have lost their `endstream`, each with what stands between
-/// its generation and its `obj`, read from a buffer, from a source or once the
-/// file was scanned for its objects, for its tables are nowhere.
-fn lost_ends(n: u32, between: &str, how: &str) -> Measured {
+/// its generation and its `obj`, and with its data and what is behind those,
+/// read from a buffer, from a source or once the file was scanned for its
+/// objects, for its tables are nowhere.
+fn lost_ends(n: u32, between: &str, (data, behind): (&str, &str), how: &str) -> Measured {
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
-    let stream = "<< /Length 3 >> stream\nabcdefgh\nendobj\n".to_string();
+    let stream = format!("<< /Length 3 >> stream\n{data}{behind}");
     let mut bodies = with_catalog((0..n).map(|_| stream.clone()));
     for body in &mut bodies[..2] {
         body.push_str("\nendobj\n");
@@ -666,15 +667,18 @@ fn lost_ends(n: u32, between: &str, how: &str) -> Measured {
         _ => LadderLevel::Trust,
     };
     assert_eq!(doc.ladder_level(), ladder, "{how}");
-    for (index, at) in offsets.iter().enumerate().skip(2) {
-        let r = ObjRef::new(index as u32 + 1, 0);
+    for num in 3..3 + n {
+        let r = ObjRef::new(num, 0);
         doc.get_counted(r, &work).expect("it reads");
-        let data = doc.stream_decoded_counted(r, Some(&work));
-        // Up to the next object that is found, or else to the end of the file.
-        let start = at + format!("{} 0{between}obj << /Length 3 >> stream\n", r.num).len();
-        let end = offsets.get(index + 1).filter(|_| between == " ");
-        let expected = &out[start..end.map_or(out.len(), |end| *end)];
-        assert!(data.expect("it decodes") == expected, "{how}: {r}");
+        let found = doc.stream_decoded_counted(r, Some(&work));
+        let found = found.expect("it decodes");
+        // The last one goes on with the file where nothing ends it before that.
+        let is_open = num == n + 2 && behind.is_empty();
+        let is_it = match is_open {
+            true => found.starts_with(data.as_bytes()),
+            false => found == data.as_bytes(),
+        };
+        assert!(is_it, "{how}: {r}");
     }
     let stats = work.stats();
     assert!(stats.work() < 12 * out.len() as u64, "{how}: {stats:?}");
@@ -686,17 +690,33 @@ fn lost_ends(n: u32, between: &str, how: &str) -> Measured {
 
 /// **An end that is not there is looked for once in a file and not once for each
 /// stream.** By themselves a thousand looks for it would go through half the file
-/// each, and as many looks for the next object where there is none that a scan
-/// would find.
+/// each, and so would the walks over the streams in as many files that streams
+/// hold and that are cut short.
 #[test]
 fn streams_that_lost_their_end_cost_work_linear_in_the_file() {
-    for how in ["a buffer", "a source", "a repair"] {
-        let measured = [300, 1_200].map(|n| lost_ends(n, " ", how));
-        holds_the_law(&format!("lost ends, {how}"), &measured[0], &measured[1]);
-    }
-    for how in ["a buffer", "a source"] {
-        let measured = [300, 1_200].map(|n| lost_ends(n, "%\n", how));
-        holds_the_law(&format!("no headers, {how}"), &measured[0], &measured[1]);
+    let plain = ("abcdefgh", "\nendobj\n");
+    let neither = ("abcdefgh\n", "");
+    let a_file = ("%PDF-1.7\n", "1 0 obj << >> stream\nab\n");
+    for (name, between, stream, hows) in [
+        (
+            "lost ends",
+            " ",
+            plain,
+            &["a buffer", "a source", "a repair"][..],
+        ),
+        ("no headers", "%\n", plain, &["a buffer", "a source"]),
+        (
+            "no ends at all",
+            " ",
+            neither,
+            &["a buffer", "a source", "a repair"],
+        ),
+        ("files cut short", " ", a_file, &["a buffer", "a source"]),
+    ] {
+        for how in hows {
+            let measured = [300, 1_200].map(|n| lost_ends(n, between, stream, how));
+            holds_the_law(&format!("{name}, {how}"), &measured[0], &measured[1]);
+        }
     }
 }
 

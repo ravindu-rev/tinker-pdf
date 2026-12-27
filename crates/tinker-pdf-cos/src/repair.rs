@@ -7,33 +7,36 @@
 //!
 //! Two things keep the index honest. Each `digits ws digits ws obj` hit is
 //! matched at token boundaries, so `endobj` and `1 0 objx` are not hits; and
-//! each hit that turns out to be a stream has its body skipped using the same
-//! `endstream` recovery a normal read would use, so `N G obj` byte sequences
-//! *inside* stream data never enter the index.
+//! each hit that turns out to be a stream has its body skipped as a normal
+//! read has it end ([`resolve_extent`]), so `N G obj` byte sequences *inside*
+//! stream data never enter the index, and the objects behind a stream that has
+//! lost its `endstream` do.
 //!
-//! The pass is linear in the buffer. It asks for the next `obj`, `trailer`
-//! and `endstream` at a cursor that only moves forward, and each keyword's
-//! search ([`Searches`]) remembers its next hit, so it looks again only once
-//! the cursor has passed that hit. Asked afresh at every object, the search
-//! for a `trailer` would look to the end of a file whose cross-reference
-//! sections are streams once for every object the file holds.
+//! The pass is linear in the buffer. It asks for the next `obj` and `trailer`
+//! at a cursor that only moves forward, and each keyword's search
+//! ([`Searches`]) remembers its next hit, so it looks again only once the
+//! cursor has passed that hit. Asked afresh at every object, the search for a
+//! `trailer` would look to the end of a file whose cross-reference sections
+//! are streams once for every object the file holds. What ends a stream is
+//! looked for so too ([`crate::ends`]).
 //!
 //! The pass parses into a scratch sink whose warnings are dropped. A scanned
 //! object that is never read should not describe its own damage in the
 //! document's warning list; the repairs that are actually used warn at the
 //! point of use.
 
-use core::convert::Infallible;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Mutex;
 
 use crate::doc::{CosDocument, DocNames, OpenError};
+use crate::ends::Within;
 use crate::lexer::{is_regular, is_whitespace};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::parse::parse_indirect_at;
-use crate::source::{Missed, SourceMiss};
-use crate::streams::{data_before, endstream_follows, resolve_extent, Behind};
+use crate::source::{Bytes, Missed, SourceMiss};
+use crate::streams::resolve_extent;
 use crate::warn::{ParseSteps, Warning, WarningKind, WarningSink};
 use crate::xref::XrefEntry;
 
@@ -202,16 +205,15 @@ impl NextHit {
     }
 }
 
-/// The keyword searches of a forward walk over one buffer: the next `obj`,
-/// `trailer` and `endstream` at or after a position, each remembering its
-/// next hit ([`NextHit`]).
+/// The keyword searches of a forward walk over one buffer: the next `obj` and
+/// `trailer` at or after a position, each remembering its next hit
+/// ([`NextHit`]).
 ///
 /// Every answer is the one [`find_from`] gives; only the looking is saved.
 pub(crate) struct Searches<'a> {
     buf: &'a [u8],
     obj: NextHit,
     trailer: NextHit,
-    endstream: NextHit,
 }
 
 impl<'a> Searches<'a> {
@@ -220,21 +222,12 @@ impl<'a> Searches<'a> {
             buf,
             obj: NextHit::new(b"obj"),
             trailer: NextHit::new(b"trailer"),
-            endstream: NextHit::new(b"endstream"),
         }
     }
 
-    /// The buffer searched.
-    const fn buf(&self) -> &'a [u8] {
-        self.buf
-    }
-
-    /// The bytes the three searches have looked through between them.
+    /// The bytes the two searches have looked through between them.
     pub(crate) fn examined(&self) -> u64 {
-        self.obj
-            .examined
-            .saturating_add(self.trailer.examined)
-            .saturating_add(self.endstream.examined)
+        self.obj.examined.saturating_add(self.trailer.examined)
     }
 
     /// The first `obj` at or after `from`.
@@ -245,11 +238,6 @@ impl<'a> Searches<'a> {
     /// The first `trailer` at or after `from`.
     pub(crate) fn next_trailer(&mut self, from: usize) -> Option<usize> {
         self.trailer.find(self.buf, from)
-    }
-
-    /// The first `endstream` at or after `from`.
-    pub(crate) fn next_endstream(&mut self, from: usize) -> Option<usize> {
-        self.endstream.find(self.buf, from)
     }
 
     /// The next `N G obj` header at or after `from`, as an offset.
@@ -267,33 +255,6 @@ impl<'a> Searches<'a> {
             i = p + 1;
         }
         None
-    }
-}
-
-impl Behind for Searches<'_> {
-    type Missing = Infallible;
-
-    fn end(&self) -> u64 {
-        self.buf.len() as u64
-    }
-
-    fn is_followed(&mut self, at: u64) -> Result<bool, Infallible> {
-        Ok(endstream_follows(self.buf, at))
-    }
-
-    fn endstream(&mut self, from: u64) -> Result<Option<u64>, Infallible> {
-        let from = usize::try_from(from).unwrap_or(usize::MAX);
-        let found = self.next_endstream(from.min(self.buf.len()));
-        Ok(found.map(|at| at as u64))
-    }
-
-    fn data_before(&mut self, from: u64, keyword: u64) -> Result<u64, Infallible> {
-        let place = |at: u64| usize::try_from(at).unwrap_or(usize::MAX);
-        Ok(data_before(self.buf, place(from), place(keyword)) as u64)
-    }
-
-    fn header(&mut self, from: u64) -> Result<Option<u64>, Infallible> {
-        Ok(self.next_object_header(from))
     }
 }
 
@@ -392,6 +353,8 @@ impl ScanIndex {
     pub(crate) fn build(buf: &[u8], dn: &DocNames, mut scratch: WarningSink) -> ScanIndex {
         let mut index = ScanIndex::default();
         let mut search = Searches::new(buf);
+        let (view, ends) = (Bytes::Whole(buf), Mutex::default());
+        let mut within = Within::all(&view, &ends);
         let mut i = 0usize;
 
         loop {
@@ -405,7 +368,7 @@ impl ScanIndex {
                 (Some(_), Some(b)) => Hit::Trailer(b),
             };
             let advanced = match next {
-                Hit::Object(p) => index.take_object(&mut search, p, dn, &mut scratch),
+                Hit::Object(p) => index.take_object(buf, &mut within, p, dn, &mut scratch),
                 Hit::Trailer(p) => index.take_trailer(buf, p, dn, &mut scratch),
             };
             // Always advance: a hit that produced nothing must not be retried.
@@ -413,18 +376,18 @@ impl ScanIndex {
             scratch.take();
         }
         index.steps = scratch.steps();
-        index.steps.scanned = search.examined();
+        index.steps.scanned = search.examined().saturating_add(within.gone());
         index
     }
 
     fn take_object(
         &mut self,
-        search: &mut Searches<'_>,
+        buf: &[u8],
+        within: &mut Within<'_>,
         at: usize,
         dn: &DocNames,
         scratch: &mut WarningSink,
     ) -> usize {
-        let buf = search.buf();
         if !boundary_after(buf, at + 3) {
             return at + 3;
         }
@@ -461,25 +424,21 @@ impl ScanIndex {
             }
         }
 
-        match parsed.object.as_stream() {
+        let end = match parsed.object.as_stream() {
             Some(stream) => {
-                let Ok(range) =
-                    resolve_extent(search, stream.data_start, stream.len_hint, None, scratch);
-                let end = usize::try_from(range.end)
-                    .unwrap_or(usize::MAX)
-                    .min(buf.len());
-                // Past the data and past the `endstream` that closed it, so a
-                // second copy of the keyword inside the next object's data is
-                // never mistaken for this one's.
-                match search.next_endstream(end) {
-                    Some(p) => p + b"endstream".len(),
-                    None => end,
+                let (start, stated) = (stream.data_start, stream.len_hint);
+                // Past the data and past the `endstream` that closes them. One
+                // that has lost it ends where the objects behind it are yet to
+                // be found.
+                match resolve_extent(within, start, stated, None, scratch) {
+                    Ok(extent) => extent.closed.unwrap_or(extent.data.end),
+                    // Not of bytes that are all here.
+                    Err(_) => start,
                 }
             }
-            None => usize::try_from(parsed.end_offset)
-                .unwrap_or(usize::MAX)
-                .min(buf.len()),
-        }
+            None => parsed.end_offset,
+        };
+        usize::try_from(end).unwrap_or(usize::MAX).min(buf.len())
     }
 
     fn take_trailer(
@@ -714,15 +673,10 @@ mod tests {
             [
                 find_from(buf, b"obj", from),
                 find_from(buf, b"trailer", from),
-                find_from(buf, b"endstream", from),
             ]
         };
         let asked = |search: &mut Searches<'_>, from: usize| {
-            [
-                search.next_obj(from),
-                search.next_trailer(from),
-                search.next_endstream(from),
-            ]
+            [search.next_obj(from), search.next_trailer(from)]
         };
         // Forward, where the remembered hits answer; then backward from past
         // the buffer's end, where every search looks again.

@@ -525,8 +525,9 @@ pub enum WarningKind {
         /// What the `endstream` keyword said.
         actual: u64,
     },
-    /// No `endstream` follows the data at all; it was truncated at the next
-    /// `N G obj` header or at end of buffer.
+    /// The stream has lost its `endstream`: none follows the data, or only one
+    /// that is a later stream's. The data end where the object does: at its
+    /// `endobj`, where the next object begins or with the file.
     ///
     /// Remedy: get a whole copy of the file, which may end inside the stream.
     /// `tpdf repair` writes what is there.

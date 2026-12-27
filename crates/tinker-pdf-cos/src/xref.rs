@@ -19,7 +19,7 @@ use std::sync::{Mutex, PoisonError};
 use tinker_pdf_filters as filters;
 
 use crate::doc::DocNames;
-use crate::ends::{Ends, Within};
+use crate::ends::Ends;
 use crate::lexer::{Keyword, Lexer, TokenKind};
 use crate::limits;
 use crate::name::Name;
@@ -30,7 +30,7 @@ use crate::parse::{parse_indirect_at, parse_object_at};
 use crate::repair::{find_from, rfind_from};
 use crate::resolve::Looked;
 use crate::source::{Bytes, Window};
-use crate::streams::{build_chain, resolve_extent, slice_range};
+use crate::streams::{build_chain, extent_in, slice_range};
 use crate::warn::{WarningKind, WarningSink};
 
 /// One cross-reference entry (7.5.4 Table 18, 7.5.8.3 Table 18).
@@ -968,21 +968,11 @@ impl Walker<'_> {
         }
         sink.extend(scratch.take());
 
-        // 7.3.8.2: the extent is the declared length when `endstream` follows
-        // it, so the window has to hold the keyword as well as the data.
-        let slack = limits::MAX_STREAM_EOL_SKIP as u64 + b"endstream".len() as u64;
-        let data_start = window.abs(stream.data_start);
-        let want_data = match stream.len_hint {
-            Some(declared) => declared.saturating_add(slack),
-            None => self.first_window,
-        };
-        let data = self.bytes.window(data_start, want_data)?;
-        data.local(data_start)?;
-        let mut within = Within::of(&self.bytes, &self.ends, data.end());
-        let (stated, object) = (stream.len_hint, Some(parsed.reference));
-        let extent = resolve_extent(&mut within, data_start, stated, object, sink);
-        sink.scanned(within.gone());
-        let extent = extent.ok()?;
+        let of = (window.abs(stream.data_start), stream.len_hint);
+        let (object, first) = (Some(parsed.reference), (self.first_window, None));
+        let extent = extent_in(&self.bytes, &self.ends, of, object, first, sink)?.data;
+        let long = extent.end.saturating_sub(extent.start);
+        let data = self.bytes.window(extent.start, long)?;
         let place = |at: u64| data.place(at) as u64;
         let raw = slice_range(data.bytes(), &(place(extent.start)..place(extent.end)));
         // An indirect value inside a cross-reference stream's own dictionary
