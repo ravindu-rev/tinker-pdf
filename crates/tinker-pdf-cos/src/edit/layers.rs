@@ -22,6 +22,32 @@ mod members;
 /// What a layer is for: the entries of its group's usage dictionary (8.11.4.4,
 /// Table 102) that say on which occasions it is shown, whatever a reader has
 /// it as, and what of a page it is.
+///
+/// A mark on every print of a document that nobody sees on a screen:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, LayerUsage, Object, PageElement,
+/// #     PrintElement,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let usage = LayerUsage {
+///     view: Some(false),
+///     print: Some(true),
+///     element: Some(PageElement::Foreground),
+///     printed: Some(PrintElement::Watermark),
+///     ..LayerUsage::default()
+/// };
+/// let copy = editor.add_layer("Copy", false, &usage);
+/// assert!(editor.is_layer(copy));
+/// let of = |entry: &str| editor.object_at(&format!("/Root/OCProperties/OCGs/0/Usage/{entry}"));
+/// assert_eq!(of("View/ViewState")?, Object::Name(editor.intern(b"OFF")));
+/// assert_eq!(of("Print/PrintState")?, Object::Name(editor.intern(b"ON")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LayerUsage {
     /// Whether it is shown on a screen, or `None` for as the reader has it.
@@ -38,6 +64,24 @@ pub struct LayerUsage {
 }
 
 /// What of a page a layer is ([`LayerUsage::element`]).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, LayerUsage, Object, PageElement,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let element = Some(PageElement::Background);
+/// let paper = editor.add_layer("Paper", true, &LayerUsage { element, ..LayerUsage::default() });
+/// let Some(Object::Dict(group)) = editor.get(paper) else {
+///     return Err("a layer is a dictionary".into());
+/// };
+/// let usage = group.get_dict(editor.intern(b"Usage"));
+/// assert!(usage.is_some_and(|usage| usage.contains_key(editor.intern(b"PageElement"))));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageElement {
     /// Its header or its footer.
@@ -52,6 +96,24 @@ pub enum PageElement {
 
 /// What of a print a layer is ([`LayerUsage::printed`]): what one who prints
 /// is asked about by name.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, LayerUsage, Object, PrintElement,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let marks = LayerUsage {
+///     printed: Some(PrintElement::PrintersMarks),
+///     ..LayerUsage::default()
+/// };
+/// editor.add_layer("Marks", true, &marks);
+/// let said = editor.object_at("/Root/OCProperties/OCGs/0/Usage/Print/Subtype")?;
+/// assert_eq!(said, Object::Name(editor.intern(b"PrintersMarks")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrintElement {
     /// The overlaps of neighbouring inks.
@@ -152,6 +214,23 @@ impl DocumentEditor {
     /// content or when `/OCGs` does not list `group` — a group the catalog
     /// never declared is not one of the document's layers, and 8.11.4.3's
     /// lists only mean anything for the ones it did.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, LayerUsage, Object};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let usage = LayerUsage::default();
+    /// let texts = ["English", "Deutsch"].map(|name| editor.add_layer(name, false, &usage));
+    /// // One of the two at a time.
+    /// assert!(editor.set_radio_layers(None, Some(&[texts.to_vec()])));
+    /// assert!(editor.set_layer_visible(texts[0], true));
+    /// assert!(editor.set_layer_visible(texts[1], true));
+    /// let off = editor.object_at("/Root/OCProperties/D/OFF")?;
+    /// assert_eq!(off, Object::Array(vec![Object::Ref(texts[0])]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_layer_visible(&mut self, group: ObjRef, visible: bool) -> bool {
         let _entry = self.enter("set_layer_visible");
         self.set_layer_visible_in(None, group, visible)
@@ -290,6 +369,34 @@ impl DocumentEditor {
     /// ISO 19005-1 allows no layer in a document that conforms to it, and
     /// 19005-2 and 19005-3 none with an occasion (6.9); this adds what it is
     /// asked for.
+    ///
+    /// A frame round a page in a layer that is hidden until a reader's user asks for it:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, FormXObject, LayerUsage,
+    /// #     StampPlacement,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let frame = FormXObject {
+    /// #     bbox: [0.0, 0.0, 200.0, 100.0],
+    /// #     matrix: None,
+    /// #     group: None,
+    /// #     content: b"5 5 190 90 re S",
+    /// # };
+    /// let frame = editor.add_form(&frame, Dict::new()).ok_or("not a form")?;
+    /// let layer = editor.add_layer("Frame", false, &LayerUsage::default());
+    /// assert!(editor.set_layer_of(frame, Some(layer)));
+    /// editor.stamp(0, frame, StampPlacement::Over).ok_or("no page")?;
+    ///
+    /// // Out of the document's layers again, which has the frame shown to everybody.
+    /// assert!(editor.remove_layer(layer));
+    /// assert!(!editor.is_layer(layer));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_layer(&mut self, name: &str, visible: bool, usage: &LayerUsage) -> ObjRef {
         let _entry = self.enter("add_layer");
         let mut group = Dict::new();

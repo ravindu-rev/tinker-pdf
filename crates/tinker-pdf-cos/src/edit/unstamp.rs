@@ -47,6 +47,34 @@ impl DocumentEditor {
     /// nothing, for a page that does not exist, that has no form XObject by
     /// that name, or that has more content than is read
     /// ([`limits::MAX_PAGE_CONTENT`]) and may draw it there too.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, FormXObject, StampPlacement,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 160 60 re S"));
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let page = editor.page_ref(0).ok_or("no page")?;
+    /// let own = editor.page_contents(page);
+    /// # let draft = FormXObject {
+    /// #     bbox: [0.0, 0.0, 200.0, 100.0],
+    /// #     matrix: None,
+    /// #     group: None,
+    /// #     content: b"1 0 0 RG 0 0 m 200 100 l S",
+    /// # };
+    /// let draft = editor.add_form(&draft, Dict::new()).ok_or("not a form")?;
+    /// let name = editor.stamp(0, draft, StampPlacement::Over).ok_or("no page")?;
+    ///
+    /// let loose = editor.unstamp(0, &name).ok_or("no such stamp")?;
+    /// assert_eq!(editor.page_contents(page), own);
+    /// assert!(loose.contains(&draft));
+    /// // The form and the stream that drew it are of no use to anything.
+    /// assert_eq!(editor.delete_unreached(&loose), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn unstamp(&mut self, page: u32, name: &[u8]) -> Option<Vec<ObjRef>> {
         let _entry = self.enter("unstamp");
         let (reference, form) = self.stamped(page, name)?;
@@ -76,6 +104,30 @@ impl DocumentEditor {
     /// where it is drawn, as that of a page does which has been put on larger
     /// paper since: `form` would be cut too. Such a one is taken off with
     /// `unstamp`, and `form` stamped.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, FormXObject, StampPlacement,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut editor = DocumentEditor::new(document);
+    /// let mut form = |content: &[u8]| {
+    ///     let bbox = [0.0, 0.0, 200.0, 100.0];
+    ///     let form = FormXObject { bbox, matrix: None, group: None, content };
+    ///     editor.add_form(&form, Dict::new()).ok_or("not a form")
+    /// };
+    /// let [draft, last] = [form(b"0 0 m 200 100 l S")?, form(b"0 100 m 200 0 l S")?];
+    /// let name = editor.stamp(0, draft, StampPlacement::Over).ok_or("no page")?;
+    /// assert_eq!(editor.page_forms(0), [(name.clone(), draft)]);
+    ///
+    /// let loose = editor.restamp(0, &name, last, None).ok_or("no such stamp")?;
+    /// assert_eq!(editor.page_forms(0), [(name, last)]);
+    /// assert!(loose.contains(&draft) && !loose.contains(&last));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn restamp(
         &mut self,
         page: u32,

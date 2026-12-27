@@ -35,6 +35,35 @@ const IDENTITY: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// Where [`DocumentEditor::stamp`] draws a form relative to the page's own
 /// content.
+///
+/// A letterhead goes under the text of each page, and a mark of approval over it:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, FormXObject, StampPlacement,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..2 {
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(b"0 g 20 20 100 10 re f"));
+/// # }
+/// # let document = Arc::new(CosDocument::open(builder.finish())?);
+/// # let mut editor = DocumentEditor::new(document);
+/// let mut form = |content: &[u8]| {
+///     let bbox = [0.0, 0.0, 200.0, 100.0];
+///     let form = FormXObject { bbox, matrix: None, group: None, content };
+///     editor.add_form(&form, Dict::new()).ok_or("not a form")
+/// };
+/// let head = form(b"0.9 0.9 1 rg 0 80 200 20 re f")?;
+/// let mark = form(b"0 0.5 0 RG 150 10 40 20 re S")?;
+/// for page in 0..editor.page_count() {
+///     editor.stamp(page, head, StampPlacement::Under).ok_or("no such page")?;
+/// }
+/// editor.stamp(1, mark, StampPlacement::Over).ok_or("no such page")?;
+/// assert_eq!(editor.page_forms(0).len(), 1);
+/// assert_eq!(editor.page_forms(1).len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StampPlacement {
     /// After the page's content, so the stamp paints **on top** of it: a
@@ -47,6 +76,34 @@ pub enum StampPlacement {
 
 /// A page of another document to be made a form XObject of
 /// ([`DocumentEditor::import_pages_as_forms`]), and what the form is given.
+///
+/// A plan is laid over a page in a layer of its own, which a reader's user can turn off:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, LayerUsage, Object, PageForm,
+/// #     StampPlacement,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(400.0, 300.0, |_| {});
+/// # let document = Arc::new(CosDocument::open(builder.finish())?);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 150.0, |page| page.raw(b"20 20 160 110 re S"));
+/// # let plans = CosDocument::open(builder.finish())?;
+/// # let mut editor = DocumentEditor::new(document);
+/// let layer = editor.add_layer("Wiring", true, &LayerUsage::default());
+/// let plan = PageForm {
+///     page: 0,
+///     // Twice its size, in the corner of the page.
+///     matrix: Some([2.0, 0.0, 0.0, 2.0, 0.0, 0.0]),
+///     entries: Dict::from_entries([(editor.intern(b"OC"), Object::Ref(layer))]),
+/// };
+/// let forms = editor.import_pages_as_forms(&plans, &[plan]).ok_or("no such page")?;
+/// let name = editor.stamp(0, forms[0], StampPlacement::Over).ok_or("no page")?;
+/// assert_eq!(editor.page_forms(0), [(name, forms[0])]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct PageForm {
     /// The page of the source, counted from zero.
@@ -255,6 +312,24 @@ impl DocumentEditor {
     /// in that sub-dictionary, so a stamp registered as `Stamp` on a page that
     /// already names a `Stamp0` becomes `Stamp1`.
     ///
+    /// A logo is put on a page that may have resources of the same name:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, ImageData, Object};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let logo = ImageData::Rgb8 { width: 2, height: 1, data: &[200, 0, 0, 0, 0, 200] };
+    /// let logo = editor.add_image(&logo).ok_or("not an image")?;
+    /// let name = editor.add_resource(0, b"XObject", b"Logo", Object::Ref(logo)).ok_or("no page")?;
+    /// assert_eq!(name, b"Logo0");
+    /// let drawn = format!("q 40 0 0 20 150 70 cm /{} Do Q", String::from_utf8_lossy(&name));
+    /// assert!(editor.append_content(0, drawn.as_bytes()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Copy on write
     ///
     /// The page's resource dictionary may not be the page's own. 7.7.3.4 lets
@@ -331,6 +406,41 @@ impl DocumentEditor {
     /// for a caller that decides several things before it writes any of them.
     ///
     /// Returns `None`, changing nothing, for an empty `category`.
+    ///
+    /// A form sets a line in the font its page has, and another in one the page has not:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, FormXObject, Name, Object,
+    /// #     StampPlacement,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F0", b"Helvetica");
+    /// # builder.add_page(200.0, 100.0, |page| page.text(b"F0", 12.0, 20.0, 60.0, "Text"));
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut editor = DocumentEditor::new(document);
+    /// # let named = |name: &[u8]| Object::Name(editor.intern(name));
+    /// # let font = Dict::from_entries([
+    /// #     (Name::TYPE, named(b"Font")),
+    /// #     (Name::SUBTYPE, named(b"Type1")),
+    /// #     (Name::BASE_FONT, named(b"Times-Bold")),
+    /// # ]);
+    /// let page = editor.page_ref(0).ok_or("no page")?;
+    /// let mut resources = editor.page_resources(page).ok_or("no resources")?;
+    /// let bold = editor.name_resource(&mut resources, b"Font", b"F", Object::Dict(font));
+    /// assert_eq!(bold.as_deref(), Some(&b"F1"[..]), "the page's own is F0");
+    ///
+    /// let form = FormXObject {
+    ///     bbox: [0.0, 0.0, 200.0, 50.0],
+    ///     matrix: None,
+    ///     group: None,
+    ///     content: b"BT 12 TL 20 30 Td /F0 10 Tf (Checked) Tj T* /F1 10 Tf (Twice) Tj ET",
+    /// };
+    /// let form = editor.add_form(&form, resources).ok_or("not a form")?;
+    /// assert!(editor.stamp(0, form, StampPlacement::Over).is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn name_resource(
         &self,
         resources: &mut Dict,
@@ -449,6 +559,35 @@ impl DocumentEditor {
     /// Returns `None`, changing nothing, for what `stamp` returns it for, and
     /// for a property list that refers to an object: a content stream has no
     /// way to say one (7.8.2).
+    ///
+    /// A mark that is no part of what a tagged document says, for whoever has it read to them:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, Dict, DocumentBuilder, DocumentEditor, FormXObject,
+    /// #     StampPlacement,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut editor = DocumentEditor::new(document);
+    /// # let bar = FormXObject {
+    /// #     bbox: [0.0, 0.0, 200.0, 100.0],
+    /// #     matrix: None,
+    /// #     group: None,
+    /// #     content: b"0.8 g 0 0 200 10 re f",
+    /// # };
+    /// # let bar = editor.add_form(&bar, Dict::new()).ok_or("not a form")?;
+    /// let artifact = Some((&b"Artifact"[..], &Dict::new()));
+    /// let name = editor.stamp_marked(0, bar, StampPlacement::Over, artifact).ok_or("no page")?;
+    /// let view = editor.view()?;
+    /// let page = pages::at(&view, 0).ok_or("no page")?;
+    /// let content = String::from_utf8(pages::content_bytes(&view, &page))?;
+    /// let drawing = format!("/{} Do", String::from_utf8(name)?);
+    /// assert!(content.contains("/Artifact BMC") && content.contains(&drawing));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn stamp_marked(
         &mut self,
         page: u32,
@@ -625,6 +764,28 @@ impl DocumentEditor {
     /// file, and stamped onto every page of this one:
     /// [`DocumentEditor::import_pages_as_forms`] for one page, with `matrix`
     /// as the form's `/Matrix`.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, StampPlacement};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     builder.add_page(595.0, 842.0, |_| {});
+    /// # }
+    /// # let letter = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(595.0, 842.0, |page| page.raw(b"0.9 0.9 1 rg 0 780 595 62 re f"));
+    /// # let paper = CosDocument::open(builder.finish())?;
+    /// let mut editor = DocumentEditor::new(letter);
+    /// let head = editor.import_page_as_form(&paper, 0, None).ok_or("no such page")?;
+    /// for page in 0..editor.page_count() {
+    ///     editor.stamp(page, head, StampPlacement::Under).ok_or("no such page")?;
+    /// }
+    /// // Each page draws the one form there is.
+    /// let drawn = (0..3).flat_map(|page| editor.page_forms(page));
+    /// assert!(drawn.map(|(_, form)| form).eq([head; 3]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn import_page_as_form(
         &mut self,
         source: &CosDocument,
@@ -652,6 +813,35 @@ impl DocumentEditor {
     /// rotated page states the turn in [`PageForm::matrix`]. It has no
     /// `/UserUnit` either: the form of a page that states one is as large, in
     /// points, as the page is on paper. The page's annotations stay behind.
+    ///
+    /// Two slides under each other on a sheet, each at half its size:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, PageForm, StampPlacement,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 300.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..2 {
+    /// #     builder.add_page(400.0, 300.0, |page| page.raw(b"20 20 360 260 re S"));
+    /// # }
+    /// # let slides = CosDocument::open(builder.finish())?;
+    /// let mut editor = DocumentEditor::new(document);
+    /// let half = |page, up| PageForm {
+    ///     page,
+    ///     matrix: Some([0.5, 0.0, 0.0, 0.5, 0.0, up]),
+    ///     ..PageForm::default()
+    /// };
+    /// let slides = editor.import_pages_as_forms(&slides, &[half(0, 150.0), half(1, 0.0)]);
+    /// for slide in slides.ok_or("no such pages")? {
+    ///     editor.stamp(0, slide, StampPlacement::Over).ok_or("no sheet")?;
+    /// }
+    /// assert_eq!(editor.page_forms(0).len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # What ties a page to its document
     ///
@@ -728,6 +918,27 @@ impl DocumentEditor {
     /// Returns `None` for a page the source does not have and for one whose crop
     /// box has no area; and, having changed nothing, where something of the pages
     /// has not arrived (`docs/design/streaming-open.md`, *An edit*).
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Object};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(300.0, 300.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.set_rotation(90);
+    /// # });
+    /// # let source = CosDocument::open(builder.finish())?;
+    /// let mut editor = DocumentEditor::new(document);
+    /// let shown = editor.import_shown_pages(&source, &[0]).ok_or("no such page")?;
+    /// let form = editor.get(shown[0]).ok_or("no form")?;
+    /// let matrix = form.as_dict().and_then(|form| form.get_array(editor.intern(b"Matrix")));
+    /// let matrix: Vec<f64> = matrix.iter().copied().flatten().filter_map(Object::as_number).collect();
+    /// // A page of 200 by 100 that is shown turned stands 200 high, its corner at the origin.
+    /// assert_eq!(matrix, [0.0, -1.0, 1.0, 0.0, 0.0, 200.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn import_shown_pages(
         &mut self,
         source: &CosDocument,

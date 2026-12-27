@@ -246,9 +246,6 @@ tinker_pdf_cos::edit::forms
 tinker_pdf_cos::edit::journal
 tinker_pdf_cos::edit::journal::file
 tinker_pdf_cos::edit::journal::listing
-tinker_pdf_cos::edit::layers
-tinker_pdf_cos::edit::layers::configurations
-tinker_pdf_cos::edit::layers::members
 tinker_pdf_cos::edit::looks
 tinker_pdf_cos::edit::metadata
 tinker_pdf_cos::edit::pictures
@@ -256,12 +253,10 @@ tinker_pdf_cos::edit::restated
 tinker_pdf_cos::edit::sanitise
 tinker_pdf_cos::edit::save
 tinker_pdf_cos::edit::signing
-tinker_pdf_cos::edit::stamp
 tinker_pdf_cos::edit::templates
 tinker_pdf_cos::edit::threads
 tinker_pdf_cos::edit::to_unicode
 tinker_pdf_cos::edit::triggers
-tinker_pdf_cos::edit::unstamp
 tinker_pdf_cos::form
 tinker_pdf_cos::form::flags
 tinker_pdf_cos::form::selection

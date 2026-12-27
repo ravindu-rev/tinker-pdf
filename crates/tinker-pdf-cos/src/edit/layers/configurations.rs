@@ -34,6 +34,29 @@ impl DocumentEditor {
     /// document does not list as one of its layers, and where its expression has an operator with
     /// nothing to hold, more operands of one than 256 or more operators in one another than
     /// sixteen, which nothing here would read back.
+    ///
+    /// Measures that are there while both the plan and what is measured are:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     annot, CosDocument, DocumentBuilder, DocumentEditor, LayerMembership, LayerPolicy,
+    /// #     LayerUsage, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 60.0, y1: 40.0 };
+    /// # let note = annot::text_note(editor.document(), rect, "3.40 m", false);
+    /// # let measure = editor.add_annotation(0, note).ok_or("no page")?;
+    /// let usage = LayerUsage::default();
+    /// let layers = ["Plan", "Pipes"].map(|name| editor.add_layer(name, true, &usage));
+    /// let both = LayerMembership::new(LayerPolicy::AllOn, layers);
+    /// let both = editor.add_layer_membership(&both).ok_or("no such layers")?;
+    /// assert!(editor.is_layer(both));
+    /// assert!(editor.set_layer_of(measure, Some(both)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_layer_membership(&mut self, membership: &LayerMembership<ObjRef>) -> Option<ObjRef> {
         let _entry = self.enter("add_layer_membership");
         let content = self.optional_content()?;
@@ -65,6 +88,33 @@ impl DocumentEditor {
     ///
     /// ISO 19005-2 has each configuration have a name that no other has, and has each order name
     /// every layer (6.9); this adds what it is asked for.
+    ///
+    /// A plan has a way of being shown for each trade, and opens in that of the plumbers:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, LayerBase, LayerUsage,
+    /// #     NewLayerConfiguration, Object,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let usage = LayerUsage::default();
+    /// let [pipes, wires] = ["Pipes", "Wires"].map(|name| editor.add_layer(name, true, &usage));
+    /// for (name, layer) in [("Plumbers", pipes), ("Electricians", wires)] {
+    ///     let trade = NewLayerConfiguration {
+    ///         base: LayerBase::Off,
+    ///         on: vec![layer],
+    ///         ..NewLayerConfiguration::new(name)
+    ///     };
+    ///     editor.add_layer_configuration(&trade).ok_or("not written")?;
+    /// }
+    /// assert!(editor.choose_layer_configuration(0));
+    /// let hidden = editor.object_at("/Root/OCProperties/D/OFF")?;
+    /// assert_eq!(hidden, Object::Array(vec![Object::Ref(wires)]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_layer_configuration(
         &mut self,
         configuration: &NewLayerConfiguration<ObjRef>,
@@ -129,6 +179,24 @@ impl DocumentEditor {
     /// are at one less from then on.
     ///
     /// Returns false, changing nothing, where there is none at `index`.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, LayerUsage, NewLayerConfiguration,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # editor.add_layer("Notes", true, &LayerUsage::default());
+    /// for name in ["Draft", "Print", "Archive"] {
+    ///     editor.add_layer_configuration(&NewLayerConfiguration::new(name));
+    /// }
+    /// assert!(editor.remove_layer_configuration(1));
+    /// assert!(editor.remove_layer_configuration(1), "the third is the second now");
+    /// assert!(!editor.remove_layer_configuration(1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn remove_layer_configuration(&mut self, index: usize) -> bool {
         let _entry = self.enter("remove_layer_configuration");
         let Some(mut content) = self.optional_content() else {
@@ -223,6 +291,29 @@ impl DocumentEditor {
     /// something that the document does not list as one of its layers; and where it has more than
     /// 4080 entries or more than sixteen lists in one another, itself among them, which nothing
     /// here would read back.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, LayerEntry, LayerUsage,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let usage = LayerUsage::default();
+    /// let [water, power, notes] =
+    ///     ["Water", "Power", "Notes"].map(|name| editor.add_layer(name, true, &usage));
+    /// // The first two under a heading, which is no layer.
+    /// let services = vec![LayerEntry::Layer(water, vec![]), LayerEntry::Layer(power, vec![])];
+    /// let order = [
+    ///     LayerEntry::Layer(notes, vec![]),
+    ///     LayerEntry::Label("Services".to_string(), services),
+    /// ];
+    /// assert!(editor.set_layer_order(None, Some(&order)));
+    /// let label = editor.object_at("/Root/OCProperties/D/Order/1/0")?;
+    /// assert!(label.as_string().is_some_and(|label| label.bytes == b"Services"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_layer_order(
         &mut self,
         configuration: Option<usize>,
@@ -312,6 +403,27 @@ impl DocumentEditor {
     ///
     /// Returns false, changing nothing, where there is no such configuration, and where the
     /// document does not list `group` as one of its layers.
+    ///
+    /// In the way that a print shop has a document shown, its marks are on for good:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, LayerUsage, NewLayerConfiguration,
+    /// #     Object,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let marks = editor.add_layer("Marks", false, &LayerUsage::default());
+    /// let print = editor.add_layer_configuration(&NewLayerConfiguration::new("Print"));
+    /// assert!(print.is_some());
+    /// assert!(editor.set_layer_visible_in(print, marks, true));
+    /// assert!(editor.set_layer_locked(print, marks, true));
+    /// let locked = editor.object_at("/Root/OCProperties/Configs/0/Locked")?;
+    /// assert_eq!(locked, Object::Array(vec![Object::Ref(marks)]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_layer_locked(
         &mut self,
         configuration: Option<usize>,
