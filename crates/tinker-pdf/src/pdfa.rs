@@ -39,6 +39,119 @@
 //! [`Verdict::coverage`] is what says which, and it is not decoration: a
 //! validator that cannot say what it did not check is a validator whose empty
 //! answer cannot be read.
+//!
+//! # A document, judged
+//!
+//! What a file that says nothing of itself lacks first, with the clause that
+//! asks for it:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::pdfa::{Clause, ConformanceFinding, FindingKind, Verdict};
+//!
+//! let verdict: Verdict = document.validate_pdfa();
+//! assert!(verdict.flavour.is_none() && !verdict.found_nothing());
+//! let first: &ConformanceFinding = &verdict.findings[0];
+//! assert_eq!(first.kind, FindingKind::MetadataMissing);
+//! assert_eq!(first.clause, Clause("6.7.2".to_owned()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One that was made for an archive says which part of the standard it is of:
+//!
+//! ```
+//! # let profile = tinker_pdf::ArchivalProfile {
+//! #     part: tinker_pdf::ArchivalPart::Two,
+//! #     level: Some(tinker_pdf::ArchivalLevel::B),
+//! #     destination_profile: tinker_pdf::SRGB_PROFILE.to_vec(),
+//! #     destination_space: tinker_pdf::DeviceSpace::Rgb,
+//! #     output_condition: "sRGB".to_owned(),
+//! #     language: None,
+//! # };
+//! # let mut builder = tinker_pdf::DocumentBuilder::archival(profile);
+//! # builder.set_info(b"Title", "A drawing");
+//! # builder.add_page(300.0, 200.0, |page| page.fill_rect(20.0, 20.0, 100.0, 60.0, 0.4));
+//! # let document = tinker_pdf::Document::open(builder.finish_archival()?)?;
+//! use tinker_pdf::pdfa::{Coverage, Flavour, Level, Part};
+//!
+//! let verdict = document.validate_pdfa();
+//! assert_eq!(verdict.flavour, Some(Flavour { part: Part::Two, level: Some(Level::B) }));
+//! // Every group of rules was held to it, and all of it was read.
+//! assert!(verdict.found_nothing() && verdict.coverage.is_complete());
+//! assert_eq!(verdict.coverage, Coverage::IMPLEMENTED);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A caller with many files asks the questions that cost little first, and of a
+//! file that fails one of them no other:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::pdfa::{Coverage, RuleGroup};
+//!
+//! let groups = [
+//!     (RuleGroup::Syntax, Coverage::SYNTAX),
+//!     (RuleGroup::Metadata, Coverage::METADATA),
+//!     (RuleGroup::Structure, Coverage::STRUCTURE),
+//!     (RuleGroup::Fonts, Coverage::FONTS),
+//! ];
+//! let mut failing = groups.into_iter().filter(|(_, rules)| {
+//!     let verdict = document.validate_pdfa_with(*rules);
+//!     assert!(!verdict.coverage.is_complete());
+//!     !verdict.found_nothing()
+//! });
+//! assert_eq!(failing.next().map(|(group, _)| group), Some(RuleGroup::Metadata));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # A flavour, by its name
+//!
+//! ```
+//! use tinker_pdf::pdfa::{Flavour, Level, Part};
+//!
+//! /// What somebody means by `3b` or by `4`, where the standard has it.
+//! fn flavour(name: &str) -> Option<Flavour> {
+//!     let (part, level) = name.split_at_checked(1)?;
+//!     let parts = [Part::One, Part::Two, Part::Three, Part::Four];
+//!     let part = parts.into_iter().find(|one| Some(one.number()) == part.parse().ok())?;
+//!     let levels = [Level::A, Level::B, Level::U, Level::E, Level::F];
+//!     let named = |one: &Level| level.eq_ignore_ascii_case(&one.letter().to_string());
+//!     let found = levels.into_iter().find(named);
+//!     let is_one = match found {
+//!         Some(level) => part.allows(level),
+//!         None => level.is_empty() && part.level_optional(),
+//!     };
+//!     is_one.then_some(Flavour { part, level: found })
+//! }
+//!
+//! assert_eq!(flavour("3b"), Some(Flavour { part: Part::Three, level: Some(Level::B) }));
+//! assert_eq!(flavour("4"), Some(Flavour { part: Part::Four, level: None }));
+//! // The first part has no level for text in Unicode, and none may go without one.
+//! assert_eq!((flavour("1u"), flavour("1")), (None, None));
+//! ```
+//!
+//! # What no finding does not say
+//!
+//! The rules that are not held to a file yet belong into a report beside its
+//! findings:
+//!
+//! ```
+//! use tinker_pdf::pdfa::{StagedRule, STAGED};
+//!
+//! let line = |one: &StagedRule| format!("{}: {} was not checked", one.clause, one.rule);
+//! let lines: Vec<String> = STAGED.iter().map(line).collect();
+//! assert!(!lines.is_empty() && lines.iter().all(|line| line.contains("was not checked")));
+//! ```
 
 use std::borrow::Cow;
 use std::cell::Cell;

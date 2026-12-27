@@ -60,6 +60,92 @@
 //!
 //! A file that claims nothing is not judged at all: every rule here is a rule
 //! *of a level*, and a file that names none has not asked to be held to one.
+//!
+//! # A document, judged
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.set_info(b"GTS_PDFXVersion", "PDF/X-1a:2003");
+//! # builder.set_info(b"Title", "A poster");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.fill_rect(20.0, 20.0, 100.0, 60.0, 0.4);
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::pdfx::{Verdict, XClaim, XFlavour};
+//!
+//! let verdict: Verdict = document.validate_pdfx();
+//! let claim: &XClaim = verdict.claim.as_ref().ok_or("it says what it is")?;
+//! assert_eq!(
+//!     (claim.version.as_str(), verdict.flavour),
+//!     ("PDF/X-1a:2003", Some(XFlavour::X1a2003))
+//! );
+//! // It has no output intent, for one: nothing says which press it was made for.
+//! assert!(!verdict.found_nothing() && verdict.coverage.is_complete());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What it is held to, a group at a time, the fonts and the colours last:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.set_info(b"GTS_PDFXVersion", "PDF/X-1a:2003");
+//! # builder.set_info(b"Title", "A poster");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.fill_rect(20.0, 20.0, 100.0, 60.0, 0.4);
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::pdfx::Coverage;
+//!
+//! let found = |rules: Coverage| document.validate_pdfx_with(rules).findings.len();
+//! let each = [Coverage::SYNTAX, Coverage::FONTS, Coverage::PRINT].map(found);
+//! assert_eq!(each.iter().sum::<usize>(), found(Coverage::IMPLEMENTED));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Which levels a caller may offer to check, and what is to be said of the
+//! rest:
+//!
+//! ```
+//! use tinker_pdf::pdfx::XFlavour;
+//!
+//! let named = |one: &XFlavour| format!("{} ({})", one.name(), one.standard());
+//! let (checked, others): (Vec<XFlavour>, Vec<XFlavour>) =
+//!     XFlavour::ALL.into_iter().partition(|one| one.is_validated());
+//! assert_eq!((checked.len(), others.len()), (2, 4));
+//! assert_eq!(named(&checked[0]), "PDF/X-1a:2003 (ISO 15930-4:2003)");
+//! ```
+//!
+//! What was not decided, for a report to say it beside the findings:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.set_info(b"GTS_PDFXVersion", "PDF/X-1a:2003");
+//! # builder.set_info(b"Title", "A poster");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.fill_rect(20.0, 20.0, 100.0, 60.0, 0.4);
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::pdfx::{Abstention, AbstentionClass, XGap, STAGED, UNREAD};
+//!
+//! let verdict = document.validate_pdfx();
+//! let line =
+//!     |one: &Abstention| format!("{}: {} ({})", one.gap.clause, one.gap.rule, one.class.word());
+//! let lines: Vec<String> = verdict.abstained.iter().map(line).collect();
+//! assert!(lines.contains(&"6.14: actions and JavaScripts (unread)".to_owned()));
+//! // Each is one of those that this engine has for some level, of the one kind or of the other.
+//! let is_known = |one: &Abstention| {
+//!     let gaps: &[XGap] = match one.class {
+//!         AbstentionClass::Staged => STAGED,
+//!         AbstentionClass::Unread => UNREAD,
+//!     };
+//!     gaps.iter().any(|gap| gap.rule == one.gap.rule)
+//! };
+//! assert!(verdict.abstained.iter().all(is_known));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use tinker_pdf_cos::{decode_text_string, Dict, ObjRef, Object, Resolve};
 

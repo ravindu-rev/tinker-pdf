@@ -47,6 +47,51 @@
 //! `veraPDF-validation-profiles` `070d39f`; nothing of theirs runs, ruling
 //! 13). A rule whose part has no number in those sources has no row for that
 //! part and does not run under it.
+//!
+//! # A document, judged
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en"><head><title>Rates</title></head>
+//! # <body><h1>Rates</h1></body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! use tinker_pdf::pdfua::{Coverage, UaPart, Verdict};
+//!
+//! let verdict: Verdict = document.validate_pdfua();
+//! // It has tags and does not say that it is of the standard.
+//! assert_eq!(verdict.part.map(UaPart::number), None);
+//! assert!(!verdict.found_nothing() && verdict.coverage.is_complete());
+//! // Nothing is wrong with the tags themselves.
+//! let found = |rules: Coverage| document.validate_pdfua_with(rules).findings.len();
+//! assert_eq!(found(Coverage::STRUCTURE), 0);
+//! // It has no metadata, so that it neither says what it is nor has its title shown.
+//! assert_eq!((found(Coverage::METADATA), found(Coverage::SYNTAX)), (1, 2));
+//! // What else there is to find is of its fonts.
+//! assert_eq!(found(Coverage::IMPLEMENTED), 3 + found(Coverage::FONTS));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One that holds to all of the rules that a program can hold it to is left to
+//! a person for the others, who has to be told of them:
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en"><head><title>Rates</title></head>
+//! # <body><h1>Rates</h1></body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! use tinker_pdf::pdfua::{Abstention, AbstentionClass, UaGap, UaPart, STAGED, UNDECIDABLE};
+//!
+//! let verdict = document.validate_pdfua();
+//! let line = |one: &Abstention| format!("{} ({})", one.gap.rule, one.class.word());
+//! let lines: Vec<String> = verdict.abstained.iter().map(line).collect();
+//! assert!(lines.contains(&"that a heading is a heading (undecidable)".to_owned()));
+//! // What no program can say of any document of the first part it says of this one.
+//! let is_a_persons = |one: &&Abstention| one.class == AbstentionClass::Undecidable;
+//! let of_part_one = |gap: &&UaGap| gap.part == UaPart::One;
+//! let questions = verdict.abstained.iter().filter(is_a_persons).count();
+//! assert_eq!(questions, UNDECIDABLE.iter().filter(of_part_one).count());
+//! // The others are for this engine to learn.
+//! assert!(lines.len() - questions <= STAGED.iter().filter(of_part_one).count());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use tinker_pdf_xml::{Event, Name, Source};
 

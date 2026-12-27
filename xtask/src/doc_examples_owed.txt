@@ -8,13 +8,9 @@ tinker_pdf::export::markdown
 tinker_pdf::feature_report
 tinker_pdf::inspect
 tinker_pdf::json_form
-tinker_pdf::judged
 tinker_pdf::kept
 tinker_pdf::pagination
 tinker_pdf::pagination::tokens
-tinker_pdf::pdfa
-tinker_pdf::pdfua
-tinker_pdf::pdfx
 tinker_pdf::space_audit
 tinker_pdf::write
 tinker_pdf::writers

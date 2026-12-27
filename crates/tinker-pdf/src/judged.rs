@@ -48,6 +48,16 @@ use crate::stats::Work;
 /// picture that no walk decodes; a fixed document's 40 000 path segments a page are 600 KB of
 /// content, which Flate makes 200 of; a book's page is ten kilobytes of glyphs, and three in the
 /// file.
+///
+/// How much is read of a file at the most, for a caller who judges those of
+/// strangers:
+///
+/// ```
+/// use tinker_pdf::MAX_JUDGED_MULTIPLE;
+///
+/// let most = |length: u64| length.max(4 << 20) * MAX_JUDGED_MULTIPLE;
+/// assert_eq!((most(20_000), most(10 << 20)), (1 << 30, 10 << 28));
+/// ```
 pub const MAX_JUDGED_MULTIPLE: u64 = 256;
 
 /// The length that a shorter file is taken to have.
@@ -61,6 +71,29 @@ pub(crate) const LOOK: usize = 256;
 /// Remedy: judge the parts of the document by themselves, since nobody can say
 /// that all of this one conforms. A document so large may be made to exhaust
 /// its reader.
+///
+/// What a verdict could not be reached on, which is another thing than a fault
+/// that was found:
+///
+/// ```
+/// # let file = br#"%PDF-1.7
+/// # 1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj
+/// # 2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+/// # 3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R>> endobj
+/// # 4 0 obj <</Filter/FlateDecode/Length 12>> stream
+/// # no such data
+/// # endstream endobj
+/// # trailer <</Root 1 0 R>>"#;
+/// # let document = tinker_pdf::Document::open(&file[..])?;
+/// use tinker_pdf::UnreachedPart;
+///
+/// // What its page draws does not come out of its stream, so that nobody can say what it is.
+/// let verdict = document.validate_pdfa();
+/// let parts: Vec<UnreachedPart> = verdict.unreached.iter().map(|one| one.what).collect();
+/// assert_eq!(parts, [UnreachedPart::Stream]);
+/// assert!(!verdict.found_nothing());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum UnreachedPart {
@@ -103,6 +136,27 @@ pub enum UnreachedPart {
 /// Something of a document that a validator did not get to, so that no rule was held to it.
 ///
 /// A verdict has one for each kind there is, which names the first of what was left.
+///
+/// What to tell whoever asked for the verdict:
+///
+/// ```
+/// # let file = br#"%PDF-1.7
+/// # 1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj
+/// # 2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+/// # 3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R>> endobj
+/// # 4 0 obj <</Filter/FlateDecode/Length 12>> stream
+/// # no such data
+/// # endstream endobj
+/// # trailer <</Root 1 0 R>>"#;
+/// # let document = tinker_pdf::Document::open(&file[..])?;
+/// use tinker_pdf::Unreached;
+///
+/// let verdict = document.validate_pdfa();
+/// let left: &Unreached = verdict.unreached.first().ok_or("all of it was read")?;
+/// assert_eq!(left.page, Some(0));
+/// assert!(left.to_string().contains("page 1"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Unreached {
     /// What it is.
