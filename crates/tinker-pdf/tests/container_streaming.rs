@@ -680,6 +680,56 @@ fn a_container_is_the_same_whatever_pieces_it_comes_in() {
     assert_same("in pieces", &document, &whole);
 }
 
+/// A ZIP of one file is what that file is, by its ranges as by its bytes: a picture, or an
+/// FB2, which is packed so as a rule.
+#[test]
+fn a_zip_of_one_file_is_what_that_file_is() {
+    let fb2 = concat!(
+        r#"<?xml version="1.0" encoding="utf-8"?>"#,
+        r#"<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description/>"#,
+        r#"<body><section><p>One paragraph.</p></section></body></FictionBook>"#
+    );
+    for (what, file) in [
+        ("a picture", ZipFile::stored("a.png", &picture(3, 9, 7))),
+        ("an FB2", ZipFile::deflated("a.fb2", fb2.as_bytes())),
+    ] {
+        let bytes = zip(&[file], Damage::None);
+        assert!(assert_opens_alike(what, &bytes), "{what}");
+    }
+}
+
+/// **Pages that several threads ask for at once are the document's**, while others ask how
+/// many there are and one asks for all of them together.
+#[test]
+fn threads_that_ask_at_once_have_the_same_pages() {
+    for (what, bytes) in [
+        ("a book", a_book()),
+        ("a comic", a_comic(2)),
+        ("a fixed document", a_fixed_document()),
+    ] {
+        let whole = Document::open(bytes.clone()).expect(what);
+        let document = Document::open_streaming(counted(&bytes)).expect(what);
+        let (whole, document) = (&whole, &document);
+        let count = whole.page_count();
+        std::thread::scope(|scope| {
+            for thread in 0..4 {
+                scope.spawn(move || {
+                    for index in (0..count.min(6)).map(|index| (index + thread) % count) {
+                        let name = format!("page {index} of {what}, in thread {thread}");
+                        assert_alike(&name, document.page(index), whole.page(index));
+                        match thread {
+                            0 => assert_eq!(document.page_count(), count, "{name}"),
+                            1 if index == 3 => assert_same(&name, document, whole),
+                            _ => {}
+                        }
+                    }
+                });
+            }
+        });
+        assert_same(what, document, whole);
+    }
+}
+
 /// **What only all of the bytes say is asked of all of them**: a ZIP without a directory that
 /// reads, and each container that is known by reading through it, opens as it does from its
 /// bytes and says that it was fetched whole.
