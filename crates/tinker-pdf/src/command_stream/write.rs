@@ -22,7 +22,7 @@ use tinker_pdf_content::{
     MaskGroup, Matrix, PathSegment, RenderingIntent, TextRenderMode,
 };
 use tinker_pdf_cos::pages as cos_pages;
-use tinker_pdf_render::{Admission, GlyphSource, ImageRequest, MAX_PATTERN_DEPTH};
+use tinker_pdf_render::{Admission, GlyphSource, ImageRequest};
 
 use super::tables::{
     Answered, CellEntry, DecodeEntry, Definitions, IdentityEntry, ImageAnswer, ImageEntry,
@@ -460,9 +460,9 @@ impl<'a> Writer<'a> {
                 notes: Notes::of(&asker),
             },
         });
-        // A renderer `MAX_PATTERN_DEPTH` patterns deep declines a pattern
-        // before it asks for a cell.
-        if tiling && self.depth < MAX_PATTERN_DEPTH {
+        // A renderer as many patterns deep as the document may have declines
+        // a pattern before it asks for a cell.
+        if tiling && self.depth < asker.limits().drawing.max_pattern_depth {
             self.cell(name, scope);
         }
     }

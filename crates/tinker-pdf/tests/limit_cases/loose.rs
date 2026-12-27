@@ -3,10 +3,10 @@
 
 use tinker_pdf::standalone::TranslationDefect;
 use tinker_pdf::xps::XpsElementDefect;
-use tinker_pdf::{ArchiveWarning, GzipRefusal, OpenError, OpenOptions};
+use tinker_pdf::{ArchiveRefusal, ArchiveWarning, GzipRefusal, OpenError, OpenOptions};
 use tinker_pdf_filters::{crc32, deflate, zlib_compress};
 
-use super::archives::{is_placeholder, is_too_large, says};
+use super::archives::{is_placeholder, is_too_large, refused, says};
 use super::packages::{
     archive, binary_part, disagreeing_font, distinct_pixels, document, one_page_package, part,
     rgb_png, with, zip, Damage, ZipFile, XPS_NS,
@@ -357,6 +357,21 @@ fn after_a_comment(bytes: usize) -> Vec<u8> {
         .into_bytes()
 }
 
+/// A book after as many, alone in a ZIP.
+fn book_after_a_comment(bytes: usize) -> Vec<u8> {
+    let comment = "x".repeat(bytes);
+    let book = format!(
+        "<!--{comment}--><FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\">\
+         <body><section><p>Read</p></section></body></FictionBook>"
+    );
+    comic(&[("a.fb2", book.into_bytes())])
+}
+
+/// Whether a ZIP is taken for a comic that has no picture.
+fn has_no_picture(file: &[u8], options: &OpenOptions) -> bool {
+    refused(file, options) == Some(ArchiveRefusal::NoImages)
+}
+
 fn is_nothing(file: &[u8], options: &OpenOptions) -> bool {
     matches!(Document::open_with(file, options), Err(OpenError::NotAPdf))
 }
@@ -369,7 +384,7 @@ fn is_too_long_a_text(file: &[u8], options: &OpenOptions) -> bool {
 fn is_refused_as_too_large(opened: Result<Document, OpenError>) -> bool {
     match opened {
         Ok(_) => false,
-        Err(OpenError::UnsupportedArchive(why)) => why == tinker_pdf::ArchiveRefusal::TooLarge,
+        Err(OpenError::UnsupportedArchive(why)) => why == ArchiveRefusal::TooLarge,
         Err(other) => panic!("{other}"),
     }
 }
@@ -464,6 +479,18 @@ fn of_loose_files() -> Vec<Case> {
             2 << 20,
             || after_a_comment(1 << 20),
             is_nothing,
+        ),
+        Case::lower(
+            "formats.max_prolog_bytes",
+            5_000,
+            || book_after_a_comment(6_000),
+            has_no_picture,
+        ),
+        Case::higher(
+            "formats.max_prolog_bytes",
+            2 << 20,
+            || book_after_a_comment(1 << 20),
+            has_no_picture,
         ),
         Case::lower(
             "formats.max_text_characters",

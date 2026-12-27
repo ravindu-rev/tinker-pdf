@@ -379,7 +379,12 @@ const HTML_ROOTS: [&str; 15] = [
 /// found no object in the file.
 #[must_use]
 pub fn sniff(bytes: &[u8]) -> Option<Standalone> {
-    sniff_first(bytes).or_else(|| sniff_last(bytes, MAX_PROLOG_BYTES))
+    sniff_within(bytes, MAX_PROLOG_BYTES)
+}
+
+/// What [`sniff`] says where a prolog is of `most` bytes at the most.
+pub(crate) fn sniff_within(bytes: &[u8], most: usize) -> Option<Standalone> {
+    sniff_first(bytes).or_else(|| sniff_last(bytes, most))
 }
 
 /// What [`sniff`] says of bytes the PDF parser has not seen.

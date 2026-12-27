@@ -2,7 +2,8 @@
 //! pixels themselves.
 
 use tinker_pdf::{
-    Bitmap, OpenOptions, RenderOptions, RenderWarning, SeparationOptions, WarningKind,
+    Bitmap, CommandKind, CommandStream, OpenOptions, RenderOptions, RenderWarning,
+    SeparationOptions, WarningKind,
 };
 use tinker_pdf_filters::{
     jbig2_symbol_dictionary_segment, jbig2_text_region_segment, Jbig2Instance, Jbig2Raster,
@@ -624,6 +625,14 @@ fn tiled() -> Vec<u8> {
     )
 }
 
+/// Whether the commands of the page have no cell of a pattern among them.
+fn commands_no_cell(file: &[u8], options: &OpenOptions) -> bool {
+    let page = opened(file, options).page(0).expect("it has a page");
+    let commands = CommandStream::parse(&page.command_stream()).expect("they are read");
+    let mut kinds = commands.records().iter().map(|record| record.kind);
+    kinds.all(|kind| kind != CommandKind::Cell.number())
+}
+
 /// The corners of a triangle that holds the middle of the page.
 const LARGE: [[u8; 2]; 3] = [[0, 0], [200, 0], [100, 200]];
 
@@ -693,6 +702,7 @@ fn of_drawing() -> Vec<Case> {
         ),
         Case::lower("drawing.max_display_list_bytes", 100, filled, is_run_again),
         Case::lower("drawing.max_pattern_depth", 0, tiled, is_blank),
+        Case::lower("drawing.max_pattern_depth", 0, tiled, commands_no_cell),
         Case::lower("drawing.max_mesh_vertices", 2, || triangles(1), is_blank),
         Case::higher(
             "drawing.max_mesh_vertices",

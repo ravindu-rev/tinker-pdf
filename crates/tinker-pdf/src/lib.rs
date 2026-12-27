@@ -4036,7 +4036,8 @@ fn open_zip(
         .collect();
     if let [only] = files[..] {
         if let Ok(inner) = cbz::read_entry(&mut archive, only) {
-            if standalone::sniff(&inner) == Some(Standalone::Fb2) {
+            let prolog = options.limits.formats.max_prolog_bytes;
+            if standalone::sniff_within(&inner, prolog) == Some(Standalone::Fb2) {
                 if let Some(feature) = gates::left_out_alone(Standalone::Fb2) {
                     return Err(Refused::LeftOut(feature));
                 }
