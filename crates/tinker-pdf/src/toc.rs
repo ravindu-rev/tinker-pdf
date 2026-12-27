@@ -77,7 +77,7 @@ const CLEAR: f64 = 0.35;
 /// assert_eq!((inserted.pages, inserted.entries), (1..2, 2));
 ///
 /// let document = Document::open(editor.save(&WriteOptions::default()))?;
-/// let page = document.page(1).expect("the contents");
+/// let page = document.page(1).ok_or("no contents")?;
 /// let text = page.text().plain_text();
 /// assert!(text.starts_with("Contents") && text.contains("Lakes"));
 /// assert_eq!(page.links().len(), 2);

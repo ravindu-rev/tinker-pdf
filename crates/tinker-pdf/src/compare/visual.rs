@@ -302,7 +302,7 @@ impl Page {
     /// # };
     /// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
     /// // Two plans of one floor, on the second of which a door is elsewhere.
-    /// let (old, new) = old.page(0).zip(new.page(0)).expect("a page of each");
+    /// let (old, new) = old.page(0).zip(new.page(0)).ok_or("a page is missing")?;
     /// let regions = old.compare_visually(&new, &VisualOptions::default()).regions;
     /// let differs: Vec<_> = regions.iter().map(|region| region.new).collect();
     /// assert_eq!(differs, [(20.0, 14.0, 26.0, 34.0), (60.0, 14.0, 66.0, 34.0)]);

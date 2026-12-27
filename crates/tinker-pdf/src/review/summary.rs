@@ -62,7 +62,7 @@ const DEEPEST: u32 = 16;
 /// let inserted = summary.insert(&mut editor, document.page_count())?;
 /// assert_eq!((inserted.comments, inserted.pages), (3, 2..3));
 /// let reviewed = Document::open(editor.save(&WriteOptions::default()))?;
-/// let text = reviewed.page(2).expect("the summary").text().plain_text();
+/// let text = reviewed.page(2).ok_or("no summary")?.text().plain_text();
 /// assert!(text.starts_with("Comments") && text.contains("Check this figure."));
 /// # Ok(())
 /// # }

@@ -141,7 +141,7 @@ impl PageMap {
 /// let under = Overlay::under(PageMap::every(PageNumber::FromStart(1)));
 /// assert_eq!(under.lay(&mut editor, &paper)?, [0, 1]);
 /// let ready = Document::open(editor.save(&WriteOptions::default()))?;
-/// let page = ready.page(1).expect("its second page").render(&Default::default());
+/// let page = ready.page(1).ok_or("no second page")?.render(&Default::default());
 /// assert!(page.data.iter().any(|sample| *sample != 255), "the paper is seen under it");
 /// # Ok(())
 /// # }

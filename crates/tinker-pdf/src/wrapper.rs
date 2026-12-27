@@ -201,22 +201,19 @@ impl From<PortfolioError> for WrapError {
 ///     ..WriteOptions::default()
 /// });
 ///
-/// let mut cover = DocumentBuilder::new();
-/// cover.add_page(200.0, 100.0, |_| {});
-/// let cover = Document::open(cover.finish())?;
-/// let mut editor = cover.editor();
+/// // A page that says what is in it, for readers that cannot open the other.
+/// # let mut cover = DocumentBuilder::new();
+/// # cover.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(cover.finish())?.editor();
 /// let encryption = PayloadEncryption::new("Standard");
-/// let payload = NewEncryptedPayload::new(sealed.clone(), encryption);
-/// wrapper::wrap(&mut editor, &payload)?;
-/// let bytes = editor.save(&WriteOptions {
-///     version: (2, 0),
-///     ..WriteOptions::default()
-/// });
+/// wrapper::wrap(&mut editor, &NewEncryptedPayload::new(sealed.clone(), encryption))?;
+/// let version = (2, 0);
+/// let wrapped = editor.save(&WriteOptions { version, ..WriteOptions::default() });
 ///
-/// let wrapped = Document::open(bytes)?;
-/// let found = wrapped.encrypted_payload().expect("it carries one");
+/// let wrapped = Document::open(wrapped)?;
+/// let found = wrapped.encrypted_payload().ok_or("it carries none")?;
 /// assert_eq!(found.subtype.as_deref(), Some("Standard"));
-/// let carried = wrapped.embedded_file_data(found.stream.expect("in the file"))?.data;
+/// let carried = wrapped.embedded_file_data(found.stream.ok_or("not in the file")?)?.data;
 /// assert!(carried == sealed);
 /// Document::open(carried)?.authenticate("open")?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())

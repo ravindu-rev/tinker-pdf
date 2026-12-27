@@ -95,7 +95,7 @@ impl Comparison {
     /// let mut editor = new.editor();
     /// old.compare_text(&new)?.annotate(&mut editor, ComparedDocument::New);
     /// let marked = Document::open(editor.save(&WriteOptions::default()))?;
-    /// let marks = marked.page(0).expect("its page").annotations();
+    /// let marks = marked.page(0).ok_or("no page")?.annotations();
     /// assert_eq!(marks.len(), 1);
     /// # Ok(())
     /// # }
