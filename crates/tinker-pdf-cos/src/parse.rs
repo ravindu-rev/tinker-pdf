@@ -110,10 +110,11 @@ pub(crate) fn parse_indirect_in(
 
     let previous = sink.set_context(Some(reference));
     let object = parser.parse_object(sink);
-    let token = parser.next(sink);
+    // Whatever else stands there is no part of the object, and is not read.
+    let word = parser.next_if(|byte| matches!(byte, b's' | b'e'), sink);
     let mut is_told = !parser.lexer.at_eof();
-    let parsed = match token.kind {
-        TokenKind::Keyword(Keyword::Stream) => match object {
+    let parsed = match word {
+        Some(token) if token.kind == TokenKind::Keyword(Keyword::Stream) => match object {
             Object::Dict(dict) => {
                 let (data_start, is_all) = stream_data_start(buf, token.end, sink);
                 is_told = is_told && is_all;
@@ -141,13 +142,15 @@ pub(crate) fn parse_indirect_in(
                 }
             }
         },
-        TokenKind::Keyword(Keyword::Endobj) => ParsedIndirect {
+        Some(token) if token.kind == TokenKind::Keyword(Keyword::Endobj) => ParsedIndirect {
             reference,
             object,
             end_offset: token.end,
         },
-        _ => {
-            parser.push_back(token);
+        other => {
+            if let Some(token) = other {
+                parser.push_back(token);
+            }
             let end_offset = parser.offset();
             sink.warn(end_offset, WarningKind::MissingEndobj);
             ParsedIndirect {
@@ -225,6 +228,9 @@ struct Parser<'a> {
     lexer: Lexer<'a>,
     names: &'a NameTable,
     pushback: Vec<Token>,
+    /// Whether the token at the lexer's cursor was looked at and counted, and
+    /// is not read yet ([`Parser::next_if`]).
+    is_unread: bool,
     depth: u32,
 }
 
@@ -234,6 +240,7 @@ impl<'a> Parser<'a> {
             lexer: Lexer::at(buf, offset),
             names,
             pushback: Vec::new(),
+            is_unread: false,
             depth: 0,
         }
     }
@@ -241,8 +248,28 @@ impl<'a> Parser<'a> {
     fn next(&mut self, sink: &mut WarningSink) -> Token {
         match self.pushback.pop() {
             Some(token) => token,
+            None if core::mem::take(&mut self.is_unread) => self.lexer.read_token(sink),
             None => self.lexer.next_token(sink),
         }
+    }
+
+    /// The next token, if its first byte is one that `may` begin what is asked
+    /// for, or if it is read already.
+    ///
+    /// Any other is left as it is: a string has no end but the file's where
+    /// its own never comes (7.3.4.2), and any number of objects may stand
+    /// before one.
+    fn next_if(&mut self, may: impl Fn(u8) -> bool, sink: &mut WarningSink) -> Option<Token> {
+        if self.pushback.is_empty() {
+            if !core::mem::replace(&mut self.is_unread, true) {
+                sink.lexed();
+                self.lexer.skip_space();
+            }
+            if !self.lexer.peek().is_some_and(may) {
+                return None;
+            }
+        }
+        Some(self.next(sink))
     }
 
     fn push_back(&mut self, token: Token) {
@@ -300,17 +327,22 @@ impl<'a> Parser<'a> {
     }
 
     /// 7.3.10: an integer is a reference only in the exact form `num gen R`,
-    /// which needs two tokens of lookahead and no more.
+    /// which needs two tokens of lookahead and no more, and of those that are
+    /// neither a number nor `R` no more than their first byte.
     fn int_or_ref(&mut self, value: i64, sink: &mut WarningSink) -> Object {
-        let second = self.next(sink);
+        let is_a_number = |byte: u8| matches!(byte, b'+' | b'-' | b'0'..=b'9');
+        let Some(second) = self.next_if(is_a_number, sink) else {
+            return Object::Int(value);
+        };
         if let TokenKind::Int(generation) = second.kind {
-            let third = self.next(sink);
-            if third.kind == TokenKind::Keyword(Keyword::R) {
-                if let (Ok(num), Ok(gen)) = (u32::try_from(value), u16::try_from(generation)) {
-                    return Object::Ref(ObjRef::new(num, gen));
+            if let Some(third) = self.next_if(|byte| byte == b'R', sink) {
+                if third.kind == TokenKind::Keyword(Keyword::R) {
+                    if let (Ok(num), Ok(gen)) = (u32::try_from(value), u16::try_from(generation)) {
+                        return Object::Ref(ObjRef::new(num, gen));
+                    }
                 }
+                self.push_back(third);
             }
-            self.push_back(third);
         }
         self.push_back(second);
         Object::Int(value)
@@ -1162,6 +1194,65 @@ mod tests {
             sink.warnings().iter().map(|w| w.kind).collect::<Vec<_>>(),
             [WarningKind::UnexpectedToken]
         );
+    }
+
+    /// **What stands behind an object is not read to tell that it is no part of
+    /// it**, which a string that has no end would be to the end of the file for
+    /// each object before one: neither the token behind a number, which may be
+    /// a generation, nor the two behind that, nor the one behind any object. So
+    /// nothing is said of it, and the object ends where it begins.
+    #[test]
+    fn what_stands_behind_an_object_is_left_as_it_is() {
+        for behind in [
+            "(no end",
+            "<6f no end",
+            "(an end)",
+            "/Name#",
+            "--7",
+            "[1 2",
+            "% a line",
+        ] {
+            for (own, expected) in [
+                ("5", Object::Int(5)),
+                ("5 0", Object::Int(5)),
+                ("-1.5", Object::Real(-1.5)),
+                ("true", Object::Bool(true)),
+                ("<< >>", Object::Dict(Dict::new())),
+            ] {
+                // A second number may be a generation, and a name or a number is read by who asks
+                // for one.
+                let is_asked_for = behind == "--7" && own.starts_with('5');
+                let mut f = Fixture::new();
+                let text = format!("{own} {behind}");
+                let parsed = parse_object_at(text.as_bytes(), 0, &f.names, &mut f.sink);
+                assert_eq!(parsed.object, expected, "{text}");
+                let of_a_number = match own {
+                    "5" if behind == "% a line" => text.len(),
+                    "5" => 2,
+                    "5 0" => 2,
+                    _ => own.len(),
+                };
+                assert_eq!(parsed.end_offset, of_a_number as u64, "{text}");
+                if !is_asked_for {
+                    assert_eq!(f.kinds(), [], "{text}");
+                }
+
+                let mut f = Fixture::new();
+                let text = format!("1 0 obj {own} {behind}");
+                let parsed = parse_indirect_at(text.as_bytes(), 0, &f.names, &mut f.sink);
+                let parsed = parsed.expect("its header is there");
+                assert_eq!(parsed.object, expected, "{text}");
+                let ends = match (own, behind) {
+                    ("5 0", _) => "1 0 obj 5 ".len(),
+                    (_, "% a line") => text.len(),
+                    _ => text.len() - behind.len(),
+                };
+                assert_eq!(parsed.end_offset, ends as u64, "{text}");
+                if !is_asked_for {
+                    assert_eq!(f.kinds(), [WarningKind::MissingEndobj], "{text}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -215,10 +215,13 @@ impl ObjStmCache {
 pub(crate) fn is_stream_at(data: &[u8], end: u64) -> bool {
     let mut scratch = WarningSink::new();
     let mut lexer = Lexer::at(data, end);
-    matches!(
-        lexer.next_token(&mut scratch).kind,
-        TokenKind::Keyword(crate::lexer::Keyword::Stream)
-    )
+    lexer.skip_space();
+    // Whatever else stands there may go on to the end of the data.
+    lexer.peek() == Some(b's')
+        && matches!(
+            lexer.next_token(&mut scratch).kind,
+            TokenKind::Keyword(crate::lexer::Keyword::Stream)
+        )
 }
 
 #[cfg(test)]
@@ -230,6 +233,24 @@ mod tests {
         let stm = ObjStm::parse(data.to_vec(), n, first, &mut sink, 0);
         let kinds = sink.warnings().iter().map(|w| w.kind).collect();
         (stm, kinds)
+    }
+
+    #[test]
+    fn a_member_is_a_stream_where_the_word_stands_and_nowhere_else() {
+        for (data, is_one) in [
+            (&b"<<>> stream\n"[..], true),
+            (b"<<>>stream", true),
+            (b"<<>> % a line\nstream (x)", true),
+            (b"<<>> streams", false),
+            (b"<<>> (stream", false),
+            (b"<<>> /stream", false),
+            (b"<<>> endobj", false),
+            (b"<<>> % stream", false),
+            (b"<<>>", false),
+        ] {
+            let told = String::from_utf8_lossy(data);
+            assert_eq!(is_stream_at(data, 4), is_one, "{told}");
+        }
     }
 
     #[test]

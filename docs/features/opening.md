@@ -570,19 +570,21 @@ others (`crates/tinker-pdf-cos/src/ends.rs`), and all the streams of a file
 have it looked through once, in whatever order they are read
 (`streams_that_lost_their_end_cost_work_linear_in_the_file`).
 
-**The lazy store.** Objects load on first read and are shared as
-`Arc<Object>` — one parse, any number of concurrent readers, no copy on read.
-Publication is a compare-and-swap, not a lock around the parse, so mutually
-referencing objects loaded from two threads cannot deadlock because nobody
-waits. Cycles — a `/Length` pointing into its own stream — read as null with
-a warning rather than hanging. A string whose end never comes is what is left
-of the file, with `WarningKind::UnterminatedString`, for whoever reads the
-object that has it; and since any number of objects may have one, the store
-keeps objects read from no more than eight times the bytes there are to read,
-letting go of the longest first, and a later read parses such a one again. No
-file whose objects lie apart comes to that. The same code runs
-single-threaded on `wasm32-unknown-unknown`, which is why the input is bytes
-rather than a path: that target has no filesystem
+**The lazy store.** Objects load on first read and are shared as `Arc<Object>`
+— one parse, any number of concurrent readers, no copy on read. Publication is
+a compare-and-swap, not a lock around the parse, so mutually referencing
+objects loaded from two threads cannot deadlock because nobody waits. Cycles —
+a `/Length` pointing into its own stream — read as null with a warning rather
+than hanging. A string whose end never comes is what is left of the file, with
+`WarningKind::UnterminatedString`, for whoever reads the object that has it,
+and for no other: what stands behind an object is looked at only as far as it
+takes to see that it is neither `endobj` nor `stream`
+(`what_stands_behind_an_object_is_left_as_it_is`). Since any number of objects
+may have one, the store keeps objects read from no more than eight times the
+bytes there are to read, letting go of the longest first, and a later read
+parses such a one again. No file whose objects lie apart comes to that. The
+same code runs single-threaded on `wasm32-unknown-unknown`, which is why the
+input is bytes rather than a path: that target has no filesystem
 ([architecture](../architecture.md)).
 
 **Opening from a source rather than a buffer.** `Document::open_streaming`

@@ -206,7 +206,8 @@ impl<'a> Lexer<'a> {
         self.buf.get(at).copied()
     }
 
-    fn peek(&self) -> Option<u8> {
+    /// The byte at the cursor.
+    pub(crate) fn peek(&self) -> Option<u8> {
         self.byte(self.pos)
     }
 
@@ -235,6 +236,11 @@ impl<'a> Lexer<'a> {
     /// and the token itself as one step the parse took.
     pub fn next_token(&mut self, sink: &mut WarningSink) -> Token {
         sink.lexed();
+        self.read_token(sink)
+    }
+
+    /// The same of a token that was counted when it was looked at.
+    pub(crate) fn read_token(&mut self, sink: &mut WarningSink) -> Token {
         self.skip_space();
         let start = self.pos;
         let Some(b) = self.peek() else {
