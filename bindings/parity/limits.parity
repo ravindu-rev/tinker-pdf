@@ -12,4 +12,9 @@ show Document::open_text(letters, OpenOptions::default()).limits().formats.max_t
 fails Document::open_text(letters, OpenOptions::default().with_limits(short))
 let packed = DocumentLimits { archives: ArchiveLimits { max_tar_entries: 1, ..own.archives }, ..own }
 show Document::open_with(@testdata/simple-text.pdf, OpenOptions::default().with_limits(packed)).limits().archives.max_tar_entries
+let read = DocumentLimits { reading: ReadingLimits { max_table_rules: 7, ..own.reading }, search: SearchLimits { max_document_words: 1, ..own.search }, artwork: ArtworkLimits { max_instances: 3, ..own.artwork }, ..own }
+let held = Document::open_with(@testdata/simple-text.pdf, OpenOptions::default().with_limits(read)).limits()
+show held.reading.max_table_rules
+show held.search
+show held.artwork
 rest

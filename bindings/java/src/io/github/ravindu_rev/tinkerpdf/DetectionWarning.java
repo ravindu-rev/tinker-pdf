@@ -6,12 +6,13 @@ package io.github.ravindu_rev.tinkerpdf;
 public enum DetectionWarning {
     /**
      * It draws more lines, more filled rectangles, more shapes of another sort or more
-     * images than the <code>MAX_TABLE_RULES</code> of each that are read, or more than
+     * images than the <code>crate::tables::MAX_TABLE_RULES</code> of each that are read, or more than
      * <code>crate::MAX_VECTOR_BYTES</code> of paths, so nothing was looked for on it.
      */
     TOO_MUCH_DRAWN,
     /**
-     * Its lines divide it into more slots than four times <code>MAX_TABLE_RULES</code>, as many as
+     * Its lines divide it into more slots than four times
+     * <code>crate::tables::MAX_TABLE_RULES</code>, as many as
      * a sheet of millimetre paper has, so the boxes that some of them make were not looked
      * for.
      */

@@ -512,7 +512,7 @@ module TinkerPdf
   # NoCrossPageEvidence:: Fewer than `RUNNING_REPEATS` other pages with text were within `RUNNING_WINDOW` — a one-page document is the common case — so a block lying wholly in a margin band could be neither confirmed as nor ruled out from a running head or foot. Each such block is `Role::Unplaced`, where it stands, rather than guessed at either way.
   # TreePresent:: The document carries a structure tree, and this inference was asked to hide it (`InferenceOptions::hide_structure`): the answer is a measurement, not a reading.
   # Declined:: The inference declined to guess; the blocks are the stream's, each `Role::Unplaced`.
-  # TooManyImages:: The page drew more than `MAX_TABLE_RULES` images, the most its interpretation keeps, so `crate::Page::regions` places none of them rather than an arbitrary first part.
+  # TooManyImages:: The page drew more than `crate::tables::MAX_TABLE_RULES` images, the most its interpretation keeps, so `crate::Page::regions` places none of them rather than an arbitrary first part.
   InferenceWarning = Values.arms(
     219, 'InferenceWarning',
     ColumnsAmbiguous: [0, { gap: 'r' }],

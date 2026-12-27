@@ -10787,6 +10787,9 @@ type 1538 DocumentLimits
   field css
   field layout
   field svg
+  field reading
+  field search
+  field artwork
 type 1539 DrawingLimits
   field max_page_pixels
   field max_plate_bytes
@@ -10903,6 +10906,32 @@ type 1547 FormatLimits
   field max_markdown_reference_bytes
   field max_mail_parts
   field max_mail_nesting
+type 1548 ArtworkLimits
+  field max_artwork_bytes
+  field max_instances
+  field max_decoded_bytes
+  field max_decode_steps
+  field max_drawn_samples
+type 1549 ReadingLimits
+  field max_annotation_bytes
+  field max_structure_values
+  field max_structure_bytes
+  field max_associated_file_bytes
+  field max_output_intent_bytes
+  field max_measure_bytes
+  field max_table_rules
+  field max_table_depth
+  field max_vector_blocks
+  field max_math_glyphs
+  field max_math_depth
+  field max_judged_multiple
+  field max_signature_work_multiple
+type 1550 SearchLimits
+  field max_attachment_depth
+  field max_attachment_bytes
+  field max_searched_attachments
+  field max_document_words
+  field max_compared_words
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields

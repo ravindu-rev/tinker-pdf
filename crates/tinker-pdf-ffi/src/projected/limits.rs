@@ -78,6 +78,25 @@ pub type TpdfArchiveLimits = TpdfValue;
 /// markup and its layout (`DocumentLimits::formats`).
 pub type TpdfFormatLimits = TpdfValue;
 
+/// `ArtworkLimits`.
+///
+/// What the artworks of a document in three dimensions are held to
+/// (`DocumentLimits::artwork`). One past a limit is not drawn, and its page says so.
+pub type TpdfArtworkLimits = TpdfValue;
+
+/// `ReadingLimits`.
+///
+/// What is held of a document that is read for what it says, and not for how it looks
+/// (`DocumentLimits::reading`). What is past a limit is left out, and what it is left out of
+/// says so.
+pub type TpdfReadingLimits = TpdfValue;
+
+/// `SearchLimits`.
+///
+/// What the words of a document are held to where they are searched, indexed or compared
+/// (`DocumentLimits::search`).
+pub type TpdfSearchLimits = TpdfValue;
+
 /// The facade's default of `ColourLimits`, to set the fields of.
 ///
 /// # Safety
@@ -222,6 +241,52 @@ pub unsafe extern "C" fn tpdf_format_limits_default(out: *mut *mut TpdfFormatLim
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::FormatLimits>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ArtworkLimits`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_artwork_limits_default(
+    out: *mut *mut TpdfArtworkLimits,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ArtworkLimits>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ReadingLimits`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_reading_limits_default(
+    out: *mut *mut TpdfReadingLimits,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ReadingLimits>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `SearchLimits`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_search_limits_default(out: *mut *mut TpdfSearchLimits) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::SearchLimits>::default(), cx);
         Ok(())
     })
 }

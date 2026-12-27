@@ -82,7 +82,10 @@ public sealed partial record ContentLimits(uint MaxFormDepth, uint MaxGroupRuns,
 /// <param name="Css">The style sheets of a book, all together.</param>
 /// <param name="Layout">What is laid out in lines and boxes, all together.</param>
 /// <param name="Svg">Each of its pictures that is SVG.</param>
-public sealed partial record DocumentLimits(ObjectLimits Objects, ModelLimits Model, ScriptLimits Scripts, ImageLimits Images, ColourLimits Colours, ContentLimits Content, DrawingLimits Drawing, FormatLimits Formats, ZipLimits Zip, ArchiveLimits Archives, XmlLimits Xml, CssLimits Css, BoxLayoutLimits Layout, SvgLimits Svg) : IValue
+/// <param name="Reading">What is read out of it beside its pages' looks.</param>
+/// <param name="Search">Its words, as they are searched, indexed and compared.</param>
+/// <param name="Artwork">Its artworks in three dimensions.</param>
+public sealed partial record DocumentLimits(ObjectLimits Objects, ModelLimits Model, ScriptLimits Scripts, ImageLimits Images, ColourLimits Colours, ContentLimits Content, DrawingLimits Drawing, FormatLimits Formats, ZipLimits Zip, ArchiveLimits Archives, XmlLimits Xml, CssLimits Css, BoxLayoutLimits Layout, SvgLimits Svg, ReadingLimits Reading, SearchLimits Search, ArtworkLimits Artwork) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static DocumentLimits Default
@@ -339,6 +342,87 @@ public sealed partial record FormatLimits(ulong MaxSynthesisedPdf, ulong MaxGunz
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+/// <summary>
+/// What the artworks of a document in three dimensions are held to
+/// (<c>DocumentLimits::artwork</c>). One past a limit is not drawn, and its page says so.
+/// </summary>
+/// <param name="MaxArtworkBytes">Bytes of what the document says of the artworks of one page.</param>
+/// <param name="MaxInstances">Places that the nodes of one scene stand at.</param>
+/// <param name="MaxDecodedBytes">Bytes that one picture of a scene holds.</param>
+/// <param name="MaxDecodeSteps">Steps of decoding what is in one picture.</param>
+/// <param name="MaxDrawnSamples">Samples that drawing one takes.</param>
+public sealed partial record ArtworkLimits(ulong MaxArtworkBytes, ulong MaxInstances, ulong MaxDecodedBytes, ulong MaxDecodeSteps, ulong MaxDrawnSamples) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static ArtworkLimits Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_artwork_limits_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadArtworkLimits);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// What is held of a document that is read for what it says, and not for how it looks
+/// (<c>DocumentLimits::reading</c>). What is past a limit is left out, and what it is left out of
+/// says so.
+/// </summary>
+/// <param name="MaxAnnotationBytes">Bytes of what the annotations of one page say, or those of one review.</param>
+/// <param name="MaxStructureValues">Values that the elements of the structure tree state, all together.</param>
+/// <param name="MaxStructureBytes">Bytes of what they say.</param>
+/// <param name="MaxAssociatedFileBytes">Bytes of what is said of associated files, of one thing that has some.</param>
+/// <param name="MaxOutputIntentBytes">Bytes of what the output intents say.</param>
+/// <param name="MaxMeasureBytes">Bytes of what the measures of one page say.</param>
+/// <param name="MaxTableRules">Rules of one page that tables are looked for among, and as many of its fills and of its pictures.</param>
+/// <param name="MaxTableDepth">Tables within one another.</param>
+/// <param name="MaxVectorBlocks">Paths of one page that are blocks of what it shows.</param>
+/// <param name="MaxMathGlyphs">Glyphs of one formula.</param>
+/// <param name="MaxMathDepth">Elements of one formula within one another.</param>
+/// <param name="MaxJudgedMultiple">Bytes that one rule of a validation reads, for each of the file's.</param>
+/// <param name="MaxSignatureWorkMultiple">Bytes that the verdicts of the signatures read, for each of the file's.</param>
+public sealed partial record ReadingLimits(ulong MaxAnnotationBytes, ulong MaxStructureValues, ulong MaxStructureBytes, ulong MaxAssociatedFileBytes, ulong MaxOutputIntentBytes, ulong MaxMeasureBytes, ulong MaxTableRules, ulong MaxTableDepth, ulong MaxVectorBlocks, ulong MaxMathGlyphs, ulong MaxMathDepth, ulong MaxJudgedMultiple, ulong MaxSignatureWorkMultiple) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static ReadingLimits Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_reading_limits_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadReadingLimits);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// What the words of a document are held to where they are searched, indexed or compared
+/// (<c>DocumentLimits::search</c>).
+/// </summary>
+/// <param name="MaxAttachmentDepth">Documents attached to one another that a search goes down.</param>
+/// <param name="MaxAttachmentBytes">Bytes of one attached document that is searched.</param>
+/// <param name="MaxSearchedAttachments">Attached documents that one search reads.</param>
+/// <param name="MaxDocumentWords">Words that an index takes of the document.</param>
+/// <param name="MaxComparedWords">Words that a comparison reads of it.</param>
+public sealed partial record SearchLimits(ulong MaxAttachmentDepth, ulong MaxAttachmentBytes, ulong MaxSearchedAttachments, ulong MaxDocumentWords, ulong MaxComparedWords) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static SearchLimits Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_search_limits_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadSearchLimits);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -390,11 +474,11 @@ internal static partial class Codec
     }
 
     internal static DocumentLimits ReadDocumentLimits(BlockReader r)
-        => r.Done(r.Record(1538) - 14, new DocumentLimits(Codec.ReadObjectLimits(r), Codec.ReadModelLimits(r), Codec.ReadScriptLimits(r), Codec.ReadImageLimits(r), Codec.ReadColourLimits(r), Codec.ReadContentLimits(r), Codec.ReadDrawingLimits(r), Codec.ReadFormatLimits(r), Codec.ReadZipLimits(r), Codec.ReadArchiveLimits(r), Codec.ReadXmlLimits(r), Codec.ReadCssLimits(r), Codec.ReadBoxLayoutLimits(r), Codec.ReadSvgLimits(r)));
+        => r.Done(r.Record(1538) - 17, new DocumentLimits(Codec.ReadObjectLimits(r), Codec.ReadModelLimits(r), Codec.ReadScriptLimits(r), Codec.ReadImageLimits(r), Codec.ReadColourLimits(r), Codec.ReadContentLimits(r), Codec.ReadDrawingLimits(r), Codec.ReadFormatLimits(r), Codec.ReadZipLimits(r), Codec.ReadArchiveLimits(r), Codec.ReadXmlLimits(r), Codec.ReadCssLimits(r), Codec.ReadBoxLayoutLimits(r), Codec.ReadSvgLimits(r), Codec.ReadReadingLimits(r), Codec.ReadSearchLimits(r), Codec.ReadArtworkLimits(r)));
 
     internal static void Write(BlockWriter w, DocumentLimits v)
     {
-        w.Record(1538, 0, 14);
+        w.Record(1538, 0, 17);
         Codec.Write(w, v.Objects);
         Codec.Write(w, v.Model);
         Codec.Write(w, v.Scripts);
@@ -409,6 +493,9 @@ internal static partial class Codec
         Codec.Write(w, v.Css);
         Codec.Write(w, v.Layout);
         Codec.Write(w, v.Svg);
+        Codec.Write(w, v.Reading);
+        Codec.Write(w, v.Search);
+        Codec.Write(w, v.Artwork);
     }
 
     internal static DrawingLimits ReadDrawingLimits(BlockReader r)
@@ -569,6 +656,53 @@ internal static partial class Codec
         w.Uint(v.MaxMailParts);
         w.Uint(v.MaxMailNesting);
     }
+
+    internal static ArtworkLimits ReadArtworkLimits(BlockReader r)
+        => r.Done(r.Record(1548) - 5, new ArtworkLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
+
+    internal static void Write(BlockWriter w, ArtworkLimits v)
+    {
+        w.Record(1548, 0, 5);
+        w.Uint(v.MaxArtworkBytes);
+        w.Uint(v.MaxInstances);
+        w.Uint(v.MaxDecodedBytes);
+        w.Uint(v.MaxDecodeSteps);
+        w.Uint(v.MaxDrawnSamples);
+    }
+
+    internal static ReadingLimits ReadReadingLimits(BlockReader r)
+        => r.Done(r.Record(1549) - 13, new ReadingLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
+
+    internal static void Write(BlockWriter w, ReadingLimits v)
+    {
+        w.Record(1549, 0, 13);
+        w.Uint(v.MaxAnnotationBytes);
+        w.Uint(v.MaxStructureValues);
+        w.Uint(v.MaxStructureBytes);
+        w.Uint(v.MaxAssociatedFileBytes);
+        w.Uint(v.MaxOutputIntentBytes);
+        w.Uint(v.MaxMeasureBytes);
+        w.Uint(v.MaxTableRules);
+        w.Uint(v.MaxTableDepth);
+        w.Uint(v.MaxVectorBlocks);
+        w.Uint(v.MaxMathGlyphs);
+        w.Uint(v.MaxMathDepth);
+        w.Uint(v.MaxJudgedMultiple);
+        w.Uint(v.MaxSignatureWorkMultiple);
+    }
+
+    internal static SearchLimits ReadSearchLimits(BlockReader r)
+        => r.Done(r.Record(1550) - 5, new SearchLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
+
+    internal static void Write(BlockWriter w, SearchLimits v)
+    {
+        w.Record(1550, 0, 5);
+        w.Uint(v.MaxAttachmentDepth);
+        w.Uint(v.MaxAttachmentBytes);
+        w.Uint(v.MaxSearchedAttachments);
+        w.Uint(v.MaxDocumentWords);
+        w.Uint(v.MaxComparedWords);
+    }
 }
 
 internal static partial class Native
@@ -602,6 +736,15 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_format_limits_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_artwork_limits_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_reading_limits_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_search_limits_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_limits(IntPtr document, out IntPtr @out);

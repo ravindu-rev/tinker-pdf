@@ -1004,7 +1004,7 @@ public abstract partial record InferenceWarning : IValue
     public sealed record Declined(DeclineReason Reason) : InferenceWarning;
 
     /// <summary>
-    /// The page drew more than <c>MAX_TABLE_RULES</c> images, the most its
+    /// The page drew more than <c>crate::tables::MAX_TABLE_RULES</c> images, the most its
     /// interpretation keeps, so <c>crate::Page::regions</c> places none of them
     /// rather than an arbitrary first part.
     /// </summary>

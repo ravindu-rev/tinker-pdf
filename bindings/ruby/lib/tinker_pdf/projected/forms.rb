@@ -734,8 +734,8 @@ module TinkerPdf
 
   # Why a page, or part of one, was not read for fields (ruling 10).
   #
-  # TOO_MUCH_DRAWN:: It draws more lines, more filled rectangles, more shapes of another sort or more images than the `MAX_TABLE_RULES` of each that are read, or more than `crate::MAX_VECTOR_BYTES` of paths, so nothing was looked for on it.
-  # TOO_MANY_SLOTS:: Its lines divide it into more slots than four times `MAX_TABLE_RULES`, as many as a sheet of millimetre paper has, so the boxes that some of them make were not looked for.
+  # TOO_MUCH_DRAWN:: It draws more lines, more filled rectangles, more shapes of another sort or more images than the `crate::tables::MAX_TABLE_RULES` of each that are read, or more than `crate::MAX_VECTOR_BYTES` of paths, so nothing was looked for on it.
+  # TOO_MANY_SLOTS:: Its lines divide it into more slots than four times `crate::tables::MAX_TABLE_RULES`, as many as a sheet of millimetre paper has, so the boxes that some of them make were not looked for.
   DetectionWarning = Values.constants(
     TOO_MUCH_DRAWN: 0,
     TOO_MANY_SLOTS: 1

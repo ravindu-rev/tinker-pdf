@@ -2868,10 +2868,11 @@ type DetectionWarning int
 // The arms of DetectionWarning.
 const (
 	// DetectionWarningTooMuchDrawn: It draws more lines, more filled rectangles, more shapes of another sort or more
-	// images than the `MAX_TABLE_RULES` of each that are read, or more than
+	// images than the `crate::tables::MAX_TABLE_RULES` of each that are read, or more than
 	// `crate::MAX_VECTOR_BYTES` of paths, so nothing was looked for on it.
 	DetectionWarningTooMuchDrawn DetectionWarning = 0
-	// DetectionWarningTooManySlots: Its lines divide it into more slots than four times `MAX_TABLE_RULES`, as many as
+	// DetectionWarningTooManySlots: Its lines divide it into more slots than four times
+	// `crate::tables::MAX_TABLE_RULES`, as many as
 	// a sheet of millimetre paper has, so the boxes that some of them make were not looked
 	// for.
 	DetectionWarningTooManySlots DetectionWarning = 1

@@ -1786,12 +1786,13 @@ public enum DetectionWarning
 {
     /// <summary>
     /// It draws more lines, more filled rectangles, more shapes of another sort or more
-    /// images than the <c>MAX_TABLE_RULES</c> of each that are read, or more than
+    /// images than the <c>crate::tables::MAX_TABLE_RULES</c> of each that are read, or more than
     /// <c>crate::MAX_VECTOR_BYTES</c> of paths, so nothing was looked for on it.
     /// </summary>
     TooMuchDrawn = 0,
     /// <summary>
-    /// Its lines divide it into more slots than four times <c>MAX_TABLE_RULES</c>, as many as
+    /// Its lines divide it into more slots than four times
+    /// <c>crate::tables::MAX_TABLE_RULES</c>, as many as
     /// a sheet of millimetre paper has, so the boxes that some of them make were not looked
     /// for.
     /// </summary>

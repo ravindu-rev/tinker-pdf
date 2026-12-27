@@ -24,7 +24,7 @@ public sealed partial class AnnotationData : IDisposable
 
     /// <summary>
     /// The annotations, in the order of the file, each read as it is asked for. What all of them
-    /// say is read within <c>MAX_ANNOTATION_BYTES</c>, and one that this does not do for is
+    /// say is read within <c>crate::MAX_ANNOTATION_BYTES</c>, and one that this does not do for is
     /// <c>Annotation::incomplete</c>.
     /// </summary>
     public IReadOnlyList<ExchangedAnnotation> Annotations()

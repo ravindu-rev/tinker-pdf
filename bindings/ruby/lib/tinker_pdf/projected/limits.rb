@@ -14,6 +14,9 @@ module TinkerPdf
     extern 'int tpdf_script_limits_default(void **out)'
     extern 'int tpdf_archive_limits_default(void **out)'
     extern 'int tpdf_format_limits_default(void **out)'
+    extern 'int tpdf_artwork_limits_default(void **out)'
+    extern 'int tpdf_reading_limits_default(void **out)'
+    extern 'int tpdf_search_limits_default(void **out)'
     extern 'int tpdf_document_limits(void *document, void **out)'
     extern 'int tpdf_document_limits_ceilings(void **out)'
   end
@@ -65,7 +68,10 @@ module TinkerPdf
   # css:: The style sheets of a book, all together.
   # layout:: What is laid out in lines and boxes, all together.
   # svg:: Each of its pictures that is SVG.
-  DocumentLimits = Values.struct(1538, 'DocumentLimits', objects: '#1543;', model: '#1542;', scripts: '#1544;', images: '#1540;', colours: '#1536;', content: '#1537;', drawing: '#1539;', formats: '#1547;', zip: '#392;', archives: '#1546;', xml: '#357;', css: '#346;', layout: '#339;', svg: '#353;')
+  # reading:: What is read out of it beside its pages' looks.
+  # search:: Its words, as they are searched, indexed and compared.
+  # artwork:: Its artworks in three dimensions.
+  DocumentLimits = Values.struct(1538, 'DocumentLimits', objects: '#1543;', model: '#1542;', scripts: '#1544;', images: '#1540;', colours: '#1536;', content: '#1537;', drawing: '#1539;', formats: '#1547;', zip: '#392;', archives: '#1546;', xml: '#357;', css: '#346;', layout: '#339;', svg: '#353;', reading: '#1549;', search: '#1550;', artwork: '#1548;')
 
   # What the pages of a document are held to while they are drawn
   # (`DocumentLimits::drawing`).
@@ -202,10 +208,56 @@ module TinkerPdf
   # max_mail_nesting:: Parts of one within one another.
   FormatLimits = Values.struct(1547, 'FormatLimits', max_synthesised_pdf: 'z', max_gunzipped_bytes: 'z', max_gzip_nesting: 'z', max_prolog_bytes: 'z', max_cbz_pages: 'z', max_comic_info_bytes: 'z', max_xps_parts: 'z', max_xps_pages: 'z', max_xps_elements: 'z', max_xps_segments: 'z', max_xps_glyphs: 'z', max_xps_resource_depth: 'z', max_xps_visual_depth: 'z', max_ocf_path_len: 'z', max_epub_manifest_items: 'z', max_epub_spine_items: 'z', max_epub_fallback_depth: 'z', max_nav_depth: 'z', max_nav_siblings: 'z', max_unpacked_face: 'z', max_text_characters: 'z', max_markdown_nesting: 'z', max_markdown_reference_bytes: 'z', max_mail_parts: 'z', max_mail_nesting: 'z')
 
+  # What the artworks of a document in three dimensions are held to
+  # (`DocumentLimits::artwork`). One past a limit is not drawn, and its page says so.
+  #
+  # max_artwork_bytes:: Bytes of what the document says of the artworks of one page.
+  # max_instances:: Places that the nodes of one scene stand at.
+  # max_decoded_bytes:: Bytes that one picture of a scene holds.
+  # max_decode_steps:: Steps of decoding what is in one picture.
+  # max_drawn_samples:: Samples that drawing one takes.
+  ArtworkLimits = Values.struct(1548, 'ArtworkLimits', max_artwork_bytes: 'z', max_instances: 'z', max_decoded_bytes: 'u64', max_decode_steps: 'u64', max_drawn_samples: 'u64')
+
+  # What is held of a document that is read for what it says, and not for how it looks
+  # (`DocumentLimits::reading`). What is past a limit is left out, and what it is left out of
+  # says so.
+  #
+  # max_annotation_bytes:: Bytes of what the annotations of one page say, or those of one review.
+  # max_structure_values:: Values that the elements of the structure tree state, all together.
+  # max_structure_bytes:: Bytes of what they say.
+  # max_associated_file_bytes:: Bytes of what is said of associated files, of one thing that has some.
+  # max_output_intent_bytes:: Bytes of what the output intents say.
+  # max_measure_bytes:: Bytes of what the measures of one page say.
+  # max_table_rules:: Rules of one page that tables are looked for among, and as many of its fills and of its pictures.
+  # max_table_depth:: Tables within one another.
+  # max_vector_blocks:: Paths of one page that are blocks of what it shows.
+  # max_math_glyphs:: Glyphs of one formula.
+  # max_math_depth:: Elements of one formula within one another.
+  # max_judged_multiple:: Bytes that one rule of a validation reads, for each of the file's.
+  # max_signature_work_multiple:: Bytes that the verdicts of the signatures read, for each of the file's.
+  ReadingLimits = Values.struct(1549, 'ReadingLimits', max_annotation_bytes: 'z', max_structure_values: 'z', max_structure_bytes: 'z', max_associated_file_bytes: 'z', max_output_intent_bytes: 'z', max_measure_bytes: 'z', max_table_rules: 'z', max_table_depth: 'z', max_vector_blocks: 'z', max_math_glyphs: 'z', max_math_depth: 'z', max_judged_multiple: 'u64', max_signature_work_multiple: 'u64')
+
+  # What the words of a document are held to where they are searched, indexed or compared
+  # (`DocumentLimits::search`).
+  #
+  # max_attachment_depth:: Documents attached to one another that a search goes down.
+  # max_attachment_bytes:: Bytes of one attached document that is searched.
+  # max_searched_attachments:: Attached documents that one search reads.
+  # max_document_words:: Words that an index takes of the document.
+  # max_compared_words:: Words that a comparison reads of it.
+  SearchLimits = Values.struct(1550, 'SearchLimits', max_attachment_depth: 'z', max_attachment_bytes: 'z', max_searched_attachments: 'z', max_document_words: 'z', max_compared_words: 'z')
+
   class ArchiveLimits
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#1546;') { |out| Native.tpdf_archive_limits_default(out) } }
+    end
+  end
+
+  class ArtworkLimits
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1548;') { |out| Native.tpdf_artwork_limits_default(out) } }
     end
   end
 
@@ -282,10 +334,24 @@ module TinkerPdf
     end
   end
 
+  class ReadingLimits
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1549;') { |out| Native.tpdf_reading_limits_default(out) } }
+    end
+  end
+
   class ScriptLimits
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#1544;') { |out| Native.tpdf_script_limits_default(out) } }
+    end
+  end
+
+  class SearchLimits
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1550;') { |out| Native.tpdf_search_limits_default(out) } }
     end
   end
 end

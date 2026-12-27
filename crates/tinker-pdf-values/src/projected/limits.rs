@@ -128,6 +128,9 @@ impl Take for tinker_pdf::DocumentLimits {
                 Take::take(self.css, cx),
                 Take::take(self.layout, cx),
                 Take::take(self.svg, cx),
+                Take::take(self.reading, cx),
+                Take::take(self.search, cx),
+                Take::take(self.artwork, cx),
             ],
         }
     }
@@ -136,7 +139,7 @@ impl Take for tinker_pdf::DocumentLimits {
 impl<'a> Make<'a> for tinker_pdf::DocumentLimits {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1538, "a DocumentLimits")?;
-        over(fields, 14)?;
+        over(fields, 17)?;
         let mut own = <tinker_pdf::DocumentLimits>::default();
         set(fields, 0, "objects", cx, &mut own.objects)?;
         set(fields, 1, "model", cx, &mut own.model)?;
@@ -152,6 +155,9 @@ impl<'a> Make<'a> for tinker_pdf::DocumentLimits {
         set(fields, 11, "css", cx, &mut own.css)?;
         set(fields, 12, "layout", cx, &mut own.layout)?;
         set(fields, 13, "svg", cx, &mut own.svg)?;
+        set(fields, 14, "reading", cx, &mut own.reading)?;
+        set(fields, 15, "search", cx, &mut own.search)?;
+        set(fields, 16, "artwork", cx, &mut own.artwork)?;
         Ok(own)
     }
 }
@@ -747,6 +753,214 @@ impl<'a> Make<'a> for tinker_pdf::FormatLimits {
             "max_mail_nesting",
             cx,
             &mut own.max_mail_nesting,
+        )?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ArtworkLimits {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1548,
+            arm: 0,
+            fields: vec![
+                Take::take(self.max_artwork_bytes, cx),
+                Take::take(self.max_instances, cx),
+                Take::take(self.max_decoded_bytes, cx),
+                Take::take(self.max_decode_steps, cx),
+                Take::take(self.max_drawn_samples, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ArtworkLimits {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1548, "a ArtworkLimits")?;
+        over(fields, 5)?;
+        let mut own = <tinker_pdf::ArtworkLimits>::default();
+        set(
+            fields,
+            0,
+            "max_artwork_bytes",
+            cx,
+            &mut own.max_artwork_bytes,
+        )?;
+        set(fields, 1, "max_instances", cx, &mut own.max_instances)?;
+        set(
+            fields,
+            2,
+            "max_decoded_bytes",
+            cx,
+            &mut own.max_decoded_bytes,
+        )?;
+        set(fields, 3, "max_decode_steps", cx, &mut own.max_decode_steps)?;
+        set(
+            fields,
+            4,
+            "max_drawn_samples",
+            cx,
+            &mut own.max_drawn_samples,
+        )?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ReadingLimits {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1549,
+            arm: 0,
+            fields: vec![
+                Take::take(self.max_annotation_bytes, cx),
+                Take::take(self.max_structure_values, cx),
+                Take::take(self.max_structure_bytes, cx),
+                Take::take(self.max_associated_file_bytes, cx),
+                Take::take(self.max_output_intent_bytes, cx),
+                Take::take(self.max_measure_bytes, cx),
+                Take::take(self.max_table_rules, cx),
+                Take::take(self.max_table_depth, cx),
+                Take::take(self.max_vector_blocks, cx),
+                Take::take(self.max_math_glyphs, cx),
+                Take::take(self.max_math_depth, cx),
+                Take::take(self.max_judged_multiple, cx),
+                Take::take(self.max_signature_work_multiple, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ReadingLimits {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1549, "a ReadingLimits")?;
+        over(fields, 13)?;
+        let mut own = <tinker_pdf::ReadingLimits>::default();
+        set(
+            fields,
+            0,
+            "max_annotation_bytes",
+            cx,
+            &mut own.max_annotation_bytes,
+        )?;
+        set(
+            fields,
+            1,
+            "max_structure_values",
+            cx,
+            &mut own.max_structure_values,
+        )?;
+        set(
+            fields,
+            2,
+            "max_structure_bytes",
+            cx,
+            &mut own.max_structure_bytes,
+        )?;
+        set(
+            fields,
+            3,
+            "max_associated_file_bytes",
+            cx,
+            &mut own.max_associated_file_bytes,
+        )?;
+        set(
+            fields,
+            4,
+            "max_output_intent_bytes",
+            cx,
+            &mut own.max_output_intent_bytes,
+        )?;
+        set(
+            fields,
+            5,
+            "max_measure_bytes",
+            cx,
+            &mut own.max_measure_bytes,
+        )?;
+        set(fields, 6, "max_table_rules", cx, &mut own.max_table_rules)?;
+        set(fields, 7, "max_table_depth", cx, &mut own.max_table_depth)?;
+        set(
+            fields,
+            8,
+            "max_vector_blocks",
+            cx,
+            &mut own.max_vector_blocks,
+        )?;
+        set(fields, 9, "max_math_glyphs", cx, &mut own.max_math_glyphs)?;
+        set(fields, 10, "max_math_depth", cx, &mut own.max_math_depth)?;
+        set(
+            fields,
+            11,
+            "max_judged_multiple",
+            cx,
+            &mut own.max_judged_multiple,
+        )?;
+        set(
+            fields,
+            12,
+            "max_signature_work_multiple",
+            cx,
+            &mut own.max_signature_work_multiple,
+        )?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::SearchLimits {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1550,
+            arm: 0,
+            fields: vec![
+                Take::take(self.max_attachment_depth, cx),
+                Take::take(self.max_attachment_bytes, cx),
+                Take::take(self.max_searched_attachments, cx),
+                Take::take(self.max_document_words, cx),
+                Take::take(self.max_compared_words, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::SearchLimits {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1550, "a SearchLimits")?;
+        over(fields, 5)?;
+        let mut own = <tinker_pdf::SearchLimits>::default();
+        set(
+            fields,
+            0,
+            "max_attachment_depth",
+            cx,
+            &mut own.max_attachment_depth,
+        )?;
+        set(
+            fields,
+            1,
+            "max_attachment_bytes",
+            cx,
+            &mut own.max_attachment_bytes,
+        )?;
+        set(
+            fields,
+            2,
+            "max_searched_attachments",
+            cx,
+            &mut own.max_searched_attachments,
+        )?;
+        set(
+            fields,
+            3,
+            "max_document_words",
+            cx,
+            &mut own.max_document_words,
+        )?;
+        set(
+            fields,
+            4,
+            "max_compared_words",
+            cx,
+            &mut own.max_compared_words,
         )?;
         Ok(own)
     }

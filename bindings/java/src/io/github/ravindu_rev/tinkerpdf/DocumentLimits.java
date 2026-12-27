@@ -21,16 +21,19 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param css The style sheets of a book, all together.
  * @param layout What is laid out in lines and boxes, all together.
  * @param svg Each of its pictures that is SVG.
+ * @param reading What is read out of it beside its pages' looks.
+ * @param search Its words, as they are searched, indexed and compared.
+ * @param artwork Its artworks in three dimensions.
  */
-public record DocumentLimits(ObjectLimits objects, ModelLimits model, ScriptLimits scripts, ImageLimits images, ColourLimits colours, ContentLimits content, DrawingLimits drawing, FormatLimits formats, ZipLimits zip, ArchiveLimits archives, XmlLimits xml, CssLimits css, BoxLayoutLimits layout, SvgLimits svg) implements Value {
+public record DocumentLimits(ObjectLimits objects, ModelLimits model, ScriptLimits scripts, ImageLimits images, ColourLimits colours, ContentLimits content, DrawingLimits drawing, FormatLimits formats, ZipLimits zip, ArchiveLimits archives, XmlLimits xml, CssLimits css, BoxLayoutLimits layout, SvgLimits svg, ReadingLimits reading, SearchLimits search, ArtworkLimits artwork) implements Value {
     static DocumentLimits read(BlockReader r) {
         r.record(1538);
-        return r.done(r.more(14), new DocumentLimits(ObjectLimits.read(r), ModelLimits.read(r), ScriptLimits.read(r), ImageLimits.read(r), ColourLimits.read(r), ContentLimits.read(r), DrawingLimits.read(r), FormatLimits.read(r), ZipLimits.read(r), ArchiveLimits.read(r), XmlLimits.read(r), CssLimits.read(r), BoxLayoutLimits.read(r), SvgLimits.read(r)));
+        return r.done(r.more(17), new DocumentLimits(ObjectLimits.read(r), ModelLimits.read(r), ScriptLimits.read(r), ImageLimits.read(r), ColourLimits.read(r), ContentLimits.read(r), DrawingLimits.read(r), FormatLimits.read(r), ZipLimits.read(r), ArchiveLimits.read(r), XmlLimits.read(r), CssLimits.read(r), BoxLayoutLimits.read(r), SvgLimits.read(r), ReadingLimits.read(r), SearchLimits.read(r), ArtworkLimits.read(r)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1538, 0, 14);
+        w.record(1538, 0, 17);
         w.value(objects);
         w.value(model);
         w.value(scripts);
@@ -45,6 +48,9 @@ public record DocumentLimits(ObjectLimits objects, ModelLimits model, ScriptLimi
         w.value(css);
         w.value(layout);
         w.value(svg);
+        w.value(reading);
+        w.value(search);
+        w.value(artwork);
     }
 
     /** The facade's default, to set the fields of. */
@@ -58,72 +64,87 @@ public record DocumentLimits(ObjectLimits objects, ModelLimits model, ScriptLimi
 
     /** The same with another {@link #objects}. */
     public DocumentLimits withObjects(ObjectLimits objects) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #model}. */
     public DocumentLimits withModel(ModelLimits model) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #scripts}. */
     public DocumentLimits withScripts(ScriptLimits scripts) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #images}. */
     public DocumentLimits withImages(ImageLimits images) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #colours}. */
     public DocumentLimits withColours(ColourLimits colours) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #content}. */
     public DocumentLimits withContent(ContentLimits content) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #drawing}. */
     public DocumentLimits withDrawing(DrawingLimits drawing) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #formats}. */
     public DocumentLimits withFormats(FormatLimits formats) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #zip}. */
     public DocumentLimits withZip(ZipLimits zip) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #archives}. */
     public DocumentLimits withArchives(ArchiveLimits archives) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #xml}. */
     public DocumentLimits withXml(XmlLimits xml) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #css}. */
     public DocumentLimits withCss(CssLimits css) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #layout}. */
     public DocumentLimits withLayout(BoxLayoutLimits layout) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The same with another {@link #svg}. */
     public DocumentLimits withSvg(SvgLimits svg) {
-        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg);
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
+    }
+
+    /** The same with another {@link #reading}. */
+    public DocumentLimits withReading(ReadingLimits reading) {
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
+    }
+
+    /** The same with another {@link #search}. */
+    public DocumentLimits withSearch(SearchLimits search) {
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
+    }
+
+    /** The same with another {@link #artwork}. */
+    public DocumentLimits withArtwork(ArtworkLimits artwork) {
+        return new DocumentLimits(objects, model, scripts, images, colours, content, drawing, formats, zip, archives, xml, css, layout, svg, reading, search, artwork);
     }
 
     /** The most that each may be. */

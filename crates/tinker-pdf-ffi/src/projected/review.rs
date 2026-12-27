@@ -288,7 +288,7 @@ pub unsafe extern "C" fn tpdf_review_default(out: *mut *mut TpdfReview) -> TpdfS
 /// `form_data::AnnotationData::annotations`.
 ///
 /// The annotations, in the order of the file, each read as it is asked for. What all of them
-/// say is read within `MAX_ANNOTATION_BYTES`, and one that this does not do for is
+/// say is read within `crate::MAX_ANNOTATION_BYTES`, and one that this does not do for is
 /// `Annotation::incomplete`.
 ///
 /// # Safety

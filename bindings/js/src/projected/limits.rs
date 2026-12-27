@@ -100,6 +100,12 @@ export interface DocumentLimits {
   layout: BoxLayoutLimits;
   /** Each of its pictures that is SVG. */
   svg: SvgLimits;
+  /** What is read out of it beside its pages' looks. */
+  reading: ReadingLimits;
+  /** Its words, as they are searched, indexed and compared. */
+  search: SearchLimits;
+  /** Its artworks in three dimensions. */
+  artwork: ArtworkLimits;
 }
 /**
  * What the pages of a document are held to while they are drawn
@@ -369,6 +375,74 @@ export interface FormatLimits {
   maxMailParts: number;
   /** Parts of one within one another. */
   maxMailNesting: number;
+}
+/**
+ * What the artworks of a document in three dimensions are held to
+ * (`DocumentLimits::artwork`). One past a limit is not drawn, and its page says so.
+ */
+export interface ArtworkLimits {
+  /** Bytes of what the document says of the artworks of one page. */
+  maxArtworkBytes: number;
+  /** Places that the nodes of one scene stand at. */
+  maxInstances: number;
+  /** Bytes that one picture of a scene holds. */
+  maxDecodedBytes: bigint;
+  /** Steps of decoding what is in one picture. */
+  maxDecodeSteps: bigint;
+  /** Samples that drawing one takes. */
+  maxDrawnSamples: bigint;
+}
+/**
+ * What is held of a document that is read for what it says, and not for how it looks
+ * (`DocumentLimits::reading`). What is past a limit is left out, and what it is left out of
+ * says so.
+ */
+export interface ReadingLimits {
+  /** Bytes of what the annotations of one page say, or those of one review. */
+  maxAnnotationBytes: number;
+  /** Values that the elements of the structure tree state, all together. */
+  maxStructureValues: number;
+  /** Bytes of what they say. */
+  maxStructureBytes: number;
+  /** Bytes of what is said of associated files, of one thing that has some. */
+  maxAssociatedFileBytes: number;
+  /** Bytes of what the output intents say. */
+  maxOutputIntentBytes: number;
+  /** Bytes of what the measures of one page say. */
+  maxMeasureBytes: number;
+  /**
+   * Rules of one page that tables are looked for among, and as many of its fills and of its
+   * pictures.
+   */
+  maxTableRules: number;
+  /** Tables within one another. */
+  maxTableDepth: number;
+  /** Paths of one page that are blocks of what it shows. */
+  maxVectorBlocks: number;
+  /** Glyphs of one formula. */
+  maxMathGlyphs: number;
+  /** Elements of one formula within one another. */
+  maxMathDepth: number;
+  /** Bytes that one rule of a validation reads, for each of the file's. */
+  maxJudgedMultiple: bigint;
+  /** Bytes that the verdicts of the signatures read, for each of the file's. */
+  maxSignatureWorkMultiple: bigint;
+}
+/**
+ * What the words of a document are held to where they are searched, indexed or compared
+ * (`DocumentLimits::search`).
+ */
+export interface SearchLimits {
+  /** Documents attached to one another that a search goes down. */
+  maxAttachmentDepth: number;
+  /** Bytes of one attached document that is searched. */
+  maxAttachmentBytes: number;
+  /** Attached documents that one search reads. */
+  maxSearchedAttachments: number;
+  /** Words that an index takes of the document. */
+  maxDocumentWords: number;
+  /** Words that a comparison reads of it. */
+  maxComparedWords: number;
 }
 "##;
 

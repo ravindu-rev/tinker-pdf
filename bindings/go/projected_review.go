@@ -1188,7 +1188,7 @@ func readSummaryError(r *blockReader) SummaryError {
 }
 
 // Annotations: The annotations, in the order of the file, each read as it is asked for. What all of them
-// say is read within `MAX_ANNOTATION_BYTES`, and one that this does not do for is
+// say is read within `crate::MAX_ANNOTATION_BYTES`, and one that this does not do for is
 // `Annotation::incomplete`.
 func (v *AnnotationData) Annotations() (answer []ExchangedAnnotation, err error) {
 	defer runtime.KeepAlive(v)

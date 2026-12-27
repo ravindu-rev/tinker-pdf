@@ -854,7 +854,7 @@ func (v InferenceWarningDeclined) write(w *blockWriter) {
 	w.arm(204, int(v.Reason))
 }
 
-// InferenceWarningTooManyImages: The page drew more than `MAX_TABLE_RULES` images, the most its
+// InferenceWarningTooManyImages: The page drew more than `crate::tables::MAX_TABLE_RULES` images, the most its
 // interpretation keeps, so `crate::Page::regions` places none of them
 // rather than an arbitrary first part.
 type InferenceWarningTooManyImages struct {

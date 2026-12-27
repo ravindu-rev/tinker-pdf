@@ -5734,6 +5734,25 @@ typedef TpdfValue TpdfArchiveLimits;
 // markup and its layout (`DocumentLimits::formats`).
 typedef TpdfValue TpdfFormatLimits;
 
+// `ArtworkLimits`.
+//
+// What the artworks of a document in three dimensions are held to
+// (`DocumentLimits::artwork`). One past a limit is not drawn, and its page says so.
+typedef TpdfValue TpdfArtworkLimits;
+
+// `ReadingLimits`.
+//
+// What is held of a document that is read for what it says, and not for how it looks
+// (`DocumentLimits::reading`). What is past a limit is left out, and what it is left out of
+// says so.
+typedef TpdfValue TpdfReadingLimits;
+
+// `SearchLimits`.
+//
+// What the words of a document are held to where they are searched, indexed or compared
+// (`DocumentLimits::search`).
+typedef TpdfValue TpdfSearchLimits;
+
 // `AnnotationFlags`.
 //
 // `/F`, the annotation flags (12.5.3, Table 165).
@@ -25563,6 +25582,27 @@ enum TpdfStatus tpdf_archive_limits_default(TpdfArchiveLimits **out);
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_format_limits_default(TpdfFormatLimits **out);
 
+// The facade's default of `ArtworkLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_artwork_limits_default(TpdfArtworkLimits **out);
+
+// The facade's default of `ReadingLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_reading_limits_default(TpdfReadingLimits **out);
+
+// The facade's default of `SearchLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_search_limits_default(TpdfSearchLimits **out);
+
 // `Document::limits`.
 //
 // What this document is held to: what it was opened under
@@ -34606,7 +34646,7 @@ enum TpdfStatus tpdf_review_default(TpdfReview **out);
 // `form_data::AnnotationData::annotations`.
 //
 // The annotations, in the order of the file, each read as it is asked for. What all of them
-// say is read within `MAX_ANNOTATION_BYTES`, and one that this does not do for is
+// say is read within `crate::MAX_ANNOTATION_BYTES`, and one that this does not do for is
 // `Annotation::incomplete`.
 //
 // # Safety

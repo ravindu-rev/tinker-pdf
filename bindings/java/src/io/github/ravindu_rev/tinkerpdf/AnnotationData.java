@@ -18,7 +18,7 @@ public final class AnnotationData extends Live {
 
     /**
      * The annotations, in the order of the file, each read as it is asked for. What all of them
-     * say is read within <code>MAX_ANNOTATION_BYTES</code>, and one that this does not do for is
+     * say is read within <code>crate::MAX_ANNOTATION_BYTES</code>, and one that this does not do for is
      * <code>Annotation::incomplete</code>.
      */
     public java.util.List<ExchangedAnnotation> annotations() {

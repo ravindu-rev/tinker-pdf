@@ -146,10 +146,16 @@ type DocumentLimits struct {
 	Layout BoxLayoutLimits
 	// Svg: Each of its pictures that is SVG.
 	Svg SvgLimits
+	// Reading: What is read out of it beside its pages' looks.
+	Reading ReadingLimits
+	// Search: Its words, as they are searched, indexed and compared.
+	Search SearchLimits
+	// Artwork: Its artworks in three dimensions.
+	Artwork ArtworkLimits
 }
 
 func (v DocumentLimits) write(w *blockWriter) {
-	w.record(1538, 0, 14)
+	w.record(1538, 0, 17)
 	v.Objects.write(w)
 	v.Model.write(w)
 	v.Scripts.write(w)
@@ -164,11 +170,14 @@ func (v DocumentLimits) write(w *blockWriter) {
 	v.Css.write(w)
 	v.Layout.write(w)
 	v.Svg.write(w)
+	v.Reading.write(w)
+	v.Search.write(w)
+	v.Artwork.write(w)
 }
 
 func readDocumentLimits(r *blockReader) DocumentLimits {
-	more := r.record(1538, 14)
-	v := DocumentLimits{Objects: readObjectLimits(r), Model: readModelLimits(r), Scripts: readScriptLimits(r), Images: readImageLimits(r), Colours: readColourLimits(r), Content: readContentLimits(r), Drawing: readDrawingLimits(r), Formats: readFormatLimits(r), Zip: readZipLimits(r), Archives: readArchiveLimits(r), Xml: readXmlLimits(r), Css: readCssLimits(r), Layout: readBoxLayoutLimits(r), Svg: readSvgLimits(r)}
+	more := r.record(1538, 17)
+	v := DocumentLimits{Objects: readObjectLimits(r), Model: readModelLimits(r), Scripts: readScriptLimits(r), Images: readImageLimits(r), Colours: readColourLimits(r), Content: readContentLimits(r), Drawing: readDrawingLimits(r), Formats: readFormatLimits(r), Zip: readZipLimits(r), Archives: readArchiveLimits(r), Xml: readXmlLimits(r), Css: readCssLimits(r), Layout: readBoxLayoutLimits(r), Svg: readSvgLimits(r), Reading: readReadingLimits(r), Search: readSearchLimits(r), Artwork: readArtworkLimits(r)}
 	r.skip(more)
 	return v
 }
@@ -667,6 +676,152 @@ func DefaultFormatLimits() (answer FormatLimits, err error) {
 		return
 	}
 	return takeValue(out, readFormatLimits)
+}
+
+// ArtworkLimits: What the artworks of a document in three dimensions are held to
+// (`DocumentLimits::artwork`). One past a limit is not drawn, and its page says so.
+type ArtworkLimits struct {
+	// MaxArtworkBytes: Bytes of what the document says of the artworks of one page.
+	MaxArtworkBytes uint64
+	// MaxInstances: Places that the nodes of one scene stand at.
+	MaxInstances uint64
+	// MaxDecodedBytes: Bytes that one picture of a scene holds.
+	MaxDecodedBytes uint64
+	// MaxDecodeSteps: Steps of decoding what is in one picture.
+	MaxDecodeSteps uint64
+	// MaxDrawnSamples: Samples that drawing one takes.
+	MaxDrawnSamples uint64
+}
+
+func (v ArtworkLimits) write(w *blockWriter) {
+	w.record(1548, 0, 5)
+	w.uint(v.MaxArtworkBytes)
+	w.uint(v.MaxInstances)
+	w.uint(v.MaxDecodedBytes)
+	w.uint(v.MaxDecodeSteps)
+	w.uint(v.MaxDrawnSamples)
+}
+
+func readArtworkLimits(r *blockReader) ArtworkLimits {
+	more := r.record(1548, 5)
+	v := ArtworkLimits{MaxArtworkBytes: readUint[uint64](r), MaxInstances: readUint[uint64](r), MaxDecodedBytes: readUint[uint64](r), MaxDecodeSteps: readUint[uint64](r), MaxDrawnSamples: readUint[uint64](r)}
+	r.skip(more)
+	return v
+}
+
+// DefaultArtworkLimits is the facade's default ArtworkLimits, to set the fields of.
+func DefaultArtworkLimits() (answer ArtworkLimits, err error) {
+	var out *C.TpdfArtworkLimits
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_artwork_limits_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readArtworkLimits)
+}
+
+// ReadingLimits: What is held of a document that is read for what it says, and not for how it looks
+// (`DocumentLimits::reading`). What is past a limit is left out, and what it is left out of
+// says so.
+type ReadingLimits struct {
+	// MaxAnnotationBytes: Bytes of what the annotations of one page say, or those of one review.
+	MaxAnnotationBytes uint64
+	// MaxStructureValues: Values that the elements of the structure tree state, all together.
+	MaxStructureValues uint64
+	// MaxStructureBytes: Bytes of what they say.
+	MaxStructureBytes uint64
+	// MaxAssociatedFileBytes: Bytes of what is said of associated files, of one thing that has some.
+	MaxAssociatedFileBytes uint64
+	// MaxOutputIntentBytes: Bytes of what the output intents say.
+	MaxOutputIntentBytes uint64
+	// MaxMeasureBytes: Bytes of what the measures of one page say.
+	MaxMeasureBytes uint64
+	// MaxTableRules: Rules of one page that tables are looked for among, and as many of its fills and of its
+	// pictures.
+	MaxTableRules uint64
+	// MaxTableDepth: Tables within one another.
+	MaxTableDepth uint64
+	// MaxVectorBlocks: Paths of one page that are blocks of what it shows.
+	MaxVectorBlocks uint64
+	// MaxMathGlyphs: Glyphs of one formula.
+	MaxMathGlyphs uint64
+	// MaxMathDepth: Elements of one formula within one another.
+	MaxMathDepth uint64
+	// MaxJudgedMultiple: Bytes that one rule of a validation reads, for each of the file's.
+	MaxJudgedMultiple uint64
+	// MaxSignatureWorkMultiple: Bytes that the verdicts of the signatures read, for each of the file's.
+	MaxSignatureWorkMultiple uint64
+}
+
+func (v ReadingLimits) write(w *blockWriter) {
+	w.record(1549, 0, 13)
+	w.uint(v.MaxAnnotationBytes)
+	w.uint(v.MaxStructureValues)
+	w.uint(v.MaxStructureBytes)
+	w.uint(v.MaxAssociatedFileBytes)
+	w.uint(v.MaxOutputIntentBytes)
+	w.uint(v.MaxMeasureBytes)
+	w.uint(v.MaxTableRules)
+	w.uint(v.MaxTableDepth)
+	w.uint(v.MaxVectorBlocks)
+	w.uint(v.MaxMathGlyphs)
+	w.uint(v.MaxMathDepth)
+	w.uint(v.MaxJudgedMultiple)
+	w.uint(v.MaxSignatureWorkMultiple)
+}
+
+func readReadingLimits(r *blockReader) ReadingLimits {
+	more := r.record(1549, 13)
+	v := ReadingLimits{MaxAnnotationBytes: readUint[uint64](r), MaxStructureValues: readUint[uint64](r), MaxStructureBytes: readUint[uint64](r), MaxAssociatedFileBytes: readUint[uint64](r), MaxOutputIntentBytes: readUint[uint64](r), MaxMeasureBytes: readUint[uint64](r), MaxTableRules: readUint[uint64](r), MaxTableDepth: readUint[uint64](r), MaxVectorBlocks: readUint[uint64](r), MaxMathGlyphs: readUint[uint64](r), MaxMathDepth: readUint[uint64](r), MaxJudgedMultiple: readUint[uint64](r), MaxSignatureWorkMultiple: readUint[uint64](r)}
+	r.skip(more)
+	return v
+}
+
+// DefaultReadingLimits is the facade's default ReadingLimits, to set the fields of.
+func DefaultReadingLimits() (answer ReadingLimits, err error) {
+	var out *C.TpdfReadingLimits
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_reading_limits_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readReadingLimits)
+}
+
+// SearchLimits: What the words of a document are held to where they are searched, indexed or compared
+// (`DocumentLimits::search`).
+type SearchLimits struct {
+	// MaxAttachmentDepth: Documents attached to one another that a search goes down.
+	MaxAttachmentDepth uint64
+	// MaxAttachmentBytes: Bytes of one attached document that is searched.
+	MaxAttachmentBytes uint64
+	// MaxSearchedAttachments: Attached documents that one search reads.
+	MaxSearchedAttachments uint64
+	// MaxDocumentWords: Words that an index takes of the document.
+	MaxDocumentWords uint64
+	// MaxComparedWords: Words that a comparison reads of it.
+	MaxComparedWords uint64
+}
+
+func (v SearchLimits) write(w *blockWriter) {
+	w.record(1550, 0, 5)
+	w.uint(v.MaxAttachmentDepth)
+	w.uint(v.MaxAttachmentBytes)
+	w.uint(v.MaxSearchedAttachments)
+	w.uint(v.MaxDocumentWords)
+	w.uint(v.MaxComparedWords)
+}
+
+func readSearchLimits(r *blockReader) SearchLimits {
+	more := r.record(1550, 5)
+	v := SearchLimits{MaxAttachmentDepth: readUint[uint64](r), MaxAttachmentBytes: readUint[uint64](r), MaxSearchedAttachments: readUint[uint64](r), MaxDocumentWords: readUint[uint64](r), MaxComparedWords: readUint[uint64](r)}
+	r.skip(more)
+	return v
+}
+
+// DefaultSearchLimits is the facade's default SearchLimits, to set the fields of.
+func DefaultSearchLimits() (answer SearchLimits, err error) {
+	var out *C.TpdfSearchLimits
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_search_limits_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readSearchLimits)
 }
 
 // Limits: What this document is held to: what it was opened under

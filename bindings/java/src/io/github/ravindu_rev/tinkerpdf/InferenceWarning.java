@@ -132,7 +132,7 @@ public sealed interface InferenceWarning extends Value {
     }
 
     /**
-     * The page drew more than <code>MAX_TABLE_RULES</code> images, the most its
+     * The page drew more than <code>crate::tables::MAX_TABLE_RULES</code> images, the most its
      * interpretation keeps, so <code>crate::Page::regions</code> places none of them
      * rather than an arbitrary first part.
      *
