@@ -1370,11 +1370,11 @@ mod tests {
     }
 
     /// With the flag, no crate step carries a "cannot be proved" note; without
-    /// it, seventeen do.
+    /// it, nineteen do.
     ///
     /// The figure is the measurement the flag exists for: eighteen of the
-    /// thirty-six crates have no internal dependency and can always be
-    /// dry-run, and the other eighteen cannot be without it. The eighteen
+    /// thirty-seven crates have no internal dependency and can always be
+    /// dry-run, and the other nineteen cannot be without it. The eighteen
     /// with none are `math`, `crypto`, `pool`, `xml`, `css`, `unicode`,
     /// `barcode`, the four CJK face crates, `font-cjk-cn`,
     /// `font-cjk-jp`, `font-cjk-kr` and `font-cjk-tw`, and the seven fallback
@@ -1406,7 +1406,7 @@ mod tests {
                 .filter(|step| step.stage == Stage::Crates && step.registry_note.is_some())
                 .count()
         };
-        assert_eq!(notes(false), 18, "the crates a plain dry run cannot reach");
+        assert_eq!(notes(false), 19, "the crates a plain dry run cannot reach");
         assert_eq!(notes(true), 0, "and none of them once it can");
     }
 
