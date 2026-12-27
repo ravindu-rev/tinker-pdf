@@ -256,8 +256,6 @@ pub use host_resources::{HostRefusal, HostResources, HostTally, ResourceName, Re
 pub use html::{FromHtml, HtmlError, HtmlReport, PageBox};
 pub use html_box::{HtmlBox, HtmlBoxError, LaidElement, LaidHtml, PlacedElement};
 pub use html_tree::{HtmlNode, HtmlTree, HtmlTreeError};
-/// A page's formulas, stated in its structure tree or read from what it
-/// draws, behind [`Page::math`] (`docs/design/math-extraction.md`).
 /// What a validator did not get to, of a verdict that stopped before the end of a document, and how
 /// far one goes.
 pub use judged::{Unreached, UnreachedPart, MAX_JUDGED_MULTIPLE};
@@ -277,10 +275,11 @@ pub use layout_text::{
 /// [`Page::detected_links`], and [`create_links`], which writes them as link
 /// annotations through a [`DocumentEditor`].
 pub use links::{create_links, DetectedLink, DetectedLinkKind, LinkOutcome};
+/// A page's formulas, stated in its structure tree or read from what it
+/// draws, behind [`Page::math`] (`docs/design/math-extraction.md`).
 pub use math::{
     MathElement, MathOptions, MathSource, MathWarning, MathZone, MAX_MATH_DEPTH, MAX_MATH_GLYPHS,
 };
-/// Digital signatures, read (12.8), behind [`Document::signatures`].
 pub use mdp::{Change, Modification, Modifications, Touched};
 /// What a document's glyphs read as by their outlines, by font, behind
 /// [`Document::outline_matches`], and [`write_matched_to_unicode`], which has
@@ -323,6 +322,7 @@ pub use reading_order::{
     DeclineReason, InferenceOptions, InferenceWarning, InferredBlock, InferredOrder, InferredPages,
     OrderedText, PageRegions, ReadingOrder, Region, RegionItem, RegionRole, Role,
 };
+/// Digital signatures, read (12.8), behind [`Document::signatures`].
 pub use signature::{
     Anchor, Coverage, CoverageDefect, SecurityStore, SecurityStoreWarning, Signature,
     SignatureWarning, SubFilter, ValidationEntry,
@@ -554,7 +554,6 @@ pub use annotations::{
 /// A page rendered to one bit a pixel ([`Page::render_bilevel`]), and how
 /// its pixels are decided.
 pub use bilevel::{Bilevel, Screening};
-/// A page interpreted once and drawn at any scale: [`Page::display_list`].
 pub use command_stream::{
     CommandBudgets, CommandField, CommandKind, CommandRecord, CommandStream, CommandStreamError,
     COMMAND_STREAM_MAJOR, COMMAND_STREAM_MINOR,
@@ -575,6 +574,7 @@ pub use compare::{
 pub use display::banded::{
     Band, BandSink, BandedPage, BandedRender, PngSink, DEFAULT_BAND_ROWS, MAX_BANDED_SIDE,
 };
+/// A page interpreted once and drawn at any scale: [`Page::display_list`].
 pub use display::{DisplayList, Progress, ProgressiveRender};
 /// A whole document searched — its page text joined across lines, blocks and
 /// pages — through a cursor that finds the next or previous hit:
@@ -605,8 +605,6 @@ pub use merge::{
 /// Which member of the Netpbm family [`Bitmap::to_netpbm`] writes, and the
 /// sink that writes one as a page's bands arrive.
 pub use netpbm::{NetpbmKind, NetpbmSink};
-/// What an operation counted, when it was asked to: [`Bitmap::stats`], for a
-/// render whose [`RenderOptions::stats`] was on.
 pub use parallel::Parallelism;
 /// What [`write::Appended::patch`] did to the bitmap it re-rendered, and why
 /// it rendered a page whole when it did.
@@ -637,6 +635,8 @@ pub use separations::{Plate, PlateKind, SeparationOptions, Separations, SpotColo
 /// A soft proof a render draws through ([`RenderOptions::proof`]), and the
 /// output intent one may be read from ([`RenderOptions::proof_intent`]).
 pub use soft_proof::{IntentProof, SoftProof};
+/// What an operation counted, when it was asked to: [`Bitmap::stats`], for a
+/// render whose [`RenderOptions::stats`] was on.
 pub use stats::Stats;
 /// A page written as SVG 1.1: [`Page::to_svg`], and what it could not say.
 pub use svg_out::{Rasterised, Svg, SvgOptions, SvgWarning, MAX_SVG_BYTES};
@@ -1098,6 +1098,7 @@ pub use tinker_pdf_filters::{
 };
 pub use tinker_pdf_filters::{Capability, FilterError};
 pub use tinker_pdf_filters::{ChunkType, PngError};
+pub use tinker_pdf_font::cmap::{Section as CMapSection, Warning as CMapWarning};
 /// One instance of a variable face, by its index among the face's named
 /// instances or by user coordinates, behind
 /// [`DocumentBuilder::add_embedded_font_at`] and
@@ -1119,7 +1120,6 @@ pub use tinker_pdf_filters::{ChunkType, PngError};
 /// assert!(!builder.add_embedded_font_at(b"F0", b"Face-Bold", b"not a font", &bold));
 /// assert!(!builder.add_cid_font_at(b"F1", b"Face", b"not a font", &FontInstance::Named(0)));
 /// ```
-pub use tinker_pdf_font::cmap::{Section as CMapSection, Warning as CMapWarning};
 pub use tinker_pdf_font::variation::{Instance as FontInstance, UserCoordinate as FontCoordinate};
 pub use tinker_pdf_raster::canvas::{Color, PixelFormat, Spots, TooManySpots, MAX_SPOT_PLATES};
 pub use tinker_pdf_raster::HardEdge;

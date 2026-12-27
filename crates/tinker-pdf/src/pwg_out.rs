@@ -12,24 +12,6 @@
 //! what the bitmap is before anything is written: a header that says of its
 //! page what isn't so is refused with a [`PwgError`].
 //!
-//! ```
-//! use tinker_pdf::{Document, PwgPage, PwgRaster, PwgType, RenderOptions};
-//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! # let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/simple-text.pdf"))?;
-//! let document = Document::open(bytes)?;
-//! let samples = PwgType::from_keyword("sgray_8").ok_or("no such type")?;
-//!
-//! let mut stream = PwgRaster::new(1);
-//! let mut render = RenderOptions::at_dpi(300.0);
-//! render.format = samples.pixel_format().ok_or("a page of plates")?;
-//! let page = document.page(0).ok_or("no first page")?.render(&render);
-//! stream.add(&page, &PwgPage::new(samples, 300))?;
-//! let file = stream.finish()?;
-//! assert_eq!(&file[..4], b"RaS2");
-//! # Ok(())
-//! # }
-//! ```
-//!
 //! # How a bitmap becomes a page
 //!
 //! Each row is made into the samples the page's [`PwgType`] says: what the
@@ -1466,6 +1448,24 @@ fn coded_row(row: &[u8], unit: usize, out: &mut Vec<u8>) {
 ///
 /// A page that is refused leaves the stream as it was, so that another may be
 /// added in its place.
+///
+/// ```
+/// use tinker_pdf::{Document, PwgPage, PwgRaster, PwgType, RenderOptions};
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/simple-text.pdf"))?;
+/// let document = Document::open(bytes)?;
+/// let samples = PwgType::from_keyword("sgray_8").ok_or("no such type")?;
+///
+/// let mut stream = PwgRaster::new(1);
+/// let mut render = RenderOptions::at_dpi(300.0);
+/// render.format = samples.pixel_format().ok_or("a page of plates")?;
+/// let page = document.page(0).ok_or("no first page")?.render(&render);
+/// stream.add(&page, &PwgPage::new(samples, 300))?;
+/// let file = stream.finish()?;
+/// assert_eq!(&file[..4], b"RaS2");
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Clone, Debug)]
 pub struct PwgRaster {
     total: u32,
