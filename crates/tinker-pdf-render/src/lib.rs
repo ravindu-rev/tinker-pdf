@@ -143,6 +143,29 @@ fn pen_inverse(map: &Transform) -> Option<Transform> {
 /// Cloned into whatever holds it; the renderer checks it between operations
 /// and between scanline bands, so a cancelled render stops promptly without
 /// the interpreter having to unwind.
+///
+/// ```
+/// # use tinker_pdf_content::FontSource;
+/// # use tinker_pdf_raster::{Color, PixelFormat};
+/// # struct NoFonts;
+/// # impl FontSource for NoFonts {
+/// #     fn decode(&self, _: &[u8], _: &[u8]) -> Vec<(u32, String, f64)> { Vec::new() }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) { (0.0, 880.0, -1000.0) }
+/// # }
+/// use tinker_pdf_content::{interpret, Matrix};
+/// use tinker_pdf_render::{page_canvas, page_transform, CancelToken, NoGlyphs, Renderer};
+///
+/// let token = CancelToken::new();
+/// let canvas = page_canvas(20.0, 20.0, 1.0, PixelFormat::Rgb8);
+/// let mut renderer =
+///     Renderer::new(canvas, page_transform(20.0, 1.0), &NoGlyphs).with_cancel(token.clone());
+/// // As the thread that shows the page does when its window is closed.
+/// token.cancel();
+/// assert!(token.is_cancelled());
+/// interpret(b"0 0 20 20 re f", Matrix::IDENTITY, &mut renderer, &NoFonts);
+/// // Nothing was drawn.
+/// assert_eq!(renderer.finish().0.pixel(10, 10), Some(Color::WHITE));
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct CancelToken(Arc<AtomicBool>);
 
@@ -170,6 +193,35 @@ impl CancelToken {
 /// Ruling 2: a page never fails because one thing on it was unsupported. It
 /// renders what it can, substitutes a neutral placeholder for what it cannot,
 /// and says so here.
+///
+/// ```
+/// # use tinker_pdf_content::FontSource;
+/// # use tinker_pdf_raster::{Color, PixelFormat};
+/// # struct NoFonts;
+/// # impl FontSource for NoFonts {
+/// #     fn decode(&self, _: &[u8], _: &[u8]) -> Vec<(u32, String, f64)> { Vec::new() }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) { (0.0, 880.0, -1000.0) }
+/// # }
+/// # use tinker_pdf_font::Outline;
+/// # use tinker_pdf_render::{GlyphSource, PatternPaint};
+/// # struct Resources;
+/// # impl GlyphSource for Resources {
+/// #     fn outline(&self, _: u64, _: u32) -> Option<Outline> { None }
+/// #     fn pattern(&self, _: &[u8]) -> Option<PatternPaint> { Some(PatternPaint::Unsupported) }
+/// # }
+/// use tinker_pdf_content::{interpret, Matrix};
+/// use tinker_pdf_render::{page_canvas, page_transform, RenderWarning, Renderer};
+///
+/// // A square in a pattern whose cell cannot be read.
+/// let canvas = page_canvas(20.0, 20.0, 1.0, PixelFormat::Rgb8);
+/// let mut renderer = Renderer::new(canvas, page_transform(20.0, 1.0), &Resources);
+/// let content = b"/Pattern cs /P1 scn 0 0 20 20 re f";
+/// interpret(content, Matrix::IDENTITY, &mut renderer, &NoFonts);
+/// let (canvas, warnings) = renderer.finish();
+/// assert_eq!(warnings, [RenderWarning::UnsupportedPattern { name: "P1".into() }]);
+/// // It is left white, and not drawn in a colour that nothing states.
+/// assert_eq!(canvas.pixel(10, 10), Some(Color::WHITE));
+/// ```
 // `Eq` is not derivable now that a variant carries the scale, and a scale is
 // an `f64`. `PartialEq` is what the deduplication in the renderer uses.
 #[derive(Clone, Debug, PartialEq)]
@@ -626,6 +678,17 @@ pub enum RenderWarning {
 
 /// Why a page to be proofed through its own output intent was drawn
 /// unproofed ([`RenderWarning::ProofUnavailable`]).
+///
+/// ```
+/// use tinker_pdf_color::icc::{IccError, Proof, ProofDisplay, ProofError};
+/// use tinker_pdf_render::ProofUnavailable;
+///
+/// // What a page is drawn unproofed for where its output intent's profile is this.
+/// let profile = b"no profile";
+/// let refused = Proof::new(profile, ProofDisplay::Relative).err().map(ProofUnavailable::Refused);
+/// let too_short = ProofError::Profile(IccError::TooShort);
+/// assert_eq!(refused, Some(ProofUnavailable::Refused(too_short)));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProofUnavailable {
     /// Neither the page nor the catalog lists an output intent of the
@@ -1194,6 +1257,48 @@ pub struct TwoColourSamples {
 /// Which hints a render fits a glyph's outline to the pixel grid by before it
 /// is filled (`docs/design/hinting.md`, "The option"). [`Hinting::Off`] by
 /// default.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_content::{interpret, FontSource, Matrix};
+/// # use tinker_pdf_font::{Outline, Segment};
+/// # use tinker_pdf_raster::PixelFormat;
+/// # use tinker_pdf_render::{page_canvas, page_transform, GlyphSize, GlyphSource, RenderWarning};
+/// # use tinker_pdf_render::{Renderer, SizedOutline};
+/// # struct Face;
+/// # fn stem(left: f64, right: f64, top: f64) -> Outline {
+/// #     let corner = |x, y| Segment::LineTo { x, y };
+/// #     let start = Segment::MoveTo { x: left, y: 0.0 };
+/// #     let segments = vec![start, corner(left, top), corner(right, top), corner(right, 0.0), Segment::Close];
+/// #     Outline { segments, ..Outline::default() }
+/// # }
+/// # impl GlyphSource for Face {
+/// #     fn outline(&self, _: u64, _: u32) -> Option<Outline> { Some(stem(0.13, 0.27, 1.0)) }
+/// #     fn sized_outline(
+/// #         &self, _: u64, _: u32, _: &GlyphSize, _: Option<&dyn Fn() -> bool>,
+/// #     ) -> Result<Option<Arc<SizedOutline>>, RenderWarning> {
+/// #         Ok(Some(Arc::new(SizedOutline { outline: stem(1.0, 3.0, 10.0), dropout: None })))
+/// #     }
+/// # }
+/// # impl FontSource for Face {
+/// #     fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+/// #         codes.iter().map(|&c| (c.into(), char::from(c).to_string(), 500.0)).collect()
+/// #     }
+/// #     fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) { (0.0, 880.0, -1000.0) }
+/// # }
+/// use tinker_pdf_render::Hinting;
+///
+/// // The pixels of grey at the edges of an "l", which its face's hints fit to whole pixels.
+/// let greys = |hinting: Hinting| {
+///     let canvas = page_canvas(10.0, 10.0, 1.0, PixelFormat::Gray8);
+///     let base = page_transform(10.0, 1.0);
+///     let mut renderer = Renderer::new(canvas, base, &Face).with_hinting(hinting);
+///     interpret(b"BT /F1 10 Tf (l) Tj ET", Matrix::IDENTITY, &mut renderer, &Face);
+///     renderer.finish().0.data.iter().filter(|grey| !matches!(grey, 0 | 255)).count()
+/// };
+/// assert_eq!(greys(Hinting::Off), 20);
+/// assert_eq!(greys(Hinting::Font), 0);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Hinting {
     /// Every glyph from the outline its font states.
@@ -10371,6 +10476,15 @@ pub fn page_view_transform(crop: (f64, f64, f64, f64), rotation: u16, scale: f64
 /// the crop box, so the region indexes the picture *after* both. Asking for
 /// `(0, 0, 32, 32)` of a `/Rotate 90` page gives the top-left 32x32 of the
 /// sideways picture a reader sees, never the corner of the upright sheet.
+///
+/// ```
+/// use tinker_pdf_render::PixelRegion;
+///
+/// // The second tile in the top row of a page of 600 pixels by 800, and there is no third.
+/// let tile = |across: u32| PixelRegion::new(512 * across, 0, 512, 512).clamped_to(600, 800);
+/// assert_eq!(tile(1), PixelRegion { x: 512, y: 0, width: 88, height: 512 });
+/// assert!(tile(2).is_empty());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PixelRegion {
     /// Distance from the bitmap's left edge, in pixels.
@@ -10613,6 +10727,15 @@ pub const MAX_PAGE_PIXELS: u64 = 1 << 26;
 /// `MAX_PAGE_PIXELS` keeps eleven spot plates, sixteen bytes a pixel, and
 /// spends exactly it. Reachable: such a page asking for every one of the
 /// sixty-four spot plates the cap on their count admits, 69 × 2^26 bytes.
+///
+/// ```
+/// use tinker_pdf_render::{spots_within_bytes, MAX_PAGE_PIXELS, MAX_PLATE_BYTES};
+///
+/// // A4 at 300 dots to an inch has room for all of 64 spot plates, and the largest page for 11.
+/// assert_eq!(spots_within_bytes(2_480 * 3_508), 64);
+/// assert_eq!(spots_within_bytes(MAX_PAGE_PIXELS), 11);
+/// assert_eq!(MAX_PAGE_PIXELS * (5 + 11), MAX_PLATE_BYTES);
+/// ```
 pub const MAX_PLATE_BYTES: u64 = 1 << 30;
 
 /// How many spot plates a page of `pixels` pixels keeps within

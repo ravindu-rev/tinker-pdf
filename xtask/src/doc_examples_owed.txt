@@ -347,8 +347,6 @@ tinker_pdf_crypto::handler
 tinker_pdf_css
 tinker_pdf_layout
 tinker_pdf_pool
-tinker_pdf_render
-tinker_pdf_render::plates
 tinker_pdf_shape::bidi
 tinker_pdf_svg
 tinker_pdf_xml

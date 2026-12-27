@@ -24,6 +24,21 @@ const PROCESS: [&[u8]; 4] = [b"Cyan", b"Magenta", b"Yellow", b"Black"];
 
 /// What a render on plates does with one colorant: the behaviour the plate
 /// plan gives it.
+///
+/// ```
+/// use tinker_pdf_render::{PlatePlan, PlateUse};
+///
+/// let plan = PlatePlan::new([
+///     ("Gold", PlateUse::Spot),
+///     ("Varnish", PlateUse::Disabled),
+///     ("Orange", PlateUse::Composite),
+/// ]);
+/// // Two plates after the four of cyan, magenta, yellow and black, in which orange is drawn.
+/// let channels = ["Gold", "Varnish", "Orange"].map(|ink| plan.channel(ink.as_bytes()));
+/// assert_eq!(channels, [Some(4), Some(5), None]);
+/// // The varnish is not handed back.
+/// assert_eq!(plan.channels().filter(|(_, used)| *used == PlateUse::Spot).count(), 5);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PlateUse {
     /// Its own plate, every paint naming it putting its tint there. Every
