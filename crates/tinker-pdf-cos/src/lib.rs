@@ -268,6 +268,8 @@ pub use trees::{
     name_tree, name_tree_lookup, name_tree_of, number_tree, number_tree_lookup,
     number_tree_lookup_of, number_tree_of, write_name_tree, write_number_tree, TreeWriteError,
 };
+#[doc(hidden)]
+pub use validate::grammar;
 pub use validate::{
     category_counts, kind_counts, tier_counts, validate, Defect, DefectCategory, DefectKind, Tier,
 };

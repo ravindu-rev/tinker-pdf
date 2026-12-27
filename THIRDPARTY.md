@@ -60,6 +60,7 @@ fails the same allowlist a crate licence would.
 | `crates/tinker-pdf-font-fallback-math/data/noto` | notofonts.github.io at `3460ae9`, `fonts/NotoSansMath/unhinted/ttf/NotoSansMath-Regular.ttf`, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-font-fallback-music/data/noto` | notofonts.github.io at `3460ae9`, the Regular of Noto Music and of Noto Znamenny Musical Notation, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-font-fallback-symbols/data/noto` | notofonts.github.io at `3460ae9`, the Regular of each of the five symbol families, made WOFF2 by the same encoder | `OFL-1.1` |
+| `crates/tinker-pdf-cos/data/grammar` | The PDF Association's Arlington PDF Model, `tsv/1.0` to `tsv/2.0` of [pdf-association/arlington-pdf-model](https://github.com/pdf-association/arlington-pdf-model) at `0983c7d` (2026-12-20) | `Apache-2.0` |
 | `crates/tinker-pdf-content/data/cldr` | CLDR's `Latin-ASCII` transform, `common/transforms/Latin-ASCII.xml` from [unicode-org/cldr](https://github.com/unicode-org/cldr) at tag `release-49`, commit `96e54b2` (2026-10-21) | `Unicode-3.0` |
 | `crates/tinker-pdf-css/data/quotes` | The quotation marks of each locale, cut from the `delimiters` of [CLDR 49](https://www.unicode.org/Public/cldr/49/), the same release | `Unicode-3.0` |
 
@@ -2022,6 +2023,40 @@ reason `LineBreakTest.txt` is: a skipped oracle exits 0 and reads exactly like
 a pass. The two sentence files are served byte for byte by the pinned commit
 and by `https://www.unicode.org/Public/17.0.0/ucd/auxiliary/<file>` alike. `Unicode-3.0` is
 already on `deny.toml`'s allowlist, and its text is reproduced above.
+
+### `crates/tinker-pdf-cos/data/grammar`
+
+The **grammar of PDF's objects**: each type of object that ISO 32000 and the
+references before it define, and of each of its keys the types its value may be
+of, the version that brought it and the one that deprecated it, whether it has to
+be there, whether it has to be an object of its own, its default, the values
+there may be, the types of object it leads to, and where the standard says so.
+The PDF Association keeps it as the Arlington PDF Model, a set of tables for each
+version of PDF.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `tables.tsv` | 608 437 | `40cb2c6f52743cb23a8ffe144294fbdae10979effcd0a6aebebc06e618688bfb` |
+| `LICENSE` | 11 357 | `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4` |
+| `NOTICE.txt` | 1 247 | `bd4078caebd7842fe203a6c33001da4de9d70e7c7652212b35f74483833e0995` |
+
+**What was taken.** The nine sets of commit
+`0983c7dd39f2c7ac82f43c1f492b62187a241384`, `tsv/1.0` to `tsv/2.0`: 2 852 files,
+one for each type of object of each version, of 18 179 lines. Much of one set is
+in the next, so `tables.tsv` is all of them in one: each type a heading, each line
+once, behind the versions whose set has it, in an order that is that of every
+set. Nothing else is changed and no cell is left out. The file states of each set
+its types, its lines and the SHA-256 of its files, and a test writes each set out
+again from the tables that are built of it and holds it to that
+(`every_type_and_every_line_of_the_tables_is_loaded`).
+`crates/tinker-pdf-cos/build.rs` compiles it into tables, and nothing under
+`data/` is opened at run time.
+
+**The licence.** The model's software, which its tables are, is under the Apache
+License, Version 2.0, SPDX `Apache-2.0`, already on `deny.toml`'s allowlist;
+`LICENSE` is its text and `NOTICE.txt` the model's notice, byte for byte, which
+the licence asks to travel with the work and its derivatives. The comment at the
+head of `tables.tsv` says whose it is and what was changed, as the licence asks.
 
 ### `crates/tinker-pdf-content/data/cldr`
 

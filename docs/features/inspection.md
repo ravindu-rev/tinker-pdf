@@ -120,6 +120,16 @@ defect in any. The statuses are a contract: none is changed and none is given to
 category. Under each file every category that has a defect is named with their count,
 and at the end those of all.
 
+**The grammar of objects.** `tinker-pdf-cos` has the tables of the PDF Association's
+object model for PDF 1.0 to 2.0: each type of object, and of each of its keys the types
+of its value, the versions that brought and deprecated it, whether it has to be there and
+to be an object of its own, its default, the values there may be and the types of object
+it leads to (`crates/tinker-pdf-cos/src/validate/grammar.rs`). Every cell is there as it
+is published, and is read into what it says; what a rule makes depend on another key is
+in the model's own predicates. Nothing that opens, draws or writes a document reaches the
+tables, so a build that does no more is without them
+([THIRDPARTY.md](../../THIRDPARTY.md)).
+
 ## API
 
 ```rust
