@@ -132,6 +132,11 @@ fn build_css(name: &str, with_field: bool) -> PathBuf {
         copied.iter().any(|n| n == "lib.rs"),
         "the crate root was copied: {copied:?}"
     );
+    // What the source has included.
+    let quotes = scratch.join("data/quotes");
+    std::fs::create_dir_all(&quotes).expect("the scratch directory");
+    let table = read(&root.join("data/quotes/quotes.txt"));
+    std::fs::write(quotes.join("quotes.txt"), table).expect("write");
     let mut cascade = read(&root.join("src/cascade.rs"));
     if with_field {
         cascade = inject(&cascade, FIELD_ANCHOR, FIELD);
