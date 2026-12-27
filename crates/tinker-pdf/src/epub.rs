@@ -93,6 +93,7 @@ mod mathml;
 pub mod nav;
 pub mod obfuscation;
 pub mod ocf;
+pub mod overlays;
 pub mod package;
 #[doc(hidden)]
 pub mod paint;
@@ -708,6 +709,17 @@ pub(crate) fn route_set<'a>(
 }
 
 /// Reads a book as far as this build goes, and synthesises a document from it.
+fn read(
+    book: &mut ocf::Ocf<'_>,
+    limits: &Limits,
+    layout: &BookLayout,
+    typography: Typography,
+) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+    let package = package_of(book, limits)?;
+    synthesise_set(book, &package, limits, layout, typography)
+}
+
+/// A book's package document, read out of its container.
 ///
 /// The order is `container.xml`, then `encryption.xml`, then the package
 /// document, and it is a decision rather than an accident. `container.xml` is
@@ -715,12 +727,7 @@ pub(crate) fn route_set<'a>(
 /// read has failed before the question of what is encrypted arises;
 /// `encryption.xml` comes before the package document because what it names is
 /// not read from there on, and is not what it would be taken for.
-fn read(
-    book: &mut ocf::Ocf<'_>,
-    limits: &Limits,
-    layout: &BookLayout,
-    typography: Typography,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+fn package_of(book: &mut ocf::Ocf<'_>, limits: &Limits) -> Result<Package, ArchiveRefusal> {
     // The rootfile is resolved as well as parsed: a container naming a package
     // document the book does not hold is a different sentence from one whose
     // markup will not read, and the two have different names. Which of them a
@@ -734,13 +741,12 @@ fn read(
     // none of it out from here on.
     book.encryption()?;
 
-    let package = match book.read(index) {
-        Ok(bytes) => package::parse(bytes, &path, limits)?,
+    match book.read(index) {
+        Ok(bytes) => package::parse(bytes, &path, limits),
         // §4.2.6.3.2 forbids it, and nothing can be read of a book without one.
-        Err(EntryError::Encrypted) => return Err(ArchiveRefusal::EncryptedResources),
-        Err(_) => return Err(ArchiveRefusal::UnreadablePackageDocument),
-    };
-    synthesise_set(book, &package, limits, layout, typography)
+        Err(EntryError::Encrypted) => Err(ArchiveRefusal::EncryptedResources),
+        Err(_) => Err(ArchiveRefusal::UnreadablePackageDocument),
+    }
 }
 
 /// One spine item, read as far as it went.

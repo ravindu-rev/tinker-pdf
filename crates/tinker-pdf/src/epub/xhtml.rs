@@ -58,8 +58,9 @@ pub const XHTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 /// MathML's, which is what makes an element part of a formula.
 pub use tinker_pdf_cos::MATHML_NAMESPACE;
 
-/// EPUB's own, which an `epub:switch` and what it chooses from are in.
-const OPS_NAMESPACE: &str = "http://www.idpf.org/2007/ops";
+/// EPUB's own, which an `epub:switch` and what it chooses from are in, and the
+/// `epub:type` of anything.
+pub(super) const OPS_NAMESPACE: &str = "http://www.idpf.org/2007/ops";
 
 /// One element of a content document.
 ///

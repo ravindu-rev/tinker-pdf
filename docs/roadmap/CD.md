@@ -71,8 +71,7 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| CD-05.1 | build | Media overlays read: each content document's SMIL `par` elements with their text fragments and audio clips, and the package's overlay properties and durations. | `crates/tinker-pdf/src/epub/overlays.rs` (new), `crates/tinker-pdf/src/epub/package.rs`, `crates/tinker-pdf/tests/epub_overlays.rs` (new) | `epub_overlays.rs` (new): a generated book's overlay reads to its fragments and clips with their times. | — |
-| CD-05.2 | build | Each synchronised fragment carried into the PDF as a rendition action over its text, its clip embedded, for a host to play, read back through AN-12.1's model. | `crates/tinker-pdf/src/epub/overlays.rs` (new), `crates/tinker-pdf/src/epub/paint.rs`, `crates/tinker-pdf/tests/epub_overlays.rs` (new) | A generated book's overlay yields one rendition per synchronised fragment, pointing at the right text and clip, read back through AN-12.1. | CD-05.1, AN-12.1 |
+| CD-05.2 | build | Each synchronised fragment carried into the PDF as a rendition action over its text, its clip embedded, for a host to play, read back through AN-12.1's model. | `crates/tinker-pdf/src/epub/overlays.rs`, `crates/tinker-pdf/src/epub/paint.rs`, `crates/tinker-pdf/tests/epub_overlays.rs` | A generated book's overlay yields one rendition per synchronised fragment, pointing at the right text and clip, read back through AN-12.1. | AN-12.1 |
 
 ## CD-07 — The EPUB corpus gaps
 

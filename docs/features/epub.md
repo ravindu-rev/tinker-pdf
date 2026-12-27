@@ -59,6 +59,22 @@ chain that is, whether an `<img>`, an `<object>`, a background, a `content` or a
 why (`a_spine_item_is_drawn_as_the_first_of_its_fallbacks_that_is_a_page`,
 `a_picture_is_shown_as_the_first_of_its_fallbacks_that_is_drawn`).
 
+**Media overlays** (`overlays`, EPUB 3.3 §9). A book's narration is read for a host that
+plays it: `MediaOverlays::read(book)` gives each overlay document that a content document
+of the manifest names, in the order of the spine, with its sequences (the `body` and each
+`seq`, by the phrases that they hold, for a reader that offers to skip one) and its phrases
+in the order that they are played in. A phrase is a `par`: the content document and the
+`id` in it, and the clip that is heard with it, its audio file by its path in the container
+and its times in seconds. Every form of a SMIL clock value is read, `5:34:31.396`, `09:58`,
+`7.75h`, `13min`, `76.2s`, `2345ms` and `12.345`; a clip without a `clipBegin` begins where
+its file does, and one without a `clipEnd` goes on to the end of it. What the package says
+of the whole stands beside them: `media:duration`, of all and of each, `media:narrator`,
+`media:active-class` and `media:playback-active-class`, by the vocabulary that their prefix
+stands for. What names something that is not there is still read, with `found` false, and is
+counted by its document and its kind in `MediaOverlays::defects`, as a time is that is none
+(`epub_overlays.rs`). No page shows anything of an overlay, and opening a book reads none
+of it: the PDF that a book becomes has no narration.
+
 **The content document** (`xhtml`). Parsed by `tinker-pdf-xml` in its
 doctype mode, because pandoc writes `<!DOCTYPE html>` on every document and
 calibre writes none; the internal subset — where every entity bomb lives —
@@ -1584,8 +1600,8 @@ let pdf = doc.editor().save(&Default::default());
 `Document::archive() -> Option<&ArchiveReport>`. `tinker_pdf::epub` exposes
 `DEFAULT_PAGE`, `DEFAULT_FONT_SIZE`, `PAGE_MARGIN`, `MAX_PAGE_SIDE`, `Limits`,
 `BookLayout`, `BookCost`, `BookOptionDefect`, `SpineDefect` and the `ocf`,
-`package`, `nav`, `xhtml`, `read`, `typeface`, `paint` and `obfuscation`
-modules. `tinker_pdf::mobi` has `PalmDatabase` with its `PalmRecord`s, `MobiBook` with
+`package`, `overlays`, `nav`, `xhtml`, `read`, `typeface`, `paint` and
+`obfuscation` modules. `tinker_pdf::mobi` has `PalmDatabase` with its `PalmRecord`s, `MobiBook` with
 its `TextHeader`, `MobiHeader` and `ExthRecord`s, `TextCompression`, `TextEncoding` and
 `MobiError`.
 
@@ -1817,7 +1833,8 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | Page box, font size or address the caller passed that cannot be used | `ArchiveWarning::UnusableOption(BookOptionDefect::{PageWidth, PageHeight, FontSize, Address})`, and `Margin` from a creation call ([creation](creation.md)), which a book never reports since its margin is never the caller's | the default is laid out instead and the caller is told which was thrown away — a warning, not a refusal, because it is a claim about the caller, not the file | — |
 | An encrypted file of a book that has pages to read | `SpineDefect::Encrypted` for a content document, `ArchiveWarning::EncryptedResource` for any other | it is not read, and the rest of the book is; reading it with a key that the host supplies is a roadmap row | [ROADMAP](../ROADMAP.md) SE-15 |
 | A book none of whose pages reads, for its encryption; missing rootfile, unreadable package document, unsupported package version, empty spine, a book that could not be paginated | `ArchiveRefusal::{EncryptedResources, RootfileMissing, UnreadablePackageDocument, UnsupportedPackageVersion, EmptySpine, UnpaginatedBook, UnreadableContainer}` | refused at open, by name | [cbz](cbz.md) |
-| Scripting, media overlays | `ArchiveWarning::UnimplementedFeature` | declared in `properties`, reported, content rendered as its fallback text | [ROADMAP](../ROADMAP.md) CD-05, CD-12 |
+| Scripting | `ArchiveWarning::UnimplementedFeature` | declared in `properties`, reported, content rendered as its fallback text | [ROADMAP](../ROADMAP.md) CD-12 |
+| Media overlays in the PDF that a book becomes | — | they are read (`MediaOverlays::read`) and stand in no page of it, for a host to play as it shows them | [ROADMAP](../ROADMAP.md) CD-05 |
 | Remote resources (EPUB 3.3 §3.6) no host answers for | `ArchiveReport::host_tally`, and `ArchiveWarning::UnimplementedFeature { property: RemoteResources, items }` | the fonts, pictures and sheets a book names by URL are asked of its host, and one it has no answer to is missing and named as any missing resource is, and tallied as unanswered. The warning counts the manifest items that declare `remote-resources` and had nothing asked for: every one of them in a book opened with no host, and with one those that hold audio, video or what a script fetches, which nothing here reads | [opening](opening.md) |
 | `equalrows`, `equalcolumns`, `groupalign`, `align`, `side` and `minlabelspacing` on a formula's table | — | MathML 3's attributes for what MathML Core leaves to CSS: a row is as tall and a column as wide as its own entries, the table is on the math axis, and a row's label is on its right | [design/mathml.md](../design/mathml.md) |
 | `menclose`'s notations, and MathML 3's elementary mathematics (`mstack`, `mlongdiv`, `msgroup`, `msrow`, `mscarries`, `mscarry`, `msline`) | `tinker_pdf_layout::Warning::NotationNotDrawn` | MathML Core leaves both out, so the layout rules this engine follows have no place for their lines. Each is a row of what it holds, every character drawn, and is counted (`a_notation_core_leaves_out_is_a_row_and_is_counted`) | [design/mathml.md](../design/mathml.md) |

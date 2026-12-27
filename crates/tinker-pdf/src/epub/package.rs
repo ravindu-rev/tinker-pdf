@@ -67,6 +67,11 @@ use crate::cbz::ArchiveRefusal;
 /// §5.4's namespace, which every element of a package document is in.
 pub const OPF_NAMESPACE: &str = "http://www.idpf.org/2007/opf";
 
+/// The vocabulary of what a package says of its media overlays (§D.8), whose
+/// names are written with the prefix `media:` unless the package gives them
+/// another (§D.1.4).
+const OVERLAYS_VOCABULARY: &str = "http://www.idpf.org/epub/vocab/overlays/#";
+
 /// Dublin Core's, which §5.5.3.1's three required elements are in.
 ///
 /// Both producers declare it on `<metadata>` rather than on the root, and one
@@ -452,6 +457,79 @@ pub enum PackageDefect {
     UnknownRenditionLayout,
 }
 
+/// What a package says of its media overlays (§9.3.5.2), as it is written.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct OverlayMetadata {
+    /// Each `duration`, after what it refines, which for that of the whole
+    /// publication is nothing.
+    pub(super) durations: Vec<(Option<String>, String)>,
+    pub(super) narrators: Vec<String>,
+    pub(super) active_class: Option<String>,
+    pub(super) playback_active_class: Option<String>,
+}
+
+impl OverlayMetadata {
+    /// Takes the value of one expression of [`OVERLAYS_VOCABULARY`], by its name.
+    fn take(&mut self, name: &str, refines: Option<String>, value: &str) {
+        // EPUB Reading Systems 3.3 §5.3 has the white space of a value collapsed.
+        let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+        if value.is_empty() {
+            return;
+        }
+        match name {
+            "duration" => self.durations.push((refines, value)),
+            "narrator" => self.narrators.push(value),
+            "active-class" => _ = self.active_class.get_or_insert(value),
+            "playback-active-class" => _ = self.playback_active_class.get_or_insert(value),
+            _ => {}
+        }
+    }
+}
+
+/// The prefixes that the names of a vocabulary are written with in a package document
+/// (§D.1.4): those that its `prefix` attribute gives to it, and the one that is `reserved`
+/// for it (§D.1.5) unless the attribute gives that to another.
+fn prefixes_of(attribute: &str, vocabulary: &str, reserved: &str) -> Vec<String> {
+    let mut prefixes = vec![reserved.to_owned()];
+    let mut words = attribute.split_whitespace();
+    while let Some(word) = words.next() {
+        let (Some(prefix), Some(names)) = (word.strip_suffix(':'), words.next()) else {
+            continue;
+        };
+        prefixes.retain(|known| known != prefix);
+        if names == vocabulary {
+            prefixes.push(prefix.to_owned());
+        }
+    }
+    prefixes
+}
+
+/// A metadata expression that is read: an OPF `<meta>` with a `property` attribute (§5.5.4).
+enum Expression {
+    /// §8.2's `rendition:layout`.
+    Layout,
+    /// One of [`OVERLAYS_VOCABULARY`], by its name, and what it refines.
+    Overlay {
+        name: String,
+        refines: Option<String>,
+    },
+}
+
+impl Expression {
+    /// The expression that a `property` is, or `None` for one that nothing here reads.
+    fn of(property: &str, refines: Option<&str>, overlays: &[String]) -> Option<Expression> {
+        if property == "rendition:layout" {
+            return Some(Expression::Layout);
+        }
+        let (prefix, name) = property.split_once(':')?;
+        let is_overlays = overlays.iter().any(|known| known == prefix);
+        is_overlays.then(|| Expression::Overlay {
+            name: name.to_owned(),
+            refines: refines.map(|refines| refines.trim().to_owned()),
+        })
+    }
+}
+
 /// A package document, read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Package {
@@ -467,6 +545,9 @@ pub struct Package {
     /// `fallback` names an item, so a search of the manifest for each would
     /// cost the spine times the manifest.
     by_id: BTreeMap<String, usize>,
+    /// The `media-overlay` of each item that has one, by the index of the item.
+    media_overlays: BTreeMap<usize, String>,
+    overlay_metadata: OverlayMetadata,
     spine: Vec<SpineItem>,
     toc: Option<String>,
     right_to_left: bool,
@@ -574,6 +655,19 @@ impl Package {
     #[must_use]
     pub fn item_by_id(&self, id: &str) -> Option<&Item> {
         self.by_id.get(id).and_then(|&at| self.items.get(at))
+    }
+
+    /// The `id` of the item that is the media overlay document of the item with an
+    /// `id` (§9.3.5.1), or `None` for one that names none.
+    #[must_use]
+    pub fn media_overlay(&self, id: &str) -> Option<&str> {
+        let overlay = self.media_overlays.get(self.by_id.get(id)?);
+        overlay.map(String::as_str)
+    }
+
+    /// What the package says of its media overlays.
+    pub(super) fn overlay_metadata(&self) -> &OverlayMetadata {
+        &self.overlay_metadata
     }
 
     /// The item carrying the `nav` property, which is the navigation document
@@ -781,8 +875,11 @@ pub fn parse(bytes: &[u8], path: &str, limits: &Limits) -> Result<Package, Archi
     let mut right_to_left = false;
     let mut rendition_layout = RenditionLayout::Reflowable;
     let mut unknown_layout: Option<String> = None;
-    let mut capturing_layout = false;
-    let mut layout_text = String::new();
+    let mut media_overlays: BTreeMap<usize, String> = BTreeMap::new();
+    let mut overlay_metadata = OverlayMetadata::default();
+    let mut overlay_prefixes: Vec<String> = Vec::new();
+    // The `<meta>` whose value is being gathered, and what has been.
+    let mut expression: Option<(Expression, String)> = None;
     let mut saw_manifest = false;
     let mut saw_spine = false;
 
@@ -800,17 +897,22 @@ pub fn parse(bytes: &[u8], path: &str, limits: &Limits) -> Result<Package, Archi
                 if let Some((_, _, gathered)) = &mut capturing {
                     gathered.push_str(&text);
                 }
-                if capturing_layout {
-                    layout_text.push_str(&text);
+                if let Some((_, gathered)) = &mut expression {
+                    gathered.push_str(&text);
                 }
             }
             Event::End(_) => {
-                if capturing_layout {
-                    capturing_layout = false;
-                    match RenditionLayout::from_property(&layout_text) {
-                        Some(value) => rendition_layout = value,
-                        None => unknown_layout = Some(layout_text.trim().to_owned()),
+                match expression.take() {
+                    Some((Expression::Layout, stated)) => {
+                        match RenditionLayout::from_property(&stated) {
+                            Some(value) => rendition_layout = value,
+                            None => unknown_layout = Some(stated.trim().to_owned()),
+                        }
                     }
+                    Some((Expression::Overlay { name, refines }, stated)) => {
+                        overlay_metadata.take(&name, refines, &stated);
+                    }
+                    None => {}
                 }
                 if let Some((kind, id, gathered)) = capturing.take() {
                     let value = gathered.trim().to_owned();
@@ -851,6 +953,8 @@ pub fn parse(bytes: &[u8], path: &str, limits: &Limits) -> Result<Package, Archi
                         unique_id = element
                             .attribute(None, "unique-identifier")
                             .map(str::to_owned);
+                        let prefix = element.attribute(None, "prefix").unwrap_or_default();
+                        overlay_prefixes = prefixes_of(prefix, OVERLAYS_VOCABULARY, "media");
                     }
                     2 => {
                         section = match (element.namespace(), element.local()) {
@@ -883,19 +987,20 @@ pub fn parse(bytes: &[u8], path: &str, limits: &Limits) -> Result<Package, Archi
                                     capturing = Some((kind, id, String::new()));
                                 }
                             }
-                            // §8.2's metadata expression, which is an OPF
-                            // `<meta>` with a `property` attribute and **not**
+                            // A metadata expression, §8.2's among them, which is an
+                            // OPF `<meta>` with a `property` attribute and **not**
                             // an HTML `<meta name>`: the EPUB 2 form has no
                             // `property` at all, so reading `name` here would
                             // give a `<meta name="cover">` the vocabulary's
                             // meaning.
                             if element.namespace() == Some(OPF_NAMESPACE)
                                 && element.local() == "meta"
-                                && element.attribute(None, "property").map(str::trim)
-                                    == Some("rendition:layout")
                             {
-                                capturing_layout = true;
-                                layout_text.clear();
+                                let property = element.attribute(None, "property");
+                                let property = property.unwrap_or_default().trim();
+                                let refines = element.attribute(None, "refines");
+                                let read = Expression::of(property, refines, &overlay_prefixes);
+                                expression = read.map(|read| (read, String::new()));
                             }
                         }
                         Section::Manifest => {
@@ -910,6 +1015,9 @@ pub fn parse(bytes: &[u8], path: &str, limits: &Limits) -> Result<Package, Archi
                             let href = element.attribute(None, "href").unwrap_or_default();
                             let media_type =
                                 element.attribute(None, "media-type").unwrap_or_default();
+                            if let Some(overlay) = element.attribute(None, "media-overlay") {
+                                media_overlays.insert(items.len(), overlay.to_owned());
+                            }
                             items.push(Item {
                                 id: element.attribute(None, "id").unwrap_or_default().to_owned(),
                                 href: href.to_owned(),
@@ -1007,6 +1115,8 @@ pub fn parse(bytes: &[u8], path: &str, limits: &Limits) -> Result<Package, Archi
         creator: creators.into_iter().next(),
         items,
         by_id,
+        media_overlays,
+        overlay_metadata,
         spine,
         toc,
         right_to_left,

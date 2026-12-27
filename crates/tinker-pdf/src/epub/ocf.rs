@@ -458,7 +458,7 @@ pub(crate) fn segment_defect(segment: &str) -> Option<PathDefect> {
 /// spells no valid UTF-8 is **kept as written** rather than replaced, which is
 /// `opc.rs`'s answer to the same question and for the same reason: a name that
 /// has been lossily rewritten resolves to a part nobody wrote.
-fn percent_decode(segment: &str) -> Cow<'_, str> {
+pub(super) fn percent_decode(segment: &str) -> Cow<'_, str> {
     if !segment.contains('%') {
         return Cow::Borrowed(segment);
     }
