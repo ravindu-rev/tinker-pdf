@@ -550,11 +550,14 @@ fixtures the suite never once asks what an appearance *draws* — only whether
 one exists, whether the `/AP` carries anything besides `/N`, and whether `/N`
 is a stream or the sub-dictionary of states a push-button needs. All of that
 is in the COS document, which is why the group reaches for nothing and rides
-the syntax group's own walk. An annotation's own `/C` and `/IC` are judged
-against the output intent by the colour group, under part 1 only:
-`6-3-3-t01-pass-d`, a part 4 `Projection` carrying `/C [1 0 0]` in a file
-with no output intent at all, is annotated pass, and `PDFA_STAGED` names the
-gap outside part 1.
+the syntax group's own walk. That walk meets every dictionary that says `/Type
+/Annot`, a page's or not; one that does not say it, which Table 164 allows, is
+met by way of its page's `/Annots` (`pdfa/annotations.rs`, `of_pages`), and
+nothing is taken for an annotation by its `/Subtype` or its `/Rect`. An
+annotation's own `/C` and `/IC` are judged against the output intent by the
+colour group, under part 1 only: `6-3-3-t01-pass-d`, a part 4 `Projection`
+carrying `/C [1 0 0]` in a file with no output intent at all, is annotated
+pass, and `PDFA_STAGED` names the gap outside part 1.
 
 **Four exemptions this build would not have guessed**, each taken from a
 fixture the suite annotates `pass` rather than from the clause text:

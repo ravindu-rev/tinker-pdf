@@ -2,12 +2,13 @@
 //!
 //! # Why every test here is a pair
 //!
-//! This group judges every `/Type /Annot` in the file rather than waiting to
-//! be reached, and an annotation is the most ordinary thing a real document
-//! carries. So the failure that matters is not a rule that misses — it is a
-//! rule that reports a conforming file, and "something was found" is no
-//! evidence against it. Every fixture below therefore comes with a twin that
-//! differs by one key and must produce **nothing**.
+//! This group judges every `/Type /Annot` in the file and whatever a page's
+//! `/Annots` leads to, rather than waiting to be reached, and an annotation is
+//! the most ordinary thing a real document carries. So the failure that matters
+//! is not a rule that misses — it is a rule that reports a conforming file, and
+//! "something was found" is no evidence against it. Every fixture below
+//! therefore comes with a twin that differs by one key and must produce
+//! **nothing**.
 //!
 //! # The corpus wrote the exemptions, not this build
 //!
@@ -73,6 +74,10 @@ struct Fixture {
     extra: Vec<(u32, Vec<u8>)>,
     /// The destination profile, or `None` for a file with no output intent.
     profile: Option<Vec<u8>>,
+    /// The page's `/Annots`, where it is not the list of `annotations`.
+    list: Option<String>,
+    /// How many pages there are, each with the same entries.
+    pages: usize,
 }
 
 impl Fixture {
@@ -89,6 +94,8 @@ impl Fixture {
             annotations: annotations.iter().map(|a| (*a).to_string()).collect(),
             extra: Vec::new(),
             profile: Some(srgb_like()),
+            list: None,
+            pages: 1,
         }
     }
 
@@ -102,11 +109,16 @@ impl Fixture {
         let references: Vec<String> = (0..self.annotations.len())
             .map(|index| format!("{} 0 R", 10 + index))
             .collect();
-        let annots = if references.is_empty() {
-            String::new()
-        } else {
-            format!("/Annots [{}]", references.join(" "))
+        let annots = match &self.list {
+            Some(list) => format!("/Annots {list}"),
+            None if references.is_empty() => String::new(),
+            None => format!("/Annots [{}]", references.join(" ")),
         };
+        // The first page is object 3, and the others follow each other from 40 on.
+        let numbers: Vec<u32> = (0..self.pages as u32)
+            .map(|page| if page == 0 { 3 } else { 39 + page })
+            .collect();
+        let kids: String = numbers.iter().map(|page| format!("{page} 0 R ")).collect();
         // A fixture with no destination profile has no output intent at all,
         // so the catalog must not name one: a dangling `/OutputIntents [5 0 R]`
         // is its own finding and would drown the one under test.
@@ -120,14 +132,9 @@ impl Fixture {
                 1,
                 format!("<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R {intents} >>").into_bytes(),
             ),
-            (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()),
             (
-                3,
-                format!(
-                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] \
-                     /Resources << >> /Contents 9 0 R {annots} >>"
-                )
-                .into_bytes(),
+                2,
+                format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", self.pages).into_bytes(),
             ),
             (
                 4,
@@ -135,6 +142,13 @@ impl Fixture {
             ),
             (9, stream("", b"0 g 10 10 50 50 re f")),
         ];
+        for page in numbers {
+            let page_dict = format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] \
+                 /Resources << >> /Contents 9 0 R {annots} >>"
+            );
+            objects.push((page, page_dict.into_bytes()));
+        }
         if let Some(profile) = &self.profile {
             objects.push((
                 5,
@@ -195,6 +209,21 @@ impl Fixture {
             .into_iter()
             .map(|finding| finding.kind)
             .collect()
+    }
+
+    /// Each finding with the number of the object that it names, in an order
+    /// that is theirs.
+    fn located(&self) -> Vec<(String, Option<u32>)> {
+        let verdict = Document::open(self.build())
+            .expect("the fixture opens")
+            .validate_pdfa();
+        assert_eq!(verdict.unreached, []);
+        let findings = verdict.findings.into_iter();
+        let mut located: Vec<_> = findings
+            .map(|found| (format!("{:?}", found.kind), found.object.map(|at| at.num)))
+            .collect();
+        located.sort();
+        located
     }
 
     /// The findings, and an assertion that there is exactly one.
@@ -818,15 +847,98 @@ fn the_annotation_rules_run_in_a_syntax_only_sweep() {
 
 /// A dictionary that is not an annotation is not judged as one.
 ///
-/// The group matches `/Type /Annot` and nothing looser, because a rule that
-/// guessed from `/Subtype` and `/Rect` would judge form XObjects, page groups
-/// and anything else that carries a rectangle.
+/// What says `/Type /Annot` is one wherever it stands, and what a page's
+/// `/Annots` leads to is one whatever it says. Of any other the group guesses
+/// nothing: a rule that went by `/Subtype` and `/Rect` would judge form
+/// XObjects, page groups and anything else that carries a rectangle.
 #[test]
 fn a_dictionary_that_is_not_an_annotation_is_not_judged() {
-    Fixture::new(
-        "2",
-        Some("B"),
-        &["/Subtype /Movie /Rect [10 10 60 60] /Contents (not an annotation)"],
-    )
-    .is_silent();
+    let like_one = b"<< /Subtype /Movie /Rect [10 10 60 60] /Contents (not an annotation) >>";
+    Fixture::new("2", Some("B"), &[])
+        .with(30, like_one.to_vec())
+        .is_silent();
+}
+
+/// **What a page's `/Annots` leads to is an annotation whether it says so or
+/// not**: `/Type` is optional (ISO 32000-1 Table 164). One that does not have it
+/// is found to have what one that has it is, the same object named, wherever it
+/// stands: as an object of its own, by way of a reference to it, in the list, in a
+/// list that is an object, and on two pages.
+#[test]
+fn an_annotation_is_judged_whether_it_says_that_it_is_one_or_not() {
+    let faulty = [
+        "/Subtype /Movie /Rect [10 10 60 60] /F 4 /AP << /N 20 0 R >>",
+        "/Subtype /Doodle /Rect [10 10 60 60] /F 4 /AP << /N 20 0 R >>",
+        "/Rect [10 10 60 60] /F 4 /AP << /N 20 0 R >>",
+        "/Subtype /Square /Rect [10 10 60 60] /AP << /N 20 0 R >>",
+        "/Subtype /Square /Rect [10 10 60 60] /F 6 /CA 0.5 /AP << /N 20 0 R /D 20 0 R >>",
+        "/Subtype /Square /Rect [10 10 60 60] /F 4",
+        "/Subtype /Square /Rect [10 10 60 60] /F 4 /AP << /N << /On 20 0 R >> >>",
+        "/Subtype /Widget /FT /Btn /Rect [10 10 60 60] /F 4 /AP << /N 20 0 R >>",
+    ];
+    let sound = [
+        "/Subtype /Square /Rect [10 10 60 60] /F 4 /AP << /N 20 0 R >>",
+        "/Subtype /Popup /Rect [10 10 60 60]",
+        "/Subtype /Link /Rect [10 10 60 60] /F 4",
+    ];
+    for (part, level) in [("1", Some("B")), ("2", Some("B")), ("4", None)] {
+        for annotation in faulty.iter().chain(&sound) {
+            let found = |kind: &str| {
+                let own = format!("{kind} {annotation}");
+                let in_place = format!("[<< {own} >>]");
+                let as_object = with_appearance(part, level, &[&own]);
+                let no_object = with_appearance(part, level, &[]);
+                let listed = |fixture: &Fixture, list: &str, pages: usize| Fixture {
+                    list: Some(list.to_string()),
+                    pages,
+                    ..fixture.clone()
+                };
+                [
+                    as_object.clone(),
+                    listed(&as_object, "[30 0 R]", 1).with(30, b"10 0 R".to_vec()),
+                    listed(&as_object, "[10 0 R 10 0 R]", 2),
+                    listed(&no_object, &in_place, 1),
+                    listed(&no_object, "31 0 R", 2).with(31, in_place.clone().into_bytes()),
+                ]
+                .map(|fixture| fixture.located())
+            };
+            let stated = found("/Type /Annot");
+            for unstated in [found(""), found("/Type /Annotation")] {
+                assert_eq!(unstated, stated, "part {part}: {annotation}");
+            }
+            let is_sound = sound.contains(annotation);
+            let places = [10, 10, 10, 3, 31];
+            for (found, at) in stated.iter().zip(places) {
+                assert_eq!(found.is_empty(), is_sound, "part {part}: {annotation}");
+                assert!(
+                    found.iter().all(|(_, object)| *object == Some(at)),
+                    "{found:?}"
+                );
+            }
+        }
+    }
+}
+
+/// So is its colour, under part 1, and one that stands in its page's list is
+/// judged as one that is an object.
+#[test]
+fn an_annotations_colour_is_judged_wherever_it_stands_and_whatever_it_says() {
+    for kind in ["/Type /Annot", "", "/Type /Annotation"] {
+        let own = format!(
+            "{kind} /Subtype /Square /Rect [10 10 60 60] /F 4 /C [1 0 0] /AP << /N 20 0 R >>"
+        );
+        let mut fixture = with_appearance("1", Some("B"), &[&own]);
+        fixture.profile = Some(cmyk_like());
+        let finding = format!(
+            "{:?}",
+            FindingKind::DeviceColourNotInOutputIntent {
+                space: "DeviceRGB".to_string(),
+                profile: "CMYK".to_string()
+            }
+        );
+        assert_eq!(fixture.located(), [(finding.clone(), Some(10))], "{kind}");
+        fixture.annotations = Vec::new();
+        fixture.list = Some(format!("[<< {own} >>]"));
+        assert_eq!(fixture.located(), [(finding, Some(3))], "{kind}");
+    }
 }

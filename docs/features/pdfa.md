@@ -38,7 +38,9 @@ never happens.
   reading is staged by name), embedded files, `/Perms`, optional content, XFA,
   part 4's constraints on `/Info` and the catalog's `/Version`, and **every
   annotation** — the subtypes each part admits, the `/F` flag word, `/CA`, and
-  the presence and shape of an appearance dictionary.
+  the presence and shape of an appearance dictionary. An annotation is whatever
+  says that it is one, wherever it stands, and whatever a page's `/Annots`
+  leads to, for `/Type` is optional (ISO 32000-1 Table 164).
 - **Metadata** needs the packet read as XMP ([document model](document-model.md)): its well-formedness; its
   header's `bytes` and `encoding` attributes, which every part forbids (6.7.5,
   6.6.2.1, 6.7.2.1), on the catalog's packet and every page's; the
@@ -293,21 +295,21 @@ what of a file it did not get to beside what it found, and exits by verdict: a f
 that was not judged to its end is one that failed.
 
 `validate_pdfa_counted` returns `validate_pdfa_with`'s verdict and a `Stats`
-([rendering](rendering.md) names the counters). Each rule that reads every
-page walks the page tree for itself, and `page_walks` counts each walk: the
-packet header rule's and parts 1 to 3's predefined-schema rule's; the
-structure tree's binding, at level A; the width rule's and the embedding
-rules' walks of every content stream; and the colour group's operator scan and
-group spaces, parts 2 to 4's blending spaces, part 1's transparency rule and
-part 4's page-level output intent; `page_nodes_visited` counts the nodes each
-walk reads. The width rule's scope counts the fonts it reads and the glyph it
-selects for each distinct code with a stated width. `streams_decoded` counts
-each stream a rule decodes: the XMP packet, read for the claim on every
-validation and again by the packet header rule, and every page's own packet,
-one that several pages have once; each walk's content streams; the font
-programs the width rule reads for its metrics and its scope for its selections,
-and the embedding rules for their parse; and the output intents' and the colour
-spaces' ICC profiles.
+([rendering](rendering.md) names the counters). Each rule that reads every page
+walks the page tree for itself, and `page_walks` counts each walk: the
+annotation rules' and part 1's rule on annotation colours; the packet header
+rule's and parts 1 to 3's predefined-schema rule's; the structure tree's
+binding, at level A; the width rule's and the embedding rules' walks of every
+content stream; and the colour group's operator scan and group spaces, parts 2
+to 4's blending spaces, part 1's transparency rule and part 4's page-level
+output intent; `page_nodes_visited` counts the nodes each walk reads. The width
+rule's scope counts the fonts it reads and the glyph it selects for each
+distinct code with a stated width. `streams_decoded` counts each stream a rule
+decodes: the XMP packet, read for the claim on every validation and again by the
+packet header rule, and every page's own packet, one that several pages have
+once; each walk's content streams; the font programs the width rule reads for
+its metrics and its scope for its selections, and the embedding rules for their
+parse; and the output intents' and the colour spaces' ICC profiles.
 
 ## Refused by name
 

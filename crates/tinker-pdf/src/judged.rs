@@ -464,6 +464,7 @@ mod tests {
             [
                 page(UnreachedPart::Pages, 8),
                 page(UnreachedPart::Content, 4),
+                page(UnreachedPart::Annotations, 8),
                 page(UnreachedPart::Metadata, 8),
                 object(UnreachedPart::Objects, FIRST_PAGE + 3),
             ]
@@ -490,6 +491,7 @@ mod tests {
             [
                 "page 9 and those after it",
                 "what page 5 and those after it draw",
+                "the annotations of page 9 and of those after it",
                 "the metadata of page 9 and of those after it",
                 "object 43 0 and those after it",
             ]

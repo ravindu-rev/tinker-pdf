@@ -1658,11 +1658,12 @@ fn walked(walks: u64, widths: bool) -> Stats {
 fn validation_stats_count_its_page_walks() {
     let document = Document::open(claiming_page(true)).expect("the fixture opens");
 
-    // PDF/A-2a. Every validation reads the packet for the claim. Metadata:
-    // the packet header rule reads the packet again, and every page's, and
-    // part 2's predefined-schema rule reads the pages' again; this page has
-    // none. Structure: level A binds the structure tree, which maps every
-    // page. Fonts: the width rule and the embedding rules each walk every
+    // PDF/A-2a. Every validation reads the packet for the claim. Syntax: the
+    // annotation rules read every page's annotations. Metadata: the packet
+    // header rule reads the packet again, and every page's, and part 2's
+    // predefined-schema rule reads the pages' again; this page has none.
+    // Structure: level A binds the structure tree, which maps every page.
+    // Fonts: the width rule and the embedding rules each walk every
     // content stream, decoding it; the width rule reads the program for its
     // metrics and its scope reads it again at its first selection, and the
     // embedding rule reads it to parse it. Colour: the scan of every
@@ -1677,7 +1678,7 @@ fn validation_stats_count_its_page_walks() {
         (
             "syntax",
             PdfACoverage::SYNTAX,
-            reading(walked(0, false), 0, 0, 1),
+            reading(walked(1, false), 0, 0, 1),
         ),
         (
             "metadata",
@@ -1698,7 +1699,7 @@ fn validation_stats_count_its_page_walks() {
         (
             "every group",
             PdfACoverage::IMPLEMENTED,
-            reading(walked(8, true), 3, 3, 2),
+            reading(walked(9, true), 3, 3, 2),
         ),
     ];
     for (what, coverage, expected) in groups {

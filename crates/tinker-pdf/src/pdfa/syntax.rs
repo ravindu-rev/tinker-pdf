@@ -111,6 +111,7 @@ pub(super) fn rules(
     trailer(doc, part, out);
     catalog(doc, part, out);
     objects(doc, flavour, judging, out);
+    super::annotations::unstated(doc, flavour, judging, out);
 }
 
 // ---- 6.1.2 File header ----------------------------------------------------
@@ -688,7 +689,8 @@ fn dictionary(
     trigger_rules(doc, flavour, dict, at, out);
     embedded_file_rules(doc, part, dict, at, out);
     // The annotation group rides this walk rather than reaching for machinery
-    // of its own; `pdfa/annotations.rs` says why at length.
+    // of its own; `pdfa/annotations.rs` says why at length. An annotation that
+    // does not say that it is one is met by way of its page (`rules`).
     super::annotations::rules(doc, flavour, dict, at, judging, out);
 }
 

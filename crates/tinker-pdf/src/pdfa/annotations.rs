@@ -34,10 +34,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use tinker_pdf_cos::{CosDocument, Dict, ObjRef};
+use tinker_pdf_cos::{CosDocument, Dict, ObjRef, Resolve};
 
 use super::{clauses, FindingKind, Flavour, Level, Part, Raw};
-use crate::judged::Judging;
+use crate::judged::{Judging, UnreachedPart};
 
 /// The annotation types ISO 32000-1 12.5.6.1 defines, which is the reference
 /// specification for parts 1 to 3.
@@ -125,7 +125,8 @@ fn name(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Option<Arc<[u8]>> {
         .and_then(|name| doc.name_bytes(name))
 }
 
-/// Runs every annotation rule that applies to `flavour`, on one dictionary.
+/// Runs every annotation rule that applies to `flavour`, on one dictionary,
+/// where it says that it is an annotation.
 ///
 /// Called from the syntax group's object walk, which reaches every dictionary
 /// in the file — so an annotation no page references is judged too. The clause
@@ -140,17 +141,93 @@ pub(super) fn rules(
     judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
+    if let Some(flavour) = flavour.filter(|_| is_stated(doc, dict)) {
+        judge(doc, flavour, dict, at, judging, out);
+    }
+}
+
+/// Runs them on every annotation of a page that does not say that it is one:
+/// `/Type` is optional (ISO 32000-1 Table 164), and what stands in a page's
+/// `/Annots` is an annotation without it.
+pub(super) fn unstated(
+    doc: &CosDocument,
+    flavour: Option<Flavour>,
+    judging: &Judging<'_>,
+    out: &mut Vec<Raw>,
+) {
     let Some(flavour) = flavour else {
         return;
     };
-    // `/Type /Annot` and nothing looser. An annotation dictionary may omit
-    // `/Type` and readers cope, but a rule that guessed from `/Subtype` and
-    // `/Rect` would judge dictionaries that are not annotations at all, and
-    // what guessing wrong costs here is a conforming file reported.
-    match name(doc, dict, b"Type") {
-        Some(kind) if kind.as_ref() == b"Annot" => {}
-        _ => return,
+    of_pages(doc, judging, |dict, at, _| {
+        if !is_stated(doc, dict) {
+            judge(doc, flavour, dict, at, judging, out);
+        }
+    });
+}
+
+/// Whether `dict` says that it is an annotation: `/Type /Annot` and nothing
+/// looser. A rule that guessed from `/Subtype` and `/Rect` would judge
+/// dictionaries that are not annotations at all, and what guessing wrong costs
+/// here is a conforming file reported.
+pub(super) fn is_stated(doc: &CosDocument, dict: &Dict) -> bool {
+    name(doc, dict, b"Type").as_deref() == Some(&b"Annot"[..])
+}
+
+/// Hands `each` every annotation that is in a page's `/Annots`, once, with the
+/// object that it is or stands in, and whether it is one of its own. One of the
+/// verdict's walks, which notes where it stopped.
+pub(super) fn of_pages(
+    doc: &CosDocument,
+    judging: &Judging<'_>,
+    mut each: impl FnMut(&Dict, ObjRef, bool),
+) {
+    let key = doc.intern(b"Annots");
+    // Pages may share an annotation, and a list of them.
+    let mut met: BTreeSet<ObjRef> = BTreeSet::new();
+    judging.begin();
+    for page in judging.pages(doc) {
+        let stopped = || judging.miss(UnreachedPart::Annotations, Some(page.index), None);
+        if !judging.looks() {
+            return stopped();
+        }
+        let Ok(held) = doc.get(page.reference) else {
+            continue;
+        };
+        let Some(stated) = held.as_dict().and_then(|page| page.get(key)) else {
+            continue;
+        };
+        let list = doc.object_named(stated);
+        if list.is_some_and(|list| !met.insert(list)) {
+            continue;
+        }
+        let annotations = doc.resolve(stated);
+        for entry in annotations.as_array().unwrap_or_default() {
+            if !judging.looks() {
+                return stopped();
+            }
+            let own = doc.object_named(entry);
+            if own.is_some_and(|own| !met.insert(own)) {
+                continue;
+            }
+            if let Some(dict) = doc.resolve(entry).as_dict() {
+                each(dict, own.or(list).unwrap_or(page.reference), own.is_some());
+            }
+            if judging.is_spent() {
+                return stopped();
+            }
+        }
     }
+}
+
+/// The rules, on the annotation `dict`, which is the object `at` or stands in it.
+fn judge(
+    doc: &CosDocument,
+    flavour: Flavour,
+    dict: &Dict,
+    at: ObjRef,
+    judging: &Judging<'_>,
+    out: &mut Vec<Raw>,
+) {
     let subtype = name(doc, dict, b"Subtype");
     let subtype = subtype.as_deref();
 

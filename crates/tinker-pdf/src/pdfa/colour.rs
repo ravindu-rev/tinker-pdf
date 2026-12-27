@@ -1267,59 +1267,70 @@ fn annotation_colours(
         let Ok(object) = doc.get(reference) else {
             continue;
         };
-        let Some(dict) = object.as_dict() else {
+        if let Some(dict) = object.as_dict() {
+            if super::annotations::is_stated(doc, dict) {
+                colours_of(doc, destination, dict, reference, out);
+            }
+        }
+    }
+    // `/Type` is optional (ISO 32000-1 Table 164), and an annotation may stand
+    // in its page's `/Annots` itself.
+    super::annotations::of_pages(doc, judging, |dict, at, is_object| {
+        if !is_object || !super::annotations::is_stated(doc, dict) {
+            colours_of(doc, destination, dict, at, out);
+        }
+    });
+}
+
+/// The colours of the annotation `dict`, which is the object `at` or stands in it.
+fn colours_of(
+    doc: &CosDocument,
+    destination: &Destination,
+    dict: &Dict,
+    at: ObjRef,
+    out: &mut Vec<Raw>,
+) {
+    for key in [&b"C"[..], b"IC"] {
+        let value = doc.resolve_key(dict, doc.intern(key));
+        let Some(components) = value.as_array() else {
             continue;
         };
-        let is_annotation = doc
-            .resolve_key(dict, doc.intern(b"Type"))
-            .as_name()
-            .and_then(|name| doc.name_bytes(name))
-            .is_some_and(|name| name.as_ref() == b"Annot");
-        if !is_annotation {
-            continue;
-        }
-        for key in [&b"C"[..], b"IC"] {
-            let value = doc.resolve_key(dict, doc.intern(key));
-            let Some(components) = value.as_array() else {
-                continue;
-            };
-            let space = match components.len() {
-                // `/C []` is 12.5.2's "no colour", and one component is grey.
-                0 | 1 => continue,
-                3 => DEVICE_RGB,
-                4 => DEVICE_CMYK,
-                // Any other length is not a colour this clause can name, and
-                // reporting it under a colour clause would be reporting the
-                // wrong defect.
-                _ => continue,
-            };
-            match destination {
-                Destination::Absent => out.push(Raw {
-                    rule: clauses::ANNOTATION_DICTS,
-                    object: Some(reference),
-                    kind: FindingKind::DeviceColourWithoutOutputIntent {
-                        space: space.to_string(),
-                    },
-                }),
-                // The profile is there and unreadable, so the question cannot
-                // be asked in either direction. Staged, not guessed.
-                Destination::Unreadable => {}
-                Destination::Space(signature) => {
-                    let admitted = match space {
-                        DEVICE_RGB => signature == b"RGB ",
-                        DEVICE_CMYK => signature == b"CMYK",
-                        _ => true,
-                    };
-                    if !admitted {
-                        out.push(Raw {
-                            rule: clauses::ANNOTATION_DICTS,
-                            object: Some(reference),
-                            kind: FindingKind::DeviceColourNotInOutputIntent {
-                                space: space.to_string(),
-                                profile: String::from_utf8_lossy(signature).trim().to_string(),
-                            },
-                        });
-                    }
+        let space = match components.len() {
+            // `/C []` is 12.5.2's "no colour", and one component is grey.
+            0 | 1 => continue,
+            3 => DEVICE_RGB,
+            4 => DEVICE_CMYK,
+            // Any other length is not a colour this clause can name, and
+            // reporting it under a colour clause would be reporting the
+            // wrong defect.
+            _ => continue,
+        };
+        match destination {
+            Destination::Absent => out.push(Raw {
+                rule: clauses::ANNOTATION_DICTS,
+                object: Some(at),
+                kind: FindingKind::DeviceColourWithoutOutputIntent {
+                    space: space.to_string(),
+                },
+            }),
+            // The profile is there and unreadable, so the question cannot
+            // be asked in either direction. Staged, not guessed.
+            Destination::Unreadable => {}
+            Destination::Space(signature) => {
+                let admitted = match space {
+                    DEVICE_RGB => signature == b"RGB ",
+                    DEVICE_CMYK => signature == b"CMYK",
+                    _ => true,
+                };
+                if !admitted {
+                    out.push(Raw {
+                        rule: clauses::ANNOTATION_DICTS,
+                        object: Some(at),
+                        kind: FindingKind::DeviceColourNotInOutputIntent {
+                            space: space.to_string(),
+                            profile: String::from_utf8_lossy(signature).trim().to_string(),
+                        },
+                    });
                 }
             }
         }
