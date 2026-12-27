@@ -123,6 +123,25 @@ impl Group {
 ///
 /// Remedy: lay the table out whole, with `layout_api::Layout` and without a
 /// stream.
+///
+/// A row with a cell past the last column, which the table is told of too late:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Layout, LayoutError, NotStreamed, Row, Table};
+/// use tinker_pdf::{DocumentBuilder, PageBox};
+///
+/// let mut document = DocumentBuilder::new();
+/// let table = Table::new().header(Row::new(["What", "Price"]));
+/// let mut table = Layout::new().stream_table(table, PageBox::default(), &mut document)?;
+/// table.row(Row::new(["Paper", "4.20"]))?;
+/// table.row(Row::new(["Ink", "18.00", "blue"]))?;
+/// let error = table.finish().err().ok_or("it is written")?;
+/// let LayoutError::Table { row, why } = error else {
+///     return Err(error.into());
+/// };
+/// assert_eq!((row, why), (Some(1), NotStreamed::Columns { columns: 2 }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NotStreamed {
@@ -254,6 +273,33 @@ impl From<Failure> for LayoutError {
 /// # }
 /// ```
 ///
+/// Its rows may be in groups, as they come or a whole group at a time, and what is said
+/// under the table is given to it as well:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Cell, Layout, Row, RowGroup, Table};
+/// use tinker_pdf::{Document, DocumentBuilder, PageBox};
+///
+/// let mut document = DocumentBuilder::new();
+/// let page = PageBox::new(300.0, 200.0);
+/// let mut sales = Layout::new().stream_table(Table::new(), page, &mut document)?;
+/// for month in ["January", "February"] {
+///     sales.begin_group(RowGroup::new([Row::new([Cell::new(month).span(2, 1)])]))?;
+///     sales.rows((1..=9).map(|day| Row::new([day.to_string(), "100.00".to_owned()])))?;
+///     sales.end_group();
+/// }
+/// sales.group(RowGroup::new([Row::new(["Together", "1800.00"])]))?;
+/// sales.below("Sums are without tax.")?;
+/// sales.finish()?;
+/// let document = Document::open(document.finish())?;
+/// let tree = document.structure().ok_or("it is tagged")?;
+/// let elements = tree.elements();
+/// assert_eq!(elements.iter().filter(|one| one.standard_type == "TBody").count(), 3);
+/// let last = document.page(document.page_count() - 1).ok_or("a page")?.text();
+/// assert!(last.plain_text().ends_with("Sums are without tax.\n"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Its pages
 ///
 /// They are those of the [`Table`] with the same rows whose style has `table-layout: fixed`:
@@ -310,6 +356,38 @@ pub struct TableStream<'b> {
 /// assert_eq!(document.page_count() as usize, report.pages());
 /// # Ok(())
 /// # }
+/// ```
+///
+/// The first of two tables, with its rows in groups, a picture of the host's under them
+/// and a line of text after it:
+///
+/// ```
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+/// # let paper = std::fs::read(file)?;
+/// use std::sync::Arc;
+/// use tinker_pdf::layout_api::{HeldTableStream, Layout, Row, RowGroup, Style, Table};
+/// use tinker_pdf::{Document, DocumentBuilder, HostResources, PageBox, ResourceName};
+///
+/// let shelf = move |name: &ResourceName| (name.as_str() == "paper.png").then(|| paper.clone());
+/// let shelf = HostResources::new(Arc::new(shelf));
+/// let paper = Style::new().declare("background-image", "url(paper.png)");
+/// let page = PageBox::new(300.0, 200.0);
+///
+/// let mut stream = HeldTableStream::new(DocumentBuilder::new()).with_resources(shelf);
+/// stream.begin(Layout::new(), Table::new().style(paper), page)?;
+/// stream.begin_group(RowGroup::new([Row::new(["January"])]))?;
+/// stream.rows(["20.00", "40.00"].map(|sum| Row::new([sum])))?;
+/// stream.end_group();
+/// stream.group(RowGroup::new([Row::new(["60.00"])]))?;
+/// stream.below("Paid on 9 March.")?;
+/// assert!(stream.finish()?.warnings().is_empty());
+///
+/// stream.begin(Layout::new(), Table::new(), page)?;
+/// stream.row(Row::new(["February"]))?;
+/// stream.finish()?;
+/// let document = Document::open(stream.into_builder().finish())?;
+/// assert_eq!(document.page_count(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct HeldTableStream {
     builder: DocumentBuilder,
@@ -371,6 +449,27 @@ impl Layout {
     /// ([`DocumentBuilder::stream_to`]), or any other; other pages may be in it, and come
     /// after.
     ///
+    /// A table behind a page that the document has already:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Layout, Paragraph, Row, Table};
+    /// use tinker_pdf::{Document, DocumentBuilder, PageBox};
+    ///
+    /// let mut document = DocumentBuilder::new();
+    /// document.add_page(300.0, 200.0, |page| page.fill_rect(0.0, 0.0, 300.0, 200.0, 0.9));
+    /// let squares = Layout::new().title("Squares").add(Paragraph::heading(1, "Squares"));
+    /// let page = PageBox::new(300.0, 200.0);
+    /// let mut table = squares.stream_table(Table::new(), page, &mut document)?;
+    /// for number in 1..=9u32 {
+    ///     table.row(Row::new([number.to_string(), (number * number).to_string()]))?;
+    /// }
+    /// assert_eq!(table.finish()?.pages(), 2);
+    /// let document = Document::open(document.finish())?;
+    /// assert_eq!(document.page_count(), 3);
+    /// assert_eq!(document.metadata().title.as_deref(), Some("Squares"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Those of [`Layout::pages`]; [`LayoutError::Table`] and [`LayoutError::Sink`] as
@@ -386,6 +485,30 @@ impl Layout {
 
     /// [`Layout::stream_table`], with `resources` answering as in [`Layout::pages_with`], as
     /// long as rows come.
+    ///
+    /// Rows on a paper that is a file of the host's, which is asked for once:
+    ///
+    /// ```
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// # let paper = std::fs::read(file)?;
+    /// use std::sync::Arc;
+    /// use tinker_pdf::layout_api::{Layout, Row, Style, Table};
+    /// use tinker_pdf::{DocumentBuilder, HostResources, PageBox, ResourceName};
+    ///
+    /// let shelf =
+    ///     move |name: &ResourceName| (name.as_str() == "paper.png").then(|| paper.clone());
+    /// let mut shelf = HostResources::new(Arc::new(shelf));
+    /// let paper = Style::new().declare("background-image", "url(paper.png)");
+    /// let (mut document, page) = (DocumentBuilder::new(), PageBox::new(300.0, 200.0));
+    /// let mut table =
+    ///     Layout::new().stream_table_with(Table::new(), page, &mut document, &mut shelf)?;
+    /// for number in 1..=50u32 {
+    ///     table.row(Row::new([number.to_string()]).style(paper.clone()))?;
+    /// }
+    /// assert!(table.finish()?.warnings().is_empty());
+    /// assert_eq!(shelf.tally().answered, 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

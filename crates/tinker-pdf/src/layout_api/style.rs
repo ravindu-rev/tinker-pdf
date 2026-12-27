@@ -19,15 +19,21 @@ use crate::Color;
 /// of the element, as it is round it.
 ///
 /// ```
-/// use tinker_pdf::layout_api::{Edges, Rule, Style};
-/// use tinker_pdf::Color;
+/// use tinker_pdf::layout_api::{Edges, Layout, Paragraph, Rule, Style};
+/// use tinker_pdf::{Color, Document, PageBox};
 ///
+/// let red = Color::rgb(160, 32, 32);
 /// let note = Style::new()
 ///     .font_size(9.0)
+///     .color(red)
 ///     .padding(Edges::sides(3.0, 6.0))
-///     .border(Rule::solid(0.5).color(Color::rgb(160, 32, 32)))
+///     .border(Rule::solid(0.5).color(red))
 ///     .declare("text-transform", "uppercase");
-/// # let _ = note;
+/// let note = Paragraph::new("Overdue").style(note);
+/// let (builder, _) = Layout::new().add(note).pages(PageBox::new(300.0, 200.0))?;
+/// let document = Document::open(builder.finish())?;
+/// assert_eq!(document.page(0).ok_or("a page")?.text().plain_text(), "OVERDUE\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Style {
@@ -83,6 +89,18 @@ impl Style {
     }
 
     /// The declarations of this style, and those of `more` after them.
+    ///
+    /// What two kinds of text have in common is said once:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::Style;
+    ///
+    /// let text = Style::new().font_size(10.0).line_height(1.4);
+    /// let strong = text.clone().and(Style::new().bold().font_size(12.0));
+    /// // Of its two sizes the later one holds.
+    /// let whole = Style::new().font_size(10.0).line_height(1.4).bold().font_size(12.0);
+    /// assert_eq!(strong, whole);
+    /// ```
     #[must_use]
     pub fn and(mut self, more: Style) -> Style {
         self.join(more);
@@ -92,6 +110,21 @@ impl Style {
     /// The fonts that the text is set in, as CSS lists them: a name in quotes, or one
     /// of its own such as `serif`, and after a comma the next one, for the characters
     /// that the ones before it do not have. `"\"House Sans\", sans-serif"`.
+    ///
+    /// A listing, in letters that are all as wide and with its lines as they stand:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Layout, Paragraph, Style};
+    /// use tinker_pdf::{Document, PageBox};
+    ///
+    /// let listing = Style::new().font_family("monospace").keep_white_space();
+    /// let program = Paragraph::new("fn main() {\n    run();\n}").style(listing);
+    /// let (builder, _) = Layout::new().add(program).pages(PageBox::new(300.0, 200.0))?;
+    /// let document = Document::open(builder.finish())?;
+    /// let text = document.page(0).ok_or("a page")?.text().plain_text();
+    /// assert_eq!(text, "fn main() {\n    run();\n}\n");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn font_family(self, families: &str) -> Style {
         self.with("font-family", families)
@@ -136,6 +169,25 @@ impl Style {
     }
 
     /// How bold the letters are, from 1 to 1000: 400 is regular and 700 is bold.
+    ///
+    /// A word that a contract explains, set apart from the same word where it is
+    /// used:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Layout, Paragraph, Span, Style};
+    /// use tinker_pdf::HtmlBox;
+    ///
+    /// let explained = Style::new().weight(600).italic().underline().letter_spacing(1.5);
+    /// let text = Paragraph::new(Span::new("Agent").style(explained))
+    ///     .add(" is who acts for the owner. The ")
+    ///     .add(Span::new("Agent"));
+    /// let laid = Layout::new().add(text).in_box(&HtmlBox::new([0.0, 0.0, 300.0, 100.0]))?;
+    /// let words = laid.placed().into_iter().filter(|one| one.name == "span");
+    /// let widths: Vec<f64> = words.map(|word| word.rects[0][2] - word.rects[0][0]).collect();
+    /// // Five letters are each a point and a half further from the next.
+    /// assert!(widths[0] > widths[1] + 5.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn weight(self, weight: u16) -> Style {
         self.with("font-weight", weight)
@@ -199,6 +251,21 @@ impl Style {
     }
 
     /// Lines broken where they are told to be and nowhere else.
+    ///
+    /// The title of a list that goes on past the edge of its box and is no
+    /// second line there:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Layout, Paragraph, Style};
+    /// use tinker_pdf::HtmlBox;
+    ///
+    /// let title = Style::new().no_wrap().height(15.0);
+    /// let title = Paragraph::new("What was sold in the first ten days of March").style(title);
+    /// let laid = Layout::new().add(title).in_box(&HtmlBox::new([0.0, 0.0, 90.0, 60.0]))?;
+    /// let [_, bottom, right, _] = laid.overflow();
+    /// assert!(right > 60.0 && bottom == 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn no_wrap(self) -> Style {
         self.with("white-space", "nowrap")
@@ -206,6 +273,23 @@ impl Style {
 
     /// Text that begins at the right, as Arabic and Hebrew do: the lines of the box,
     /// its columns and the start of it that an [`Align::Start`] is.
+    ///
+    /// A paragraph of Hebrew, whose first word is at the right edge:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Layout, Paragraph, Span, Style};
+    /// use tinker_pdf::HtmlBox;
+    ///
+    /// let greeting = Paragraph::new(Span::new("שלום"))
+    ///     .add(" 12")
+    ///     .language("he")
+    ///     .style(Style::new().right_to_left());
+    /// let laid = Layout::new().add(greeting).in_box(&HtmlBox::new([0.0, 0.0, 180.0, 90.0]))?;
+    /// let placed = laid.placed();
+    /// let first = placed.iter().find(|one| one.name == "span").ok_or("a word")?;
+    /// assert_eq!(first.rects[0][2], 180.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn right_to_left(self) -> Style {
         self.with("direction", "rtl")
@@ -213,6 +297,27 @@ impl Style {
     }
 
     /// How far the box is from what is round it.
+    ///
+    /// Two notes, the second of them further in. How far it is from the first
+    /// is the larger of the margins that meet there, and not both:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Layout, Paragraph, Rule, Style};
+    /// use tinker_pdf::HtmlBox;
+    ///
+    /// let note = Style::new().margin(0.0).height(15.0);
+    /// let first =
+    ///     note.clone().margin_bottom(12.0).max_width(120.0).border_right(Rule::solid(1.5));
+    /// let second = note.margin_top(18.0).margin_left(24.0);
+    /// let laid = Layout::new()
+    ///     .add(Paragraph::new("Paid").style(first))
+    ///     .add(Paragraph::new("Sent").style(second))
+    ///     .in_box(&HtmlBox::new([0.0, 0.0, 180.0, 90.0]))?;
+    /// let notes = laid.placed().into_iter().filter(|one| one.name == "p");
+    /// let places: Vec<[f64; 4]> = notes.map(|note| note.rects[0]).collect();
+    /// assert_eq!(places, [[0.0, 75.0, 121.5, 90.0], [24.0, 42.0, 180.0, 57.0]]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn margin(self, edges: impl Into<Edges>) -> Style {
         self.with("margin", edges.into())
@@ -250,6 +355,29 @@ impl Style {
     /// What is in the box in so many columns beside each other, from 1. They are as high as
     /// each other, or as nearly as their lines have it, and where the box is higher than
     /// the page they go on in as many on the next.
+    ///
+    /// News in two columns with a line between them, under a title that is over both:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Division, Layout, Paragraph, Rule, Style};
+    /// use tinker_pdf::HtmlBox;
+    ///
+    /// let news = Style::new().columns(2).column_gap(18.0).column_rule(Rule::solid(0.75));
+    /// let title = Paragraph::new("The week").style(Style::new().span_columns());
+    /// let news = Division::new()
+    ///     .style(news)
+    ///     .add(title)
+    ///     .add_all(["Monday", "Tuesday", "Wednesday", "Thursday"].map(Paragraph::new));
+    /// let laid = Layout::new()
+    ///     .stylesheet("p { margin: 0; height: 15pt }")
+    ///     .add(news)
+    ///     .in_box(&HtmlBox::new([0.0, 0.0, 198.0, 90.0]))?;
+    /// let paragraphs = laid.placed().into_iter().filter(|one| one.name == "p");
+    /// let sides: Vec<_> = paragraphs.map(|one| (one.rects[0][0], one.rects[0][2])).collect();
+    /// let [left, right] = [(0.0, 90.0), (108.0, 198.0)];
+    /// assert_eq!(sides, [(0.0, 198.0), left, left, right, right]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn columns(self, columns: u16) -> Style {
         self.with("column-count", columns)
@@ -276,6 +404,25 @@ impl Style {
 
     /// Its columns one after another, each to its end before the next is begun, where how
     /// high the box is is stated: [`Style::height`].
+    ///
+    /// Three lines in columns of two, as many beside each other as there is room for:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Division, Layout, Paragraph, Style};
+    /// use tinker_pdf::HtmlBox;
+    ///
+    /// let columns = Style::new().column_width(60.0).column_gap(18.0).height(30.0).fill_columns();
+    /// let words = Division::new().style(columns).add_all(["a", "b", "c"].map(Paragraph::new));
+    /// let laid = Layout::new()
+    ///     .stylesheet("p { margin: 0; height: 15pt }")
+    ///     .add(words)
+    ///     .in_box(&HtmlBox::new([0.0, 0.0, 216.0, 90.0]))?;
+    /// let paragraphs = laid.placed().into_iter().filter(|one| one.name == "p");
+    /// let lefts: Vec<f64> = paragraphs.map(|one| one.rects[0][0]).collect();
+    /// // Three columns have room, and nothing is left for the third.
+    /// assert_eq!(lefts, [0.0, 0.0, 78.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn fill_columns(self) -> Style {
         self.with("column-fill", "auto")
@@ -289,6 +436,26 @@ impl Style {
     }
 
     /// What stands beside the items of a list, or beside this item of one.
+    ///
+    /// A list with letters in its lines, and an item of it that has none:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Item, Layout, List, Marker, Style};
+    /// use tinker_pdf::{Document, InferenceOptions, PageBox};
+    ///
+    /// let letters = Style::new().marker(Marker::LowerAlpha).marker_inside();
+    /// let list = List::numbered()
+    ///     .style(letters)
+    ///     .items(["Paper", "Ink"])
+    ///     .item(Item::new("and nothing else").style(Style::new().marker(Marker::None)));
+    /// let (builder, _) = Layout::new().add(list).pages(PageBox::new(300.0, 200.0))?;
+    /// let document = Document::open(builder.finish())?;
+    /// let page = document.page(0).ok_or("a page")?;
+    /// let drawn = page.inferred_order(&InferenceOptions { hide_structure: true });
+    /// let lines = drawn.blocks.iter().flat_map(|block| &block.lines).map(|line| line.text.trim());
+    /// assert_eq!(lines.collect::<Vec<_>>(), ["a.", "Paper", "b.", "Ink", "and nothing else"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn marker(self, marker: Marker) -> Style {
         self.with("list-style-type", marker.keyword())
@@ -308,6 +475,29 @@ impl Style {
 
     /// The borders of a table's cells and its own that meet as one, the widest of them,
     /// and nothing between the cells.
+    ///
+    /// Two cells with a border round each, once as they are and once with nothing
+    /// between them:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Layout, Row, Style, Table};
+    /// use tinker_pdf::HtmlBox;
+    ///
+    /// for (style, expected) in [
+    ///     (Style::new().cell_spacing(6.0), [(6.0, 66.0), (72.0, 132.0)]),
+    ///     (Style::new().collapsed_borders(), [(0.0, 60.0), (60.0, 120.0)]),
+    /// ] {
+    ///     let table = Table::new().columns([60.0, 60.0]).row(Row::new(["Paper", "4.20"]));
+    ///     let laid = Layout::new()
+    ///         .stylesheet("td { border: 1.5pt solid }")
+    ///         .add(table.style(style))
+    ///         .in_box(&HtmlBox::new([0.0, 0.0, 180.0, 90.0]))?;
+    ///     let cells = laid.placed().into_iter().filter(|one| one.name == "td");
+    ///     let sides: Vec<_> = cells.map(|cell| (cell.rects[0][0], cell.rects[0][2])).collect();
+    ///     assert_eq!(sides, expected);
+    /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn collapsed_borders(self) -> Style {
         self.with("border-collapse", "collapse")
@@ -322,6 +512,34 @@ impl Style {
 
     /// The end of the box on one page with the beginning of what comes after it, as a
     /// heading is over its text.
+    ///
+    /// A heading goes to the page of its text, a table is on one page as a whole, and
+    /// a name goes with the letter that it is under:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Division, Layout, Paragraph, Style};
+    /// use tinker_pdf::{Document, PageBox};
+    ///
+    /// let lines = |count: usize| vec![Paragraph::new("A line of the text."); count];
+    /// let heading = Paragraph::new("The mill").style(Style::new().keep_with_next());
+    /// let whole = Division::new().style(Style::new().keep_together()).add_all(lines(3));
+    /// let name = Paragraph::new("J. Marsh").style(Style::new().keep_with_previous());
+    /// let text = Layout::new()
+    ///     .stylesheet("p { margin: 0; height: 15pt }")
+    ///     .add_all(lines(7))
+    ///     .add(heading)
+    ///     .add_all(lines(6))
+    ///     .add(whole)
+    ///     .add_all(lines(5))
+    ///     .add(name);
+    /// // Eight lines on each page.
+    /// let (builder, _) = text.pages(PageBox::new(192.0, 192.0))?;
+    /// let document = Document::open(builder.finish())?;
+    /// let lines =
+    ///     document.pages().into_iter().map(|page| page.text().plain_text().lines().count());
+    /// assert_eq!(lines.collect::<Vec<_>>(), [7, 7, 7, 2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn keep_with_next(self) -> Style {
         self.with("break-after", "avoid")
@@ -334,6 +552,21 @@ impl Style {
     }
 
     /// The box at the top of a page, whatever room is left on the one before.
+    ///
+    /// A title that has a page for itself, and an index that begins on one:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Layout, Paragraph, Style};
+    /// use tinker_pdf::PageBox;
+    ///
+    /// let book = Layout::new()
+    ///     .add(Paragraph::new("The mill").style(Style::new().break_after()))
+    ///     .add("It stood by the river.")
+    ///     .add(Paragraph::new("Index").style(Style::new().break_before()));
+    /// let (_, report) = book.pages(PageBox::default())?;
+    /// assert_eq!(report.pages(), 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn break_before(self) -> Style {
         self.with("break-before", "page")
@@ -348,6 +581,35 @@ impl Style {
     /// How many lines of a paragraph that goes on to the next page are on this one at the
     /// least, from 1: with less room the paragraph begins on the next. Two, where nothing
     /// is said.
+    ///
+    /// A paragraph of five lines where there is room for two on the first page: with no
+    /// fewer than three at the end of a page it begins on the next:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Inline, Layout, Paragraph, Style};
+    /// use tinker_pdf::{Document, PageBox};
+    ///
+    /// for (style, expected) in [
+    ///     (Style::new().orphans(2).widows(2), [8, 3]),
+    ///     (Style::new().orphans(3).widows(2), [6, 5]),
+    /// ] {
+    ///     let mut text = Paragraph::new("One line of five.").style(style);
+    ///     for _ in 1..5 {
+    ///         text = text.add(Inline::line_break()).add("One line of five.");
+    ///     }
+    ///     let (builder, _) = Layout::new()
+    ///         .stylesheet("p { margin: 0; line-height: 15pt }")
+    ///         .add_all(vec![Paragraph::new("Above it"); 6])
+    ///         .add(text)
+    ///         .pages(PageBox::new(192.0, 192.0))?;
+    ///     let document = Document::open(builder.finish())?;
+    ///     let pages = document.pages().into_iter();
+    ///     let lines: Vec<_> =
+    ///         pages.map(|page| page.text().plain_text().lines().count()).collect();
+    ///     assert_eq!(lines, expected);
+    /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn orphans(self, lines: u16) -> Style {
         self.with("orphans", lines)

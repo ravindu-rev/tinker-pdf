@@ -33,6 +33,172 @@
 //! nothing after that asks which of the two it came from. So what CSS says of the
 //! element it says of this one, [`Layout::stylesheet`] has rules for it by that name,
 //! and a layout is the same pages as the markup that says the same.
+//!
+//! # How it looks
+//!
+//! A [`Style`] is declarations of CSS: a method for each that documents use, whose
+//! lengths are points where they are numbers, and [`Style::declare`] for any other. A
+//! card half as wide as what it is in, and in the middle of it:
+//!
+//! ```
+//! use tinker_pdf::layout_api::{Division, Layout, Length, Style};
+//! use tinker_pdf::{Color, HtmlBox};
+//!
+//! let card = Style::new()
+//!     .width(Length::Percent(50.0))
+//!     .min_height(48.0)
+//!     .centered()
+//!     .background(Color::rgb(240, 236, 220))
+//!     .rounded(4.0);
+//! let laid = Layout::new()
+//!     .add(Division::new().style(card).add("Closed on Monday"))
+//!     .in_box(&HtmlBox::new([0.0, 0.0, 200.0, 100.0]))?;
+//! let placed = laid.placed();
+//! let card = placed.iter().find(|one| one.name == "div").ok_or("it is there")?;
+//! assert_eq!(card.rects, [[50.0, 52.0, 150.0, 100.0]]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A line is round a box or along one side of it. A quotation has one to its left, and
+//! what an invoice comes to has one over it and two under it:
+//!
+//! ```
+//! use tinker_pdf::layout_api::{Align, Edges, Layout, Length, Line, Paragraph, Rule, Style};
+//! use tinker_pdf::{Color, HtmlBox};
+//!
+//! let quotation = Style::new()
+//!     .margin(Edges { left: Length::Em(2.0), ..Edges::all(6.0) })
+//!     .padding(Edges::sides(0.0, 8.0))
+//!     .border_left(Rule::solid(2.0).color(Color::rgb(160, 32, 32)));
+//! let total = Style::new()
+//!     .width(60.0)
+//!     .align(Align::End)
+//!     .border_top(Rule::solid(1.0))
+//!     .border_bottom(Rule::of(Line::Double, 3.0));
+//! let laid = Layout::new()
+//!     .style(Style::new().font_size(10.0).line_height(1.5))
+//!     .add(Paragraph::new("I paid it in March.").style(quotation))
+//!     .add(Paragraph::new("120.00").style(total))
+//!     .in_box(&HtmlBox::new([0.0, 0.0, 200.0, 100.0]))?;
+//! let placed = laid.placed();
+//! let mut paragraphs = placed.iter().filter(|one| one.name == "p").map(|one| one.rects[0]);
+//! // Two font sizes from the left, and a line of 15 points under the 6 that are above it.
+//! assert_eq!(paragraphs.next(), Some([20.0, 79.0, 194.0, 94.0]));
+//! // As wide as it is told to be, and as high as a line of text and those round it.
+//! assert_eq!(paragraphs.next(), Some([0.0, 50.0, 60.0, 69.0]));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! The lines of a text end at one of its edges or at both, and a word that is too long
+//! for its line is broken where it may be:
+//!
+//! ```
+//! use tinker_pdf::layout_api::{Align, Hyphens, Layout, Length, Paragraph, Style};
+//! use tinker_pdf::{Document, PageBox};
+//!
+//! let text = "A long patience is what the admin\u{ad}is\u{ad}tra\u{ad}tion of a mill asks for.";
+//! let set = Style::new().indent(Length::Em(1.0)).align(Align::Justify);
+//! for (hyphens, expected) in [
+//!     (Hyphens::Manual, "A long patience is what the admin-"),
+//!     (Hyphens::None, "A long patience is what the"),
+//! ] {
+//!     let text = Paragraph::new(text).style(set.clone().hyphens(hyphens));
+//!     let (builder, _) = Layout::new().add(text).pages(PageBox::new(252.0, 200.0))?;
+//!     let document = Document::open(builder.finish())?;
+//!     let read = document.page(0).ok_or("a page")?.text().plain_text();
+//!     assert_eq!(read.lines().next(), Some(expected));
+//! }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A part of a text may stand lower than the rest of it, as an index does:
+//!
+//! ```
+//! use tinker_pdf::layout_api::{Layout, Length, Paragraph, Span, Style, VerticalAlign};
+//! use tinker_pdf::HtmlBox;
+//!
+//! let index = Style::new().vertical_align(VerticalAlign::Sub).font_size(Length::Em(0.7));
+//! let water = Paragraph::new("H").add(Span::new("2").style(index)).add(Span::new("O"));
+//! let laid = Layout::new().add(water).in_box(&HtmlBox::new([0.0, 0.0, 200.0, 100.0]))?;
+//! let placed = laid.placed();
+//! let bottoms = placed.iter().filter(|one| one.name == "span").map(|one| one.rects[0][1]);
+//! let bottoms: Vec<f64> = bottoms.collect();
+//! assert!(bottoms[0] < bottoms[1]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A box may be at a side, with what comes after it beside it. The last paragraph here is
+//! under the picture:
+//!
+//! ```
+//! # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+//! # let mill = std::fs::read(file)?;
+//! use tinker_pdf::layout_api::{Image, Layout, Paragraph, Side, Span, Style};
+//! use tinker_pdf::HtmlBox;
+//!
+//! let beside = Style::new().float(Side::Left).width(72.0).margin_right(9.0);
+//! let laid = Layout::new()
+//!     .stylesheet("p { margin: 0 }")
+//!     .add(Image::new(mill).alt("The mill").style(beside))
+//!     .add(Paragraph::new(Span::new("It")).add(" stood by the river."))
+//!     .add(Paragraph::new("It is gone.").style(Style::new().clear()))
+//!     .in_box(&HtmlBox::new([0.0, 0.0, 200.0, 120.0]))?;
+//! let placed = laid.placed();
+//! let first = placed.iter().find(|one| one.name == "span").ok_or("a word")?;
+//! assert_eq!(first.rects[0][0], 81.0);
+//! // The picture is half as wide again as it is high: 72 points by 48.
+//! let under = placed.last().ok_or("a paragraph")?;
+//! assert_eq!(under.rects[0][3], 72.0);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What it is called
+//!
+//! An element may have a name and classes, for which the style sheet has rules. A ledger
+//! whose parts the sheet knows, and where the cell of that name is:
+//!
+//! ```
+//! use tinker_pdf::layout_api::{Cell, Column, Layout, Row, RowGroup, Table};
+//! use tinker_pdf::HtmlBox;
+//!
+//! let march = Row::new(["March", "40.00"]).class("late").id("march");
+//! let winter = RowGroup::new([Row::new(["January", "20.00"])]).row(march);
+//! let ledger = Table::new()
+//!     .id("ledger")
+//!     .class("ruled")
+//!     .columns([Column::of(60.0), Column::new().id("amounts")])
+//!     .group(winter.id("winter").class("paid"))
+//!     .row(Row::new([Cell::new("Due"), Cell::new("60.00").id("due").class("sum")]));
+//! let laid = Layout::new()
+//!     .stylesheet(".ruled { border-spacing: 0 } #amounts { width: 80pt } .late { color: red }")
+//!     .add(ledger)
+//!     .in_box(&HtmlBox::new([0.0, 0.0, 200.0, 120.0]))?;
+//! let placed = laid.placed();
+//! let due = placed.iter().find(|one| one.id.as_deref() == Some("due")).ok_or("a cell")?;
+//! let [left, _, right, _] = due.rects[0];
+//! assert_eq!((left, right), (60.0, 140.0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What is in another language than what it is in says so, for who has it read aloud:
+//!
+//! ```
+//! use tinker_pdf::layout_api::{Cell, Layout, Row, RowGroup, Table};
+//! use tinker_pdf::{Document, PageBox};
+//!
+//! let words = Table::new()
+//!     .language("en")
+//!     .row(Row::new(["mill", "wheel"]))
+//!     .row(Row::new(["Mühle", "Rad"]).language("de"))
+//!     .row(Row::new([Cell::new("moulin").language("fr"), Cell::new("roda").language("pt")]))
+//!     .group(RowGroup::new([Row::new(["molen", "wiel"])]).language("nl"));
+//! let (builder, _) = Layout::new().add(words).pages(PageBox::new(300.0, 200.0))?;
+//! let document = Document::open(builder.finish())?;
+//! let tree = document.structure().ok_or("it is tagged")?;
+//! let languages = tree.elements().into_iter().filter_map(|element| element.lang.as_deref());
+//! assert_eq!(languages.collect::<Vec<_>>(), ["en", "de", "fr", "pt", "nl"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use core::fmt;
 use std::collections::HashMap;
@@ -64,6 +230,20 @@ pub use table::{Cell, Column, Row, RowGroup, Table};
 const OWN: &str = "layout:";
 
 /// Why a layout was not laid out.
+///
+/// A property that CSS does not have is told of, and nothing is laid out
+/// without it:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Layout, LayoutError, Style};
+/// use tinker_pdf::PageBox;
+///
+/// let bill = Layout::new().style(Style::new().declare("colour", "red")).add("Overdue");
+/// let error = bill.pages(PageBox::default()).err().ok_or("it is laid out")?;
+/// assert_eq!(error.to_string(), "CSS has no declaration `colour: red`");
+/// assert!(matches!(error, LayoutError::Style { property, .. } if property == "colour"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum LayoutError {
@@ -349,6 +529,23 @@ holders! {
 /// Text is itself: a `<` begins nothing, and there are no entities. White space in it
 /// is one space however much of it there is, a line break as well, unless its style
 /// says that it stands ([`Style::keep_white_space`]).
+///
+/// An address is one paragraph, with a break after each line of it but the last:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Inline, Layout, Paragraph};
+/// use tinker_pdf::{Document, PageBox};
+///
+/// let mut address = Paragraph::new("Marsh & Co");
+/// for line in ["4 Mill Lane", "Leeds"] {
+///     address = address.add_all([Inline::line_break(), Inline::from(line)]);
+/// }
+/// let (builder, _) = Layout::new().add(address).pages(PageBox::new(300.0, 200.0))?;
+/// let document = Document::open(builder.finish())?;
+/// let text = document.page(0).ok_or("a page")?.text().plain_text();
+/// assert_eq!(text.trim_end(), "Marsh & Co\n4 Mill Lane\nLeeds");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inline(Vec<Step>);
 
@@ -361,6 +558,32 @@ impl Inline {
 }
 
 /// Part of a text that has a style, a language or a name of its own, or goes somewhere.
+///
+/// A word of another language, and a mark that leads to the note on it:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Break, Layout, Paragraph, Span};
+/// use tinker_pdf::{Action, Destination, Document, PageBox};
+///
+/// let word = Span::new("Feierabend").language("de");
+/// let mark = Span::new("*").class("mark").link("#note");
+/// let note = Span::new("* ").id("note").add_all(["The evening, ", "after work."]);
+/// let (builder, _) = Layout::new()
+///     .stylesheet(".mark { vertical-align: super }")
+///     .add(Paragraph::new("They call it ").add(Span::new("the ").add(word)).add(mark))
+///     .add(Break::Page)
+///     .add(Paragraph::new(note))
+///     .pages(PageBox::new(300.0, 200.0))?;
+/// let document = Document::open(builder.finish())?;
+/// let links = document.page(0).ok_or("a page")?.links();
+/// let target = links.first().and_then(|link| link.target.as_ref());
+/// let Some(Action::GoTo(Destination::Explicit { page_index, .. })) = target else {
+///     return Err("it leads to a page".into());
+/// };
+/// // The note is on the second page.
+/// assert_eq!(*page_index, Some(1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span {
     element: Element,
@@ -390,6 +613,34 @@ impl Span {
 /// It is as large as its file has it, a sample for each CSS pixel, of which there are 96
 /// to an inch, and the way up that its file says it is shown. Where its [`Style`] says a
 /// width or a height the other follows it.
+///
+/// A mark in a line of text, which says nothing by itself, and a picture that does:
+///
+/// ```
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+/// # let (mark, mill) = (std::fs::read(file)?, std::fs::read(file)?);
+/// use tinker_pdf::layout_api::{Image, Layout, Paragraph, Style};
+/// use tinker_pdf::{Document, PageBox};
+///
+/// let mark = Image::new(mark).decorative().class("mark");
+/// let mill = Image::new(mill)
+///     .id("mill")
+///     .alt("Die Mühle am Bach")
+///     .language("de")
+///     .style(Style::new().width(90.0));
+/// let (builder, _) = Layout::new()
+///     .stylesheet(".mark { height: 1em }")
+///     .add(Paragraph::new(mark).add(" Marsh & Co"))
+///     .add(mill)
+///     .pages(PageBox::new(300.0, 200.0))?;
+/// let document = Document::open(builder.finish())?;
+/// let tree = document.structure().ok_or("it is tagged")?;
+/// let elements = tree.elements();
+/// let figures = elements.iter().filter(|element| element.standard_type == "Figure");
+/// let said: Vec<_> = figures.map(|one| (one.alt.as_deref(), one.lang.as_deref())).collect();
+/// assert_eq!(said, [(Some("Die Mühle am Bach"), Some("de"))]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Image {
     element: Element,
@@ -456,10 +707,53 @@ impl From<Image> for Inline {
 
 /// What a layout holds, and a [`Division`]: elements that are one below another. Text
 /// and what goes in it are that as well, set in lines where they are beside each other.
+///
+/// What a program makes of its data may be blocks of any kind, in one list:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Block, Break, Layout, Paragraph, Row, Table};
+/// use tinker_pdf::PageBox;
+///
+/// let mut blocks: Vec<Block> = Vec::new();
+/// for (what, price) in [("Paper", "4.20"), ("Ink", "18.00")] {
+///     blocks.push(Paragraph::heading(1, what).into());
+///     blocks.push(Table::new().row(Row::new(["Price", price])).into());
+///     blocks.push(Break::Page.into());
+/// }
+/// blocks.push("Prices are without tax.".into());
+/// let (_, report) = Layout::new().add_all(blocks).pages(PageBox::new(300.0, 200.0))?;
+/// assert_eq!(report.pages(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block(Vec<Step>);
 
 /// A paragraph, or a heading.
+///
+/// A warning in three languages, each known by a name that a link at the top
+/// leads to:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Align, Layout, Paragraph, Span, Style};
+/// use tinker_pdf::{Document, PageBox};
+///
+/// let warnings = [("en", "Keep dry."), ("de", "Trocken lagern."), ("fr", "Garder au sec.")];
+/// let links = warnings.map(|(tag, _)| Span::new(format!("{tag} ")).link(&format!("#{tag}")));
+/// let top = Paragraph::new("").add_all(links).style(Style::new().align(Align::End));
+/// let warnings =
+///     warnings.map(|(tag, text)| Paragraph::new(text).id(tag).language(tag).class("warning"));
+/// let (builder, _) = Layout::new()
+///     .stylesheet(".warning { border: 1pt solid; padding: 4pt }")
+///     .add(top)
+///     .add_all(warnings)
+///     .pages(PageBox::new(300.0, 200.0))?;
+/// let document = Document::open(builder.finish())?;
+/// assert_eq!(document.page(0).ok_or("a page")?.links().len(), 3);
+/// let tree = document.structure().ok_or("it is tagged")?;
+/// let languages = tree.elements().into_iter().filter_map(|element| element.lang.as_deref());
+/// assert_eq!(languages.collect::<Vec<_>>(), ["en", "de", "fr"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Paragraph {
     element: Element,
@@ -493,6 +787,30 @@ impl Paragraph {
 }
 
 /// Blocks that are one: with a ground, a border or a style that all of them have.
+///
+/// A clause of a contract in a frame, which is on one page as a whole:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Division, Layout, Paragraph, Rule, Style};
+/// use tinker_pdf::HtmlBox;
+///
+/// let clause = Division::new()
+///     .id("payment")
+///     .class("clause")
+///     .language("de")
+///     .style(Style::new().padding(6.0).border(Rule::solid(1.0)).keep_together())
+///     .add(Paragraph::heading(2, "Zahlung"))
+///     .add_all(["Binnen 14 Tagen.", "Ohne Abzug."].map(Paragraph::new));
+/// let laid = Layout::new()
+///     .stylesheet(".clause * { margin: 0; font-size: 10pt; line-height: 1.5 }")
+///     .add(clause)
+///     .in_box(&HtmlBox::new([0.0, 0.0, 200.0, 100.0]))?;
+/// let placed = laid.placed();
+/// let clause = placed.iter().find(|one| one.id.as_deref() == Some("payment"));
+/// // Three lines of 15 points, and round them the padding and the border.
+/// assert_eq!(clause.ok_or("it is there")?.rects, [[0.0, 41.0, 200.0, 100.0]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Division {
     element: Element,
@@ -515,6 +833,21 @@ impl Default for Division {
 }
 
 /// Where what is before it ends, whatever room is left there.
+///
+/// A title that has the first page for itself:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Break, Layout, Paragraph};
+/// use tinker_pdf::PageBox;
+///
+/// let book = Layout::new()
+///     .add(Paragraph::heading(1, "The mill"))
+///     .add(Break::Page)
+///     .add("It stood by the river.");
+/// let (_, report) = book.pages(PageBox::default())?;
+/// assert_eq!(report.pages(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Break {
@@ -592,6 +925,38 @@ impl From<Break> for Block {
 /// It is chosen as CSS chooses one (`css-fonts-4` §5.2): by the family that
 /// [`Style::font_family`] names, and of those of one family by how bold and whether
 /// italic the text is.
+///
+/// A text in the four faces of a family, the last of them for its heaviest weights:
+///
+/// ```
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # // The one letter of the font, wider by half a point at a size of ten in each face.
+/// # let face = |wide: u16| -> std::io::Result<Vec<u8>> {
+/// #     let mut face = std::fs::read(file)?;
+/// #     face[540..542].copy_from_slice(&wide.to_be_bytes());
+/// #     Ok(face)
+/// # };
+/// # let (regular, italic, bold, black) = (face(800)?, face(850)?, face(900)?, face(950)?);
+/// use tinker_pdf::layout_api::{Font, Layout, Paragraph, Span, Style};
+/// use tinker_pdf::HtmlBox;
+///
+/// let faces =
+///     [Style::new(), Style::new().italic(), Style::new().bold(), Style::new().weight(900)];
+/// let laid = Layout::new()
+///     .font(Font::new("House", regular))
+///     .font(Font::new("House", italic).italic())
+///     .font(Font::new("House", bold).bold())
+///     .font(Font::new("House", black).weights(800..=900))
+///     .style(Style::new().font_family("House").font_size(10.0))
+///     .add(Paragraph::new("").add_all(faces.map(|face| Span::new("A").style(face))))
+///     .in_box(&HtmlBox::new([0.0, 0.0, 200.0, 100.0]))?;
+/// let placed = laid.placed();
+/// let letters = placed.iter().filter(|one| one.name == "span").map(|one| one.rects[0]);
+/// let widths = letters.map(|[left, _, right, _]| ((right - left) * 100.0).round());
+/// // How wide the letter is in each of the faces.
+/// assert_eq!(widths.collect::<Vec<_>>(), [800.0, 850.0, 900.0, 950.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
     family: String,
@@ -656,6 +1021,28 @@ impl Font {
 }
 
 /// What a document says and how it looks: blocks one below another, to be laid out.
+///
+/// A price list in a face of its own, with a rule for what is on offer in it:
+///
+/// ```
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(file)?;
+/// use tinker_pdf::layout_api::{Font, Layout, Paragraph, Style};
+/// use tinker_pdf::{Document, PageBox};
+///
+/// let list = Layout::new()
+///     .font(Font::new("House", face))
+///     .style(Style::new().font_family("House, serif").line_height(1.5))
+///     .stylesheet(".offer { font-weight: bold } .offer::after { content: ' (offer)' }")
+///     .add_all(["A saw 12.00", "A ruler 3.50"].map(Paragraph::new))
+///     .add(Paragraph::new("A pencil 0.80").class("offer"));
+/// let (builder, _) = list.pages(PageBox::new(300.0, 200.0))?;
+/// let document = Document::open(builder.finish())?;
+/// let text = document.page(0).ok_or("a page")?.text().plain_text();
+/// assert_eq!(text.lines().last(), Some("A pencil 0.80 (offer)"));
+/// assert!(document.fonts().iter().any(|font| font.is_embedded()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
     title: String,
@@ -747,6 +1134,29 @@ impl Layout {
     /// not a `data:` one, as [`FromHtml::from_html_with`](crate::FromHtml::from_html_with)
     /// says.
     ///
+    /// A sheet of paper that is a file of the host's:
+    ///
+    /// ```
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// # let paper = std::fs::read(file)?;
+    /// use std::sync::Arc;
+    /// use tinker_pdf::layout_api::{Layout, Style};
+    /// use tinker_pdf::{HostResources, HtmlBox, PageBox, ResourceName};
+    ///
+    /// let shelf =
+    ///     move |name: &ResourceName| (name.as_str() == "paper.png").then(|| paper.clone());
+    /// let mut shelf = HostResources::new(Arc::new(shelf));
+    /// let paper = Style::new().declare("background-image", "url(paper.png)");
+    /// let note = Layout::new().style(paper).add("Paid on 9 March");
+    /// let (_, report) = note.pages_with(PageBox::new(300.0, 200.0), &mut shelf)?;
+    /// assert!(report.warnings().is_empty());
+    /// // The same in a box: it is asked for once.
+    /// let laid = note.in_box_with(&HtmlBox::new([0.0, 0.0, 200.0, 100.0]), &mut shelf)?;
+    /// assert!(laid.report().warnings().is_empty());
+    /// assert_eq!(shelf.tally().answered, 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Those of [`Layout::pages`].
@@ -763,6 +1173,26 @@ impl Layout {
     /// Lays it out in a box on a page that is there, as [`HtmlBox::lay_out`] does with
     /// markup: made smaller to fit, where the box allows that, and put on the pages by
     /// [`LaidHtml::place`].
+    ///
+    /// A table on a letter, in the space that it has for one:
+    ///
+    /// ```
+    /// use tinker_pdf::layout_api::{Layout, Row, Table};
+    /// use tinker_pdf::{Document, DocumentBuilder, HtmlBox, WriteOptions};
+    ///
+    /// # let mut letter = DocumentBuilder::new();
+    /// # letter.add_page(420.0, 595.0, |_| {});
+    /// let letter = Document::open(letter.finish())?;
+    /// let paid =
+    ///     Table::new().rows([Row::new(["Paid on", "9 March"]), Row::new(["Paid", "120.00"])]);
+    /// let laid = Layout::new().add(paid).in_box(&HtmlBox::new([36.0, 36.0, 236.0, 96.0]))?;
+    /// let mut editor = letter.editor();
+    /// laid.place(&mut editor, &[0])?;
+    /// let saved = Document::open(editor.save(&WriteOptions::default()))?;
+    /// let text = saved.page(0).ok_or("a page")?.text().plain_text();
+    /// assert!(text.contains("9 March") && text.contains("120.00"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

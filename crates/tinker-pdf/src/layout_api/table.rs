@@ -35,6 +35,38 @@ use super::{elements, holders, Block, Element, Head, Length, Step, Style};
 /// two pages where it is higher than one, or where a cell over many rows is, and
 /// [`Style::keep_with_next`] and the others that say where a page ends are for a [`Row`] and
 /// a [`RowGroup`] as for any box.
+///
+/// Over many pages it says on each what its columns are. What it comes to is on the last
+/// alone, where its footer is not to be on each page:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Layout, Row, Style, Table};
+/// use tinker_pdf::{Document, InferenceOptions, PageBox};
+///
+/// let days = (1..=12).map(|day| Row::new([format!("{day} March"), "100.00".to_owned()]));
+/// let sales = Table::new()
+///     .caption("Sales in March")
+///     .summary("The first days of March, each with what was sold on it.")
+///     .columns([90.0, 90.0])
+///     .style(Style::new().centered())
+///     .header(Row::new(["Day", "Sold"]))
+///     .repeat_header(true)
+///     .rows(days)
+///     .row(Row::new(["Returned", "-40.00"]))
+///     .footer(Row::new(["Together", "1160.00"]))
+///     .repeat_footer(false);
+/// let (builder, _) = Layout::new().add(sales).pages(PageBox::new(300.0, 200.0))?;
+/// let document = Document::open(builder.finish())?;
+/// // What is drawn on each page, which is more than what is read of it.
+/// let drawn = document.pages().into_iter().map(|page| {
+///     let drawn = page.inferred_order(&InferenceOptions { hide_structure: true });
+///     drawn.blocks.into_iter().flat_map(|block| block.lines).map(|line| line.text).collect()
+/// });
+/// let drawn: Vec<String> = drawn.collect();
+/// assert_eq!(drawn.iter().filter(|page| page.contains("Sold")).count(), drawn.len());
+/// assert_eq!(drawn.iter().filter(|page| page.contains("Together")).count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     element: Element,
@@ -246,6 +278,49 @@ impl From<Table> for Block {
 
 /// A column of a [`Table`], or some that are alike, side by side: how wide it is, and by
 /// its [`Style`] what its ground is.
+///
+/// One for what is sold and two alike beside it, which the style sheet says the width
+/// of:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Column, Layout, Row, Style, Table};
+/// use tinker_pdf::{Color, HtmlBox};
+///
+/// let ground = Style::new().background(Color::rgb(244, 240, 224));
+/// let prices = Column::new().times(2).class("prices").style(ground);
+/// let table =
+///     Table::new().columns([Column::of(60.0), prices]).row(Row::new(["Paper", "4.20", "5.04"]));
+/// let laid = Layout::new()
+///     .stylesheet("table { border-spacing: 0 } .prices { width: 45pt }")
+///     .add(table)
+///     .in_box(&HtmlBox::new([0.0, 0.0, 200.0, 100.0]))?;
+/// let cells = laid.placed().into_iter().filter(|one| one.name == "td");
+/// let edges: Vec<f64> = cells.map(|cell| cell.rects[0][2]).collect();
+/// assert_eq!(edges, [60.0, 105.0, 150.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Its language and its name are for the rules of a style sheet. What language a cell is
+/// in the cell says itself:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Cell, Column, Layout, Row, Style, Table};
+/// use tinker_pdf::HtmlBox;
+///
+/// let german = |word: &str| Cell::new(word).language("de");
+/// let words = Table::new()
+///     .columns([Column::new().id("english"), Column::new().language("de")])
+///     .row(Row::new([Cell::new("mill"), german("Mühle")]));
+/// let sheet = "#english { width: 60pt } col:lang(de) { width: 90pt }";
+/// let laid = Layout::new()
+///     .stylesheet(sheet)
+///     .add(words.style(Style::new().cell_spacing(0.0)))
+///     .in_box(&HtmlBox::new([0.0, 0.0, 200.0, 100.0]))?;
+/// let cells = laid.placed().into_iter().filter(|one| one.name == "td");
+/// let edges: Vec<f64> = cells.map(|cell| cell.rects[0][2]).collect();
+/// assert_eq!(edges, [60.0, 150.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Column {
     element: Element,
@@ -288,6 +363,27 @@ impl<L: Into<Length>> From<L> for Column {
 
 /// Rows of a [`Table`] that are one: with a style, a class or a name that all of them
 /// have.
+///
+/// The rows of each month of a ledger, which are on one page together:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Layout, Row, RowGroup, Style, Table};
+/// use tinker_pdf::{Document, PageBox};
+///
+/// let month = |name: &str| {
+///     RowGroup::new([Row::new([name.to_owned(), String::from("Sold")])])
+///         .row(Row::new(["1 to 10", "300.00"]))
+///         .row(Row::new(["11 to 20", "240.00"]))
+///         .style(Style::new().keep_together())
+/// };
+/// let ledger = ["January", "February", "March"].into_iter().map(month);
+/// let ledger = ledger.fold(Table::new(), Table::group);
+/// let (builder, _) = Layout::new().add(ledger).pages(PageBox::new(300.0, 200.0))?;
+/// let document = Document::open(builder.finish())?;
+/// let second = document.page(1).ok_or("a second page")?.text().plain_text();
+/// assert_eq!(second.lines().next(), Some("March"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowGroup {
     pub(super) element: Element,
@@ -314,6 +410,29 @@ impl RowGroup {
 
 /// A row of a [`Table`]: cells side by side, each in the next column that no cell of a row
 /// above it reaches into.
+///
+/// A row made a cell at a time, which has a ground and is on the page of the one after
+/// it:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Layout, Row, Style, Table};
+/// use tinker_pdf::{Color, HtmlBox};
+///
+/// let mut days = Row::default();
+/// for day in ["Mon", "Tue", "Wed"] {
+///     days = days.cell(day);
+/// }
+/// let days = days.style(Style::new().background(Color::rgb(224, 224, 224)).keep_with_next());
+/// let hours = Table::new().columns([45.0; 3]).row(days).row(Row::new(["9", "10", "closed"]));
+/// let laid = Layout::new()
+///     .stylesheet("table { border-spacing: 0 }")
+///     .add(hours)
+///     .in_box(&HtmlBox::new([0.0, 0.0, 200.0, 100.0]))?;
+/// let placed = laid.placed();
+/// let rows = placed.iter().filter(|one| one.name == "tr").map(|row| row.rects[0]);
+/// assert!(rows.map(|[left, _, right, _]| (left, right)).all(|sides| sides == (0.0, 135.0)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub(super) element: Element,
@@ -344,6 +463,31 @@ impl Default for Row {
 }
 
 /// A cell of a [`Row`]: blocks, which text by itself is as well.
+///
+/// A timetable: the hour says what its row is, one lesson is on both days, and
+/// the others have their rooms under them:
+///
+/// ```
+/// use tinker_pdf::layout_api::{Align, Cell, Layout, Paragraph, Row, Style, Table};
+/// use tinker_pdf::{Document, PageBox, TableScope};
+///
+/// let both = Cell::new("Bookbinding").span(2, 1).style(Style::new().align(Align::Center));
+/// let paper = Cell::new("Paper").add(Paragraph::new("Room 4"));
+/// let ink = Cell::new("Ink").add_all(["Room 5", "Bring a pen."].map(Paragraph::new));
+/// let lessons = Table::new()
+///     .header(Row::new(["Hour", "Monday", "Tuesday"]))
+///     .row(Row::new([Cell::new("9:00").heading(), both]))
+///     .row(Row::new([Cell::new("14:00").heading(), paper, ink]));
+/// let (builder, _) = Layout::new().add(lessons).pages(PageBox::new(300.0, 200.0))?;
+/// let document = Document::open(builder.finish())?;
+/// let tree = document.structure().ok_or("it is tagged")?;
+/// let cells: Vec<_> = tree.elements().into_iter().filter_map(|one| one.table.as_ref()).collect();
+/// // Which say what a row is, and which are over two columns.
+/// let rows = cells.iter().filter(|cell| cell.scope == Some(TableScope::Row));
+/// assert_eq!(rows.count(), 2);
+/// assert_eq!(cells.iter().filter(|cell| cell.col_span == Some(2)).count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cell {
     element: Element,

@@ -69,11 +69,6 @@ tinker_pdf::inspect
 tinker_pdf::json_form
 tinker_pdf::judged
 tinker_pdf::kept
-tinker_pdf::layout_api
-tinker_pdf::layout_api::list
-tinker_pdf::layout_api::stream
-tinker_pdf::layout_api::style
-tinker_pdf::layout_api::table
 tinker_pdf::layout_text
 tinker_pdf::limits
 tinker_pdf::mail::message
