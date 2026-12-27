@@ -27,6 +27,28 @@ use crate::CosDocument;
 
 /// The coding a save gives the streams it compresses
 /// ([`WriteOptions::compress`]).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     pages, BrotliLevel, CosDocument, DocumentBuilder, DocumentEditor, StreamCoding,
+/// #     WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # let content = (0..500).map(|n| format!("{n} {} m {} {n} l S\n", n * 7 % 90, n * 3 % 50));
+/// # let content: String = content.collect();
+/// # builder.add_page(600.0, 600.0, |page| page.raw(content.as_bytes()));
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let coded = |coding| {
+///     editor.save(&WriteOptions { compress: true, coding, ..WriteOptions::default() })
+/// };
+/// let flate = coded(StreamCoding::Flate);
+/// let brotli = coded(StreamCoding::Brotli(BrotliLevel::Ratio));
+/// assert!(brotli.len() < flate.len());
+/// // It is for readers that know the filter, and says so by the version it is of.
+/// assert!(flate.starts_with(b"%PDF-1.7") && brotli.starts_with(b"%PDF-2.0"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StreamCoding {

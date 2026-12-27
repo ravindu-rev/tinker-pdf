@@ -34,6 +34,17 @@ use crate::xref::unused_from;
 ///
 /// Remedy: build the document first, open what was written, and save it with
 /// the option.
+/// ```
+/// # use tinker_pdf_cos::{DocumentBuilder, SinkRefusal, WriteOptions};
+/// let wished = WriteOptions { compress: true, linearize: true, ..WriteOptions::default() };
+/// // A document whose first page comes first in its file is written once it is all there.
+/// assert_eq!(SinkRefusal::of(&wished), Some(SinkRefusal::Linearized));
+/// let options = WriteOptions { linearize: false, ..wished };
+/// assert_eq!(SinkRefusal::of(&options), None);
+/// let builder = DocumentBuilder::new().stream_to(Vec::new(), &options)?;
+/// # assert!(builder.finish().is_ok());
+/// # Ok::<(), SinkRefusal>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SinkRefusal {

@@ -12,6 +12,17 @@ use crate::text_string::pdf_doc_code;
 ///
 /// Revision 5 is not one of them and is not offered: it was withdrawn before
 /// ISO 32000 had it (`docs/pdf20-deltas.md`).
+///
+/// ```
+/// # use tinker_pdf_cos::{EncryptionWeakness, LegacyCipher};
+/// // Which of them a program offers that wants no key that can be found by trying them all.
+/// let all = [LegacyCipher::Rc4Of40Bits, LegacyCipher::Rc4Of128Bits, LegacyCipher::Aes128];
+/// let is_short = |cipher: &LegacyCipher| {
+///     cipher.weaknesses().contains(&EncryptionWeakness::KeyOf40Bits)
+/// };
+/// let offered: Vec<LegacyCipher> = all.into_iter().filter(|cipher| !is_short(cipher)).collect();
+/// assert_eq!(offered, [LegacyCipher::Rc4Of128Bits, LegacyCipher::Aes128]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum LegacyCipher {
@@ -28,6 +39,14 @@ pub enum LegacyCipher {
 ///
 /// Remedy: encrypt at revision 6 (`Encryption`), with AES and a key of 256
 /// bits. The older ones are for a reader that has nothing else.
+/// ```
+/// # use tinker_pdf_cos::{EncryptionWeakness, LegacyCipher};
+/// // What somebody is told who asks for an encryption that old readers know.
+/// let warnings: Vec<EncryptionWeakness> = LegacyCipher::Aes128.weaknesses();
+/// assert_eq!(warnings, [EncryptionWeakness::PasswordsByMd5]);
+/// let told: Vec<String> = warnings.iter().map(|weakness| weakness.to_string()).collect();
+/// assert!(told[0].contains("MD5"));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EncryptionWeakness {
@@ -75,6 +94,30 @@ impl LegacyCipher {
 /// Weaker than what a save writes without it, in ways its cipher names
 /// ([`LegacyCipher::weaknesses`]). It is for a reader that stops at PDF 1.6 and
 /// for nothing else.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, Encryption, EncryptionCipher,
+/// #     LegacyCipher, LegacyEncryption, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let encryption = Encryption {
+/// #     user_password: "read".to_string(),
+/// #     owner_password: "own".to_string(),
+/// #     permissions: -4,
+/// #     entropy: [7; 48],
+/// # };
+/// let old = LegacyEncryption::new(LegacyCipher::Aes128, encryption)?;
+/// assert_eq!((old.cipher(), old.permissions()), (LegacyCipher::Aes128, -4));
+/// let options = WriteOptions { legacy_encryption: Some(old), ..WriteOptions::default() };
+/// let saved = CosDocument::open(editor.save(&options))?;
+/// let report = saved.encryption().ok_or("not encrypted")?;
+/// assert_eq!((report.streams, report.key_bits), (EncryptionCipher::Aes128, 128));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct LegacyEncryption {
     cipher: LegacyCipher,
@@ -103,6 +146,18 @@ impl core::fmt::Debug for LegacyEncryption {
 ///
 /// Remedy: choose a password of the characters that PDFDocEncoding has, or
 /// encrypt at revision 6 (`Encryption`), which takes any.
+/// ```
+/// # use tinker_pdf_cos::{Encryption, LegacyCipher, LegacyEncryption, LegacyPasswordError};
+/// let encryption = Encryption {
+///     user_password: "stra\u{df}e \u{416}".to_string(),
+///     owner_password: String::new(),
+///     permissions: -4,
+///     entropy: [7; 48],
+/// };
+/// // The character at place 7, counted from zero, is one that they have no way to write.
+/// let refused = LegacyEncryption::new(LegacyCipher::Rc4Of128Bits, encryption);
+/// assert_eq!(refused.err(), Some(LegacyPasswordError::User { character: 7 }));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LegacyPasswordError {

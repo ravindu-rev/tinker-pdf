@@ -15,6 +15,30 @@ use crate::object::{Dict, Object};
 
 /// Which streams a save compresses and undoes the filters of, by what they are
 /// for ([`WriteOptions::roles`]).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, ImageData, StreamRoles, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # let grey = ImageData::Gray8 { width: 64, height: 64, data: &[128; 64 * 64] };
+/// # builder.add_image(b"Im", &grey);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.raw(&b"0 0 m 100 50 l S\n".repeat(100));
+/// #     page.image(b"Im", 0.0, 0.0, 64.0, 64.0);
+/// # });
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let size = |roles| {
+///     let options = WriteOptions { compress: true, roles, ..WriteOptions::default() };
+///     editor.save(&options).len()
+/// };
+/// // The pictures are compressed and what a page draws is left to be read.
+/// let images = size(StreamRoles::IMAGES);
+/// assert!(size(StreamRoles::ALL) < images);
+/// assert!(images < size(StreamRoles::FONTS), "the document has no font to compress");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct StreamRoles {
     /// The programs of fonts: what font descriptors name (9.9, Table 126).

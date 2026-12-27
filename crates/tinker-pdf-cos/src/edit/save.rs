@@ -158,6 +158,21 @@ impl DocumentEditor {
     /// contract, which the ROADMAP's CLI row leaves to the owner. This is the
     /// question, for a caller that wants the answer before it writes.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentEditor, SaveRefusal, WriteMode, WriteOptions};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+    /// # let document = CosDocument::open(std::fs::read(file)?)?;
+    /// document.authenticate("open-sesame")?;
+    /// let editor = DocumentEditor::new(Arc::new(document));
+    /// // A rewrite that says nothing of encryption would be in the clear.
+    /// let rewrite = WriteOptions::default();
+    /// assert_eq!(editor.check_save(&rewrite), Err(SaveRefusal::WouldDecrypt));
+    /// let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// assert_eq!(editor.check_save(&update), Ok(()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// - [`SaveRefusal::WouldDecrypt`] when the save is a rewrite asking for
@@ -250,6 +265,26 @@ impl DocumentEditor {
     /// a caller read from one and wrote here.
     ///
     /// A rollback to before it was said undoes it.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     metadata, CosDocument, DocumentBuilder, DocumentEditor, SaveRefusal, WriteOptions,
+    /// # };
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+    /// # let secret = CosDocument::open(std::fs::read(file)?)?;
+    /// # secret.authenticate("open-sesame")?;
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// // What an encrypted document is called is written into one that is not.
+    /// let title = metadata(&secret).title.unwrap_or_default();
+    /// let _ = editor.set_title(&title);
+    /// editor.note_encrypted_source();
+    /// let saved = editor.check_save(&WriteOptions::default());
+    /// assert_eq!(saved, Err(SaveRefusal::WouldDecrypt));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn note_encrypted_source(&mut self) {
         let _entry = self.enter("note_encrypted_source");
         self.encrypted_source = true;
@@ -258,6 +293,24 @@ impl DocumentEditor {
     /// Whether this document may be written decrypted on purpose: it is
     /// encrypted, and whoever opened it holds the owner's authority or was
     /// withheld nothing (7.6.4.2).
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentEditor, WriteOptions};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/permissions-noprint.pdf");
+    /// # let file = std::fs::read(file)?;
+    /// let open = |password: &str| -> Result<DocumentEditor, Box<dyn std::error::Error>> {
+    ///     let document = CosDocument::open(file.clone())?;
+    ///     document.authenticate(password)?;
+    ///     Ok(DocumentEditor::new(Arc::new(document)))
+    /// };
+    /// assert!(open("user")?.check_decrypt().is_err(), "its owner has not allowed all of it");
+    /// let editor = open("owner")?;
+    /// editor.check_decrypt()?;
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// assert!(!saved.is_encrypted());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -313,6 +366,29 @@ impl DocumentEditor {
     /// into its tally.
     ///
     /// [`CosDocument::roll_back`]: crate::CosDocument::roll_back
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, WriteMode, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..20 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(&b"0 0 m 100 50 l S\n".repeat(50)));
+    /// # }
+    /// # let original = builder.finish();
+    /// let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(original.clone())?));
+    /// editor.rotate_page(0, 90);
+    /// // What was there and the page that is changed, as a signature over the file asks.
+    /// let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// let updated = editor.save(&update);
+    /// assert!(updated.starts_with(&original));
+    ///
+    /// // Or the document written anew, and smaller.
+    /// let small = WriteOptions { compress: true, ..WriteOptions::default() };
+    /// assert!(editor.save(&small).len() < original.len());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn save(&self, options: &WriteOptions) -> Vec<u8> {
         self.save_counted(options, self.work.as_deref())
@@ -322,6 +398,21 @@ impl DocumentEditor {
     /// — the contents it compares to deduplicate them — into `work` when the
     /// save is counting: a save asked for its stats over an editor that was
     /// not asked to count carries a tally of its own.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Work, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let work = Work::new();
+    /// let options = WriteOptions { deduplicate_streams: true, ..WriteOptions::default() };
+    /// let saved = editor.save_counted(&options, Some(&work));
+    /// // There were no two streams to decode and hold against each other.
+    /// assert_eq!(work.stats().streams_decoded, 0);
+    /// assert_eq!(saved, editor.save(&options));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn save_counted(&self, options: &WriteOptions, work: Option<&Work>) -> Vec<u8> {
         self.save_undone(options, work, 0).0
@@ -405,6 +496,24 @@ impl DocumentEditor {
     ///
     /// [`CosDocument::prefix`]: crate::CosDocument::prefix
     /// [`CosDocument::open_appended`]: crate::CosDocument::open_appended
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..50 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(&b"0 0 m 100 50 l S\n".repeat(50)));
+    /// # }
+    /// # let original = builder.finish();
+    /// let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(original.clone())?));
+    /// editor.rotate_page(0, 90);
+    /// // What is to be sent to whoever has the document already.
+    /// let update = editor.save_update(&WriteOptions::default());
+    /// assert!(update.len() < 1000);
+    /// let theirs = CosDocument::open_appended(original, update)?;
+    /// assert_eq!(pages::at(&theirs, 0).map(|page| page.rotation), Some(90));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn save_update(&self, options: &WriteOptions) -> Vec<u8> {
         let settled = self.without_removed_pages();
@@ -481,6 +590,22 @@ impl DocumentEditor {
     /// has none. They are the numbers a reopen over that section parses afresh
     /// ([`crate::CosDocument::reopen`]); object zero's free head, which its
     /// table also states, is not one.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// assert!(editor.changed_numbers().is_empty());
+    /// let pages = editor.page_refs();
+    /// editor.rotate_page(2, 90);
+    /// editor.rotate_page(0, 90);
+    /// assert_eq!(editor.changed_numbers(), [pages[0].num, pages[2].num]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn changed_numbers(&self) -> Vec<u32> {
         if self.is_as_rolled_back() {
@@ -516,6 +641,46 @@ impl DocumentEditor {
     /// two that are the caller's to hear about. The sealing itself — every
     /// certificate read, every envelope written — happened in
     /// [`crate::PublicKeyEncryption::seal`], before this was called.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, EntropySource, PublicKeyEncryption,
+    /// #     SealError, WriteMode, WriteOptions,
+    /// # };
+    /// # /// A certificate in DER, of a key too short for any other use.
+    /// # const CERTIFICATE: &str = "\
+    /// #     3081ce3081b8020107300d06092a864886f70d01010b050030133111300f06035504030c0841\
+    /// #     2e20436c65726b301e170d3235303130313030303030305a170d333530313031303030303030\
+    /// #     5a30133111300f06035504030c08412e20436c65726b305a300d06092a864886f70d01010105\
+    /// #     000349003046024100ba5dd41a98d218d10538b469383d245084e55af16e1fdbcaf03dc168cf\
+    /// #     6239351cd82da7c6b68dc0c7c8219494f1fedd4bdacc5be5f22399041973c24d5d0afb020103\
+    /// #     300d06092a864886f70d01010b050003020000";
+    /// # fn bytes(hex: &str) -> Vec<u8> {
+    /// #     let pairs = (0..hex.len()).step_by(2).map(|at| &hex[at..at + 2]);
+    /// #     pairs.map(|pair| u8::from_str_radix(pair, 16).unwrap()).collect()
+    /// # }
+    /// # struct Random;
+    /// # impl EntropySource for Random {
+    /// #     fn fill(&mut self, out: &mut [u8]) -> bool {
+    /// #         out.fill(7);
+    /// #         true
+    /// #     }
+    /// # }
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let certificates = [bytes(CERTIFICATE)];
+    /// // `certificates` are those of the people who may open it, in DER.
+    /// let sealed = PublicKeyEncryption::seal(&certificates, -4, &mut Random)?;
+    /// let file = editor.save_sealed(&WriteOptions::default(), &sealed)?;
+    /// let report = CosDocument::open(file)?.encryption().ok_or("not encrypted")?;
+    /// assert_eq!(report.handler, "Adobe.PubSec");
+    ///
+    /// let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// assert_eq!(editor.save_sealed(&update, &sealed), Err(SealError::NotRewrite));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// [`crate::SealError::NotRewrite`] for an incremental save, and
@@ -1267,6 +1432,22 @@ mod gc_tests {
 
 /// Why [`DocumentEditor::check_save`] or [`DocumentEditor::check_decrypt`]
 /// answers no.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentEditor, SaveRefusal};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/permissions-noprint.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// // Opened with the password that lets somebody read a document and not print it.
+/// document.authenticate("user")?;
+/// let editor = DocumentEditor::new(Arc::new(document));
+/// let Err(refusal) = editor.check_decrypt() else {
+///     return Err("its owner withholds nothing".into());
+/// };
+/// assert!(matches!(refusal, SaveRefusal::OwnerAuthorityNeeded { .. }));
+/// assert!(refusal.withheld().contains(&"print"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SaveRefusal {

@@ -226,8 +226,6 @@ tinker_pdf_3d::u3d
 tinker_pdf_cos::compare
 tinker_pdf_cos::decrypt
 tinker_pdf_cos::doc
-tinker_pdf_cos::edit::save
-tinker_pdf_cos::edit::signing
 tinker_pdf_cos::host_security
 tinker_pdf_cos::picture_file
 tinker_pdf_cos::pubsec
@@ -239,10 +237,4 @@ tinker_pdf_cos::streams
 tinker_pdf_cos::validate
 tinker_pdf_cos::warn
 tinker_pdf_cos::work
-tinker_pdf_cos::write
-tinker_pdf_cos::write::coding
-tinker_pdf_cos::write::legacy
-tinker_pdf_cos::write::roles
-tinker_pdf_cos::write::sink
-tinker_pdf_cos::write::syntax
 tinker_pdf_cos::xref

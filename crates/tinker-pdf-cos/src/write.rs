@@ -80,6 +80,24 @@ use ready::{write_entries, Serialising};
 use xref::{write_classic_xref, write_xref_stream, ClassicRow, Rows, FURTHEST_IN_A_TABLE};
 
 /// How a document should be written.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, WriteMode, WriteOptions};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.set_info(b"Author", "A. Clerk");
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let _ = editor.set_author("B. Clerk");
+/// let has = |mode, text: &[u8]| {
+///     let saved = editor.save(&WriteOptions { mode, ..WriteOptions::default() });
+///     saved.windows(text.len()).any(|bytes| bytes == text)
+/// };
+/// // An update leaves what was there in the file, and a rewrite has only what there is.
+/// assert!(has(WriteMode::Incremental, b"A. Clerk"));
+/// assert!(!has(WriteMode::Rewrite, b"A. Clerk"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteMode {
     /// Emit every object afresh, each under the number it has.
@@ -89,6 +107,29 @@ pub enum WriteMode {
 }
 
 /// How a document should be encrypted on save.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     AuthLevel, CosDocument, DocumentBuilder, DocumentEditor, Encryption, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let random = [7; 48];
+/// let encryption = Encryption {
+///     user_password: "read".to_string(),
+///     owner_password: "own".to_string(),
+///     // All but printing (7.6.4.2 Table 22: bits 3 and 12).
+///     permissions: !(1 << 2 | 1 << 11),
+///     entropy: random, // of the system's
+/// };
+/// let options = WriteOptions { encryption: Some(encryption), ..WriteOptions::default() };
+/// let saved = CosDocument::open(editor.save(&options))?;
+/// assert_eq!(saved.authenticate("read"), Ok(AuthLevel::User));
+/// assert!(!saved.permissions().print() && saved.permissions().copy());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct Encryption {
     /// The password a reader needs to open the document. Empty means none.
@@ -152,6 +193,30 @@ impl std::fmt::Debug for Encryption {
 /// that carries it is the one that can act on it. This door writes every
 /// embedded program through exactly as it arrived, always has, and does not
 /// offer to do anything else.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, WriteOptions};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..20 {
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(&b"0 0 m 100 50 l S\n".repeat(20)));
+/// # }
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let sent = WriteOptions {
+///     compress: true,
+///     object_streams: true,
+///     garbage_collect: true,
+///     deduplicate_streams: true,
+///     ..WriteOptions::default()
+/// };
+/// let (sent, plain) = (editor.save(&sent), editor.save(&WriteOptions::default()));
+/// assert!(sent.len() * 5 < plain.len());
+///
+/// // And the form of it that two versions are held against each other in, line by line.
+/// let text = editor.save(&WriteOptions::normalised());
+/// assert!(text.windows(12).any(|bytes| bytes == b"endobj % was"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct WriteOptions {
     /// Which shape of output.
@@ -482,6 +547,29 @@ impl WriteOptions {
 /// One that is made is a hash of what the save writes, before any filter and
 /// any cipher, with the entropy an encrypted file is made with. No clock and no path
 /// goes into it, so it is the same for the same document on every target.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, FileIdentifier, Name, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.rotate_page(0, 90);
+/// let identifier = |identifier| -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
+///     let saved = editor.save(&WriteOptions { identifier, ..WriteOptions::default() });
+///     let saved = CosDocument::open(saved)?;
+///     let both = saved.trailer().get_array(Name::ID).ok_or("no identifier")?;
+///     Ok(both.iter().filter_map(|id| id.as_string()).map(|id| id.bytes.clone()).collect())
+/// };
+/// // The document is the one it was, by the first, and another version of it, by the second.
+/// let revised = identifier(FileIdentifier::Revised)?;
+/// assert_ne!(revised[0], revised[1]);
+/// // What a test compares is known by nothing of what is in it.
+/// assert_eq!(identifier(FileIdentifier::Static)?, [FileIdentifier::STATIC; 2]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FileIdentifier {
@@ -519,6 +607,28 @@ impl FileIdentifier {
 }
 
 /// A stream ready to be written: a dictionary and its already-encoded bytes.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, Name, Object, StreamData,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // Bytes that are encoded already, and the filter that decodes them (7.4.2).
+/// let coded = StreamData {
+///     dict: Dict::from_entries([(
+///         Name::FILTER,
+///         Object::Name(editor.intern(b"ASCIIHexDecode")),
+///     )]),
+///     data: b"48656C6C6F>".to_vec(),
+/// };
+/// let hello = editor.allocate();
+/// editor.put_stream(hello, coded);
+/// assert_eq!(editor.stream_bytes(hello).as_deref(), Some(&b"Hello"[..]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct StreamData {
     /// The stream dictionary, without `/Length`, which is written for it.

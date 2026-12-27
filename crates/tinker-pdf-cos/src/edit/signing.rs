@@ -23,6 +23,38 @@ impl DocumentEditor {
     /// as you have it". Everything the original file already contained is
     /// inside it, because an incremental save leaves the original bytes alone.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DigestAlgorithm, DocumentBuilder, DocumentEditor, FieldKind,
+    /// #     SignRefused, Signer, SigningRequest, SigningTarget, WriteMode, WriteOptions,
+    /// # };
+    /// # /// Hands back the digest itself, where a card would have signed it.
+    /// # struct Card;
+    /// # impl Signer for Card {
+    /// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+    /// #         DigestAlgorithm::Sha256
+    /// #     }
+    /// #     fn sign(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+    /// #         Ok(digest.to_vec())
+    /// #     }
+    /// # }
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let original = builder.finish();
+    /// // `Card` is a type of the program's own that has a key and implements `Signer`.
+    /// let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(original.clone())?));
+    /// let target = SigningTarget::NewInvisibleField { name: "approval".to_string() };
+    /// let mut request = SigningRequest::new(target, &Card);
+    /// request.reason = Some("I approve this".to_string());
+    /// let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// let signed = editor.save_signed(&update, &request)?;
+    /// assert!(signed.starts_with(&original));
+    /// let field = DocumentEditor::new(Arc::new(CosDocument::open(signed)?)).fields().remove(0);
+    /// assert_eq!((field.name.as_str(), field.kind), ("approval", FieldKind::Signature));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # How the circle is broken
     ///
     /// `/Contents` signs bytes that surround it, so the space is reserved,
@@ -109,6 +141,36 @@ impl DocumentEditor {
     /// the output but its own `/Contents` — including every signature already
     /// in the file, which is what a document timestamp is for: it says those
     /// bytes, signatures and all, existed by the authority's time.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DigestAlgorithm, DocumentBuilder, DocumentEditor, Object, SignRefused,
+    /// #     SigningTarget, TimestampRequest, Timestamper, WriteMode, WriteOptions,
+    /// # };
+    /// # /// Hands back the digest itself, where an authority would have stamped it.
+    /// # struct Authority;
+    /// # impl Timestamper for Authority {
+    /// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+    /// #         DigestAlgorithm::Sha256
+    /// #     }
+    /// #     fn timestamp(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+    /// #         Ok(digest.to_vec())
+    /// #     }
+    /// # }
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// // `Authority` is a type of the program's own that asks one and implements `Timestamper`.
+    /// let target = SigningTarget::NewInvisibleField { name: "received".to_string() };
+    /// let request = TimestampRequest::new(target, &Authority);
+    /// let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// let stamped = editor.save_timestamped(&update, &request)?;
+    /// let stamped = DocumentEditor::new(Arc::new(CosDocument::open(stamped)?));
+    /// let kind = stamped.object_at("/Root/AcroForm/Fields/0/V/Type")?;
+    /// assert_eq!(kind, Object::Name(stamped.intern(b"DocTimeStamp")));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// As [`DocumentEditor::save_signed`], and [`SignError::VisibleTimestamp`]
@@ -219,6 +281,25 @@ impl DocumentEditor {
     ///
     /// Returns false, changing nothing, when the document has no catalog or
     /// [`ValidationData::gathered_at`] is no date.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, ValidationData};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let (certificate, answer) = (vec![0x30, 0x00], vec![0x30, 0x03, 0x0A, 0x01, 0x00]);
+    /// # let contents = vec![0x30, 0x80];
+    /// // What was fetched while the certificate was valid, kept for when it no longer is.
+    /// let mut data = ValidationData::new();
+    /// data.certificates = vec![certificate];
+    /// data.ocsp_responses = vec![answer.clone()];
+    /// data.signatures = vec![contents];
+    /// assert!(editor.add_validation_data(&data));
+    /// let kept = editor.entry_at("/Root/DSS/OCSPs/0")?.as_objref().ok_or("not kept")?;
+    /// assert_eq!(editor.stream_bytes(kept), Some(answer));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_validation_data(&mut self, data: &ValidationData) -> bool {
         let _entry = self.enter("add_validation_data");
         let gathered_at = data.gathered_at.map(crate::sign::stated_date);

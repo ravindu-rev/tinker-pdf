@@ -13,6 +13,25 @@ use crate::warn::WarningSink;
 /// ([`WriteOptions::syntax`](super::WriteOptions::syntax)). Each way reads back
 /// as the same objects, and a string is spelled as it came in all of them, in
 /// hexadecimal digits or between parentheses.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, ObjectSyntax, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let written = |syntax| -> Result<String, Box<dyn std::error::Error>> {
+///     let saved = editor.save(&WriteOptions { syntax, ..WriteOptions::default() });
+///     Ok(String::from_utf8_lossy(&saved).into_owned())
+/// };
+/// assert!(written(ObjectSyntax::Plain)?.contains("<</Type /Catalog/Pages 2 0 R>>"));
+/// assert!(written(ObjectSyntax::Compact)?.contains("<</Type/Catalog/Pages 2 0 R>>"));
+/// let pretty = written(ObjectSyntax::Pretty)?;
+/// assert!(pretty.lines().any(|line| line.trim() == "/Type /Catalog"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ObjectSyntax {
