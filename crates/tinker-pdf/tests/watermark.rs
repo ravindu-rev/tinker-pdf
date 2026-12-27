@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use epub_support::typeface::{Face, Placement};
 use pagination_support::{
-    content, drawn, objects, originals, pages, report, saved, style, DATE, SIZE,
+    chars, content, drawn, objects, originals, pages, report, saved, style, DATE, SIZE,
 };
 use render_support::{naming_again, raw_pdf, raw_stream, same_picture};
 use tinker_pdf::pagination::Parity;
@@ -26,8 +26,9 @@ use tinker_pdf::watermark::{
 };
 use tinker_pdf::{
     Alignment, ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, Artwork, Bitmap,
-    DeviceSpace, Document, DocumentBuilder, ImageData, Object, PageBuilder, RenderOptions,
-    SaveRefusal, StampPlacement, Stamps, Usage, WriteMode, WriteOptions,
+    CharacterCollection, CjkFont, DeviceSpace, Document, DocumentBuilder, ImageData, Object,
+    PageBuilder, RenderOptions, SaveRefusal, StampPlacement, Stamps, Usage, WriteMode,
+    WriteOptions,
 };
 use written_support::{authored, rewritten};
 
@@ -75,6 +76,17 @@ fn thrown(size: f64) -> TextStyle {
         y: 2500,
     });
     TextStyle::new(&TextFont::new(face.build()).expect("a face"), size)
+}
+
+/// A font that a document only names, which is drawn where a build has a face for it.
+fn only_named(size: f64) -> TextStyle {
+    let japanese = CharacterCollection {
+        registry: "Adobe".to_owned(),
+        ordering: "Japan1".to_owned(),
+        supplement: Some(6),
+    };
+    let font = CjkFont::new("Mincho", &japanese).expect("a collection with a CMap");
+    TextStyle::new(&TextFont::cjk(font), size)
 }
 
 /// Something to draw as a watermark, and by itself.
@@ -310,6 +322,52 @@ fn watermarks_place_and_remove() {
                 let restored = saved(&what, &made, &editor, WriteMode::Rewrite);
                 same_picture(drawn(&restored, 0), drawn(&plain, 0), &what);
                 assert_eq!(objects(&restored), objects(&plain), "{what}");
+            }
+        }
+    }
+}
+
+/// A text in a font that the document only names is a watermark whether or not this build has a
+/// face for it: each letter is where it is on a page that has the text itself, and where the build
+/// draws it, it is drawn whole.
+#[test]
+fn a_text_in_a_font_that_is_only_named_is_a_watermark() {
+    let thing = Thing {
+        name: "a text in a font that is only named",
+        of: Of::Text("草案 A", only_named(40.0), [0.8, 0.1, 0.1]),
+    };
+    let plain = sheet(&thing, None);
+    for (scale, rotation) in [(Scale::Times(1.0), 0.0), (Scale::Within(0.8), 33.0)] {
+        for carrier in [over(), Carrier::Annotation] {
+            let mark = Watermark {
+                scale,
+                rotation,
+                carrier,
+                ..Watermark::new(DATE)
+            };
+            let what = format!("{scale:?}, {rotation}°, {:?}", mark.carrier);
+            let matrix = matrix(&mark, thing.size(), SIZE.into());
+            let twin = sheet(&thing, Some((StampPlacement::Over, matrix)));
+            let mut editor = plain.editor();
+            let done = mark.add(&mut editor, thing.source()).expect("it is drawn");
+            assert_eq!((done.pages, done.missing), (vec![0], vec![]), "{what}");
+            let made = saved(&what, &plain, &editor, WriteMode::Rewrite);
+            assert!(apart(&drawn(&made, 0), &drawn(&twin, 0)) <= 1, "{what}");
+            if mark.carrier == Carrier::Annotation {
+                continue;
+            }
+            let (letters, expected) = (chars(&made, 0), chars(&twin, 0));
+            assert_eq!((letters.len(), expected.len()), (4, 4), "{what}");
+            for (letter, expected) in letters.iter().zip(&expected) {
+                assert_eq!(letter.text, expected.text, "{what}");
+                let (x, y) = (
+                    letter.origin.0 - expected.origin.0,
+                    letter.origin.1 - expected.origin.1,
+                );
+                assert!(
+                    x.abs() < 1e-3 && y.abs() < 1e-3,
+                    "{what}: {letter:?} for {expected:?}"
+                );
             }
         }
     }
@@ -800,7 +858,7 @@ fn a_watermark_that_cannot_be_drawn_is_refused() {
         style,
         color: None,
     };
-    let none = TextStyle::new(&style.fonts[0], 0.0);
+    let (none, named) = (TextStyle::new(&style.fonts[0], 0.0), only_named(40.0));
     let vast = TextStyle::new(&style.fonts[0], f64::MAX);
     let short = ImageData::Rgb8 {
         width: 24,
@@ -811,6 +869,7 @@ fn a_watermark_that_cannot_be_drawn_is_refused() {
     for source in [
         text("", &style),
         text(" \n ", &style),
+        text(" \u{3000} ", &named),
         text("DRAFT", &none),
         text("DRAFT", &vast),
         WatermarkSource::Image(&short),

@@ -1849,7 +1849,9 @@ and as large as it is by itself, and `Watermark::background(date)` one under
 it, as large as covers the page. `add(&mut editor, source)` puts it on the
 pages its `PageSet` has, and answers with those and with the characters of a
 text no font of its style draws. A page that paints a ground of its own, as a
-scanned one does, hides what is under it.
+scanned one does, hides what is under it. A text in a font that is only named
+(`TextFont::cjk`) is laid the same in a build that has no face for it, which draws
+nothing of it: a reader that has the face does.
 
 - **Where it stands** is said of the page as it is shown, whatever its
   `/Rotate`, crop box and `/UserUnit`: how large it is (`Scale::Times`, so many
@@ -2072,7 +2074,8 @@ otherwise than was asked. Nothing is changed or written by that:
   none. Blank is a page on which nothing is drawn (`Page::analysis`,
   [rendering](rendering.md)), on a layer that is not shown either, that has no
   text to read, seen or not, and no annotation. A page painted white is not
-  blank, and nor is a picture of blank paper.
+  blank, and nor is a picture of blank paper, nor a page of letters that no face
+  is found for, whether or not anything says what they are.
 
 **A piece has what belongs to its pages and names no other.** What the document
 says of pages the piece does not have is taken out of it, as every save after a
@@ -5804,10 +5807,12 @@ no file is written (`what_cannot_be_told_is_refused`).
   annotation is where 12.5.6.22 has a reader put it on paper of another size; a
   removal leaves each page its content and the file its objects and its layers;
   what was put on is read back, changed where it is, and put on the one of a
-  page's places that was asked for; one for paper alone is drawn by a render for
-  print and by none for a screen, and the other way about, in a layer and as an
-  annotation (`usage_is_honoured`); and what a document claims of itself holds
-  after it or the watermark is refused
+  page's places that was asked for; one in a font that is only named has its
+  letters where the text itself has them, in a build with a face for it and in
+  one without (`a_text_in_a_font_that_is_only_named_is_a_watermark`); one for
+  paper alone is drawn by a render for print and by none for a screen, and the
+  other way about, in a layer and as an annotation (`usage_is_honoured`); and
+  what a document claims of itself holds after it or the watermark is refused
   (`a_watermark_keeps_what_the_document_claims`).
   `crates/tinker-pdf/src/watermark.rs`'s tests hold the geometry, and
   `crates/tinker-pdf-cos/src/edit/layers.rs`'s the layers that are added and

@@ -372,7 +372,9 @@ fn of_pages(pages: &[(&str, &str, &str)]) -> Vec<u8> {
             .to_vec(),
         format!(
             "<< /Type /Pages /Count {} /Kids [{}] /MediaBox [0 0 200 100] \
-             /Resources << /Font << /F 3 0 R >> /Properties << /L 4 0 R >> >> >>",
+             /Resources << /Font << /F 3 0 R /G << /Type /Font /Subtype /Type1 \
+             /BaseFont /Nobodys /Encoding << /Differences [65 /g1 /g2 /space] >> >> >> \
+             /Properties << /L 4 0 R >> >> >>",
             pages.len(),
             kids.join(" ")
         )
@@ -427,6 +429,15 @@ fn blank_separators_split() {
         (true, ("a space", "BT /F 12 Tf 20 20 Td ( ) Tj ET", "")),
         (false, ("words", "BT /F 12 Tf 20 20 Td (words) Tj ET", "")),
         (false, ("words that are not shown", "BT 3 Tr /F 12 Tf 20 20 Td (words) Tj ET", "")),
+        (
+            false,
+            (
+                "letters that no face is found for and nothing says what they are",
+                "BT /G 12 Tf 20 20 Td (AB) Tj ET",
+                "",
+            ),
+        ),
+        (true, ("a space of that font", "BT /G 12 Tf 20 20 Td (C) Tj ET", "")),
         (false, ("painted white", "1 g 0 0 200 100 re f", "")),
         (
             false,

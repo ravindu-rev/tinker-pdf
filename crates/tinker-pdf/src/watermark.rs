@@ -31,6 +31,7 @@ use tinker_pdf_cos::{
     PrintElement, Resolve, StampPlacement,
 };
 
+use crate::analysis::drawn_box;
 use crate::marks::{self, DrawnBy, Entries, Mark, RecordedStyle, Said, Set};
 use crate::pagination::PageSet;
 use crate::pdfua::{self, UaPart};
@@ -913,9 +914,11 @@ impl Shown {
         if text_size.is_some() {
             // What its letters cover, some of which may lean out of the box
             // their advances make, and which is nothing where all are spaces.
+            // One that no face is at hand for covers its em: a reader that has
+            // the face draws it.
             let page = made.page(0).ok_or(WatermarkError::Source)?;
-            let marks = page.analysis(&RenderOptions::default()).marks;
-            let (x0, y0, x1, y1) = marks.ok_or(WatermarkError::Source)?.points;
+            let drawn = drawn_box(&page, &RenderOptions::default());
+            let [x0, y0, x1, y1] = drawn.ok_or(WatermarkError::Source)?;
             let [left, bottom, right, top] = bounds;
             bounds = [
                 left.min(x0 - room),

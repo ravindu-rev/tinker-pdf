@@ -26,6 +26,7 @@ use tinker_pdf_cos::{DocumentEditor, WriteMode};
 use tinker_pdf_layout::{grapheme, unicode};
 use tinker_pdf_shape::unicode::{default_ignorable, hangul_decomposition};
 
+use crate::analysis::drawn_box;
 use crate::write::{self, SaveOptions, Saved};
 use crate::{page_objects, sort, Document, RenderOptions};
 
@@ -494,7 +495,8 @@ pub fn by_size(
 ///
 /// Blank is a page on which nothing is drawn ([`crate::Page::analysis`]), on a
 /// layer that is not shown either, nothing can be read and no annotation is. A
-/// picture of blank paper is not, nor is a page painted white.
+/// picture of blank paper is not, nor is a page painted white, nor one of
+/// letters that no face is found for.
 ///
 /// ```
 /// # use tinker_pdf::split::by_blank_pages;
@@ -539,7 +541,7 @@ fn is_blank(document: &Document, at: u32) -> bool {
     let Some(page) = document.page(at) else {
         return false;
     };
-    let drawn = page.analysis(&RenderOptions::default()).marks.is_some();
+    let drawn = drawn_box(&page, &RenderOptions::default()).is_some();
     if drawn || !page.annotations().is_empty() || !page.text().plain_text().trim().is_empty() {
         return false;
     }
