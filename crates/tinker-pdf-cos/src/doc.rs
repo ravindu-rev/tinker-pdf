@@ -42,7 +42,7 @@ use crate::objstm::{self, ObjStm, ObjStmCache};
 use crate::parse::{parse_indirect_at, parse_object_at, ParsedIndirect};
 use crate::repair::{find_from, next_object_header, rfind_from, ScanIndex};
 use crate::resolve::Looked;
-use crate::security::{AuthError, AuthLevel};
+use crate::security::{AuthError, AuthLevel, EncryptionReport, FileKeyError, OpenedBy};
 use crate::source::{Backing, ByteSource, Bytes, Missed, Misses, SourceMiss};
 use crate::store::{LockExt, MutexExt, ResolveCtx, SlotStore};
 use crate::streams::ChainNames;
@@ -372,6 +372,8 @@ struct Security {
     decryptor: Arc<dyn Decryptor>,
     has_decryptor: bool,
     auth_level: AuthLevel,
+    /// What the decryptor was made of ([`CosDocument::encryption`]).
+    opened_by: Option<OpenedBy>,
     /// The authenticated file key, for the one caller that has to *encrypt*:
     /// an incremental update appends into a file whose `/Encrypt` still
     /// stands, so it has to reproduce that file's encryption rather than
@@ -609,6 +611,7 @@ impl CosDocument {
                 decryptor: Arc::new(IdentityDecryptor),
                 has_decryptor: false,
                 auth_level: AuthLevel::None,
+                opened_by: None,
                 key: None,
             }),
             encrypt: None,
@@ -974,6 +977,7 @@ impl CosDocument {
                 decryptor: Arc::new(IdentityDecryptor),
                 has_decryptor: false,
                 auth_level: AuthLevel::None,
+                opened_by: None,
                 key: None,
             }),
             encrypt: None,
@@ -1441,20 +1445,23 @@ impl CosDocument {
     /// revision states the same of each. A `from` that was never authenticated
     /// passes nothing on, and the other is exactly as locked as it is.
     pub(crate) fn inherit_security(&self, from: &CosDocument) {
-        let (decryptor, installed, key, level) = {
+        let (decryptor, installed, key, level, opened_by) = {
             let security = from.security.read_lock();
             (
                 Arc::clone(&security.decryptor),
                 security.has_decryptor,
                 security.key.clone(),
                 security.auth_level,
+                security.opened_by,
             )
         };
         if !installed {
             return;
         }
         self.install_security(decryptor, key);
-        self.security.write_lock().auth_level = level;
+        let mut security = self.security.write_lock();
+        security.auth_level = level;
+        security.opened_by = opened_by;
     }
 
     fn install_security(&self, decryptor: Arc<dyn Decryptor>, key: Option<FileKey>) {
@@ -1797,8 +1804,31 @@ impl CosDocument {
             }
         }
         self.set_decryptor_with_key(auth.decryptor, auth.key);
-        self.security.write_lock().auth_level = auth.level;
+        let mut security = self.security.write_lock();
+        security.auth_level = auth.level;
+        security.opened_by = Some(auth.opened_by);
         auth.level
+    }
+
+    /// Opens the document with its file key, the key that every password and
+    /// every recipient's key leads to.
+    ///
+    /// # Errors
+    /// [`FileKeyError`]: a key of another length, and one that is not the
+    /// document's where the document can tell.
+    pub fn authenticate_with_file_key(&self, key: &[u8]) -> Result<AuthLevel, FileKeyError> {
+        let params = self.encrypt.as_ref().ok_or(FileKeyError::NotEncrypted)?;
+        let auth = crate::security::authenticate_with_file_key(params, key)?;
+        Ok(self.install_authenticated(auth))
+    }
+
+    /// How the document is encrypted and what opened it, or `None` where it is
+    /// not encrypted. No password and no key is in it.
+    #[must_use]
+    pub fn encryption(&self) -> Option<EncryptionReport> {
+        let params = self.encrypt.as_ref()?;
+        let opened_by = self.security.read_lock().opened_by;
+        Some(crate::security::report(params, opened_by))
     }
 
     /// Opens a `/Adobe.PubSec` document with the caller's key (7.6.5).

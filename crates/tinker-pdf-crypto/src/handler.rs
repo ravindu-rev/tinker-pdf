@@ -108,8 +108,53 @@ pub struct HandlerParams {
     pub string_method: CryptMethod,
 }
 
+impl HandlerParams {
+    /// The handler's revision: `/R`, or what `/V` implies where `/R` is absent.
+    #[must_use]
+    pub fn revision(&self) -> i64 {
+        if self.r == 0 {
+            infer_revision(self)
+        } else {
+            self.r
+        }
+    }
+
+    /// How many bytes the file key has.
+    #[must_use]
+    pub fn key_bytes(&self) -> usize {
+        let revision = self.revision();
+        if revision >= 5 {
+            32
+        } else {
+            key_length_bytes(self, revision)
+        }
+    }
+
+    /// Whether `key` is this document's file key, or `None` where nothing in
+    /// the document says: a revision 5 or 6 file without a whole `/Perms`.
+    ///
+    /// A password is checked by what it is hashed to, and a key by what it
+    /// decrypts: before revision 5 `/U` is a constant encrypted under it
+    /// (Algorithms 4 and 5), and from revision 5 on `/Perms` is a block under
+    /// it that has `adb` in its middle (Algorithm 10). What else is in that
+    /// block is not asked, since a `/P` edited later is no fault of the key.
+    #[must_use]
+    pub fn is_file_key(&self, key: &[u8]) -> Option<bool> {
+        let revision = self.revision();
+        if revision < 5 {
+            return Some(user_password_matches(self, key, revision));
+        }
+        let block = self.perms.get(..16)?;
+        let plain = aes::Aes::new(key).map(|aes| aes.cbc_decrypt_no_padding(&[0; 16], block));
+        Some(plain.is_some_and(|plain| plain.get(9..12) == Some(b"adb")))
+    }
+}
+
 /// An authenticated document's key material and the decisions made reaching it.
-#[derive(Clone, Debug)]
+///
+/// The key is written to zero when this is dropped, and `Debug` prints none of
+/// it: a line in a log is a place keys are found in.
+#[derive(Clone)]
 pub struct FileKey {
     /// The file encryption key.
     key: Vec<u8>,
@@ -125,6 +170,29 @@ pub struct FileKey {
     /// What embedded files are encrypted with, where that is not what the
     /// other streams are ([`FileKey::with_files`]).
     files: Option<Box<FileKey>>,
+}
+
+impl core::fmt::Debug for FileKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("FileKey")
+            .field("bytes", &self.key.len())
+            .field("outcome", &self.outcome)
+            .field("revision", &self.revision)
+            .field("stream_method", &self.stream_method)
+            .field("string_method", &self.string_method)
+            .field("notes", &self.notes)
+            .field("files", &self.files)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for FileKey {
+    /// Wiped as an [`aes::Aes`]'s round keys are, which this one's are too.
+    fn drop(&mut self) {
+        self.key.fill(0);
+        let _ = core::hint::black_box(&mut self.key);
+        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// The expansion `FileKey` keeps: the file key under AES where either method
@@ -441,12 +509,10 @@ impl FileKey {
 pub fn authenticate(params: &HandlerParams, password: &[u8]) -> Option<FileKey> {
     let mut notes = Vec::new();
 
-    let revision = if params.r == 0 {
+    let revision = params.revision();
+    if params.r == 0 {
         notes.push(HandlerNote::RevisionInferred);
-        infer_revision(params)
-    } else {
-        params.r
-    };
+    }
     if revision == 5 {
         notes.push(HandlerNote::DeprecatedRevision5);
     }
@@ -896,6 +962,61 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file key is known for one by what it decrypts, without a password,
+    /// at every revision; and one of its bits changed is not one.
+    #[test]
+    fn a_file_key_is_told_from_another() {
+        for (v, r, length) in [(1, 2, 40), (2, 3, 128), (4, 4, 128)] {
+            let mut params = HandlerParams {
+                v,
+                r,
+                length_bits: length,
+                o: vec![0x5a; 32],
+                p: -44,
+                id_first: vec![7; 16],
+                encrypt_metadata: true,
+                ..HandlerParams::default()
+            };
+            let mut key = compute_key_legacy(&params, &pad_password(b"open"), r);
+            params.u = expected_u(&params, &key, r);
+            params.u.resize(32, 0);
+            assert_eq!(params.key_bytes(), key.len());
+            assert_eq!(params.is_file_key(&key), Some(true), "revision {r}");
+            key[0] ^= 1;
+            assert_eq!(params.is_file_key(&key), Some(false), "revision {r}");
+        }
+        let built = build_r6(b"open", b"own", -44, true, &[9; 48]).expect("built");
+        let mut params = HandlerParams {
+            v: 5,
+            r: 6,
+            perms: built.perms,
+            ..HandlerParams::default()
+        };
+        assert_eq!(params.key_bytes(), 32);
+        assert_eq!(params.is_file_key(&built.file_key), Some(true));
+        assert_eq!(params.is_file_key(&[9; 31]), Some(false), "no AES key");
+        assert_eq!(params.is_file_key(&[0; 32]), Some(false));
+        params.perms.truncate(15);
+        assert_eq!(params.is_file_key(&built.file_key), None, "nothing says");
+    }
+
+    /// The key is in no line a `Debug` prints.
+    #[test]
+    fn a_file_key_is_not_printed() {
+        let key = FileKey::from_derived(
+            vec![0xab; 16],
+            4,
+            CryptMethod::AesV2,
+            CryptMethod::Rc4,
+            AuthOutcome::User,
+        );
+        let printed = format!("{key:?}");
+        assert!(printed.contains("bytes: 16") && printed.contains("AesV2"));
+        for spelling in ["171", "ab, ", "0xab"] {
+            assert!(!printed.contains(spelling), "{printed}");
+        }
+    }
 
     /// **Encrypting is decrypting run backwards**, for every method a real
     /// file uses.

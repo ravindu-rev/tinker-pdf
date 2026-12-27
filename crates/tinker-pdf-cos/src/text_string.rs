@@ -123,7 +123,7 @@ pub fn decode_pdf_doc(bytes: &[u8]) -> String {
 /// codes the table leaves undefined — the other C0 controls, 0x7F, 0x9F and
 /// 0xAD — because a reader may map an undefined code to anything, and the
 /// point of choosing an encoding here is that the text comes back.
-fn pdf_doc_code(c: char) -> Option<u8> {
+pub(crate) fn pdf_doc_code(c: char) -> Option<u8> {
     match c {
         '\t' | '\n' | '\r' | ' '..='~' => u8::try_from(c).ok(),
         '\u{20AC}' => Some(0xA0),

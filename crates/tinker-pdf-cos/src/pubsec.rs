@@ -48,7 +48,7 @@ use tinker_pdf_crypto::handler::{CryptMethod, FileKey, HandlerNote};
 use tinker_pdf_crypto::{sha1, sha2, AuthOutcome};
 
 use crate::decrypt::{Decryptor, EncryptParams};
-use crate::security::{AuthLevel, Authenticated, StandardDecryptor};
+use crate::security::{AuthLevel, Authenticated, OpenedBy, StandardDecryptor};
 
 /// The caller's private key, held by the caller.
 ///
@@ -146,7 +146,7 @@ const DES_EDE3_CBC: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x03, 0x07];
 /// the one `/StrF` does, then `/EFF`'s: each filter's key is made of its own
 /// envelopes, and a filter named by none of them is some single stream's
 /// (7.4.10).
-fn envelopes(params: &EncryptParams) -> &[Vec<u8>] {
+pub(crate) fn envelopes(params: &EncryptParams) -> &[Vec<u8>] {
     let with_some = || {
         params
             .crypt_filters
@@ -521,6 +521,12 @@ fn methods(params: &EncryptParams) -> (CryptMethod, CryptMethod) {
     }
 }
 
+/// How many bits the file key has before `/V 5`: `/Length`, whose default is 40,
+/// as everywhere else in 7.6.
+pub(crate) fn length_bits(params: &EncryptParams) -> usize {
+    usize::try_from(params.length.unwrap_or(40)).unwrap_or(40)
+}
+
 /// Opens a `/Adobe.PubSec` document with the caller's key.
 ///
 /// # Errors
@@ -538,8 +544,7 @@ pub fn authenticate(
     let content = unseal(envelopes, recipient)?;
     let seed = &content[..20];
     let version = params.v.unwrap_or(0);
-    // 7.6.5's default is 40 bits, as everywhere else in 7.6.
-    let length_bits = usize::try_from(params.length.unwrap_or(40)).unwrap_or(40);
+    let length_bits = length_bits(params);
     let key = derive(
         seed,
         envelopes,
@@ -582,6 +587,7 @@ pub fn authenticate(
         decryptor: Arc::new(decryptor) as Arc<dyn Decryptor>,
         key,
         level: AuthLevel::User,
+        opened_by: OpenedBy::Recipient,
         notes,
     })
 }

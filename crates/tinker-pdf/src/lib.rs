@@ -405,9 +405,10 @@ pub use tinker_pdf_cos::{
 };
 pub use tinker_pdf_cos::{
     Action, Attachment, AuthError, AuthLevel, CalculatorToken, Date, DestKind, Destination,
-    DocumentScript, Field, FieldKind, FieldScripts, FieldValue, LadderLevel, Link, Metadata,
-    MultipleMasterInstance, OutlineItem, OutlineStyle, RepairError, Script, ScriptSummary, Trapped,
-    Warning, WarningKind,
+    DocumentScript, EncryptionCipher, EncryptionReport, Field, FieldKind, FieldScripts, FieldValue,
+    FileKeyError, LadderLevel, Link, Metadata, MultipleMasterInstance, OpenedBy, OutlineItem,
+    OutlineStyle, PasswordEncoding, RepairError, Script, ScriptSummary, Trapped, Warning,
+    WarningKind,
 };
 pub use tinker_pdf_cos::{
     BlendMode, CieSpace, CjkFont, CjkFontError, ColourGlyph, DeviceSpace, ExtGState, FormXObject,
@@ -4165,8 +4166,81 @@ impl Document {
     /// unique ownership made the most ordinary sequence in the API
     /// (look at a page, then supply the password) report an encrypted document
     /// as unencrypted.
+    ///
+    /// Before revision 5 of the standard handler a password is bytes, and a
+    /// file does not say in which encoding. So one that is not ASCII is tried
+    /// as it is given, in UTF-8, then in PDFDocEncoding, then as Windows and as
+    /// Mac OS would have spelled it ([`PasswordEncoding`]);
+    /// [`Document::encryption`] says which one it was.
     pub fn authenticate(&self, password: &str) -> Result<AuthLevel, AuthError> {
         self.inner.authenticate(password)
+    }
+
+    /// Opens an encrypted document with its file key: the key everything in it
+    /// is encrypted with, which a password or a recipient's private key only
+    /// leads to, and which [`Document::file_key`] gives of a document that is
+    /// open.
+    ///
+    /// For a document whose passwords are lost and whose key was kept, and for
+    /// one of a security handler this engine does not have, whose `/V` and
+    /// crypt filters say the ciphers all the same (7.6.1, 7.6.5). A file key
+    /// says nothing of who holds it, so the document is opened with the user's
+    /// authority and no more.
+    ///
+    /// # Errors
+    /// [`FileKeyError`]: a key of another length than the document's, or one
+    /// that is not the document's. Only the standard handler's documents can
+    /// tell: one of any other handler opens to noise under a wrong key.
+    pub fn authenticate_with_file_key(&self, key: &[u8]) -> Result<AuthLevel, FileKeyError> {
+        self.inner.authenticate_with_file_key(key)
+    }
+
+    /// The file key of an encrypted document that is open, or `None` where it
+    /// is not encrypted or nothing has opened it.
+    ///
+    /// **A secret.** Whoever has it reads the document, and every later version
+    /// saved by appending to it, without a password and for as long as the
+    /// file is encrypted under it. It is given to whoever asks for it here and
+    /// is in nothing else this crate reports or prints.
+    #[must_use]
+    pub fn file_key(&self) -> Option<Vec<u8>> {
+        Some(self.inner.file_key()?.key().to_vec())
+    }
+
+    /// How the document is encrypted, and what opened it: `None` where it is
+    /// not encrypted.
+    ///
+    /// Answered whether or not the document has been opened, since `/Encrypt`
+    /// is in clear. Neither a password nor a key is in it.
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, Encryption, WriteOptions};
+    /// use tinker_pdf::{EncryptionCipher, OpenedBy, PasswordEncoding};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let bytes = Document::open(builder.finish())?.editor().save(&WriteOptions {
+    /// #     encryption: Some(Encryption {
+    /// #         user_password: "open".into(),
+    /// #         owner_password: "own".into(),
+    /// #         permissions: -1,
+    /// #         entropy: [7; 48],
+    /// #     }),
+    /// #     ..WriteOptions::default()
+    /// # });
+    /// let document = Document::open(bytes)?;
+    /// document.authenticate("open")?;
+    /// let encryption = document.encryption().expect("it is encrypted");
+    /// assert_eq!((encryption.version, encryption.revision), (5, Some(6)));
+    /// assert_eq!(encryption.streams, EncryptionCipher::Aes256);
+    /// assert_eq!(
+    ///     encryption.opened_by,
+    ///     Some(OpenedBy::UserPassword(PasswordEncoding::Utf8))
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn encryption(&self) -> Option<EncryptionReport> {
+        self.inner.encryption()
     }
 
     /// Whether the document can be read, or what it wants first.

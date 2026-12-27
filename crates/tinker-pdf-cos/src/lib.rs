@@ -225,7 +225,10 @@ pub use replies::{answers, Answer, Listed, Replies};
 pub use resolve::{first_numbers, first_numbers_at, Cached, Counting, DecodedStreams, Resolve};
 pub use revisions::{ObjectChange, ObjectChangeKind, RevisionChanges, RevisionError};
 pub use script::{Budget, Event, Host, Outcome, ScriptError, ScriptPolicy, ScriptScope, Trigger};
-pub use security::{AuthError, AuthLevel, Authenticated, StandardDecryptor};
+pub use security::{
+    AuthError, AuthLevel, Authenticated, EncryptionCipher, EncryptionReport, FileKeyError,
+    OpenedBy, PasswordEncoding, StandardDecryptor,
+};
 pub use settings::{MarkInfo, PageArrangement, PageMode};
 pub use sign::{
     digest_spans, Certification, DigestAlgorithm, FieldLock, SignError, SignRefused,

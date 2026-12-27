@@ -14,8 +14,8 @@
 mod written_support;
 
 use tinker_pdf::{
-    AuthLevel, Document, EmbeddedFile, EntropySource, HandlerNote, ObjRef, PubSecError, Recipient,
-    SaveRefusal, StreamData, WarningKind, WriteMode, WriteOptions,
+    AuthLevel, Document, EmbeddedFile, EncryptionCipher, EntropySource, HandlerNote, ObjRef,
+    PubSecError, Recipient, SaveRefusal, StreamData, WarningKind, WriteMode, WriteOptions,
 };
 use tinker_pdf_crypto::{aes, handler, md5, rc4, sha1, sha2};
 use tinker_pdf_pki::EnvelopedData;
@@ -643,6 +643,15 @@ fn files(of: &[(&str, &[u8])]) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
+/// Whether `document` says that its embedded files stay shut.
+fn files_stay_shut(document: &Document) -> bool {
+    let shut = WarningKind::SecurityHandler(HandlerNote::FilesNotOpened);
+    document
+        .warnings()
+        .iter()
+        .any(|warning| warning.kind == shut)
+}
+
 fn page_text(document: &Document) -> String {
     let text = document.page(0).expect("a page").text().plain_text();
     text.trim().to_owned()
@@ -759,9 +768,7 @@ fn files_sealed_to_others_stay_shut_and_are_said_to() {
     let level = document.authenticate_with_recipient(&one_key(0));
     assert_eq!(level, Ok(AuthLevel::User));
     assert_eq!(page_text(&document), "Sealed page");
-    let shut = WarningKind::SecurityHandler(HandlerNote::FilesNotOpened);
-    let said = |document: &Document| document.warnings().iter().any(|w| w.kind == shut);
-    assert!(said(&document));
+    assert!(files_stay_shut(&document));
     let raw = filters.seal("Files", 5, ATTACHED);
     assert_eq!(attached(&document)[0], ("a.txt".to_owned(), raw));
 
@@ -784,11 +791,50 @@ fn files_sealed_to_others_stay_shut_and_are_said_to() {
 
     let whole = Document::open(pdf.clone()).expect("opens");
     filters.unlock(&whole);
-    assert!(!said(&whole));
+    assert!(!files_stay_shut(&whole));
 
     let document = Document::open(pdf).expect("opens");
     assert_eq!(
         document.authenticate_with_recipient(&one_key(1)),
         Err(PubSecError::NoMatchingRecipient)
     );
+}
+
+/// SE-06.1: the report has the cipher of the embedded files beside those of the
+/// streams and the strings, and the document's file key opens them where they
+/// are under it. Where they have recipients of their own they have a key of
+/// their own, and the document says that they stay shut.
+#[test]
+fn a_file_key_opens_the_files_that_are_under_it() {
+    for filters in Filters::all() {
+        for under in Under::ALL {
+            let what = format!("{}, {under:?}", filters.name);
+            let pdf = filters.document(under);
+            let document = Document::open(pdf.clone()).expect("opens");
+            filters.unlock(&document);
+            let report = document.encryption().expect("encrypted");
+            let cipher = |filter: &str| match filters.cipher(filter, 1) {
+                None => EncryptionCipher::None,
+                Some(("V2", _)) => EncryptionCipher::Rc4,
+                Some(("AESV2", _)) => EncryptionCipher::Aes128,
+                Some(_) => EncryptionCipher::Aes256,
+            };
+            assert_eq!(
+                [report.streams, report.strings, report.files],
+                [under.streams, under.strings, under.files].map(cipher),
+                "{what}"
+            );
+
+            let key = document.file_key().expect("it is open");
+            let by_key = Document::open(pdf).expect("opens");
+            let level = by_key.authenticate_with_file_key(&key);
+            assert_eq!(level, Ok(AuthLevel::User), "{what}");
+            assert_eq!(page_text(&by_key), "Sealed page", "{what}");
+            let [rest, files] = &filters.behind;
+            let is_another = [under.streams, under.files] == ["Rest", "Files"] && rest.1 != files.1;
+            assert_eq!(files_stay_shut(&by_key), is_another, "{what}");
+            let is_read = attached(&by_key) == attached(&document);
+            assert_eq!(is_read, !is_another, "{what}");
+        }
+    }
 }

@@ -28,9 +28,42 @@ authenticates at the higher level. R6 runs the hardened hash of 7.6.4.3.4
 Algorithm 2.B and unwraps the file key from `/UE` or `/OE` (7.6.4.3.3
 Algorithm 2.A); R5, the withdrawn draft, reads with a warning and a single
 SHA-256 in place of the rounds ([pdf20-deltas](../pdf20-deltas.md)). Every
-password and hash comparison is constant-time (`constant_time_eq`). A file of
-form data that stands encrypted within another has a scheme of its own, RC4
-under a key made of the password alone ([forms](forms.md), *An encrypted FDF
+password and hash comparison is constant-time (`constant_time_eq`).
+
+**A password is characters and, before R5, a file is encrypted under bytes.**
+Which bytes a character was is the business of the program that made the file,
+and the file does not say. A password of ASCII is the same bytes everywhere and
+is tried once, and so is any at R5 and R6, which take UTF-8 alone. Another is
+tried at most four times, in this order (`PasswordEncoding`): as it was given, in
+UTF-8, so that a password which opens a file that way costs what it costs alone;
+in PDFDocEncoding, PDF's own encoding of text a byte to a character (7.9.2.2);
+and in WinAnsiEncoding and MacRomanEncoding, which Annex D has as those of two
+platforms, for the programs that passed on what theirs gave them. An encoding
+with no code for one of the characters is passed over, and so is one that comes
+to the bytes of an earlier.
+
+**The file key opens a document by itself**
+(`Document::authenticate_with_file_key`), whichever handler would have led to
+it. The standard handler's document knows its own: before R5 `/U` is a constant
+encrypted under it, and from then on `/Perms` has a marker inside, so a wrong key
+is `FileKeyError::WrongKey` and not a document of noise. A document of another
+handler has nothing to know its key by, and is opened under whatever key of the
+right length it is given; that is also how one of a vendor's own handler opens,
+where its `/V` and its crypt filters name ciphers this engine has. A file key says
+nothing of who holds it, so it gives the user's authority. Embedded files that
+have recipients of their own have a key of their own, which it is not.
+
+**`Document::encryption()` reports** the handler and its numbers, the length of
+the key, the ciphers of the streams, the strings and the embedded files, whether
+the metadata is encrypted, `/P` as it is stored, and what opened the document
+(`OpenedBy`): the user's or the owner's password and in which encoding, a
+recipient's key, or the file key. It is answered before anything has opened the
+document too. No password and no key is in it, nor is one in what `Debug` prints
+of a `FileKey`, whose bytes are wiped when it is dropped; the computed key is
+handed out by `Document::file_key()` and by nothing else.
+
+A file of form data that stands encrypted within another has a scheme of its own,
+RC4 under a key made of the password alone ([forms](forms.md), *An encrypted FDF
 file*).
 
 **AES is constant-time, both ways** ([design](../design/crypto-throughput.md)).
@@ -242,7 +275,8 @@ an open API question — but `tpdf` asks before every write.
 ## API
 
 On `Document`: `is_encrypted()`, `authenticate(&self, password)`
-returning which password matched, `auth_level()`, `permissions()`, and
+returning which password matched, `authenticate_with_file_key(&self, key)`,
+`file_key()`, `encryption()`, `auth_level()`, `permissions()`, and
 `readable()`, which distinguishes "this is not a PDF" from "this is a PDF
 and it wants a password" (`DocumentError::PasswordRequired`,
 `DocumentError::UnsupportedEncryption`). `authenticate` takes `&self` and
@@ -303,6 +337,8 @@ let bytes = doc.editor().save_sealed(&WriteOptions::default(), &sealed)?;
 | An envelope's content cipher this build does not implement — AES-192-CBC and RC2 are the reachable ones | `PubSecError::UnsupportedContentCipher` | AES-128/256-CBC, RC4 and `des-ede3-cbc` are implemented, the last being what OpenSSL picks by default for older recipients; anything else is named rather than silently unopenable | [design/pubsec.md](../design/pubsec.md) |
 | Recipient shapes other than key transport | `EnvelopedError::UnsupportedRecipientKind` | key agreement, KEK and password recipients are recognised by tag and refused; every PDF public-key handler in the wild uses key transport | RFC 5652 §6.2; [ROADMAP](../ROADMAP.md) SE-07 |
 | Writing R5 | none offered — the writer emits R6 and nothing else | R5 is the withdrawn draft; reading it works and carries `HandlerNote::DeprecatedRevision5` | [pdf20-deltas](../pdf20-deltas.md) |
+| A file key that is not the document's, or not as long | `FileKeyError::WrongKey`, `FileKeyError::WrongLength` | a standard document can tell; one of another handler cannot, and only the length is checked | this page |
+| A file key for a `/V` of 3, or past 5 | `FileKeyError::UnsupportedAlgorithm { version }` | Table 20 calls the first an unpublished algorithm, and names none past 5 | 7.6.1 |
 | Wrong password / unencrypted document | `AuthError::WrongPassword`, `AuthError::NotEncrypted` | the ordinary API errors, typed so a prompt loop can tell them apart | — |
 
 ## The public-key handler, and what it is not verified against
@@ -480,6 +516,12 @@ fixtures: user and owner passwords told apart, a wrong password refused,
 `/P` surviving its reserved bits, the owner password lifting restrictions,
 metadata left clear under `/EncryptMetadata false`, an `/Identity` `/Crypt`
 filter left alone, and a cross-reference stream never decrypted.
+`crates/tinker-pdf/tests/password_routes.rs` opens documents of R2, R3 and R4,
+encrypted by the test's own Algorithms 1 to 5, with a password spelled in each of
+the four encodings, as the user's and as the owner's, and by their file keys,
+which are the ones the test computes; does the same by file key at R6, for a
+public-key document and for one of a vendor's handler; and holds the report of
+each to what the file says, with no secret in it.
 `crates/tinker-pdf/tests/crypt_filters.rs` builds public-key documents round an
 envelope OpenSSL sealed, at `/V 4` and `/V 5`, and reads the metadata of one in
 clear and the rest of it decrypted wherever its crypt filter or its `/Encrypt`

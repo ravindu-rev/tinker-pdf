@@ -81,7 +81,6 @@ reconstruction — each a typed report before it is a removal.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SE-06.1 | build | Passwords tried in alternative encodings for R2 to R4, opening by a raw file key, and a report of the computed key, which password matched and the crypt parameters. | `crates/tinker-pdf-cos/src/decrypt.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/password_routes.rs` (new), `docs/features/encryption.md` | `password_routes.rs` (new): a fixture per route opens and reports as stated. | — |
 | SE-06.2 | build | The user password recovered from the owner password for R2 to R4, and encryption parameters copied from another document. | `crates/tinker-pdf-cos/src/decrypt.rs`, `crates/tinker-pdf-cos/src/security.rs`, `crates/tinker-pdf/tests/password_routes.rs` (new) | Recovery equals Algorithm 7 recomputed in the test; a document saved with copied parameters opens with the source's passwords. | SE-06.1 |
 
 ## SE-07 — Public-key handler breadth
