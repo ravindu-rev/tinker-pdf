@@ -586,8 +586,9 @@ pub enum ImageFormat {
     Jpeg2000,
 }
 
-/// Why an XHTML `<img>`, or a picture that a stylesheet's `content` names, did not become a
-/// replaced box on the page.
+/// Why an XHTML `<img>` or `<object>`, or a picture that a stylesheet's `content` names, did
+/// not become a replaced box on the page: why what it names did not, where that has a manifest
+/// fallback chain (EPUB 3.3 §3.5.1) none of whose pictures did either.
 ///
 /// **Four arms and not a string**, because each of them is a different party's
 /// fault and a host acts on them differently: the book is wrong in the first,
@@ -596,8 +597,8 @@ pub enum ImageFormat {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ImageDefect {
-    /// `src` is absent or empty, or it resolves to a path the container holds
-    /// no entry for, or the entry would not inflate.
+    /// An `<img>`'s `src` is absent or empty, or the reference resolves to a path
+    /// the container holds no entry for, or the entry would not inflate.
     Unresolved,
     /// A format recognised by its magic bytes and not placed here, named rather
     /// than collapsed.
@@ -606,7 +607,7 @@ pub enum ImageDefect {
     /// EPUB 3.3 §3.2's four core raster media types, so no core raster type
     /// lands here any more. What does — BMP, TIFF, JPEG 2000, AVIF — are
     /// foreign resources a §3.2-conforming book may only use behind a
-    /// manifest fallback this build does not follow, so they are named
+    /// manifest fallback, which is what is drawn of one, so they are named
     /// rather than decoded even where the comic path would read them.
     UnsupportedFormat(ImageFormat),
     /// Bytes whose leading magic matches no format [`image_format`] knows.
@@ -615,7 +616,8 @@ pub enum ImageDefect {
     /// XML and has no magic number, so the classifier that refuses to read an
     /// extension as a fact cannot recognise one. `<img src="cover.svg">` is a
     /// core media type this build places only as a **spine item** -- see
-    /// [`ArchiveWarning::Svg`] -- and never as a replaced box.
+    /// [`ArchiveWarning::Svg`] -- and never as a replaced box. So is what an
+    /// `<object>` names that is said to be no picture, which is not read.
     Unknown,
     /// A JPEG or a PNG whose bytes would not make an image: an unreadable
     /// header, a colour type outside Table 11.1, a zero dimension, a raster
@@ -889,8 +891,9 @@ pub enum ArchiveWarning {
         images: usize,
     },
     /// An `<img>` in an XHTML content document that **did not become a box on
-    /// the page**, with the number of them in that document that failed the
-    /// same way.
+    /// the page**, or an `<object>` that did not and that has nothing in it to
+    /// be shown instead, with the number of them in that document that failed
+    /// the same way.
     ///
     /// The ruling 10 companion to [`ArchiveWarning::SvgImageUnresolved`], which
     /// is an SVG `<image>` and only that. The two are separate variants because
@@ -910,8 +913,8 @@ pub enum ArchiveWarning {
         item: String,
         /// Why it did not reach the page.
         defect: ImageDefect,
-        /// How many elements in that document failed that way: `<img>`s, and those whose
-        /// `::before` or `::after` has the picture in its `content`.
+        /// How many elements in that document failed that way: `<img>`s, `<object>`s, and
+        /// those whose `::before` or `::after` has the picture in its `content`.
         images: usize,
     },
     /// A `background-image` (`css-backgrounds-3` §2.2) that did not reach the

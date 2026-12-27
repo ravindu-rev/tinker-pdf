@@ -263,6 +263,15 @@ impl Property {
             _ => return None,
         })
     }
+
+    /// Whether the property asks a content document's reader for something that
+    /// this build does not do: to run a script, or to draw the SVG that is in it.
+    ///
+    /// `remote-resources` asks the host ([`Package::unimplemented`]), and what a
+    /// document is drawn like without them is what it is drawn like.
+    fn is_beyond(self) -> bool {
+        matches!(self, Property::Scripted | Property::Svg)
+    }
 }
 
 // ---- What the package document said -----------------------------------------
@@ -300,6 +309,24 @@ impl Item {
             .iter()
             .any(|token| Property::from_token(token) == Some(property))
     }
+
+    /// Whether this is an EPUB content document (§6), by its media type.
+    fn is_content_document(&self) -> bool {
+        self.core.is_some_and(CoreMediaType::content_document)
+    }
+
+    /// Whether this is a content document that asks for something this build does
+    /// not do ([`Property::is_beyond`]).
+    fn is_beyond(&self) -> bool {
+        let mut properties = self.properties.iter();
+        properties.any(|token| Property::from_token(token).is_some_and(Property::is_beyond))
+    }
+}
+
+/// Whether a media type is that of a picture, whichever format it is in.
+pub(super) fn is_picture(media_type: &str) -> bool {
+    let kind = media_type.trim_start().get(..6);
+    kind.is_some_and(|kind| kind.eq_ignore_ascii_case("image/"))
 }
 
 /// EPUB 3.3 §8.2's `rendition:layout`, which is **a pagination rule and not a
@@ -617,13 +644,8 @@ impl Package {
         out
     }
 
-    /// §3.5.1's fallback chain, walked from a spine item to the content
-    /// document that will actually be laid out.
-    ///
-    /// The chain exists because §3.5.1 lets a publication ship a resource no
-    /// reading system is required to support as long as it names something that
-    /// is. For a spine item the terminus must be an **EPUB content document**
-    /// (§5.7.2), not merely a core media type: a PNG is core and is not a page.
+    /// An item and then those of its manifest fallback chain (§3.5.1), in the order
+    /// that the book prefers them in, and why there is no more of them.
     ///
     /// # The depth cap and the cycle guard are two rules
     ///
@@ -632,32 +654,59 @@ impl Package {
     /// written for it. They answer under different names —
     /// [`FallbackDefect::TooDeep`] and [`FallbackDefect::Cyclic`] — which is
     /// gap 30's `{StaticResource}` finding applied to the one other place in
-    /// this workspace where a document names a name that names a name.
+    /// this workspace where a document names a name that names a name. Either
+    /// ends the chain where it is met, as EPUB Reading Systems 3.3 §5.4 has a
+    /// chain end at the first item that is already in it, and what is before that
+    /// stands.
+    pub(super) fn chain<'a>(&'a self, start: &'a Item) -> (Vec<&'a Item>, FallbackDefect) {
+        let mut chain = vec![start];
+        let mut last = start;
+        loop {
+            let Some(next) = last.fallback.as_deref() else {
+                return (chain, FallbackDefect::NoFallback);
+            };
+            if chain.iter().any(|item| item.id == next) {
+                return (chain, FallbackDefect::Cyclic);
+            }
+            let Some(found) = self.item_by_id(next) else {
+                return (chain, FallbackDefect::Unresolved);
+            };
+            if chain.len() == MAX_EPUB_FALLBACK_DEPTH {
+                return (chain, FallbackDefect::TooDeep);
+            }
+            chain.push(found);
+            last = found;
+        }
+    }
+
+    /// The content document that a spine item is laid out as: the first of its
+    /// manifest fallback chain (§3.5.1), itself included, that asks for nothing
+    /// this build does not do, or else the first.
+    ///
+    /// The chain exists because §3.5.1 lets a publication ship a resource no
+    /// reading system is required to support as long as it names something that
+    /// is. For a spine item the terminus must be an **EPUB content document**
+    /// (§5.7.2), not merely a core media type: a PNG is core and is not a page.
+    /// And a content document may name one as well, for a reading system that has
+    /// no scripting, which is then to take it (EPUB Reading Systems 3.3 §6.4): the
+    /// `properties` of the two tell them apart.
     ///
     /// # Errors
     /// [`FallbackDefect`], one variant per way a chain fails to reach a content
     /// document.
     pub fn content_document<'a>(&'a self, start: &'a Item) -> Result<&'a Item, FallbackDefect> {
-        let mut item = start;
-        let mut seen: Vec<&str> = vec![&item.id];
-        for _ in 0..MAX_EPUB_FALLBACK_DEPTH {
-            if item.core.is_some_and(CoreMediaType::content_document) {
-                return Ok(item);
-            }
-            let Some(next) = item.fallback.as_deref() else {
-                return Err(FallbackDefect::NoFallback);
-            };
-            if seen.contains(&next) {
-                return Err(FallbackDefect::Cyclic);
-            }
-            let Some(found) = self.item_by_id(next) else {
-                return Err(FallbackDefect::Unresolved);
-            };
-            seen.push(&found.id);
-            item = found;
-        }
-        Err(FallbackDefect::TooDeep)
+        let (chain, ended) = self.chain(start);
+        content_documents(chain).first().copied().ok_or(ended)
     }
+}
+
+/// The content documents of a chain ([`Package::chain`]), those that ask for
+/// something this build does not do after all the others.
+pub(super) fn content_documents(chain: Vec<&Item>) -> Vec<&Item> {
+    let documents = chain.into_iter().filter(|item| item.is_content_document());
+    let (beyond, mut documents): (Vec<_>, Vec<_>) = documents.partition(|item| item.is_beyond());
+    documents.extend(beyond);
+    documents
 }
 
 /// Why a §3.5.1 fallback chain did not reach an EPUB content document.

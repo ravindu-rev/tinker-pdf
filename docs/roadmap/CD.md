@@ -74,18 +74,6 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 | CD-05.1 | build | Media overlays read: each content document's SMIL `par` elements with their text fragments and audio clips, and the package's overlay properties and durations. | `crates/tinker-pdf/src/epub/overlays.rs` (new), `crates/tinker-pdf/src/epub/package.rs`, `crates/tinker-pdf/tests/epub_overlays.rs` (new) | `epub_overlays.rs` (new): a generated book's overlay reads to its fragments and clips with their times. | — |
 | CD-05.2 | build | Each synchronised fragment carried into the PDF as a rendition action over its text, its clip embedded, for a host to play, read back through AN-12.1's model. | `crates/tinker-pdf/src/epub/overlays.rs` (new), `crates/tinker-pdf/src/epub/paint.rs`, `crates/tinker-pdf/tests/epub_overlays.rs` (new) | A generated book's overlay yields one rendition per synchronised fragment, pointing at the right text and clip, read back through AN-12.1. | CD-05.1, AN-12.1 |
 
-## CD-06 — `epub:switch` and the other conditional constructs
-
-**`epub:switch` and the other conditional constructs** honoured by their rules
-
-**Exit criterion.** fixtures per case draw the branch the rules select
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| CD-06.2 | build | The other conditional constructs EPUB 3 defines: manifest fallback chains, and `<object>` fallback content. | `crates/tinker-pdf/src/epub/package.rs`, `crates/tinker-pdf/src/epub/xhtml.rs`, `crates/tinker-pdf/tests/epub_reading.rs` | Fixtures per case draw the item or fallback the rules select. | — |
-
 ## CD-07 — The EPUB corpus gaps
 
 **The EPUB corpus gaps**: a producer's book declaring `@layer`, and one carrying `.woff`/`.woff2`, run through the reader once found

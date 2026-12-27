@@ -59,7 +59,7 @@ use tinker_pdf_zip::limits as zip_limits;
 
 use super::ocf::{resolve_reference, Ocf};
 use super::xhtml::{Child, Dom, Node};
-use super::Limits;
+use super::{Limits, MAX_EPUB_FALLBACK_DEPTH};
 use crate::cbz::{image_format, ImageDefect, ImageFormat};
 use crate::host_resources::is_outside;
 use crate::standalone::carried;
@@ -205,6 +205,33 @@ pub trait Resources {
         limits: &Limits,
     ) -> Result<(String, Vec<u8>), Unavailable>;
 
+    /// The media type that the publication states for what `reference` names, or
+    /// `None` where it says nothing of it, as only a book's manifest does.
+    fn media_type(&self, _referring: &str, _reference: &str, _limits: &Limits) -> Option<&str> {
+        None
+    }
+
+    /// The path of what the publication has in place of what `reference` names,
+    /// where that is no picture that is drawn: the `nth` picture of its manifest
+    /// fallback chain (EPUB 3.3 §3.5.1), from 0, or `None` past the last of them.
+    fn fallback(
+        &self,
+        _referring: &str,
+        _reference: &str,
+        _nth: usize,
+        _limits: &Limits,
+    ) -> Option<String> {
+        None
+    }
+
+    /// The bytes at a path that [`Resources::fallback`] answered.
+    ///
+    /// # Errors
+    /// [`Unavailable`], naming which half failed.
+    fn read_fallback(&mut self, _path: &str) -> Result<Vec<u8>, Unavailable> {
+        Err(Unavailable::Missing)
+    }
+
     /// What the `<base href>` of a document about to be read names, as it was
     /// written, or `None` for a document with none: its own references resolve
     /// against that and not against where it lies (HTML §4.2.3).
@@ -227,6 +254,24 @@ impl<R: Resources + ?Sized> Resources for &mut R {
         limits: &Limits,
     ) -> Result<(String, Vec<u8>), Unavailable> {
         (**self).fetch(referring, reference, limits)
+    }
+
+    fn media_type(&self, referring: &str, reference: &str, limits: &Limits) -> Option<&str> {
+        (**self).media_type(referring, reference, limits)
+    }
+
+    fn fallback(
+        &self,
+        referring: &str,
+        reference: &str,
+        nth: usize,
+        limits: &Limits,
+    ) -> Option<String> {
+        (**self).fallback(referring, reference, nth, limits)
+    }
+
+    fn read_fallback(&mut self, path: &str) -> Result<Vec<u8>, Unavailable> {
+        (**self).read_fallback(path)
     }
 
     fn rebase(&mut self, href: Option<&str>, limits: &Limits) {
@@ -847,8 +892,8 @@ impl Pictures {
     }
 }
 
-/// Resolves every `<img>` in a content document, and every picture that a stylesheet
-/// generates in it, against the container it came from.
+/// Resolves every `<img>` and `<object>` in a content document, and every picture that a
+/// stylesheet generates in it, against the container it came from.
 ///
 /// # Why the bytes are read here and not at the painter
 ///
@@ -868,6 +913,13 @@ impl Pictures {
 /// `epub_conservation.rs` compares. So a refused `<img>` generates **no box**,
 /// which is the other half of §4.8.4.4's own sentence: an element is *"expected
 /// to be treated as a replaced element"* only when the image is available.
+///
+/// # An `<object>` is a picture or what is in it
+///
+/// HTML §4.8.7 has one represent the picture that its `data` names where that can be shown,
+/// and what is written in it is no part of that then. Where it cannot, the element is an
+/// ordinary one with something in it, another object perhaps, whose own turn it is; so it is
+/// refused only where there is nothing in it to stand for the picture.
 ///
 /// # Once for each reference
 ///
@@ -892,25 +944,34 @@ pub(super) fn pictures<'d, R: Resources + ?Sized, K: Reference<'d>>(
     let mut generated = Vec::new();
     let anchor_of = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
     let mut next = anchor_of(dom.nodes.len());
+    // The `<object>` that is a picture and that the walk is in: what is in one comes right
+    // after it, up to the first element whose parent is before it.
+    let mut object: Option<usize> = None;
     for (element, node) in dom.nodes.iter().enumerate() {
+        if let Some(shown) = object {
+            if node.parent.is_some_and(|parent| parent >= shown) {
+                continue;
+            }
+            object = None;
+        }
         // Nor on a newline ([`push_newline`]).
         if node.is_html() && node.name == "br" {
             continue;
         }
-        let is_picture = node.is_html() && node.name == "img";
-        if is_picture {
+        if let Some(names) = names_picture(book, path, node, limits) {
             let style = styles.styles.get(element);
             let orientation = style.map_or(Orienting::FromImage, |style| style.image_orientation);
             // §5.7's reference, resolved against the document it was written in —
             // `epub::svg`'s own sentence, and the same function.
-            let read = node.attr("src").ok_or(ImageDefect::Unresolved);
-            match read.and_then(|href| files.read(book, path, href, orientation, limits)) {
+            match names.and_then(|named| files.read(book, path, named, orientation, limits)) {
                 Ok(shown) => {
                     out.drawn.push(shown.of(element, anchor_of(element)));
+                    object = (node.name == "object").then_some(element);
                     // Nothing is generated in what is replaced.
                     continue;
                 }
-                Err(defect) => out.refused.push((element, defect)),
+                Err(defect) if !has_other_content(dom, node) => out.refused.push((element, defect)),
+                Err(_) => {}
             }
         }
         let first = next;
@@ -932,6 +993,61 @@ pub(super) fn pictures<'d, R: Resources + ?Sized, K: Reference<'d>>(
     }
     out.drawn.append(&mut generated);
     out
+}
+
+/// A reference to a picture, as an element writes it.
+#[derive(Clone, Copy)]
+struct PictureName<'d> {
+    href: &'d str,
+    /// Whether what it names may be one, by what is said of it: it is not asked for where
+    /// it may not, and what stands in its place is.
+    may_be: bool,
+}
+
+impl<'d> From<&'d str> for PictureName<'d> {
+    fn from(href: &'d str) -> PictureName<'d> {
+        PictureName { href, may_be: true }
+    }
+}
+
+/// The picture that an element names to be shown as, or `None` for one that names none: an
+/// `<img>`'s `src`, which it is to have, and an `<object>`'s `data`.
+///
+/// What an `<object>` names is something else where the publication says so, or, where that
+/// says nothing, the element's own `type` (HTML §4.8.7, the type of the resource).
+fn names_picture<'d, R: Resources + ?Sized>(
+    book: &R,
+    path: &str,
+    node: &'d Node,
+    limits: &Limits,
+) -> Option<Result<PictureName<'d>, ImageDefect>> {
+    if !node.is_html() {
+        return None;
+    }
+    if node.name == "img" {
+        let source = node.attr("src").map(PictureName::from);
+        return Some(source.ok_or(ImageDefect::Unresolved));
+    }
+    let data = node.attr("data").filter(|_| node.name == "object")?;
+    let href = Some(data.trim()).filter(|data| !data.is_empty())?;
+    let states = |kind: &&str| {
+        let kind = kind.split(';').next().unwrap_or_default().trim();
+        !kind.is_empty() && !kind.eq_ignore_ascii_case("application/octet-stream")
+    };
+    let stated = book.media_type(path, href, limits).filter(states);
+    let stated = stated.or_else(|| node.attr("type").filter(states));
+    let may_be = stated.is_none_or(super::package::is_picture);
+    Some(Ok(PictureName { href, may_be }))
+}
+
+/// Whether an `<object>` holds anything that is shown where its picture is not: anything
+/// but its `<param>`s and white space. Nothing that an `<img>` could hold is.
+fn has_other_content(dom: &Dom, node: &Node) -> bool {
+    let is_content = |child: &Child| match child {
+        Child::Text(text) => !text.trim().is_empty(),
+        Child::Element(at) => dom.nodes.get(*at).is_some_and(|node| node.name != "param"),
+    };
+    node.name == "object" && node.children.iter().any(is_content)
 }
 
 /// What a file came to for the elements that show it.
@@ -960,14 +1076,16 @@ impl PictureShared {
 /// The path that a reference names, or why it names none.
 type Named = Result<Arc<str>, ImageDefect>;
 
-/// What a document's pictures came to so far: the path that each reference names, as
-/// it is written, and what is there, for two may name one, each with whether it is shown
-/// the way up its file says.
+/// What a document's pictures came to so far: the path of the file that each reference is
+/// shown as, by the reference as it is written, and what is there, for two may name one, each
+/// with whether it is shown the way up its file says.
 ///
 /// `K` is a reference as it is kept: borrowed from the document, or a copy where the
 /// document is there in parts.
 pub(super) struct PictureFiles<K> {
     by_reference: HashMap<K, Named>,
+    /// Those that are not asked for themselves ([`PictureName::may_be`]).
+    in_place: HashMap<K, Named>,
     /// Those of the stylesheets, each with the sheet that it is in.
     by_style: HashMap<ImageRef, Named>,
     by_path: HashMap<(Arc<str>, bool), Result<PictureShared, ImageDefect>>,
@@ -982,6 +1100,7 @@ impl<K> Default for PictureFiles<K> {
     fn default() -> PictureFiles<K> {
         PictureFiles {
             by_reference: HashMap::new(),
+            in_place: HashMap::new(),
             by_style: HashMap::new(),
             by_path: HashMap::new(),
         }
@@ -989,29 +1108,33 @@ impl<K> Default for PictureFiles<K> {
 }
 
 impl<K: Borrow<str> + Eq + Hash> PictureFiles<K> {
+    /// The references that are asked for themselves, or those that are not.
+    fn named(&mut self, may_be: bool) -> &mut HashMap<K, Named> {
+        match may_be {
+            true => &mut self.by_reference,
+            false => &mut self.in_place,
+        }
+    }
+
     /// One reference, resolved and read, or the reason it was not.
     fn read<'d, R: Resources + ?Sized>(
         &mut self,
         book: &mut R,
         path: &str,
-        href: &'d str,
+        name: PictureName<'d>,
         orientation: Orienting,
         limits: &Limits,
     ) -> Result<PictureShared, ImageDefect>
     where
         K: Reference<'d>,
     {
-        let named = self.by_reference.get(href).cloned();
-        self.shown(
-            named,
-            book,
-            (path, href),
-            orientation,
-            limits,
-            |files, named| {
-                files.by_reference.insert(K::from(href), named);
-            },
-        )
+        let PictureName { href, may_be } = name;
+        let named = self.named(may_be).get(href).cloned();
+        let (named, file) = self.shown(named, book, (path, name), orientation, limits);
+        if let Some(named) = named {
+            self.named(may_be).insert(K::from(href), named);
+        }
+        file
     }
 
     /// The same of one in a stylesheet, which is relative to that, or to the document at
@@ -1025,40 +1148,84 @@ impl<K: Borrow<str> + Eq + Hash> PictureFiles<K> {
         limits: &Limits,
     ) -> Result<PictureShared, ImageDefect> {
         let named = self.by_style.get(image).cloned();
-        let from = (image.base.as_deref().unwrap_or(path), image.href.as_str());
-        self.shown(named, book, from, orientation, limits, |files, named| {
-            files.by_style.insert(image.clone(), named);
-        })
+        let base = image.base.as_deref().unwrap_or(path);
+        let from = (base, PictureName::from(image.href.as_str()));
+        let (named, file) = self.shown(named, book, from, orientation, limits);
+        if let Some(named) = named {
+            self.by_style.insert(image.clone(), named);
+        }
+        file
     }
 
-    /// What is there under a reference `from` a place, which is `named` where it has been
-    /// asked for already, and is kept by `keep` where it is asked for now.
+    /// What a reference `from` a place is shown as, which is at `named` where it has been
+    /// asked for already, and where that is, for it to be kept, where it is asked for now.
+    ///
+    /// It is what the reference names, or, where that is not drawn, the first in its place
+    /// that is ([`Resources::fallback`]); and where none of them is, why the first was not.
     fn shown<R: Resources + ?Sized>(
         &mut self,
         named: Option<Named>,
         book: &mut R,
-        (base, href): (&str, &str),
+        (base, name): (&str, PictureName<'_>),
         orientation: Orienting,
         limits: &Limits,
-        keep: impl FnOnce(&mut Self, Named),
-    ) -> Result<PictureShared, ImageDefect> {
+    ) -> (Option<Named>, Result<PictureShared, ImageDefect>) {
         let upright = orientation == Orienting::FromImage;
-        if let Some(named) = named {
-            if let Some(file) = self.by_path.get(&(named?, upright)) {
-                return file.clone();
+        let known = named.map(|named| match named {
+            Ok(path) => self.by_path.get(&(path, upright)).cloned(),
+            Err(defect) => Some(Err(defect)),
+        });
+        if let Some(file) = known.flatten() {
+            return (None, file);
+        }
+        let PictureName { href, may_be } = name;
+        let fetched = match may_be {
+            true => book
+                .fetch(base, href, limits)
+                .map_err(|_| ImageDefect::Unresolved),
+            // Bytes of no format that is known, which is what they are said to be.
+            false => Err(ImageDefect::Unknown),
+        };
+        let (own, file) = match fetched {
+            Ok((path, bytes)) => {
+                let path = Arc::<str>::from(path);
+                let file = self.file(&path, orientation, || Some(bytes));
+                (Ok(path), file)
+            }
+            Err(defect) => (Err(defect), Err(defect)),
+        };
+        if file.is_ok() {
+            return (Some(own), file);
+        }
+        for nth in 0..MAX_EPUB_FALLBACK_DEPTH {
+            let Some(path) = book.fallback(base, href, nth, limits) else {
+                break;
+            };
+            let path = Arc::<str>::from(path);
+            let bytes = || book.read_fallback(&path).ok();
+            let file = self.file(&path, orientation, bytes);
+            if file.is_ok() {
+                return (Some(Ok(path)), file);
             }
         }
-        let fetched = book.fetch(base, href, limits);
-        let fetched = fetched.map(|(path, bytes)| (Arc::<str>::from(path), bytes));
-        let fetched = fetched.map_err(|_| ImageDefect::Unresolved);
-        let named = fetched.as_ref().map(|(path, _)| Arc::clone(path));
-        keep(self, named.map_err(|defect| *defect));
-        let (path, bytes) = fetched?;
-        let file = self.by_path.entry((Arc::clone(&path), upright));
+        (Some(own), file)
+    }
+
+    /// The picture in the file at a path, whose bytes are asked for where it has not been
+    /// read.
+    fn file(
+        &mut self,
+        path: &Arc<str>,
+        orientation: Orienting,
+        bytes: impl FnOnce() -> Option<Vec<u8>>,
+    ) -> Result<PictureShared, ImageDefect> {
+        let upright = orientation == Orienting::FromImage;
+        let file = self.by_path.entry((Arc::clone(path), upright));
         let file = file.or_insert_with(|| {
+            let bytes = bytes().ok_or(ImageDefect::Unresolved)?;
             let read = picture_data(bytes, orientation)?;
             Ok(PictureShared {
-                path,
+                path: Arc::clone(path),
                 intrinsic: read.intrinsic,
                 orientation: read.orientation,
                 data: Arc::new(read.data),

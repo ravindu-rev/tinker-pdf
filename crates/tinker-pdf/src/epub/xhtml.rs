@@ -225,8 +225,9 @@ impl CssElement for Node {
     /// counts it against `counter-reset` on the element, rather than the list
     /// being numbered upwards with nothing to say so.
     ///
-    /// The bidirectional half is [`bidi_hints`]'s, and the margins are
-    /// [`page_margins`]'.
+    /// The bidirectional half is [`bidi_hints`]'s, the margins are
+    /// [`page_margins`]', and an `<object>` is as large as it states
+    /// ([`dimensions`]).
     fn presentational_hints(&self) -> Option<String> {
         if self.is_mathml() {
             return super::mathml::hints(self);
@@ -244,6 +245,7 @@ impl CssElement for Node {
                 .and_then(html_integer)
                 .map(|value| format!("counter-set: list-item {value}")),
             "body" if self.is_html() => page_margins(self),
+            "object" if self.is_html() => dimensions(self),
             _ => None,
         };
         match (own, bidi_hints(self)) {
@@ -385,6 +387,43 @@ fn page_margins(body: &Node) -> Option<String> {
     };
     let hints: Vec<String> = SIDES.into_iter().filter_map(hint).collect();
     (!hints.is_empty()).then(|| hints.join("; "))
+}
+
+/// HTML §15.4.3's `width` and `height` of an element that shows something else: what it
+/// states for each, in pixels or as a percentage.
+fn dimensions(node: &Node) -> Option<String> {
+    let hint = |name: &str| Some(format!("{name}: {}", dimension(node.attr(name)?)?));
+    let hints: Vec<String> = ["width", "height"].into_iter().filter_map(hint).collect();
+    (!hints.is_empty()).then(|| hints.join("; "))
+}
+
+/// HTML §2.3.4.4's *rules for parsing dimension values*, as the CSS length or percentage
+/// that the value is: white space, digits, a fraction and a `%`, and whatever else there is
+/// after them. `None` for one that begins with no digit.
+fn dimension(raw: &str) -> Option<String> {
+    let text = raw.trim_start_matches(is_document_white_space);
+    let digits = |from: usize| {
+        let digits = text.bytes().skip(from).take_while(u8::is_ascii_digit);
+        from + digits.count()
+    };
+    let mut number = digits(0);
+    if number == 0 {
+        return None;
+    }
+    let mut at = number;
+    if text[at..].starts_with('.') {
+        at = digits(at + 1);
+        // A full stop with no digit after it is none of the number.
+        if at > number + 1 {
+            number = at;
+        }
+    }
+    let unit = if text[at..].starts_with('%') {
+        "%"
+    } else {
+        "px"
+    };
+    Some(format!("{}{unit}", &text[..number]))
 }
 
 /// `css-text-3`'s document white space: the five characters a producer's

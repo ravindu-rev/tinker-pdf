@@ -129,8 +129,8 @@ use tinker_pdf_xml::Limits as XmlLimits;
 use tinker_pdf_zip::{limits as zip_limits, Archive};
 
 use crate::cbz::{
-    ArchiveRefusal, ArchiveReport, ArchiveWarning, ImageDefect, PageOrigin, DOCUMENT_OVERHEAD,
-    MAX_SYNTHESISED_PDF, PAGE_OVERHEAD, PLACEHOLDER_GREY,
+    image_format, ArchiveRefusal, ArchiveReport, ArchiveWarning, ImageDefect, ImageFormat,
+    PageOrigin, DOCUMENT_OVERHEAD, MAX_SYNTHESISED_PDF, PAGE_OVERHEAD, PLACEHOLDER_GREY,
 };
 use crate::host_resources::HostResources;
 use crate::typography::Typography;
@@ -982,6 +982,7 @@ fn synthesise_set(
     };
 
     // ---- pass 1: read and cascade ------------------------------------------
+    let mut shelf = Publication::new(book, package);
     let mut census = read::Census::default();
     let mut chapters: Vec<Chapter> = Vec::with_capacity(package.spine().len());
     let mut declared: Vec<FontFace> = Vec::new();
@@ -989,16 +990,16 @@ fn synthesise_set(
     // `measure_svg` once the faces are loaded.
     let mut unmeasured: Vec<(usize, Vec<u8>)> = Vec::new();
     for itemref in package.spine() {
-        let (name, path, mut defect, is_svg) = plan_page(book, package, &itemref.idref);
+        let planned = plan_page(shelf.book, package, &itemref.idref);
+        let (name, path, mut defect, is_svg) = planned;
         let fixed = itemref.layout(book_layout) == RenditionLayout::PrePaginated;
         let mut reading = None;
         let mut scene = None;
         if defect.is_none() {
             let source = path.clone().unwrap_or_default();
-            let bytes = book
-                .index_of(&source)
-                .and_then(|index| book.read(index).ok().map(<[u8]>::to_vec));
-            match bytes {
+            let index = shelf.book.index_of(&source);
+            let bytes = index.and_then(|index| shelf.book.read(index).ok());
+            match bytes.map(<[u8]>::to_vec) {
                 // Unreachable through `plan_page`, which already resolved the
                 // path to an entry; kept because an entry that will not
                 // *inflate* is a different failure from one that is not there,
@@ -1006,7 +1007,7 @@ fn synthesise_set(
                 None => defect = Some(SpineDefect::ResourceMissing),
                 Some(bytes) if is_svg => {
                     match read_svg(
-                        book,
+                        &mut shelf,
                         &source,
                         &bytes,
                         layout.page,
@@ -1038,7 +1039,7 @@ fn synthesise_set(
                         declared: &mut declared,
                         warnings: &mut warnings,
                     };
-                    match read_markup(book, &source, &name, dom, &context, &mut pass) {
+                    match read_markup(&mut shelf, &source, &name, dom, &context, &mut pass) {
                         Ok(document) => reading = Some(document),
                         Err(why) => defect = Some(why),
                     }
@@ -1078,9 +1079,9 @@ fn synthesise_set(
     // with the wrong widths — which is `ArchiveWarning::FontsAttachedAfterPagination`'s
     // complaint about a *caller* doing the same thing, and it would be no less
     // wrong done here.
-    let encryption = book.encryption().cloned().unwrap_or_default();
+    let encryption = shelf.book.encryption().cloned().unwrap_or_default();
     let faces = typeface::load(
-        book,
+        &mut shelf,
         &declared,
         package.unique_identifier(),
         &encryption,
@@ -1093,7 +1094,7 @@ fn synthesise_set(
             rules,
         });
     }
-    scale_formulas(book, &mut chapters, &faces, &context, &mut css_budget);
+    scale_formulas(&mut shelf, &mut chapters, &faces, &context, &mut css_budget);
     // An SVG's text, measured with the faces it is set in, where a
     // bounding-box effect on it needed its box.
     let metrics = BookMetrics::with(&faces);
@@ -1103,7 +1104,7 @@ fn synthesise_set(
         };
         if let (Some(scene), Some(path)) = (chapter.svg.as_mut(), chapter.path.as_deref()) {
             measure_svg(
-                book,
+                &mut shelf,
                 path,
                 &bytes,
                 layout.page,
@@ -1151,7 +1152,7 @@ fn synthesise_set(
     };
     let passed = lay_chapters(&mut chapters, &faces, &options, limits, &mut layout_budget);
     let (pages, total_pages) = write_chapters(
-        book,
+        &mut shelf,
         &mut builder,
         &mut chapters,
         &faces,
@@ -1164,6 +1165,7 @@ fn synthesise_set(
         false,
     );
 
+    let book = shelf.book;
     let entries = outline(book, package, &chapters, limits, total_pages);
     if !entries.is_empty() && !builder.set_outline(entries) {
         warnings.push(ArchiveWarning::OutlineUnwritable);
@@ -2591,13 +2593,7 @@ impl Written {
             let limits = &self.limits;
             let registry =
                 svg::register(builder, scene, placement, fonts, &metrics, |href: &str| {
-                    // §5.7's reference, resolved against the container the
-                    // document was read from — the caller's job, and the reason
-                    // the leaf crate carries the href unread.
-                    resources
-                        .fetch(&source, href, limits)
-                        .ok()
-                        .map(|(_, bytes)| bytes)
+                    svg_image(resources, &source, href, limits)
                 });
             let mut page = builder.begin_page(page_width, page_height);
             let drawn = svg::draw(&mut page, &registry);
@@ -3270,6 +3266,37 @@ impl Written {
     }
 }
 
+/// The bytes that an SVG's `<image>` is drawn from: what its reference names in the
+/// container that the document was read from (§5.7), or, where that is in no format
+/// that is drawn there, the first in its place that is
+/// ([`read::Resources::fallback`]).
+fn svg_image<R: read::Resources + ?Sized>(
+    resources: &mut R,
+    source: &str,
+    href: &str,
+    limits: &Limits,
+) -> Option<Vec<u8>> {
+    let is_drawn = |bytes: &Vec<u8>| {
+        let format = image_format(bytes);
+        matches!(format, Some(ImageFormat::Jpeg | ImageFormat::Png))
+    };
+    let own = resources.fetch(source, href, limits);
+    let own = own.ok().map(|(_, bytes)| bytes);
+    if own.as_ref().is_some_and(is_drawn) {
+        return own;
+    }
+    for nth in 0..MAX_EPUB_FALLBACK_DEPTH {
+        let Some(path) = resources.fallback(source, href, nth, limits) else {
+            break;
+        };
+        let read = resources.read_fallback(&path).ok().filter(is_drawn);
+        if read.is_some() {
+            return read;
+        }
+    }
+    own
+}
+
 /// Registers a picture as `name`, its samples as its file stores them and drawn
 /// as the file says that they are shown.
 fn add_picture(
@@ -3378,9 +3405,9 @@ impl Backgrounds {
         }
     }
 
-    /// One background reference, fetched against the sheet that wrote it, read by
-    /// the same reader an `<img>` takes, and registered — once per file, and once
-    /// again where it is shown both ways up.
+    /// One background reference, fetched against the sheet that wrote it, or, where
+    /// what it names is not drawn, the first picture in its place that is
+    /// ([`read::Resources::fallback`]).
     fn read_file<R: read::Resources + ?Sized>(
         &mut self,
         resources: &mut R,
@@ -3389,12 +3416,39 @@ impl Backgrounds {
         limits: &Limits,
         part: usize,
     ) -> Result<FileKey, ImageDefect> {
-        let (path, bytes) = resources
-            .fetch(base, href, limits)
-            .map_err(|_| ImageDefect::Unresolved)?;
-        let file = (sha256(path.as_bytes()), as_stored(orientation));
+        let own = match resources.fetch(base, href, limits) {
+            Ok((path, bytes)) => self.file(builder, &path, orientation, part, || Some(bytes)),
+            Err(_) => Err(ImageDefect::Unresolved),
+        };
+        own.or_else(|defect| {
+            for nth in 0..MAX_EPUB_FALLBACK_DEPTH {
+                let Some(path) = resources.fallback(base, href, nth, limits) else {
+                    break;
+                };
+                let bytes = || resources.read_fallback(&path).ok();
+                let read = self.file(builder, &path, orientation, part, bytes);
+                if read.is_ok() {
+                    return read;
+                }
+            }
+            Err(defect)
+        })
+    }
+
+    /// The file at a path, read by the same reader an `<img>` takes and registered,
+    /// once and once again where it is shown both ways up, or why it is not.
+    fn file(
+        &mut self,
+        builder: &mut DocumentBuilder,
+        path: &str,
+        orientation: Orienting,
+        part: usize,
+        bytes: impl FnOnce() -> Option<Vec<u8>>,
+    ) -> Result<FileKey, ImageDefect> {
+        let key = (sha256(path.as_bytes()), as_stored(orientation));
         let next = self.files.len();
-        self.files.entry(file).or_insert_with(|| {
+        let file = self.files.entry(key).or_insert_with(|| {
+            let bytes = bytes().ok_or(ImageDefect::Unresolved)?;
             let picture = read::picture_data(bytes, orientation)?;
             let name = format!("Bg{next}").into_bytes();
             // The writer refusing the bytes after they read is
@@ -3404,7 +3458,10 @@ impl Backgrounds {
                 false => Err(ImageDefect::Undecodable),
             }
         });
-        Ok(file)
+        match file {
+            Ok(_) => Ok(key),
+            Err(defect) => Err(*defect),
+        }
     }
 
     /// Forgets the references that no page of `part` has: a table may have one in
@@ -3609,42 +3666,117 @@ fn plan_page(
         );
     };
     // §3.5.1 before §4.2.5: which resource a spine item stands for is decided by
-    // the fallback chain, and the *terminus* is the file that would be read.
-    // Charging the href of an item the reading system was never going to open
-    // would report the wrong name.
-    let target = match package.content_document(item) {
-        Ok(target) => target,
-        Err(defect) => {
-            return (
-                item.href.clone(),
-                None,
-                Some(SpineDefect::Fallback(defect)),
-                false,
-            )
+    // the fallback chain, and a content document of it is the file that would be
+    // read. Charging the href of an item the reading system was never going to
+    // open would report the wrong name.
+    let (chain, ended) = package.chain(item);
+    let mut missing = None;
+    for target in package::content_documents(chain) {
+        match located(book, target) {
+            // An SVG content document (§6.2) takes the other reader. It is a fact
+            // about the item rather than a defect: laying its markup out as though
+            // it were XHTML would set the `<title>` and the `<desc>` as body text,
+            // which is what made it a refusal until Tier 4's SVG lane.
+            Ok(path) => {
+                let svg = matches!(target.core, Some(package::CoreMediaType::Svg));
+                return (path.to_owned(), Some(path.to_owned()), None, svg);
+            }
+            // The next of the chain stands for one that the container has not.
+            Err(why) => _ = missing.get_or_insert(why),
         }
-    };
-    let Some(path) = target.path.as_deref() else {
-        return (
-            target.href.clone(),
-            None,
-            Some(SpineDefect::HrefUnusable),
-            false,
-        );
-    };
-    if book.index_of(path).is_none() {
-        return (
-            path.to_owned(),
-            None,
-            Some(SpineDefect::ResourceMissing),
-            false,
-        );
     }
-    // An SVG content document (§6.2) takes the other reader. It is a fact
-    // about the item rather than a defect: laying its markup out as though it
-    // were XHTML would set the `<title>` and the `<desc>` as body text, which
-    // is what made it a refusal until Tier 4's SVG lane.
-    let svg = matches!(target.core, Some(package::CoreMediaType::Svg));
-    (path.to_owned(), Some(path.to_owned()), None, svg)
+    let (name, defect) = missing.unwrap_or((&item.href, SpineDefect::Fallback(ended)));
+    (name.to_owned(), None, Some(defect), false)
+}
+
+/// The path of the file that an item is, or what names it and why there is none.
+fn located<'p>(
+    book: &ocf::Ocf<'_>,
+    item: &'p package::Item,
+) -> Result<&'p str, (&'p str, SpineDefect)> {
+    let path = item.path.as_deref();
+    let path = path.ok_or((item.href.as_str(), SpineDefect::HrefUnusable))?;
+    match book.index_of(path) {
+        Some(_) => Ok(path),
+        None => Err((path, SpineDefect::ResourceMissing)),
+    }
+}
+
+/// A book as its content documents ask for what they name: what its container
+/// holds, and what the manifest says of it.
+struct Publication<'b, 'a> {
+    book: &'b mut ocf::Ocf<'a>,
+    package: &'b Package,
+    /// The first manifest item of each path, or of each address that is out of the
+    /// container. Made where it is first asked for, which few books come to.
+    items: OnceCell<HashMap<&'b str, &'b package::Item>>,
+}
+
+impl<'b, 'a> Publication<'b, 'a> {
+    fn new(book: &'b mut ocf::Ocf<'a>, package: &'b Package) -> Publication<'b, 'a> {
+        Publication {
+            book,
+            package,
+            items: OnceCell::new(),
+        }
+    }
+
+    /// The manifest item that `reference`, written in the document at `referring`,
+    /// names.
+    fn item(&self, referring: &str, reference: &str, limits: &Limits) -> Option<&'b package::Item> {
+        let items = self.items.get_or_init(|| {
+            let mut items = HashMap::with_capacity(self.package.items().len());
+            for item in self.package.items() {
+                let name = item.path.as_ref().unwrap_or(&item.href);
+                items.entry(name.as_str()).or_insert(item);
+            }
+            items
+        });
+        match resolve_reference(referring, reference, limits) {
+            Ok(path) => items.get(path.as_str()).copied(),
+            Err(_) => items.get(reference).copied(),
+        }
+    }
+}
+
+impl read::Resources for Publication<'_, '_> {
+    fn fetch(
+        &mut self,
+        referring: &str,
+        reference: &str,
+        limits: &Limits,
+    ) -> Result<(String, Vec<u8>), read::Unavailable> {
+        self.book.fetch(referring, reference, limits)
+    }
+
+    fn media_type(&self, referring: &str, reference: &str, limits: &Limits) -> Option<&str> {
+        let item = self.item(referring, reference, limits)?;
+        Some(&item.media_type)
+    }
+
+    fn fallback(
+        &self,
+        referring: &str,
+        reference: &str,
+        nth: usize,
+        limits: &Limits,
+    ) -> Option<String> {
+        let item = self.item(referring, reference, limits)?;
+        let (chain, _) = self.package.chain(item);
+        let mut pictures = chain
+            .into_iter()
+            .skip(1)
+            .filter(|item| package::is_picture(&item.media_type))
+            .filter_map(|item| item.path.as_ref());
+        pictures.nth(nth).cloned()
+    }
+
+    fn read_fallback(&mut self, path: &str) -> Result<Vec<u8>, read::Unavailable> {
+        let index = self.book.index_of(path);
+        let read = self.book.read(index.ok_or(read::Unavailable::Missing)?);
+        read.map(<[u8]>::to_vec)
+            .map_err(|_| read::Unavailable::Unreadable)
+    }
 }
 
 #[cfg(test)]

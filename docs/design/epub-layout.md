@@ -331,8 +331,11 @@ JPEG and PNG pass through, and GIF and WebP are decoded. SVG is a core media
 type this build places only as a *spine item*, and because it is XML with no
 magic number it lands in `Unknown` — which is where it belongs, since the
 classifier that will not read an extension cannot recognise one. Everything
-else is a foreign resource a §3.2-conforming book may use only behind a
-manifest fallback this build does not follow.
+else is a foreign resource, which a §3.2-conforming book uses only behind a
+manifest fallback: what is asked for a reference that is not drawn is
+`read::Resources::fallback`, one picture of the chain after another, and an
+element keeps the first that reads. An `<object>` is asked for the same way, and
+is an ordinary element where nothing reads (HTML §4.8.7).
 
 **A refused `<img>` generates no box at all**, and that is HTML §4.8.4.4
 deciding it rather than a shortcut: an element is *"expected to be treated as a

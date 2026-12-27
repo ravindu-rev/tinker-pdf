@@ -26,13 +26,26 @@ name answering, so a book of many chapters pays for each name it resolves
 once and not for the whole archive each time.
 
 **The package** (`package`, `nav`). OPF 2.0 and 3.x; manifest, spine with
-`linear` and per-item `rendition:layout`, fallbacks (depth-bounded),
+`linear` and per-item `rendition:layout`, fallbacks,
 `properties` (`nav`, `cover-image`, `svg`, `mathml`, `scripted`), metadata.
 An `idref` or a `fallback` finds its item through an index of the manifest's
 `id`s built as the manifest is read, the first item of an `id` answering, and
 the same pass finds a repeated `id`.
 The navigation document or the NCX becomes the PDF outline. Obfuscated fonts
 (`obfuscation`) are de-obfuscated by the IDPF and Adobe algorithms.
+
+**What the manifest has in the place of an item** (EPUB 3.3 §3.5.1) is drawn where the
+item is not. A spine item is drawn as the first of its fallback chain that is an XHTML or
+an SVG document and that the container holds, itself where it is one; and as one that asks
+for nothing this build does not do before one that asks for a script to be run or for SVG
+to be drawn in it (`scripted`, `svg`), since a reading system with no scripting is to take
+the fallback of a scripted document (EPUB Reading Systems 3.3 §6.4). A picture that is not
+drawn, for its format, its bytes or for want of it, is shown as the first picture of its
+chain that is, whether an `<img>`, an `<object>`, a background, a `content` or an SVG's
+`<image>` asks for it. A chain ends where it comes back to an item of it, and at
+`MAX_EPUB_FALLBACK_DEPTH` items; where nothing of one is drawn, the page or the report says
+why (`a_spine_item_is_drawn_as_the_first_of_its_fallbacks_that_is_a_page`,
+`a_picture_is_shown_as_the_first_of_its_fallbacks_that_is_drawn`).
 
 **The content document** (`xhtml`). Parsed by `tinker-pdf-xml` in its
 doctype mode, because pandoc writes `<!DOCTYPE html>` on every document and
@@ -1353,6 +1366,16 @@ word, is refused by value. An `<img>` that does not reach the page is named
 (`ImageNotDrawn`, four defects) rather than leaving a hole the surrounding
 text closes over.
 
+**An `<object>` is the picture that its `data` names, or else what is written in it**
+(HTML §4.8.7), so that of objects in one another the first that can be shown is. What the
+manifest says to be no picture, or its `type` where the manifest says nothing, is not
+asked for. A picture so shown is a replaced box as an `<img>` is, as large as the object's
+`width` and `height` state (§15.4.3) under every rule of a style sheet; nothing in the
+object is drawn, linked or asked for then, and its text is the figure's `/Alt`. One with
+nothing in it to show instead is named as an `<img>` is
+(`an_object_is_its_picture_or_else_what_is_written_in_it`,
+`an_objects_picture_has_its_size_and_its_content_as_its_alternative`).
+
 **Mathematics** (`epub/mathml.rs`, `tinker_pdf_layout::math`;
 [design/mathml.md](../design/mathml.md)). A `<math>`, in the MathML namespace,
 in XHTML's or in none, is laid out as MathML Core has it: one piece that no
@@ -1700,7 +1723,7 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | An external identifier outside EPUB 3.3 Appendix B's three (SVG 1.1, MathML 3.0, NCX) | `tinker_pdf_xml::Warning::ExternalIdentifierNotAllowed` | a warning, not a refusal, and **not a debt**: the three are the specification's closed list, and XHTML 1.1's identifier is outside it because EPUB 3 bans it — so an EPUB 2 book warns, reads, and still gets its named references | — |
 | Inside an SVG content document: `<filter>`, `<foreignObject>`, SMIL animation, `<script>` and `<textPath>`/`<tref>`/`<altGlyph>` | `ArchiveWarning::Svg { item, warning }` | the document draws; each of these is a subsystem this build declines, named per document and deduplicated by the crate that met it. `<filter>`, `<foreignObject>` and `<script>` are roadmap rows (CD-10, CD-11, CD-12), SMIL animation is a limit (NG-11), and `<textPath>`, `<tref>` and `<altGlyph>` are in the roadmap's SVG row (CD-08); [design/svg.md](../design/svg.md)'s non-goals point at each. The same warning names what is drawn without its effect or not drawn: `TextBoxUnmeasured`, a `<tspan>`'s own mask or clip, which takes the whole `<text>`'s box and is built before that box is known, drawn without the effect; `ClipChildIgnored`, a clip-path child §14.3.5 does not admit — a `<g>`, or a `<use>` of one; `GeometryOverflow`, a shape, run or picture whose coordinates pass a double's range once its transforms are composed — two `scale(1e300)`s, each legal — not drawn; `MarkerUnresolved` and `MaskUnresolved`, a reference naming no `<marker>` or no `<mask>`; `ImportUnresolved`, a `<style>` element's `@import` the container does not hold, the rules after it still applied; and `AtRuleIgnored`, an at-rule other than `@media`, `@import`, `@font-face` and `@charset`, or one of those invalid or past a bound (an `@import` after a rule, into a layer, past `MAX_CSS_IMPORT_DEPTH`, importing its own ancestor, or past the token budget or the `MAX_CSS_BYTES` every import shares; a face with no source). A pattern whose tile paints with itself is refused like the `<use>` bomb | [design/svg.md](../design/svg.md) |
 | An `<image>` inside an SVG whose reference does not resolve, or whose bytes are neither JPEG nor PNG | `ArchiveWarning::SvgImageUnresolved { item, images }` | those two are embedded through the same `ImageData` path `cbz.rs` uses; anything else is counted per page rather than drawn as nothing | [design/svg.md](../design/svg.md) |
-| An XHTML `<img>` that did not become a box on the page | `ArchiveWarning::ImageNotDrawn { item, defect, images }` | four defects, because each is a different party's fault: `Unresolved` (no `src`, or one the container has no entry for), `UnsupportedFormat(f)` (BMP, TIFF, JPEG 2000 and AVIF are foreign resources an `<img>` does not place even where the comic path reads them — each named by format; every EPUB 3.3 §3.2 core raster type has a decoder, so none lands here), `Unknown` (bytes matching no magic number — **an SVG lands here**, having none, and is a spine item in this build rather than a replaced box) and `Undecodable` (a JPEG, PNG, GIF or WebP whose bytes would not make an image; a GIF is drawn as its first image, an animated WebP as its first frame). Counted per content document and per defect, so a comic whose pictures are all TIFF is one sentence a host can act on. The ruling 10 companion to `SvgImageUnresolved`, which is an SVG `<image>` and could never say this | [design/epub-layout.md](../design/epub-layout.md) |
+| An XHTML `<img>` that did not become a box on the page, or an `<object>` with nothing in it that did not, with no fallback in the manifest that did | `ArchiveWarning::ImageNotDrawn { item, defect, images }` | four defects, because each is a different party's fault: `Unresolved` (no `src`, or one the container has no entry for), `UnsupportedFormat(f)` (BMP, TIFF, JPEG 2000 and AVIF are foreign resources an `<img>` does not place even where the comic path reads them — each named by format; every EPUB 3.3 §3.2 core raster type has a decoder, so none lands here), `Unknown` (bytes matching no magic number — **an SVG lands here**, having none, and is a spine item in this build rather than a replaced box) and `Undecodable` (a JPEG, PNG, GIF or WebP whose bytes would not make an image; a GIF is drawn as its first image, an animated WebP as its first frame). Counted per content document and per defect, so a comic whose pictures are all TIFF is one sentence a host can act on. The ruling 10 companion to `SvgImageUnresolved`, which is an SVG `<image>` and could never say this | [design/epub-layout.md](../design/epub-layout.md) |
 | More distinct element names than one `/RoleMap` carries to this engine's reader (`MAX_DICT_ENTRIES`, 4 096) | `ArchiveWarning::ElementNamesUnmapped { item, names }` | each name past the map is written as its standard type — `/Span`, `/Div` — rather than as itself: a mapping past the cap would be written and then dropped on read, and its elements would read as types no standard defines in a document claiming `/Marked true`. The elements are still tagged and still say what they are; the book's own name for them is what is lost, and counted per content document (`element_names_past_what_a_role_map_carries_are_written_as_their_types`) | ISO 32000-1 14.7.3 |
 | An `xml:lang`, `lang` or `dc:language` not shaped like a language tag — `en_US`, a stray space | `ArchiveWarning::LanguageTagIgnored { item, tags }` | not written as `/Lang`: a value a reader cannot use says nothing, so the element inherits its ancestor's language as one that declared none would, and the book is told how many declarations went unwritten. Counted per content document, and once for the package document's `dc:language`, which would have been the catalog's | [design/tagged-pdf.md](../design/tagged-pdf.md) |
 | A `<link rel="stylesheet">` whose `href` produced no sheet, or an `@import` that did not | `ArchiveWarning::StylesheetUnresolved { item, sheets }` | the document is set without rules its author wrote and the page looks finished, which is `ImageNotDrawn`'s hole for the other reference a content document makes. Counted per content document | [opening](opening.md) |

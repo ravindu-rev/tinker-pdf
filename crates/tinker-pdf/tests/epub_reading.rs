@@ -27,16 +27,20 @@
 //! reached**, and the figures are written down in `tests/epub/CENSUS.tsv` so a
 //! milestone that implements a property has to say so in the same commit.
 
+mod cbz_support;
 mod epub_support;
 mod written_support;
 
 use std::collections::BTreeSet;
 
+use cbz_support::{broken_png, distinct_pixels, grey_jpeg, rgb_png};
 use epub_support::book::{chapter, packaged_book, styled_book};
 use epub_support::layout::{document, lay_out, lines, Line};
-use tinker_pdf::epub::read::UA_STYLESHEET;
+use tinker_pdf::cbz::{ImageDefect, ImageFormat};
+use tinker_pdf::epub::package::FallbackDefect;
+use tinker_pdf::epub::read::{PX_TO_PT, UA_STYLESHEET};
 use tinker_pdf::epub::xhtml::{MarkupDefect, MATHML_NAMESPACE};
-use tinker_pdf::epub::SpineDefect;
+use tinker_pdf::epub::{SpineDefect, DEFAULT_PAGE, PAGE_MARGIN};
 use tinker_pdf::{ArchiveWarning, Document, OpenOptions};
 
 // ---- the corpus ---------------------------------------------------------------
@@ -136,7 +140,7 @@ fn the_committed_sheet_is_what_a_book_is_set_with() {
 #[test]
 fn without_the_ua_stylesheet_a_book_has_no_block_structure_at_all() {
     use tinker_pdf::epub::paint::BookMetrics;
-    use tinker_pdf::epub::read::{box_tree, Pictures, PX_TO_PT};
+    use tinker_pdf::epub::read::{box_tree, Pictures};
     use tinker_pdf::epub::xhtml;
     use tinker_pdf_css::cascade::{cascade, Origin};
     use tinker_pdf_css::media::MediaContext;
@@ -1267,6 +1271,521 @@ fn a_switch_with_nothing_to_draw_is_named() {
             defect: MarkupDefect::SwitchWithoutDefault,
         }]
     );
+}
+
+/// A manifest item: its `id`, `href` and media type, and its other attributes as written.
+type ManifestItem<'a> = (&'a str, &'a str, &'a str, &'a str);
+
+fn manifest(items: &[ManifestItem]) -> String {
+    let items = items.iter().map(|(id, href, media_type, more)| {
+        format!(r#"<item id="{id}" href="{href}" media-type="{media_type}" {more}/>"#)
+    });
+    items.collect()
+}
+
+const XHTML: &str = "application/xhtml+xml";
+
+/// **A spine item is drawn as the first of its manifest fallback chain that is a page
+/// here** (EPUB 3.3 §3.5.1, and EPUB Reading Systems 3.3 §5.4 and §6.3): itself where it is
+/// a content document, the next that is one where it is not or where the container has not
+/// got it, and, of two, the one that asks for nothing this build does not do. A chain ends
+/// where it comes back to an item of it, and one that comes to no page is a page that says
+/// why.
+#[test]
+fn a_spine_item_is_drawn_as_the_first_of_its_fallbacks_that_is_a_page() {
+    let page = |says: &str| chapter("", &format!("<p>{says}</p>"));
+    let vector = concat!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">"#,
+        r#"<text x="10" y="50">vector</text></svg>"#
+    );
+    let (one, two) = (page("one"), page("two"));
+    let picture = rgb_png(4, 4, &distinct_pixels(4, 4));
+    let files: [(&str, &[u8]); 5] = [
+        ("EPUB/one.xhtml", &one),
+        ("EPUB/two.xhtml", &two),
+        ("EPUB/page.svg", vector.as_bytes()),
+        ("EPUB/a.png", &picture),
+        ("EPUB/a.pdf", b"%PDF-1.7"),
+    ];
+    let pdf = "application/pdf";
+    let to = |id: &str| format!(r#"fallback="{id}""#);
+    let scripted = |id: &str| format!(r#"fallback="{id}" properties="scripted""#);
+    type Expected = Result<&'static str, SpineDefect>;
+    let drawn = |what: &str, items: &[ManifestItem], expected: Expected| {
+        let book = packaged_book(&manifest(items), r#"<itemref idref="a"/>"#, &files);
+        let document = converted(what, Document::open(book).expect("a book"));
+        assert_eq!(document.page_count(), 1, "{what}");
+        let text = pages_text(&document).concat();
+        let warnings = document.archive().expect("a report").warnings();
+        let defects: Vec<SpineDefect> = warnings
+            .iter()
+            .filter_map(|warning| match warning {
+                ArchiveWarning::SpinePage { page: 0, defect } => Some(*defect),
+                _ => None,
+            })
+            .collect();
+        match expected {
+            Ok(says) => assert_eq!((text.trim(), defects), (says, Vec::new()), "{what}"),
+            Err(defect) => assert_eq!((text.trim(), defects), ("", vec![defect]), "{what}"),
+        }
+    };
+    let b = ("b", "two.xhtml", XHTML, "");
+    drawn(
+        "a picture whose fallback is an SVG",
+        &[
+            ("a", "a.png", "image/png", &to("b")),
+            ("b", "page.svg", "image/svg+xml", ""),
+        ],
+        Ok("vector"),
+    );
+    drawn(
+        "a chain past a core media type that is no page",
+        &[
+            ("a", "a.pdf", pdf, &to("c")),
+            ("c", "a.png", "image/png", &to("b")),
+            b,
+        ],
+        Ok("two"),
+    );
+    drawn(
+        "a content document with a fallback it does not need",
+        &[("a", "one.xhtml", XHTML, &to("b")), b],
+        Ok("one"),
+    );
+    drawn(
+        "a document that runs a script, and its fallback that runs none",
+        &[("a", "one.xhtml", XHTML, &scripted("b")), b],
+        Ok("two"),
+    );
+    drawn(
+        "one with SVG in it, and its fallback that has none",
+        &[
+            (
+                "a",
+                "one.xhtml",
+                XHTML,
+                r#"fallback="b" properties="mathml svg""#,
+            ),
+            b,
+        ],
+        Ok("two"),
+    );
+    drawn(
+        "two that run scripts, each the other's fallback",
+        &[
+            ("a", "one.xhtml", XHTML, &scripted("b")),
+            ("b", "two.xhtml", XHTML, &scripted("a")),
+        ],
+        Ok("one"),
+    );
+    drawn(
+        "one that the container has not got",
+        &[("a", "gone.xhtml", XHTML, &to("b")), b],
+        Ok("two"),
+    );
+    drawn(
+        "none of two that the container has",
+        &[
+            ("a", "gone.xhtml", XHTML, &to("b")),
+            ("b", "gone.svg", "image/svg+xml", ""),
+        ],
+        Err(SpineDefect::ResourceMissing),
+    );
+    let comes_back = Err(SpineDefect::Fallback(FallbackDefect::Cyclic));
+    drawn(
+        "a chain that comes back",
+        &[
+            ("a", "a.pdf", pdf, &to("b")),
+            ("b", "a.png", "image/png", &to("a")),
+        ],
+        comes_back,
+    );
+    drawn(
+        "an item that is its own fallback",
+        &[("a", "a.pdf", pdf, &to("a"))],
+        comes_back,
+    );
+    drawn(
+        "a chain that names no item",
+        &[("a", "a.pdf", pdf, &to("z"))],
+        Err(SpineDefect::Fallback(FallbackDefect::Unresolved)),
+    );
+    drawn(
+        "no chain",
+        &[("a", "a.pdf", pdf, "")],
+        Err(SpineDefect::Fallback(FallbackDefect::NoFallback)),
+    );
+}
+
+/// The page of a book of one chapter, as its text with no white space in it and the size in
+/// samples of each picture on it, and what its report says of pictures.
+type Shown = (String, Vec<(u32, u32)>, Vec<ArchiveWarning>);
+
+/// What a chapter of this body shows beside the files of these items.
+fn shown(what: &str, head: &str, body: &str, items: &[ManifestItem], files: &Files) -> Shown {
+    let own = [("a", "a.xhtml", XHTML, "")];
+    let manifest = manifest(&own) + &manifest(items);
+    let page = chapter(head, body);
+    let mut entries: Vec<(&str, &[u8])> = vec![("EPUB/a.xhtml", &page)];
+    entries.extend(files.iter().map(|(path, bytes)| (*path, bytes.as_slice())));
+    let book = packaged_book(&manifest, r#"<itemref idref="a"/>"#, &entries);
+    let document = converted(what, Document::open(book).expect("a book"));
+    let page = document.page(0).expect("a page");
+    let pictures = page.images().into_iter();
+    let warnings = document.archive().expect("a report").warnings().iter();
+    let of_pictures = |warning: &&ArchiveWarning| {
+        use ArchiveWarning::{BackgroundImageNotDrawn, ImageNotDrawn};
+        matches!(
+            warning,
+            ImageNotDrawn { .. } | BackgroundImageNotDrawn { .. }
+        )
+    };
+    (
+        page.text().plain_text().split_whitespace().collect(),
+        pictures.map(|image| (image.width, image.height)).collect(),
+        warnings.filter(of_pictures).cloned().collect(),
+    )
+}
+
+type Files = [(&'static str, Vec<u8>)];
+
+/// Pictures that are told apart by their sizes, and files that are no picture here.
+fn pictures() -> Vec<(&'static str, Vec<u8>)> {
+    let plate = |width, height| rgb_png(width, height, &distinct_pixels(width, height));
+    let bitmap = {
+        let mut bytes = b"BM".to_vec();
+        bytes.resize(60, 0);
+        bytes[14] = 40;
+        bytes
+    };
+    vec![
+        ("EPUB/a.png", plate(24, 16)),
+        ("EPUB/b.png", plate(12, 20)),
+        ("EPUB/c.jpg", grey_jpeg(16, 8)),
+        ("EPUB/broken.png", broken_png()),
+        ("EPUB/a.tif", b"II\x2a\0\x08\0\0\0\0\0".to_vec()),
+        ("EPUB/a.bmp", bitmap),
+        ("EPUB/a.mp4", b"\0\0\0\x18ftypmp42\0\0\0\0".to_vec()),
+    ]
+}
+
+/// **A picture that is not drawn is shown as the first of its manifest fallback chain that
+/// is**, whatever asks for it: an `<img>`, a background, a `content` of a style sheet, an
+/// SVG's `<image>`. What a chain has that is no picture is passed over, one that comes back
+/// ends there, and where nothing of it is drawn the report says why the first was not.
+#[test]
+fn a_picture_is_shown_as_the_first_of_its_fallbacks_that_is_drawn() {
+    let files = pictures();
+    let tiff = ImageDefect::UnsupportedFormat(ImageFormat::Tiff);
+    let to = |id: &str| format!(r#"fallback="{id}""#);
+    let asks = |href: &str| {
+        [
+            (
+                "an img",
+                String::new(),
+                format!(r#"<p>a<img src="{href}"/>b<img src="{href}"/></p>"#),
+            ),
+            (
+                "a background",
+                format!("<style>p {{ background: url({href}) }}</style>"),
+                "<p>ab</p>".to_owned(),
+            ),
+            (
+                "a content",
+                format!("<style>p::before {{ content: url({href}) }}</style>"),
+                "<p>ab</p>".to_owned(),
+            ),
+        ]
+    };
+    type Expected = Result<(u32, u32), ImageDefect>;
+    let shows = |what: &str, items: &[ManifestItem], expected: Expected| {
+        let href = items[0].1;
+        for (element, head, body) in asks(href) {
+            let what = format!("{what}, {element}");
+            let (text, pictures, warnings) = shown(&what, &head, &body, items, &files);
+            assert_eq!(text, "ab", "{what}");
+            let (item, images) = ("EPUB/a.xhtml".to_owned(), body.matches("<img").count());
+            let warning = |defect| match element {
+                "a background" => ArchiveWarning::BackgroundImageNotDrawn {
+                    item,
+                    defect,
+                    elements: 1,
+                },
+                _ => ArchiveWarning::ImageNotDrawn {
+                    item,
+                    defect,
+                    images: images.max(1),
+                },
+            };
+            match expected {
+                Ok(size) => assert_eq!((pictures, warnings), (vec![size], vec![]), "{what}"),
+                Err(defect) => {
+                    assert_eq!(
+                        (pictures, warnings),
+                        (vec![], vec![warning(defect)]),
+                        "{what}"
+                    );
+                }
+            }
+        }
+    };
+    shows(
+        "the second of three",
+        &[
+            ("p", "a.tif", "image/tiff", &to("q")),
+            ("q", "a.png", "image/png", &to("r")),
+            ("r", "b.png", "image/png", ""),
+        ],
+        Ok((24, 16)),
+    );
+    shows(
+        "the third, past one that is not drawn and one that is no picture",
+        &[
+            ("p", "a.tif", "image/tiff", &to("v")),
+            ("v", "a.mp4", "video/mp4", &to("q")),
+            ("q", "a.bmp", "image/bmp", &to("r")),
+            ("r", "c.jpg", "image/jpeg", ""),
+        ],
+        Ok((16, 8)),
+    );
+    shows(
+        "one whose bytes are no picture",
+        &[
+            ("p", "broken.png", "image/png", &to("q")),
+            ("q", "b.png", "image/png", ""),
+        ],
+        Ok((12, 20)),
+    );
+    shows(
+        "one that the container has not got",
+        &[
+            ("p", "gone.png", "image/png", &to("g")),
+            ("g", "gone.jpg", "image/jpeg", &to("q")),
+            ("q", "b.png", "image/png", ""),
+        ],
+        Ok((12, 20)),
+    );
+    shows(
+        "a picture that is drawn, whose fallback is not asked for",
+        &[
+            ("p", "a.png", "image/png", &to("q")),
+            ("q", "b.png", "image/png", ""),
+        ],
+        Ok((24, 16)),
+    );
+    shows(
+        "a chain that comes back",
+        &[
+            ("p", "a.tif", "image/tiff", &to("q")),
+            ("q", "a.bmp", "image/bmp", &to("p")),
+        ],
+        Err(tiff),
+    );
+    shows("no chain", &[("p", "a.tif", "image/tiff", "")], Err(tiff));
+
+    let vector = concat!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" "#,
+        r#"width="200" height="100"><image xlink:href="a.tif" width="90" height="60"/></svg>"#
+    );
+    let items = [
+        ("a", "a.svg", "image/svg+xml", ""),
+        ("p", "a.tif", "image/tiff", r#"fallback="q""#),
+        ("q", "broken.png", "image/png", r#"fallback="r""#),
+        ("r", "a.png", "image/png", ""),
+    ];
+    let mut entries: Vec<(&str, &[u8])> = vec![("EPUB/a.svg", vector.as_bytes())];
+    let files = files.iter().filter(|(path, _)| *path != "EPUB/broken.png");
+    entries.extend(files.map(|(path, bytes)| (*path, bytes.as_slice())));
+    let book = packaged_book(&manifest(&items), r#"<itemref idref="a"/>"#, &entries);
+    let document = converted("an SVG's image", Document::open(book).expect("a book"));
+    let page = document.page(0).expect("a page");
+    let sizes: Vec<(u32, u32)> = page.images().iter().map(|i| (i.width, i.height)).collect();
+    assert_eq!(sizes, [(24, 16)]);
+    let warnings = document.archive().expect("a report").warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// **An `<object>` is shown as the picture its `data` names, and as what is written in it
+/// where that is none** (HTML §4.8.7), so that of objects in one another the first that can
+/// be shown is. What is in one that is shown is not asked for, and one with nothing in it and
+/// nothing to show is reported.
+#[test]
+fn an_object_is_its_picture_or_else_what_is_written_in_it() {
+    let files = pictures();
+    let items = [
+        ("p", "a.png", "image/png", ""),
+        ("q", "b.png", "image/png", ""),
+        ("t", "a.tif", "image/tiff", ""),
+        ("v", "a.mp4", "video/mp4", ""),
+        ("s", "b.tif", "image/tiff", r#"fallback="p""#),
+        ("w", "b.mp4", "video/mp4", r#"fallback="q""#),
+    ];
+    let (first, second) = ((24, 16), (12, 20));
+    let shows = |what: &str, body: &str, text: &str, pictures: &[(u32, u32)]| {
+        let body = format!("<p>a{body}b</p>");
+        let expected = (format!("a{text}b"), pictures.to_vec(), vec![]);
+        assert_eq!(shown(what, "", &body, &items, &files), expected, "{what}");
+    };
+    shows(
+        "a picture",
+        r#"<object data="a.png" type="image/png">in it <img src="gone.png"/></object>"#,
+        "",
+        &[first],
+    );
+    shows(
+        "a picture that is not drawn",
+        r#"<object data="a.tif" type="image/tiff">in <b>it</b></object>"#,
+        "init",
+        &[],
+    );
+    shows(
+        "nothing that the container has",
+        r#"<object data="gone.png">in it</object>"#,
+        "init",
+        &[],
+    );
+    shows(
+        "no data",
+        r#"<object type="image/png">in it</object>"#,
+        "init",
+        &[],
+    );
+    shows(
+        "an empty data",
+        r#"<object data=" ">in it</object>"#,
+        "init",
+        &[],
+    );
+    shows(
+        "a type that is no picture's, of what no manifest names",
+        r#"<object data="c.jpg" type="application/x-chart">in it</object>"#,
+        "init",
+        &[],
+    );
+    shows(
+        "a manifest that says it is no picture, over the type",
+        r#"<object data="a.mp4" type="image/png">in it</object>"#,
+        "init",
+        &[],
+    );
+    shows(
+        "a manifest that says it is one, over the type",
+        r#"<object data="a.png" type="video/mp4">in it</object>"#,
+        "",
+        &[first],
+    );
+    shows(
+        "a type that says nothing",
+        r#"<object data="c.jpg" type="application/octet-stream">in it</object>"#,
+        "",
+        &[(16, 8)],
+    );
+    shows(
+        "the first of three that can be shown",
+        concat!(
+            r#"<object data="a.tif"><object data="b.png">"#,
+            r#"<object data="a.png">in it</object></object></object>"#
+        ),
+        "",
+        &[second],
+    );
+    shows(
+        "a picture in what is written",
+        r#"<object data="a.mp4"><img src="a.png"/>in it</object>"#,
+        "init",
+        &[first],
+    );
+    shows(
+        "two after one another, and an img",
+        r#"<object data="a.png"><i>x</i></object>, <object data="a.tif">y</object><img src="b.png"/>"#,
+        ",y",
+        &[first, second],
+    );
+    shows(
+        "a picture whose fallback is drawn",
+        r#"<object data="b.tif" type="image/tiff">in it</object>"#,
+        "",
+        &[first],
+    );
+    shows(
+        "no picture, and one in its place",
+        r#"<object data="b.mp4" type="video/mp4">in it</object><object data="b.mp4"/>"#,
+        "",
+        &[second],
+    );
+    let missing = |defect, images| ArchiveWarning::ImageNotDrawn {
+        item: "EPUB/a.xhtml".to_owned(),
+        defect,
+        images,
+    };
+    let empty = concat!(
+        r#"<p>a<object data="a.mp4"/><object data="a.mp4"> <param name="x" value="y"/> </object>"#,
+        r#"<object data="gone.png"/><object/>b</p>"#
+    );
+    assert_eq!(
+        shown("objects with nothing to show", "", empty, &items, &files),
+        (
+            "ab".to_owned(),
+            vec![],
+            vec![
+                missing(ImageDefect::Unknown, 2),
+                missing(ImageDefect::Unresolved, 1)
+            ]
+        )
+    );
+}
+
+/// **An object's picture is as large as the object states** (HTML §15.4.3), its style sheet
+/// over that, and what is written in the object is what its figure says instead (14.9.3).
+#[test]
+fn an_objects_picture_has_its_size_and_its_content_as_its_alternative() {
+    let files = pictures();
+    let column = DEFAULT_PAGE.0 - 2.0 * PAGE_MARGIN;
+    let px = |width: f64, height: f64| (width * PX_TO_PT, height * PX_TO_PT);
+    for (attributes, expected) in [
+        ("", px(24.0, 16.0)),
+        (r#"width="48""#, px(48.0, 32.0)),
+        (r#"height=" 8.5px""#, px(12.75, 8.5)),
+        (r#"width="30." height="40pt""#, px(30.0, 40.0)),
+        (r#"width="50%""#, (column / 2.0, column / 3.0)),
+        (r#"width="x" height="-4""#, px(24.0, 16.0)),
+        (r#"width="48" class="c""#, px(12.0, 8.0)),
+    ] {
+        let object = format!(
+            concat!(
+                r#"<p><object data="a.png" {}>A <b>plate</b><style>x</style>"#,
+                r#"<img src="b.png" alt="with  a frame"/> </object></p>"#
+            ),
+            attributes
+        );
+        let page = chapter(
+            "<style>body { margin: 0 } .c { width: 12px }</style>",
+            &object,
+        );
+        let mut entries: Vec<(&str, &[u8])> = vec![("EPUB/a.xhtml", &page)];
+        entries.extend(files.iter().map(|(path, bytes)| (*path, bytes.as_slice())));
+        let items = [("a", "a.xhtml", XHTML, "")];
+        let book = packaged_book(&manifest(&items), r#"<itemref idref="a"/>"#, &entries);
+        let document = converted(attributes, Document::open(book).expect("a book"));
+        let blocks = document.page(0).expect("a page").image_blocks();
+        let sizes: Vec<(f64, f64)> = blocks
+            .iter()
+            .map(|block| (block.matrix[0], block.matrix[3]))
+            .collect();
+        assert_eq!(sizes.len(), 1, "{attributes}");
+        let apart = (sizes[0].0 - expected.0)
+            .abs()
+            .max((sizes[0].1 - expected.1).abs());
+        assert!(apart < 1e-6, "{attributes}: {sizes:?} for {expected:?}");
+        let tree = document.structure().expect("a structure tree");
+        let elements = tree.elements();
+        let mut figures = elements
+            .iter()
+            .filter(|element| element.raw_type == "Figure");
+        let figure = figures.next().expect("a figure");
+        assert_eq!(figure.alt.as_deref(), Some("A plate with a frame"));
+        assert!(figures.next().is_none());
+    }
 }
 
 /// `document`, and what `Document::open` synthesised for it held to the

@@ -15,6 +15,7 @@
 //!
 //! Feature documentation: `docs/features/epub.md`, "Tagged output".
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_cos::build::{
@@ -952,12 +953,8 @@ pub(crate) fn draw_figure(
         page.raw(b"EMC");
         return;
     };
-    let alt = tagging
-        .dom
-        .nodes
-        .get(picture)
-        .and_then(|node| node.attr("alt"));
-    if alt == Some("") {
+    let alt = alternative(tagging.dom, picture);
+    if alt.as_deref() == Some("") {
         page.raw(b"/Artifact BMC");
         paint(page);
         page.raw(b"EMC");
@@ -970,7 +967,7 @@ pub(crate) fn draw_figure(
             tagging.chapter.saturating_add(*order)
         });
     let mut figure = Tag::new(b"Figure").keyed(tagging.key(picture), order);
-    if let Some(alt) = alt {
+    if let Some(alt) = &alt {
         figure = figure.alt(alt);
     }
     if let Some(language) = tagging.language(picture, around.len()) {
@@ -986,6 +983,34 @@ pub(crate) fn draw_figure(
             page.tagged_with(&figure, paint);
         },
     );
+}
+
+/// What is read out for a picture (14.9.3): an `<img>`'s `alt`, and for an `<object>` the
+/// text that it holds for whoever is not shown it, its white space collapsed, or nothing
+/// where it holds none.
+fn alternative(dom: &Dom, picture: usize) -> Option<Cow<'_, str>> {
+    let node = dom.nodes.get(picture)?;
+    if !(node.is_html() && node.name == "object") {
+        return node.attr("alt").map(Cow::Borrowed);
+    }
+    let mut words = Vec::new();
+    let mut inside: Vec<&Child> = node.children.iter().rev().collect();
+    while let Some(child) = inside.pop() {
+        match child {
+            Child::Text(text) => words.extend(text.split_whitespace()),
+            Child::Element(at) => {
+                let Some(node) = dom.nodes.get(*at) else {
+                    continue;
+                };
+                match node.name.as_str() {
+                    "script" | "style" => {}
+                    "img" => words.extend(node.attr("alt").unwrap_or_default().split_whitespace()),
+                    _ => inside.extend(node.children.iter().rev()),
+                }
+            }
+        }
+    }
+    (!words.is_empty()).then(|| Cow::Owned(words.join(" ")))
 }
 
 /// Opens `chain[level..]` around `draw`, outermost first, each under the key
