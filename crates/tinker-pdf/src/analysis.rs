@@ -878,6 +878,25 @@ impl<'r> Analyser<'r> {
         }
     }
 
+    /// The box of the marks made since this was last asked, in default user space.
+    pub(crate) fn take_marks(&mut self) -> Option<[f64; 4]> {
+        self.marks.take().map(<[f64; 4]>::from)
+    }
+
+    /// The box of where a paint could land now; `None` where it could nowhere.
+    pub(crate) fn left_to_paint(&self) -> Option<[f64; 4]> {
+        match self.limit() {
+            Area::Everywhere => Some(self.page.into()),
+            Area::Within(rect) => Some(rect.into()),
+            Area::Nowhere => None,
+        }
+    }
+
+    /// The resources that names resolve in now.
+    pub(crate) fn scope(&self) -> &PageResources {
+        &self.scope
+    }
+
     /// Whether a paint now is a paint on the page: outside hidden content
     /// (8.11.3.2), which a render runs and does not paint, and outside a mask
     /// group, which is a picture of a mask.

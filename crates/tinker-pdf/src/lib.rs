@@ -168,6 +168,7 @@ mod text_order;
 pub mod three_d;
 pub mod thumbnails;
 pub mod toc;
+mod trace_out;
 pub mod transitions;
 pub mod trim;
 pub mod typeset;
@@ -1108,6 +1109,9 @@ pub use tinker_pdf_render::Hinting;
 /// ([`RenderWarning::ProofUnavailable`]).
 pub use tinker_pdf_render::ProofUnavailable;
 pub use tinker_pdf_render::{CancelToken, PixelRegion, PlateUse, RenderWarning, MAX_PLATE_BYTES};
+/// A page's device calls as XML: [`Page::trace`], and several pages' into a writer
+/// (`docs/features/rendering.md`, "The device trace").
+pub use trace_out::{TraceOptions, TraceWriter, TRACE_FORMAT_VERSION};
 /// How finely the text of a reflowable document is set, and how its paragraphs are broken
 /// into lines ([`OpenOptions::typography`], [`PageBox::typography`]).
 pub use typography::{LineBreaking, Typography};

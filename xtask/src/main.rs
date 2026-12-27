@@ -1598,6 +1598,13 @@ const SPAWNERS: &[(&str, &str)] = &[
          and adjudicates nothing: what is printed is read back by the test",
     ),
     (
+        "tools/tpdf/tests/trace.rs",
+        "PERMANENT: runs this revision's own `tpdf` binary, which cargo builds \
+         for the test, over the documents of `testdata/`, to hold the trace that \
+         it prints to the engine's. It hosts this repository's own code and \
+         adjudicates nothing",
+    ),
+    (
         "tools/tpdf/tests/verbs.rs",
         "PERMANENT: runs this revision's own `tpdf` binary, which cargo builds \
          for the test, once a verb and over no document, to hold the verbs that \

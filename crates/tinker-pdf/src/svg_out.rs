@@ -2156,7 +2156,10 @@ fn grow(bounds: [f64; 4], width: f64) -> [f64; 4] {
 
 /// A glyph's outline as a path in PDF default space, its quadratics raised to
 /// cubics exactly.
-fn glyph_path(outline: &tinker_pdf_font::Outline, transform: &Matrix) -> Vec<PathSegment> {
+pub(crate) fn glyph_path(
+    outline: &tinker_pdf_font::Outline,
+    transform: &Matrix,
+) -> Vec<PathSegment> {
     use tinker_pdf_font::Segment;
     let mut out = Vec::with_capacity(outline.segments.len());
     let (mut pen, mut start) = ((0.0, 0.0), (0.0, 0.0));
@@ -2321,7 +2324,7 @@ fn breakpoints(function: &Function, out: &mut Vec<f64>) {
     }
 }
 
-fn blend_name(mode: BlendMode) -> &'static str {
+pub(crate) fn blend_name(mode: BlendMode) -> &'static str {
     match mode {
         BlendMode::Normal => "Normal",
         BlendMode::Multiply => "Multiply",

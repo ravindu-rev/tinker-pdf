@@ -401,18 +401,6 @@ preflight — that the standards tier's conversions need.
 | --- | --- | --- | --- | --- | --- |
 | FO-15c.1 | build | Hybrid HTML: the page rendered without its text as a background image, the text positioned over it. | `crates/tinker-pdf/src/html_out.rs` (new), `crates/tinker-pdf/tests/html_output.rs` (new) | Text positions equal the glyph boxes. | FO-15a.3 |
 
-## FO-16 — Device trace and diagnostics output
-
-**Device trace and diagnostics output**: every device call with parameters as XML, a bounding-box log, glyph-detail XML
-
-**Exit criterion.** the trace re-parsed equals the recorded events; `tpdf trace` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FO-16.1 | build | Device traces as XML: every device call with its parameters, a bounding-box log and glyph detail, from the display list, and `tpdf trace`. | `crates/tinker-pdf/src/display.rs`, `crates/tinker-pdf/src/trace_out.rs` (new), `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/device_trace.rs` (new) | `device_trace.rs` (new): the trace re-parsed equals the recorded events; `tpdf trace` runs over `testdata/` fixtures. | — |
-
 ## FO-17 — A uniform document-writer API and option grammar
 
 **A uniform document-writer API and option grammar**: one page-by-page writer chosen by format, with typed options and an option-string grammar for the CLI and bindings (unknown options reported)

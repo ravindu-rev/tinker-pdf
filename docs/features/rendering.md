@@ -2783,6 +2783,71 @@ A clipped image reads back clipped, in page space, and
 placement; and what stands under a clip inside a clip reads back under both
 (`a_clip_inside_a_clip_names_its_parent`).
 
+**The device trace.** `Page::trace` and `DisplayList::trace` write what a page
+has a device do, call by call, as an XML document that a program can read back
+(`crates/tinker-pdf/src/trace_out.rs`), and `TraceWriter` writes any number of
+pages as one document into a writer of the caller's, holding no more of it than
+the call being written and the state it was made in. It is written by a `Device`
+fed as the SVG writer is — a list's calls replayed, a page's content interpreted —
+and answers as the renderer does, so it is the calls that a render of the page is
+made of. In the root, `<trace format="tinker-pdf/trace" version="1">`, stands a
+`<page>` for each page, with its `index`, its crop box as `box`, its `rotation` and
+its `user-unit` where that is not 1, and in that an element for each call in the
+order they are made. Nothing nests, since `q` and `BMC` may cross: what begins and
+what ends is an element each.
+
+| Element | What it says |
+| --- | --- |
+| `glyph` | `code`, `text`, `font`, `font-id`, `size`, `transform`, `advance`, `baseline` under a text rise, `word-spaced`, `vertical`, `bold` |
+| `fill-path`, `clip-path`, `stroke-path` | `rule`, `nonzero` or `evenodd`, but for a stroke; `path` |
+| `draw-image` | `name`, or `inline` with the `dictionary` and the `data` of one that stands in the content |
+| `draw-shading` | `name` |
+| `begin-text`, `end-text`, `save-state`, `restore-state` | nothing more |
+| `begin-marked-content`, `end-marked-content` | `tag`; `visible="false"` and the `hidden-layer`; of a property list `stream`, `mcid`, `actual-text`, `alt`, `lang`, `expansion` and `associated-files` |
+| `begin-form`, `end-form` | `id`; `name` and whether it was `entered` |
+| `begin-type3-glyph`, `end-type3-glyph` | `font` |
+| `begin-group`, `end-group` | `isolated`, `knockout`, `space`, `entered` |
+| `begin-soft-mask`, `end-soft-mask`, `clear-soft-mask` | `kind`, `backdrop`, `stream`, `matrix`, `form-box`, `box`, `entered`; in it its `group`, `/TR` as a `transfer` table and as its function's definitions, the last of which it is, and the `content` that draws it |
+| `group-budget-spent`, `nested-budget-spent`, `depth-refused`, `recursion-refused` | that the interpreter passed something over |
+| `annotation` | `index` in `/Annots` and `widget`: what follows is its appearance |
+| `state` | the graphics state that every call after it is made in, up to the next one |
+
+A `state` has what is not at its initial value: `ctm` and `pattern-space`; `font`,
+`font-size`, `char-spacing`, `word-spacing`, `horizontal-scale`, `leading`, `rise`
+and `render-mode`; `fill-color` as `#rrggbb`, with its sixteen bits a channel
+(`fill-wide`) where those say more, its `fill-ink`, `fill-family`, `fill-space`,
+`fill-pattern` and `fill-alpha`, and the same of the stroke; `line-width`,
+`line-cap`, `line-join`, `miter-limit`, `dashes` and `dash-phase`; `blend`,
+`fill-and-stroke` and `soft-masked`. A mode, a cap and a join are the numbers of
+their operators. What a state refers to — a colour's components and colorants, and
+what an external graphics state stores — stands in it as `definition` elements, the
+records of a command stream ([design/command-stream.md](../design/command-stream.md),
+"The records") with each field by its name, and `stored`, `fill-source`,
+`stroke-source`, `fill-colorants` and `stroke-colorants` have the `id` of theirs.
+
+Every value is written so that it is read back as it was. A number is the shortest
+that reads as the engine's `f64`, and one that is none is XML Schema's `INF`, `-INF`
+or `NaN`; coordinates are in default user space. A path is `M x y`, `L x y`,
+`C x1 y1 x2 y2 x3 y3` and `Z`. What a document says, a name, an `/ActualText` or a
+content stream, is its characters, with references for markup and for white space
+but blanks; a backslash begins what cannot be written so, `\\` for itself, `\xHH`
+for a byte that is of no character in UTF-8 and `\u{H}` for a character that XML 1.0
+has no way to hold (§2.2). An inline image's data and a function's samples are two
+hexadecimal digits a byte. So no byte of a document becomes markup and none is lost.
+
+`TraceOptions` says what a trace has. `bounds` (on) gives each call that paints the
+box of its marks in default user space, inside the clip, the soft mask and the crop
+box, by the page analysis's own reading, so that the boxes of a page's calls come to
+the box its analysis has, and a call that marks nothing has none; and gives each
+`clip-path` the box of what it leaves to paint in. `glyphs` (off) gives each glyph
+its `glyph-id`, the place of its shape in its font's program, and its `outline`
+where it is drawn. `parameters` (on) is all of the table above: without it a trace
+is a log of what is drawn, the calls that paint and those that clip alone, each by
+its name and what names what it draws. `annotations` (on) has the appearances after
+the content. `tpdf trace` prints one of the pages it is asked for, `--boxes` the
+log, `--glyphs` with that detail and `--fonts` with the faces that text is drawn in
+which the file does not carry.
+
 **A page's paths as data.** `Page::vector_data` and `DisplayList::vector_data`
 hand out one `PathItem` for each fill, stroke and clip the page records
 (`crates/tinker-pdf/src/vector.rs`, [design/vector-data.md](../design/vector-data.md)),
@@ -3623,6 +3688,15 @@ annotation's index, `Truncated { limit }` and
 `Render(RenderWarning)` — each naming what it touched (ruling 10), except
 the blend mode, whose `ExtGState` no device is told: the interpreter hands
 every device the state a `gs` made, never the `gs`.
+
+`Page::trace(&TraceOptions)` and `DisplayList::trace(&TraceOptions)` return the
+page's device calls as a `String` of XML (*The device trace*, above), and
+`TraceWriter<W: Write>` — `new(options, out)`, `page(&Page)`, `list(&DisplayList)`,
+`finish()`, which hands `out` back — writes one document of several pages, its
+errors the writer's. `TraceOptions` (`#[non_exhaustive]`, `Default`) has
+`parameters`, `bounds` and `annotations` (on) and `glyphs` (off).
+`TRACE_FORMAT_VERSION` moves when an element or an attribute changes its meaning
+or goes away, and not when one is added.
 
 `Page::vector_data(&VectorOptions)` and `DisplayList::vector_data` return a
 `VectorPage`: `items`, the `PathItem`s in the order painted; `scopes`, the
@@ -4713,6 +4787,19 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   holds what each shows, and
   `a_render_ended_inside_brackets_closes_them_as_a_snapshot_shows` holds the
   end of a render stopped after every call to the snapshot there.
+- The device trace: read back through the in-tree XML reader by the form above and
+  by nothing of the writer's (`tests/trace_support`), a trace is the calls it was
+  made of. `src/trace_out/tests.rs`'s
+  `a_trace_read_back_is_the_calls_that_its_list_holds` holds one of a page that
+  makes every call to the calls its display list holds, field for field, from the
+  list and from the content alike, and `what_a_page_seldom_says_is_read_back_too`
+  the budgets' ends, colorants, every mode of a state and numbers that are none;
+  `crates/tinker-pdf/tests/device_trace.rs`'s `a_trace_re_parsed_is_the_recorded_calls`
+  every page of `testdata/` to its command stream; `tools/tpdf/tests/trace.rs` what
+  `tpdf trace` prints of each to the engine's. Beside them: the box of each call and
+  their union the analysis's, a log and a glyph's detail, an annotation where it is
+  placed, a writer that fails, and each call written by itself
+  (`a_trace_is_written_a_call_at_a_time`).
 - Vector data: `src/vector.rs`'s `every_item_equals_its_recorded_event`
   walks a display list's recorded calls beside the items, over a page built
   to show every field, and holds each item's segments, rule, paints, line

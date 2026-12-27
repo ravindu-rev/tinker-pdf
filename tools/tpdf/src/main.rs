@@ -40,6 +40,7 @@ mod revisions;
 mod scratch;
 mod settings;
 mod source;
+mod trace;
 mod writing;
 
 use std::cell::RefCell;
@@ -234,6 +235,18 @@ tpdf images  <file.pdf> [--out DIR [--files]] [--page N | --pages LIST]
 ",
         )],
         run: Run::Each(images::images),
+    },
+    Verb {
+        name: "trace",
+        row: "FO-16",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf trace   <file.pdf> [--page N | --pages LIST] [--boxes] [--glyphs]
+                        [--no-annotations] [--password P]
+",
+        )],
+        run: Run::All(trace::trace),
     },
     Verb {
         name: "outline",
@@ -1143,6 +1156,11 @@ options:
                default, each glyph fitted to the width the document gives it
                and the face sheared, scaled and emboldened to the font's
                descriptor; off, the glyphs as the face draws them
+  --boxes      with trace, the calls that paint or clip alone, each with the
+               box it paints in or leaves to paint in, without what it was
+               handed
+  --glyphs     with trace, for each glyph its place in its font's program and
+               the outline it is drawn by
   --password P the password to open an encrypted file with
   --stages     with probe, each page's render taken apart into announced,
                timed stages: lookup, fonts, images, record, draw, annotations
@@ -2552,6 +2570,10 @@ struct Options {
     /// `--region X0,Y0,X1,Y1`, with `--layout`: only the characters inside
     /// the rectangle laid out, through the extraction options' clip.
     region: Option<TextRect>,
+    /// `--boxes` and `--glyphs`, for `trace`: what is drawn and where alone, and
+    /// each glyph's detail.
+    boxes: bool,
+    glyphs: bool,
     /// `--regions`, for `text`: the page's inferred regions rather than its
     /// text (`Page::regions`).
     regions: bool,
@@ -2876,6 +2898,8 @@ impl Options {
             order: ReadingOrder::Stream,
             tables: false,
             table_format: None,
+            boxes: false,
+            glyphs: false,
             regions: false,
             math: None,
             overprint: false,
@@ -3202,6 +3226,8 @@ impl Options {
                     });
                 }
                 "--overprint" => options.overprint = true,
+                "--boxes" => options.boxes = true,
+                "--glyphs" => options.glyphs = true,
                 "--case-sensitive" => options.case_sensitive = true,
                 "--whole-word" => options.whole_word = true,
                 "--ignore-diacritics" => options.ignore_diacritics = true,
