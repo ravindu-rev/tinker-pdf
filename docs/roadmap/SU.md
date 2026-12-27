@@ -75,15 +75,14 @@ is checked for breaks and documented by examples that run.
 
 ## SU-06 — Caller-tunable parser limits and a no-repair mode
 
-**Caller-tunable parser limits and a no-repair mode**: the compiled caps adjustable within their ledger bounds per document, and a strict mode that fails on the first defect instead of repairing
+**A no-repair mode**: a strict mode that fails on the first defect instead of repairing
 
-**Exit criterion.** each tunable cap held by `bounds_ledger.rs` to a ceiling; strict mode fails on each repair class's fixture
+**Exit criterion.** strict mode fails on each repair class's fixture
 
 **Doc:** — · **Depends on:** —
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SU-06.1 | build | Each compiled cap made tunable per document within its ledger ceiling, through the open options. | `crates/tinker-pdf-cos/src/limits.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/bounds_ledger.rs` | `bounds_ledger.rs` holds each tunable cap to a ceiling; a value past it is refused by a typed error; a lowered cap trips on a fixture that opens at the default. | — |
 | SU-06.2 | test | Each repair class held to the refusing mode, `OpenOptions::refuse_repair`, and `--no-repair` on every reading verb. | `crates/tinker-pdf-cos/src/repair.rs`, `crates/tinker-pdf/tests/repair_on_demand.rs`, `tools/tpdf/src/main.rs` | Each repair class's fixture fails in the refusing mode with its defect named and opens repaired without it; the flag reaches the mode from every reading verb. | ED-32.1 |
 
 ## SU-07 — A space-usage audit
