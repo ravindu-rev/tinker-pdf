@@ -29,6 +29,7 @@ use tinker_pdf::print_marks::{self, PrintMarks};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
 use tinker_pdf::review::{self, State};
 use tinker_pdf::signature;
+use tinker_pdf::structure_edit::{self, ElementPlace, ElementRole, RemovedKids};
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::toc::TableOfContents;
 use tinker_pdf::typeset::{SetText, TextStyle};
@@ -182,6 +183,27 @@ fn outlined(editor: &mut DocumentEditor) {
     assert!(editor.set_outline(&[entry]));
 }
 
+/// A page whose two paragraphs are in a section of a structure tree.
+fn in_a_tree() -> Document {
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_base_font(b"F1", b"Helvetica"));
+    builder.add_page(200.0, 200.0, |page| {
+        page.tagged(b"Sect", |page| {
+            for (y, text) in [(150.0, "one"), (130.0, "two")] {
+                page.tagged(b"P", |page| page.text(b"F1", 12.0, 20.0, y, text));
+            }
+        });
+    });
+    written_support::authored("a page in a structure tree", builder.finish())
+}
+
+/// The elements of a document, each before what is in it.
+fn elements(document: &Document) -> Vec<ObjRef> {
+    let tree = document.structure().expect("a tree");
+    let elements = tree.elements().into_iter();
+    elements.filter_map(|element| element.reference).collect()
+}
+
 fn form() -> Document {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/form-fields.pdf");
     Document::open(std::fs::read(path).expect("the fixture")).expect("it opens")
@@ -281,6 +303,35 @@ fn passes() -> Vec<Row> {
             let summary = review::Summary::new(&style());
             summary.insert(editor, 0).expect("its pages");
         }),
+        Row {
+            document: in_a_tree,
+            ..row("structure_edit::add", |document, editor| {
+                let place = ElementPlace::last_in(Some(elements(document)[0]));
+                let role = ElementRole::new("P");
+                structure_edit::add(editor, &place, &role).expect("a paragraph");
+            })
+        },
+        Row {
+            document: in_a_tree,
+            ..row("structure_edit::set_role", |document, editor| {
+                let role = ElementRole::new("H1");
+                structure_edit::set_role(editor, elements(document)[1], &role).expect("a type");
+            })
+        },
+        Row {
+            document: in_a_tree,
+            ..row("structure_edit::move_to", |document, editor| {
+                let last = ElementPlace::last_in(None);
+                structure_edit::move_to(editor, elements(document)[1], &last).expect("moved");
+            })
+        },
+        Row {
+            document: in_a_tree,
+            ..row("structure_edit::remove", |document, editor| {
+                let kept = RemovedKids::Kept;
+                structure_edit::remove(editor, elements(document)[1], kept).expect("out");
+            })
+        },
         after("signature::clear", approved, |_, editor| {
             let cleared = signature::clear(editor, "Seal").expect("it is signed");
             assert!(cleared.covered_by.is_empty());

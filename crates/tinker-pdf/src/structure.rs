@@ -25,7 +25,7 @@
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
-mod repair;
+pub(crate) mod repair;
 pub use repair::{check, repair, StructureCheck, StructureFault, StructureFaultKind};
 
 use std::collections::btree_map::Entry;
@@ -51,7 +51,7 @@ use tinker_pdf_shape::bidi::BaseDirection;
 /// other and a second number would be a second thing to get wrong. Real
 /// logical structure is shallow: a book's deepest path runs document → part →
 /// chapter → section → list → item → paragraph → span, which is eight.
-const MAX_STRUCTURE_DEPTH: u32 = limits::MAX_NEST_DEPTH;
+pub(crate) const MAX_STRUCTURE_DEPTH: u32 = limits::MAX_NEST_DEPTH;
 
 /// How many structure elements one document may yield.
 ///
@@ -64,7 +64,7 @@ const MAX_STRUCTURE_DEPTH: u32 = limits::MAX_NEST_DEPTH;
 ///
 /// The largest honest trees are long documents tagged paragraph by paragraph
 /// and run to the low hundreds of thousands.
-const MAX_STRUCTURE_ELEMENTS: usize = 1 << 18;
+pub(crate) const MAX_STRUCTURE_ELEMENTS: usize = 1 << 18;
 
 /// How many array entries the whole walk reads from elements' `/A`,
 /// `/Headers` and `/AF` arrays together.

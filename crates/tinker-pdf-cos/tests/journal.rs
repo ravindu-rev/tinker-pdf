@@ -9,7 +9,7 @@
 
 mod written_support;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::slice::from_ref;
 use std::sync::{Arc, OnceLock};
@@ -1374,6 +1374,28 @@ fn on_objects() -> Vec<Row> {
                 let mut holders = editor.holders();
                 editor.leave_items(&mut holders, &gone).elements == 1
             })
+        },
+        Row {
+            of: tagged,
+            ..row("claim_content", |editor, _| {
+                editor.claim_content(&BTreeSet::from([(0, Some(0))]), at(8));
+                true
+            })
+        },
+        Row {
+            of: tagged,
+            ..after(
+                "forget_identifiers",
+                |editor| {
+                    let tree = dict(editor, "<< /Names [(one) 7 0 R] >>");
+                    editor.set_entry("5 0 R/IDTree", Object::Dict(tree)).ok()?;
+                    Some(Vec::new())
+                },
+                |editor, _| {
+                    editor.forget_identifiers(&[at(7)], &HashSet::from([b"one".to_vec()]));
+                    true
+                },
+            )
         },
         row("graft", |editor, _| {
             let mut map = GraftMap::new(other());

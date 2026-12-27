@@ -48,16 +48,17 @@ use tinker_pdf::review::{self, State, Summary};
 use tinker_pdf::signature;
 use tinker_pdf::space_audit::{self, SpaceUse};
 use tinker_pdf::spelling;
+use tinker_pdf::structure_edit::{ElementPlace, ElementRole, RemovedKids};
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
-    annotate, clean, field_flags, impose, inspect, outline_text, redact, structure, trim, write,
-    AccessibleHtmlOptions, Action, AnnotationKind, ArchivalLevel, ArchivalPart, ArchivalProfile,
-    BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, Dict, Document, DocumentEditor,
-    ExportOptions, Field, FieldEvent, FieldKind, FileHolder, FileRelationship, FlattenPolicy,
-    HostResources, HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions, LayerBase, LayerEntry,
-    LayerMembership, LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name,
+    annotate, clean, field_flags, impose, inspect, outline_text, redact, structure, structure_edit,
+    trim, write, AccessibleHtmlOptions, Action, AnnotationKind, ArchivalLevel, ArchivalPart,
+    ArchivalProfile, BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, Dict, Document,
+    DocumentEditor, ExportOptions, Field, FieldEvent, FieldKind, FileHolder, FileRelationship,
+    FlattenPolicy, HostResources, HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions, LayerBase,
+    LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name,
     NewAssociatedFile, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object, OpenOptions,
     PageArrangement, PageMode, PageTransition, Rect, RenderOptions, ResourceName, ResourceProvider,
     Sanitise, SaveOptions, Script, StampPlacement, SvgOptions, TableOptions, TableSource,
@@ -1480,6 +1481,30 @@ const EDITS: &[Edit] = &[
         done.join("\n")
     }),
     ("reset the form", |_, editor| told(&editor.reset_form())),
+    ("edit the structure tree", |document, editor| {
+        let tree = document.structure();
+        let elements = tree.iter().flat_map(|tree| tree.elements());
+        let elements: Vec<ObjRef> = elements.filter_map(|element| element.reference).collect();
+        let mut done = Vec::new();
+        for element in &elements {
+            let place = ElementPlace {
+                parent: Some(*element),
+                at: 0,
+            };
+            let role = ElementRole::new("Span");
+            done.push(structure_edit::add(editor, &place, &role).map(|_| ()));
+            done.push(structure_edit::set_role(editor, *element, &role));
+        }
+        if let [first, .., last] = elements.as_slice() {
+            let last_in = ElementPlace::last_in(Some(*first));
+            done.push(structure_edit::move_to(editor, *last, &last_in));
+        }
+        for (at, element) in elements.iter().enumerate().skip(1).step_by(2) {
+            let kids = [RemovedKids::Kept, RemovedKids::Removed][at / 2 % 2];
+            done.push(structure_edit::remove(editor, *element, kids));
+        }
+        told(&done)
+    }),
     ("associate files", |document, editor| {
         let (key, two) = (editor.intern(b"Version"), editor.intern(b"2.0"));
         editor.update_catalog(|catalog| {

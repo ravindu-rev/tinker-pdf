@@ -588,6 +588,64 @@ impl DocumentEditor {
         }
     }
 
+    /// Has the parent tree (14.7.4.4) say that each item of `content` is `element`'s: marked
+    /// content by the key of what has it in its stream, `/StructParents`, and its identifier, and
+    /// an object by its own key, `/StructParent`. What the tree does not have is not put there.
+    #[doc(hidden)]
+    pub fn claim_content(&mut self, content: &BTreeSet<(i64, Option<u32>)>, element: ObjRef) {
+        let _entry = self.enter("claim_content");
+        let Some((root, tree)) = self.structure_root().filter(|_| !content.is_empty()) else {
+            return;
+        };
+        let parents = self.intern(b"ParentTree");
+        let Some(parent_tree) = tree.get(parents).cloned() else {
+            return;
+        };
+        let keys = content.iter().map(|(key, _)| TreeKey::Number(*key));
+        let mut changes = TreeChanges::new();
+        for (key, value) in self.tree_values(&parent_tree, &keys.collect()) {
+            let TreeKey::Number(number) = key else {
+                continue;
+            };
+            let held = Resolve::resolve(self, &value);
+            let Some(list) = held.as_array() else {
+                if content.contains(&(number, None)) {
+                    changes.insert(key, Some(Object::Ref(element)));
+                }
+                continue;
+            };
+            let mut list = list.to_vec();
+            for (_, mcid) in content.range((number, Some(0))..=(number, Some(u32::MAX))) {
+                let slot = mcid.and_then(|mcid| list.get_mut(usize::try_from(mcid).ok()?));
+                if let Some(slot) = slot {
+                    *slot = Object::Ref(element);
+                }
+            }
+            // The list stays where it is.
+            match self.object_named(&value) {
+                Some(at) => self.put_stated(at, Object::Array(list)),
+                None => {
+                    changes.insert(key, Some(Object::Array(list)));
+                }
+            }
+        }
+        if let Some(tree) = self.change_tree(&parent_tree, &changes) {
+            self.put_entry(root, parents, tree);
+        }
+    }
+
+    /// Has the tree of the elements by their identifiers (14.7.2) have none of `gone` under
+    /// `ids`, which are theirs.
+    #[doc(hidden)]
+    pub fn forget_identifiers(&mut self, gone: &[ObjRef], ids: &HashSet<Vec<u8>>) {
+        let _entry = self.enter("forget_identifiers");
+        let Some((root, tree)) = self.structure_root() else {
+            return;
+        };
+        let gone = gone.iter().map(|element| element.num).collect();
+        self.forget_ids((root, &tree), &gone, ids.iter().cloned().collect());
+    }
+
     /// Has the tree of the elements by their identifiers (14.7.2), one of `tree` whose root is
     /// `root`, have none of `removed` under `ids`, which are theirs.
     pub(super) fn forget_ids(

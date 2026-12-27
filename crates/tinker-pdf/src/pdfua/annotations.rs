@@ -67,6 +67,19 @@ const STANDARD_SUBTYPES: &[&[u8]] = &[
     b"3D",
 ];
 
+/// The standard type of the element that an annotation of `subtype` is in (7.18.1-1,
+/// 7.18.4-1, 7.18.5-1). `None` for a printer's mark, which is an artifact; for a popup,
+/// which is its parent's window and staged by name; and for a subtype that is none of the
+/// standard's.
+pub(crate) fn enclosing_type(subtype: &[u8]) -> Option<&'static str> {
+    match subtype {
+        b"Widget" => Some("Form"),
+        b"Link" => Some("Link"),
+        b"PrinterMark" | b"Popup" => None,
+        subtype => STANDARD_SUBTYPES.contains(&subtype).then_some("Annot"),
+    }
+}
+
 /// The element an `/OBJR` places an annotation in: its standard type and its
 /// `/Alt`.
 struct Enclosing {
@@ -194,15 +207,14 @@ pub(super) fn rules(
             let object = reference.or(Some(page.reference));
 
             // 7.18.1-1, 7.18.4-1, 7.18.5-1: the element each kind sits in.
-            let expected = match subtype.as_slice() {
-                b"Widget" => Some(("Form", clauses::WIDGET_FORM)),
-                b"Link" => Some(("Link", clauses::LINKS)),
-                // A printer's mark is an artifact (7.18.8 below), and a popup
-                // is its parent's window: staged by name rather than read
-                // as an annotation of its own that wants an Annot.
-                b"PrinterMark" | b"Popup" => None,
-                _ => Some(("Annot", clauses::ANNOTATION_TAGGING)),
-            };
+            let expected = enclosing_type(&subtype).map(|expected| {
+                let rule = match expected {
+                    "Form" => clauses::WIDGET_FORM,
+                    "Link" => clauses::LINKS,
+                    _ => clauses::ANNOTATION_TAGGING,
+                };
+                (expected, rule)
+            });
             // With no tree at all nothing encloses anything, and the missing
             // tree is the one finding worth having; each annotation reported
             // unenclosed beside it would be the same defect again.

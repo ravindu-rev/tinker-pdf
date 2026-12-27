@@ -290,6 +290,49 @@ with it, and every element it had once
 than `Document::structure` reads, `StructureCheck::is_whole` is false, and its tables and
 the headers of its cells are left.
 
+**A structure tree edited.** `structure_edit` changes the tree of a tagged document
+(14.7), an element at a time. An element is named by its object,
+`StructElement::reference`, and a place by an `ElementPlace`: the element it is in, or the
+tree itself, and which of the kids there it is before.
+
+- `add(&mut editor, &place, &role)` puts an element with nothing in it there and returns it.
+- `move_to(&mut editor, element, &place)` moves one with all that is in it.
+- `set_role(&mut editor, element, &role)` gives one another type, an `ElementRole`: a
+  standard one or one that the document maps to one, in a namespace that the document has
+  where it names one.
+- `remove(&mut editor, element, kids)` takes one out. With `RemovedKids::Kept` what is in it
+  takes its place; with `Removed` it goes too, which is refused where it has content.
+
+Each edit writes every place in which the tree says what it changes
+(`each_edit_re_reads_through_the_structure_view`). The parent tree has the content of an
+element that is taken out for the one that has it now, marked content of a page and of a form
+and an annotation alike (`the_parent_tree_has_the_content_of_one_taken_out_for_its_parent`).
+An identifier leaves the tree of identifiers with its element, and the cells whose header
+that was name it no longer, nor does a `/Ref` of PDF 2.0
+(`what_names_an_element_names_it_no_longer_once_it_is_out`). An element that had its page or
+its language from one above it says them itself where it goes under one that says something
+else: a paragraph in French is one wherever it is moved. What it inherits of layout it has from
+its new place. The pages are not changed, and neither is the order in which they are drawn.
+
+An edit is refused, a `StructureEditError`, and changes nothing
+(`what_may_not_be_is_refused_and_changes_nothing`):
+
+| What | Why |
+| --- | --- |
+| `Cycle`, `TooDeep`, `TooMany` | an element would be in itself, or the tree have more than `Document::structure` reads of one |
+| `NotAdmitted` | an element would be where its type does not belong, or without what it belongs with, by the rules that `Document::validate_pdfua` holds a tree to (14.8.4; ISO 14289-1 7.2, 7.4.4 and 7.18): a cell outside a row, a paragraph in a row, a table with a head and no body, a second caption, a link's annotation outside a `Link`. It names what that would find |
+| `ContentNotAdmitted` | content would be in the root, or by itself in a table, a row, a list or another that has elements alone |
+| `HasContent` | content would be left on its page and in no element |
+| `NoRole`, `NoNamespace` | nothing says what an element of the type is |
+
+It is what an edit adds that is judged, so a tree that breaks a rule already can be edited,
+and mended by it (`an_edit_answers_for_what_it_adds_alone`), and an edit that is made leaves
+no rule broken that held before it
+(`every_edit_of_a_committed_document_leaves_it_as_right_as_it_was`). What an element says is
+not judged: which level a heading has after the one before, or whether a figure has a
+description, is for the validator to say, and that a row is short of the cell that was taken
+out of it for `structure::check`.
+
 **Rolled back to a revision.** `Document::roll_back(n)` is an editor over the
 document as revision n left it ([opening](opening.md) says what a revision is),
 with every later save undone. What those saves appended is left out, which is
@@ -5349,6 +5392,7 @@ no file is written (`what_cannot_be_told_is_refused`).
 | Finding a number of a state whose rule lets more than one in a hundred through, where its name is not beside it | none — not found (`a_number_with_a_weak_rule_needs_its_name`) | nothing tells it from any other number of its length | — |
 | Finding a value that goes on in another block, or over the gap between two columns | none — not found (`a_number_is_one_however_its_signs_are_written`) | what stands last in one cell and first in the next is not one value, and of any few numbers side by side some would pass for one | — |
 | Mending a `/ParentTree` that does not have what the structure tree has | `StructureWarning::ParentTreeDisagreement` says so, and `structure::repair` leaves it as it is | which of the two is right is told by the content of the page, which a repair of the tree does not read. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.7.4.4 |
+| Taking an element out of the structure tree with the content that is in it | `StructureEditError::HasContent` | the content is drawn on its page all the same, and has to be in an element or be marked as an artifact (14.8.2.2), which no edit makes it. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.8.2.2 |
 | Repairing an encrypted document that no password has opened, or one whose source cannot supply all of it | `RepairError::Locked`, `SourceUnavailable` | what its object streams have is found by reading them, and a repair that left them out would lose it | [opening](opening.md) |
 | Redacting a run whose `Tf` named a font the resources in scope do not have | left whole, `UnknownFont` (`a_run_whose_font_is_not_in_scope_is_left_uncut_and_reported`) | no metrics at all, so no glyph can be placed. Permanent | — |
 | Redacting a run whose text rendering matrix is not finite | left whole, `UnmeasurableFrame` (`a_non_finite_text_matrix_is_left_uncut_and_reported`) | a position that is not a number cannot be compared with a rectangle. Permanent. The whole showing operand is left, never half of it | — |

@@ -143,7 +143,7 @@ e-invoices.
 
 ## SD-08 — Structure-tree editing
 
-**Structure-tree editing**: elements added, removed, moved and re-roled; `/Alt`, `/ActualText`, `/E`, `/Lang` and `/T` set; content made artifact and back; marked-content identifiers bound; table headers, scopes and IDs; list attributes; namespaces; the parent tree kept consistent
+**Structure-tree editing**: `/Alt`, `/ActualText`, `/E`, `/Lang` and `/T` set; content made artifact and back; marked-content identifiers bound; table headers, scopes and IDs; list attributes; namespaces; the parent tree kept consistent
 
 **Exit criterion.** each edit re-read through the structure view; SD-04's rules pass after every edit on the committed tagged fixtures
 
@@ -151,9 +151,8 @@ e-invoices.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SD-08.1 | build | Elements added, removed, moved and re-roled, with the parent tree kept consistent. | `crates/tinker-pdf/src/structure_edit.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/structure_editing.rs` (new) | `structure_editing.rs` (new): each edit re-reads through the structure view, and SD-04's rules pass after every edit on the committed tagged fixtures. | — |
-| SD-08.2 | build | `/Alt`, `/ActualText`, `/E`, `/Lang` and `/T` set; content made artifact and back through ED-01; marked-content identifiers bound. | `crates/tinker-pdf/src/structure_edit.rs` (new), `crates/tinker-pdf/tests/structure_editing.rs` (new) | Each edit re-reads and SD-04's rules pass after it. | SD-08.1, ED-01.7, ED-01.17, ED-01.18 |
-| SD-08.3 | build | Table headers, scopes and IDs, list attributes, and namespaces. | `crates/tinker-pdf/src/structure_edit.rs` (new), `crates/tinker-pdf/tests/structure_editing.rs` (new), `docs/features/pdfua.md` | Each edit re-reads and SD-04's rules pass after it. | SD-08.1, SD-04.2 |
+| SD-08.2 | build | `/Alt`, `/ActualText`, `/E`, `/Lang` and `/T` set; content made artifact and back through ED-01; marked-content identifiers bound. | `crates/tinker-pdf/src/structure_edit.rs`, `crates/tinker-pdf/tests/structure_editing.rs` | Each edit re-reads and SD-04's rules pass after it. | ED-01.7, ED-01.17, ED-01.18 |
+| SD-08.3 | build | Table headers, scopes and IDs, list attributes, and namespaces. | `crates/tinker-pdf/src/structure_edit.rs`, `crates/tinker-pdf/tests/structure_editing.rs`, `docs/features/pdfua.md` | Each edit re-reads and SD-04's rules pass after it. | SD-04.2 |
 
 ## SD-09 — An accessibility tree and a screen-reader preview
 

@@ -163,6 +163,7 @@ mod stand_ins;
 pub mod standalone;
 mod stats;
 pub mod structure;
+pub mod structure_edit;
 pub mod subset;
 mod svg_out;
 pub mod tables;

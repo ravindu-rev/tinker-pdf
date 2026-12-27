@@ -214,6 +214,75 @@ pub fn repair(editor: &mut DocumentEditor) -> StructureCheck {
     check
 }
 
+/// Has no element of the tree name what is gone from it: a cell the header cell that had one of
+/// the identifiers `ids` (14.8.5.7), and since PDF 2.0 any element one of `gone` that it refers
+/// to, by its `/Ref` (ISO 32000-2, Table 355).
+pub(crate) fn forget_elements(
+    editor: &mut DocumentEditor,
+    gone: &[ObjRef],
+    ids: &HashSet<Vec<u8>>,
+) {
+    let _entry = editor.enter("structure::forget_elements");
+    let may_refer = editor.declared_version() >= (2, 0);
+    if ids.is_empty() && !may_refer {
+        return;
+    }
+    let Some(tree) = Tree::read(editor) else {
+        return;
+    };
+    let [attributes, referred] = [&b"A"[..], b"Ref"].map(|key| editor.document().intern(key));
+    let mut changes = Changes::default();
+    for (index, node) in tree.nodes.iter().enumerate().skip(1) {
+        let Some(dict) = node.dict() else {
+            continue;
+        };
+        let stated = dict.get(attributes);
+        let is_under = !ids.is_empty() && names_a_header(editor, stated, ids);
+        let left = dict.get(referred).and_then(|refers| {
+            let refers = found(editor, refers).1;
+            let refers = refers.as_array()?;
+            let is_gone = |entry: &&Object| {
+                let named = editor.object_named(entry);
+                named.is_some_and(|named| gone.contains(&named))
+            };
+            let left = refers.iter().filter(|entry| !is_gone(entry)).cloned();
+            let left: Vec<Object> = left.collect();
+            (left.len() < refers.len()).then_some(left)
+        });
+        if is_under || left.is_some() {
+            let change = changes.elements.entry(index).or_default();
+            change.refers = left;
+            if is_under {
+                change.headers.clone_from(ids);
+            }
+        }
+    }
+    tree.change(editor, changes);
+}
+
+/// Whether `attributes`, the `/A` of an element, names one of `ids` among its `/Headers`.
+fn names_a_header<R: Resolve + ?Sized>(
+    doc: &R,
+    attributes: Option<&Object>,
+    ids: &HashSet<Vec<u8>>,
+) -> bool {
+    let Some(attributes) = attributes else {
+        return false;
+    };
+    let attributes = found(doc, attributes).1;
+    let key = doc.intern(b"Headers");
+    entries_of(&attributes).iter().any(|entry| {
+        let entry = found(doc, entry).1;
+        let headers = entry.as_dict().and_then(|dict| dict.get(key));
+        let headers = headers.map(|headers| found(doc, headers).1);
+        let headers = headers.as_ref().and_then(|headers| headers.as_array());
+        headers.unwrap_or_default().iter().any(|id| {
+            let id = found(doc, id).1;
+            id.as_string().is_some_and(|id| ids.contains(&*id.bytes))
+        })
+    })
+}
+
 impl StructureCheck {
     /// That of a document with no structure tree.
     fn of_none() -> StructureCheck {
@@ -281,6 +350,8 @@ struct Change {
     table: Vec<(&'static [u8], Object)>,
     /// The headers that it names no longer.
     headers: HashSet<Vec<u8>>,
+    /// The elements that it refers to, where some of them are gone.
+    refers: Option<Vec<Object>>,
     /// The classes of attributes, for the root.
     classes: Option<Object>,
 }
@@ -330,7 +401,7 @@ impl Entries {
 
 /// The type of the element `dict`, after the role maps, as
 /// [`StructElement::standard_type`](crate::StructElement::standard_type) has it.
-fn kind_of<R: Resolve + ?Sized>(
+pub(crate) fn kind_of<R: Resolve + ?Sized>(
     doc: &R,
     dict: &Dict,
     roles: &BTreeMap<Vec<u8>, Vec<u8>>,
@@ -589,6 +660,16 @@ impl Change {
         }
         if let Some(map) = self.classes.take() {
             dict.insert(classes, map);
+        }
+        if let Some(refers) = self.refers.take() {
+            let key = name(b"Ref");
+            dict = match refers.is_empty() {
+                true => without(&dict, key),
+                false => {
+                    dict.insert(key, Object::Array(refers));
+                    dict
+                }
+            };
         }
         if !self.gone.is_empty() || !self.inside.is_empty() || self.cells > 0 {
             let mut kept = Vec::new();

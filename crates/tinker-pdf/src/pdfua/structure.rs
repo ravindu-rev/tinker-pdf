@@ -10,7 +10,7 @@
 //! validator and `Document::structure` cannot disagree about what a file's
 //! tagging says.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_cos::{decode_text_string, ObjRef, STANDARD_STRUCTURE_TYPES};
 
@@ -373,7 +373,92 @@ const KIDS: &[(&str, &[&str])] = &[
 
 /// The structure tree root, as a parent's name in a finding: it has no
 /// structure type, and 14.8.4 admits no constrained element directly under it.
-const ROOT: &str = "StructTreeRoot";
+pub(crate) const ROOT: &str = "StructTreeRoot";
+
+/// What the rules have against an element of the standard type `own` being in one of the
+/// type `parent` ([`PARENTS`]).
+pub(crate) fn against_parent(own: &str, parent: &str) -> Option<FindingKind> {
+    let (_, admitted) = PARENTS.iter().find(|(of, _)| *of == own)?;
+    let is_admitted = admitted.contains(&parent);
+    (!is_admitted).then(|| FindingKind::StructureParentNotAdmitted {
+        element: own.to_string(),
+        parent: parent.to_string(),
+    })
+}
+
+/// Whether an element of the standard type `own`, or the root, has elements in it and no
+/// content by itself: those whose kids [`KIDS`] lists, and the root (14.7.2).
+pub(crate) fn has_elements_alone(own: &str) -> bool {
+    own == ROOT || KIDS.iter().any(|(of, _)| *of == own)
+}
+
+/// What the rules have against an element of the standard type `own` having elements of the
+/// types `kids` in it, in their order: each type that [`KIDS`] does not admit, once; what it
+/// may have one of and has more; a table's head or foot with no body beside it; and a caption
+/// that is not where one is. A type that is none of 14.8.4's is not judged.
+pub(crate) fn against_kids(own: &str, kids: &[&str]) -> Vec<FindingKind> {
+    let mut against = Vec::new();
+    if own == ROOT {
+        return against;
+    }
+    let is_standard = |kid: &&&str| STANDARD_STRUCTURE_TYPES.contains(*kid);
+    let kids: Vec<&str> = kids.iter().filter(is_standard).copied().collect();
+    let count = |name: &str| kids.iter().filter(|kid| **kid == name).count();
+
+    if let Some((_, admitted)) = KIDS.iter().find(|(t, _)| *t == own) {
+        let mut named = BTreeSet::new();
+        let others = kids.iter().filter(|kid| !admitted.contains(kid));
+        for kid in others.filter(|kid| named.insert(**kid)) {
+            against.push(FindingKind::StructureKidNotAdmitted {
+                element: own.to_string(),
+                kid: (*kid).to_string(),
+            });
+        }
+    }
+
+    // 7.2-11, 7.2-12, 7.2-39: at most one THead, one TFoot, one Caption
+    // in a Table. 7.4.4-1: "Each node in the tag tree shall contain at
+    // most one child H tag" — every element, not only a table.
+    let once: &[&str] = match own {
+        "Table" => &["H", "THead", "TFoot", "Caption"],
+        _ => &["H"],
+    };
+    for kid in once {
+        let n = count(kid);
+        if n > 1 {
+            against.push(FindingKind::StructureKidRepeated {
+                element: own.to_string(),
+                kid: (*kid).to_string(),
+                count: u32::try_from(n).unwrap_or(u32::MAX),
+            });
+        }
+    }
+
+    if own == "Table" {
+        // 7.2-13, 7.2-14: a THead or a TFoot needs a TBody beside it.
+        for beside in ["THead", "TFoot"] {
+            if count(beside) > 0 && count("TBody") == 0 {
+                against.push(FindingKind::TableBodyMissing {
+                    beside: beside.to_string(),
+                });
+            }
+        }
+    }
+
+    // 7.2-16: a Table's Caption first or last; 7.2-28 and 7.2-40: a
+    // TOC's and an L's first only.
+    let misplaced = match own {
+        "Table" => kids.len() > 2 && kids[1..kids.len() - 1].contains(&"Caption"),
+        "TOC" | "L" => kids.iter().skip(1).any(|kid| *kid == "Caption"),
+        _ => false,
+    };
+    if misplaced {
+        against.push(FindingKind::CaptionMisplaced {
+            element: own.to_string(),
+        });
+    }
+    against
+}
 
 /// ISO 14289-1 7.2's content models, 7.4.4's heading kinds and 7.9's note
 /// identifiers: every rule veraPDF's PDF/UA-1 profile states over an
@@ -401,119 +486,32 @@ fn grammar(tree: &StructureTree, out: &mut Vec<UaRaw>) {
         let own = element.standard_type.as_str();
         let at = element.reference;
 
-        if let Some((_, admitted)) = PARENTS.iter().find(|(t, _)| *t == own) {
-            if !admitted.contains(&parent) {
-                push(
-                    UaRaw {
-                        rule: clauses::STRUCTURE_GRAMMAR,
-                        object: at,
-                        kind: FindingKind::StructureParentNotAdmitted {
-                            element: own.to_string(),
-                            parent: parent.to_string(),
-                        },
-                    },
-                    &mut reported,
-                    out,
-                );
-            }
+        if let Some(kind) = against_parent(own, parent) {
+            let rule = clauses::STRUCTURE_GRAMMAR;
+            let object = at;
+            push(UaRaw { rule, object, kind }, &mut reported, out);
         }
 
-        let kids: Vec<&str> = element
-            .kids
-            .iter()
-            .filter_map(|kid| match kid {
-                StructKid::Element(kid) => Some(kid.standard_type.as_str()),
-                _ => None,
-            })
-            .filter(|kid| STANDARD_STRUCTURE_TYPES.contains(kid))
-            .collect();
-        let count = |name: &str| kids.iter().filter(|kid| **kid == name).count();
-
-        if let Some((_, admitted)) = KIDS.iter().find(|(t, _)| *t == own) {
-            if let Some(kid) = kids.iter().find(|kid| !admitted.contains(kid)) {
-                push(
-                    UaRaw {
-                        rule: clauses::STRUCTURE_GRAMMAR,
-                        object: at,
-                        kind: FindingKind::StructureKidNotAdmitted {
-                            element: own.to_string(),
-                            kid: (*kid).to_string(),
-                        },
-                    },
-                    &mut reported,
-                    out,
-                );
-            }
-        }
-
-        // 7.2-11, 7.2-12, 7.2-39: at most one THead, one TFoot, one Caption
-        // in a Table. 7.4.4-1: "Each node in the tag tree shall contain at
-        // most one child H tag" — every element, not only a table.
-        let mut limits: Vec<(&str, ClausesFor)> = vec![("H", ClausesFor::Headings)];
-        if own == "Table" {
-            limits.extend([
-                ("THead", ClausesFor::Grammar),
-                ("TFoot", ClausesFor::Grammar),
-                ("Caption", ClausesFor::Grammar),
-            ]);
-        }
-        for (kid, clause) in limits {
-            let n = count(kid);
-            if n > 1 {
-                push(
-                    UaRaw {
-                        rule: clause.table(),
-                        object: at,
-                        kind: FindingKind::StructureKidRepeated {
-                            element: own.to_string(),
-                            kid: kid.to_string(),
-                            count: u32::try_from(n).unwrap_or(u32::MAX),
-                        },
-                    },
-                    &mut reported,
-                    out,
-                );
-            }
-        }
-
-        if own == "Table" {
-            // 7.2-13, 7.2-14: a THead or a TFoot needs a TBody beside it.
-            for beside in ["THead", "TFoot"] {
-                if count(beside) > 0 && count("TBody") == 0 && !tree.is_cut() {
-                    push(
-                        UaRaw {
-                            rule: clauses::STRUCTURE_GRAMMAR,
-                            object: at,
-                            kind: FindingKind::TableBodyMissing {
-                                beside: beside.to_string(),
-                            },
-                        },
-                        &mut reported,
-                        out,
-                    );
+        let kids = element.kids.iter().filter_map(|kid| match kid {
+            StructKid::Element(kid) => Some(kid.standard_type.as_str()),
+            _ => None,
+        });
+        let kids: Vec<&str> = kids.collect();
+        // Of the kids that are not admitted the first is named.
+        let mut is_named = false;
+        for kind in against_kids(own, &kids) {
+            let rule = match &kind {
+                FindingKind::StructureKidNotAdmitted { .. } if is_named => continue,
+                // A tree that was not read whole may have the body that is not there.
+                FindingKind::TableBodyMissing { .. } if tree.is_cut() => continue,
+                FindingKind::StructureKidRepeated { kid, .. } if kid == "H" => {
+                    clauses::HEADING_KINDS
                 }
-            }
-        }
-
-        // 7.2-16: a Table's Caption first or last; 7.2-28 and 7.2-40: a
-        // TOC's and an L's first only.
-        let misplaced = match own {
-            "Table" => kids.len() > 2 && kids[1..kids.len() - 1].contains(&"Caption"),
-            "TOC" | "L" => kids.iter().skip(1).any(|kid| *kid == "Caption"),
-            _ => false,
-        };
-        if misplaced {
-            push(
-                UaRaw {
-                    rule: clauses::STRUCTURE_GRAMMAR,
-                    object: at,
-                    kind: FindingKind::CaptionMisplaced {
-                        element: own.to_string(),
-                    },
-                },
-                &mut reported,
-                out,
-            );
+                _ => clauses::STRUCTURE_GRAMMAR,
+            };
+            is_named |= matches!(kind, FindingKind::StructureKidNotAdmitted { .. });
+            let object = at;
+            push(UaRaw { rule, object, kind }, &mut reported, out);
         }
 
         // 7.4.4-2 and 7.4.4-3: "All documents shall be either strongly or
@@ -566,22 +564,6 @@ fn push(raw: UaRaw, reported: &mut usize, out: &mut Vec<UaRaw>) {
     if *reported < MAX_FINDINGS_PER_RULE {
         *reported += 1;
         out.push(raw);
-    }
-}
-
-/// Which clause table a kid-count finding belongs to.
-#[derive(Clone, Copy)]
-enum ClausesFor {
-    Grammar,
-    Headings,
-}
-
-impl ClausesFor {
-    fn table(self) -> super::UaClauses {
-        match self {
-            ClausesFor::Grammar => clauses::STRUCTURE_GRAMMAR,
-            ClausesFor::Headings => clauses::HEADING_KINDS,
-        }
     }
 }
 

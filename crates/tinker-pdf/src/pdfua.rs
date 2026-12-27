@@ -55,9 +55,9 @@ use crate::pdfa::{Clause, ConformanceFinding, FindingKind, Machinery, RuleGroup}
 use crate::stats::Work;
 use crate::Document;
 
-mod annotations;
+pub(crate) mod annotations;
 mod fonts;
-mod structure;
+pub(crate) mod structure;
 mod syntax;
 
 /// Which part of ISO 14289 a file claims.
