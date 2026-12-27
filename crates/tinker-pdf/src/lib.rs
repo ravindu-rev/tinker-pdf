@@ -93,6 +93,7 @@ mod images;
 pub mod impose;
 pub mod inspect;
 mod json;
+pub mod json_form;
 mod judged;
 mod kept;
 pub mod layers;

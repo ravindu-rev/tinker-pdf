@@ -321,6 +321,9 @@ fn exercise(bytes: Vec<u8>) {
     let audit = tinker_pdf::space_audit::audit(&doc, 3);
     let counted: u64 = audit.uses.iter().map(|taken| taken.bytes).sum();
     assert_eq!(counted, audit.length);
+    // All of it as JSON: every object and every entry of its cross-reference,
+    // which `MAX_JSON_MULTIPLE` holds to the length of the file.
+    let _ = tinker_pdf::json_form::to_json(&doc);
     let _ = doc.metadata();
     let _ = doc.pdf_version();
     let _ = doc.page_count();

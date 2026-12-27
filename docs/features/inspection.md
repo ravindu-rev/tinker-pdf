@@ -1,9 +1,9 @@
 # Inspection
 
 What a document is made of, for whoever looks at it: what stands at a path into it,
-the way to each of its objects, and where the bytes of its file go. And whether that
-is laid out as ISO 32000 has it, part by part, with an exit status for each that a
-script can rely on.
+the way to each of its objects, where the bytes of its file go, and all of it as JSON.
+And whether its file is laid out as ISO 32000 has it, part by part, with an exit status
+for each that a script can rely on.
 
 ## What it does
 
@@ -62,6 +62,27 @@ An object is for what it says it is, and where it does not say for what leads to
 fewest steps from the trailer, a reference being none of them (7.3.10). One in an object
 stream takes as large a part of that as of what it holds, to the byte. The bytes are the
 file's: compressed, and encrypted where it is.
+
+**A document as JSON.** `json_form::to_json` writes a document as JSON (RFC 8259) with
+nothing of it lost: every object of the file with its number and generation and where it
+is, its streams with their data in base64 as the file has it behind its filters, the
+trailer, and each section of the cross-reference as the file spells it, its kind, its
+offset, its entries, free ones among them, and its own trailer. JSON has five kinds of
+value and PDF nine (7.3), so a value's kind is told by how it is written:
+
+| PDF | JSON |
+| --- | --- |
+| null, a boolean | the same |
+| an integer | a number without a point: `12` |
+| a real | a number with one: `0.5`, `12.0` |
+| a name | a string from its `/` on, spelled as 7.3.5 has it: `"/Type"`, `"/A#20B"` |
+| a string between parentheses | a string between parentheses, a character for each byte, U+0000 to U+00FF: `"(Hello)"` |
+| a string of digits | its digits between angle brackets: `"<48656C6C6F>"` |
+| an array, a dictionary | an array, and an object whose keys are spelled as names |
+| a reference | a string: `"12 0 R"` |
+
+A number has the digits it takes to be read back as the very one. What was encrypted is
+written as it is read, and says that it was; a document that is locked is not written.
 
 **The check.** `Document::validate` reads a file again with the leniency ladder off
 and says what is wrong with it: each finding a `Defect`, with the object and the byte
@@ -122,6 +143,8 @@ for taken in &audit.uses {
     println!("{:?}: {} of {} bytes", taken.of, taken.bytes, audit.length);
 }
 
+std::fs::write("report.json", tinker_pdf::json_form::to_json(&document)?)?;
+
 let defects = document.validate();
 let of = category_counts(&defects);             // each of them, those with none too
 let holds = of[&DefectCategory::CrossReference] == 0;
@@ -137,8 +160,15 @@ for defect in &defects {
 | A path that is none | `ObjectPathError::Malformed`, with the byte it stops being one at | a step is a name as 7.3.5 spells it, a position or a `*`, and a page is a number from 1 | 7.3.5 |
 | A path without a `*` to a place that is not there | `ObjectPathError::Missing`, with the part of it that is not | a null entry and a reference to nothing are no place (7.3.7, 7.3.10) | 7.3.10 |
 | A step into a value that has none | `ObjectPathError::NothingInside` | a number, a string and a name hold nothing, and an array has no keys | 7.3 |
+| The JSON of a document that no password has opened | `JsonFormError::Unreadable` | its strings and its streams would be said to be what they are not | 7.6 |
+| The JSON of a document that would have more than 256 bytes of it for each byte of the file, a file of less than 1 MiB having as much as one of that length | `JsonFormError::TooLarge` | an object stream holds one byte a million times over in a few hundred, and what it holds is written out here (`MAX_JSON_MULTIPLE`) | 7.5.7 |
 
 ## Verified
+
+`crates/tinker-pdf/tests/json_form.rs` reads the JSON of every committed document with a
+reader of its own and holds it to the document, object by object, stream by stream and
+entry by entry, of what each layout makes of it and what an update adds to it; and one of
+every kind of value to the form that each has.
 
 `crates/tinker-pdf/tests/inspection.rs` walks every committed document by itself and
 holds each path to what stands there, to the editor's reading of the same path, and each

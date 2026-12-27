@@ -61,6 +61,13 @@
 //! cap — OpenSSL's 16 384-bit key verifies — and its yardsticks are zeros,
 //! because this engine reads a signature in none of the three formats.
 //!
+//! *Amended, a document as JSON (SU-02.1).* **One more row, `MAX_JSON_MULTIPLE`, how
+//! many bytes of JSON a document has for each byte of its file.** What stands in an
+//! object stream is written out there, and Flate holds one byte a million times over in
+//! a few hundred. Past the cap there is none, `JsonFormError::TooLarge`. The firing test
+//! lowers it; the `fixtures` is the committed document with the most beside its length,
+//! and the yardsticks are a stream's data in base64.
+//!
 //! *Amended, the validators held by what they read.* **One more row,
 //! `MAX_JUDGED_MULTIPLE`, how much one walk of a verdict reads for each byte of the
 //! file.** A file states a thing once and may have any number of pages use it, so its
@@ -846,6 +853,7 @@ use tinker_pdf::epub::{
     MAX_EPUB_FALLBACK_DEPTH, MAX_EPUB_MANIFEST_ITEMS, MAX_EPUB_SPINE_ITEMS, MAX_OCF_PATH_LEN,
 };
 use tinker_pdf::form_data::MAX_FORM_DATA_BYTES;
+use tinker_pdf::json_form::MAX_JSON_MULTIPLE;
 use tinker_pdf::markdown::{MAX_MARKDOWN_NESTING, MAX_MARKDOWN_REFERENCE_BYTES};
 use tinker_pdf::measure::MAX_MEASURE_BYTES;
 use tinker_pdf::ocr::MAX_IMPORTED_WORDS;
@@ -985,6 +993,7 @@ const CONTENT_SPLICE: &str = include_str!("../../tinker-pdf-content/src/splice.r
 const CONTENT_FILTER: &str = include_str!("../../tinker-pdf-content/src/filter.rs");
 const CONTENT_DRAWN: &str = include_str!("../src/content_filter/drawn.rs");
 const JUDGED: &str = include_str!("../src/judged.rs");
+const JSON_FORM: &str = include_str!("../src/json_form.rs");
 const DISPLAY_LIST_TESTS: &str = include_str!("display_list.rs");
 /// The sniff of a one-file document: the cap on the prolog it walks, declared
 /// beside it, and fired by its suite.
@@ -4256,8 +4265,33 @@ fn ledger() -> Vec<Bound> {
             declared_in: JUDGED,
             fires_in: ("a_verdict_that_stops_names_where", JUDGED),
         },
+        Bound {
+            name: "MAX_JSON_MULTIPLE",
+            cap: u128::from(MAX_JSON_MULTIPLE),
+            published: "256",
+            // `json_form.rs` holds every committed document to it.
+            fixtures: JSON_OF_A_FIXTURE,
+            // Three bytes of a stream's data are four characters, and what else there is
+            // is little beside them.
+            comic: 2,
+            document: 2,
+            book: 2,
+            // Six characters for each control character of a string in an object stream.
+            reachable: 6 * tinker_pdf_cos::limits::MAX_DECODED_STREAM as u128 / (1 << 20),
+            reachable_because: "a `MAX_DECODED_STREAM` object stream of control characters in a \
+                                file of less than 1 MiB, six characters of JSON each",
+            declared_in: JSON_FORM,
+            fires_in: (
+                "a_document_of_more_json_than_there_is_room_for_is_refused",
+                JSON_FORM,
+            ),
+        },
     ]
 }
+
+/// The most JSON that a committed document has for each byte of its file, against
+/// `MAX_JSON_MULTIPLE`: one of the smallest, once its objects are in an object stream.
+const JSON_OF_A_FIXTURE: u128 = 4;
 
 /// What an edit writes for one object against `MAX_REPLACED_BYTES`: its own
 /// operators, what sets it apart, and what is put back after it.
@@ -4391,8 +4425,9 @@ fn segment_size() -> u128 {
 /// `MAX_MAIL_NESTING` and `MAX_MAIL_PARTS`; and the frames of an animated
 /// picture add `MAX_ANIMATION_SAMPLES`; and the signatures of a document add
 /// `MAX_SIGNATURE_WORK_MULTIPLE`; and the validators add
-/// `MAX_JUDGED_MULTIPLE`. All **one hundred and seventeen** are here, and a
-/// bound added without a row fails this.
+/// `MAX_JUDGED_MULTIPLE`, and a document as JSON `MAX_JSON_MULTIPLE`. All
+/// **one hundred and eighteen** are here, and a bound added without a row
+/// fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4516,6 +4551,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_MAIL_NESTING",
             "MAX_MAIL_PARTS",
             "MAX_JUDGED_MULTIPLE",
+            "MAX_JSON_MULTIPLE",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4621,10 +4657,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(
-        measured, 117,
-        "the ledger is one hundred and seventeen rows"
-    );
+    assert_eq!(measured, 118, "the ledger is one hundred and eighteen rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4658,8 +4691,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        117,
-        "the ledger is one hundred and seventeen rows"
+        118,
+        "the ledger is one hundred and eighteen rows"
     );
 }
 
@@ -4998,6 +5031,7 @@ fn every_bound_names_a_test_that_exists() {
         PLAIN_TEXT_TESTS,
         MAIL_TESTS,
         JUDGED,
+        JSON_FORM,
     ] {
         assert!(
             !source.contains("Instant::now"),

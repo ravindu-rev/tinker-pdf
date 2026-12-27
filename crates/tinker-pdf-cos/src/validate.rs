@@ -955,14 +955,7 @@ pub fn kind_counts(defects: &[Defect]) -> BTreeMap<&'static str, usize> {
 /// honest answer to being handed a locked file.
 #[must_use]
 pub fn validate(doc: &CosDocument) -> Vec<Defect> {
-    let mut v = Validator {
-        doc,
-        buf: doc.bytes(),
-        out: Vec::new(),
-        seen_repairs: BTreeSet::new(),
-        visited: BTreeSet::new(),
-        pages: Vec::new(),
-    };
+    let mut v = Validator::of(doc, usize::MAX);
     let before = doc.warnings().len();
     v.ladder();
     v.frame();
@@ -991,6 +984,67 @@ struct Section {
     at: u64,
     entries: Vec<(u32, RawEntry)>,
     trailer: Dict,
+}
+
+/// How a section of the cross-reference is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SectionKind {
+    /// A table, and a trailer behind it (7.5.4).
+    Table,
+    /// A stream, whose dictionary is its trailer (7.5.8).
+    Stream,
+}
+
+/// A section of the cross-reference, as the file spells it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct XrefSection {
+    /// Where it stands.
+    pub offset: u64,
+    /// How it is written.
+    pub kind: SectionKind,
+    /// What it says of each object that it speaks of, by its number, in its order.
+    pub entries: Vec<(u32, crate::XrefEntry)>,
+    /// Its trailer.
+    pub trailer: Dict,
+}
+
+/// The sections of the cross-reference of the file `doc` is read from, the newest first, each as
+/// the file spells it and not as it is read: no entry is mended and none is left out for a newer
+/// one. The chain is followed as far as it can be read; a file whose sections lead nowhere has
+/// none. `None` for one that has more than `most` entries in them all, of which there is no use:
+/// an entry may be a byte, and a million of them a thousand.
+///
+/// Plumbing, for what tells a person or a tool what a file says.
+#[doc(hidden)]
+#[must_use]
+pub fn xref_sections(doc: &CosDocument, most: usize) -> Option<Vec<XrefSection>> {
+    let mut reading = Validator::of(doc, most);
+    let entry = |entry: RawEntry| match entry {
+        RawEntry::Free { next, gen } => crate::XrefEntry::Free { next, gen },
+        RawEntry::Offset { offset, gen } => crate::XrefEntry::Offset { offset, gen },
+        RawEntry::InStream { container, index } => crate::XrefEntry::InStream {
+            stream_num: container,
+            idx: index,
+        },
+    };
+    let sections = reading.sections();
+    if reading.is_cut {
+        return None;
+    }
+    let stated = sections.into_iter().map(|section| XrefSection {
+        offset: section.at,
+        kind: match header_at(doc.bytes(), section.at) {
+            Some(_) => SectionKind::Stream,
+            None => SectionKind::Table,
+        },
+        entries: section
+            .entries
+            .into_iter()
+            .map(|(num, raw)| (num, entry(raw)))
+            .collect(),
+        trailer: section.trailer,
+    });
+    Some(stated.collect())
 }
 
 /// Which tier a repair belongs to, by what was repaired.
@@ -1189,9 +1243,35 @@ struct Validator<'a> {
     /// The page objects, in page order, as this module's own walk found them.
     /// Annex F's tables are stated per page, so they need the same order.
     pages: Vec<ObjRef>,
+    /// How many entries of the cross-reference are gone through yet.
+    room: usize,
+    /// Whether there were more of them.
+    is_cut: bool,
 }
 
 impl Validator<'_> {
+    /// One of `doc` that has said nothing yet, and that goes through `most` entries of its
+    /// cross-reference.
+    fn of(doc: &CosDocument, most: usize) -> Validator<'_> {
+        Validator {
+            doc,
+            buf: doc.bytes(),
+            out: Vec::new(),
+            seen_repairs: BTreeSet::new(),
+            visited: BTreeSet::new(),
+            pages: Vec::new(),
+            room: most,
+            is_cut: false,
+        }
+    }
+
+    /// Goes on to one more entry of the cross-reference: whether there is room for it.
+    fn goes_on(&mut self) -> bool {
+        self.is_cut |= self.room == 0;
+        self.room = self.room.saturating_sub(1);
+        !self.is_cut
+    }
+
     fn report(&mut self, object: Option<ObjRef>, offset: Option<u64>, kind: DefectKind) {
         self.out.push(Defect {
             object,
@@ -1350,6 +1430,9 @@ impl Validator<'_> {
         let mut chained = 0;
         let mut next = Some(start);
         while let Some(at) = next {
+            if self.is_cut {
+                break;
+            }
             if !visited.insert(at) {
                 self.report(None, Some(at), DefectKind::PrevCycle);
                 break;
@@ -1484,6 +1567,9 @@ impl Validator<'_> {
             cursor = skip_eol(self.buf, spaced + used);
 
             for index in 0..count {
+                if !self.goes_on() {
+                    return None;
+                }
                 let Some(row) = self.buf.get(cursor..cursor.saturating_add(20)) else {
                     self.report(None, Some(cursor as u64), DefectKind::EntryNotTwentyBytes);
                     return Some(Section {
@@ -1604,6 +1690,9 @@ impl Validator<'_> {
                 let Some(bytes) = data.get(cursor..cursor.saturating_add(row)) else {
                     break;
                 };
+                if !self.goes_on() {
+                    return None;
+                }
                 cursor += row;
                 // 7.5.8.2: a zero-width first field means every entry is
                 // type 1, which is the one default this format has.
