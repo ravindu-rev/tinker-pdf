@@ -22,6 +22,38 @@ const MAX_TABLE_VALUES: usize = 1 << 26;
 /// A column is a field, by its fully qualified name (12.7.3.2), and what a row has in it is
 /// what the field is given: a text, or the texts that are selected in a list box. A row that
 /// has nothing in a column leaves the field as it is.
+///
+/// Forms that came back filled in become a table:
+///
+/// ```
+/// # use tinker_pdf::form_batch::FormTable;
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// # let copy = |name: &str, town: &str| -> Result<Document, Box<dyn std::error::Error>> {
+/// #     let mut editor = Document::open(editor.save(&Default::default()))?.editor();
+/// #     editor.fill_field("name", name)?;
+/// #     editor.fill_field("town", town)?;
+/// #     Ok(Document::open(editor.save(&Default::default()))?)
+/// # };
+/// # let copies = [copy("Ada", "London")?, copy("Charles", "Walworth, Surrey")?];
+/// let mut table = FormTable::default();
+/// assert!(table.is_empty());
+/// for copy in &copies {
+///     assert!(table.push_copy(copy));
+/// }
+/// assert_eq!((table.columns(), table.len()), (&["name", "town"].map(String::from)[..], 2));
+/// let text = table.to_csv();
+/// assert_eq!(text, "name,town\r\nAda,London\r\nCharles,\"Walworth, Surrey\"\r\n");
+/// assert_eq!(FormTable::from_csv(&text)?, table);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FormTable {
     columns: Columns,
@@ -169,6 +201,18 @@ impl FormTable {
     /// selected in a list box, any number of them. One that is `null` is none. One that is an
     /// object has the fields of a group: `{"person": {"name": "Ada"}}` says of the field
     /// `person.name` what `{"person.name": "Ada"}` does.
+    ///
+    /// ```
+    /// # use tinker_pdf::form_batch::FormTable;
+    /// let table = FormTable::from_json(
+    ///     r#"[{"person": {"name": "Ada", "born": 1815}}, {"person": {"name": "Charles"}}]"#,
+    /// )?;
+    /// assert_eq!(table.columns(), ["person.name", "person.born"]);
+    /// let second = table.row(1).ok_or("one row")?;
+    /// assert_eq!(second.fields.len(), 1, "it says nothing of when he was born");
+    /// assert_eq!(FormTable::from_json(&table.to_json()?)?, table);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -380,6 +424,20 @@ impl FormTable {
     /// False, and nothing was added, where the table has no room for it: for more than 2^26
     /// values, a row having one for each column, or for more of the fields' names than
     /// [`MAX_FORM_DATA_BYTES`].
+    ///
+    /// ```
+    /// # use tinker_pdf::form_batch::FormTable;
+    /// # use tinker_pdf::FieldValue;
+    /// # use tinker_pdf::form_data::{FieldData, FormData};
+    /// let mut table = FormTable::from_csv("name\r\nAda\r\n")?;
+    /// let (name, value) = ("town".to_string(), FieldValue::Text("London".to_string()));
+    /// let data = FormData { fields: vec![FieldData { name, value }], ..FormData::default() };
+    /// // A row of a field that there was no column for yet.
+    /// assert!(table.push(&data));
+    /// assert_eq!(table.columns(), ["name", "town"]);
+    /// assert_eq!(table.row(1).map(|row| row.fields), Some(data.fields));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use = "a row there is no room for is not added"]
     pub fn push(&mut self, data: &FormData) -> bool {
         let before = self.columns.names.len();

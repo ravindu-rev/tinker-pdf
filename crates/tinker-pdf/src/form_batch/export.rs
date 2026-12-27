@@ -45,6 +45,29 @@ const COLUMNS: [&str; 7] = [
 /// of a check box or of a radio group turn on.
 ///
 /// [`fields_from_json`]: super::fields_from_json
+///
+/// ```
+/// # use tinker_pdf::form_batch::{export, import, ExportFormat};
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// # editor.fill_field("name", "Ada")?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// // Whichever of them the values of a form are kept as.
+/// for format in [ExportFormat::Csv, ExportFormat::Json, ExportFormat::Xml] {
+///     let text = export(&document, format)?;
+///     assert_eq!(ExportFormat::of(&text), format);
+///     let data = import(&text, format)?;
+///     assert_eq!(data.fields[0].value.as_text(), "Ada");
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ExportFormat {
@@ -93,6 +116,26 @@ impl ExportFormat {
 }
 
 /// Why the fields of a form are not written ([`export`]).
+///
+/// ```
+/// # use tinker_pdf::form_batch::{export, ExportError, ExportFormat};
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// # editor.fill_field("name", "Ada\u{7}")?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// // A field that has a bell in it, for which there is no character in XML.
+/// let refused = export(&document, ExportFormat::Xml);
+/// assert_eq!(refused, Err(ExportError::NotRepresentable("name".to_string())));
+/// assert!(export(&document, ExportFormat::Json).is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ExportError {
@@ -219,6 +262,29 @@ fn export_within(
 /// The names of the fields, their types and their values are read, and nothing else that is
 /// said of them. A field that has no name is passed over, since there is none to fill in by it.
 ///
+/// ```
+/// # use tinker_pdf::form_batch::{export, fill, import, ExportFormat};
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// # editor.fill_field("name", "Ada")?;
+/// # let old = Document::open(editor.save(&Default::default()))?;
+/// # let mut editor = old.editor();
+/// # editor.fill_field("name", "")?;
+/// # let new = Document::open(editor.save(&Default::default()))?;
+/// // The values of last year's form, in this year's.
+/// let text = export(&old, ExportFormat::Json)?;
+/// let filled = fill(&new, &import(&text, ExportFormat::Json)?)?;
+/// assert_eq!(filled.editor.fields()[0].value.as_text(), "Ada");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`ImportError`] on the first thing met that is no part of such a text, with its line.
@@ -340,6 +406,22 @@ fn flags_in_a_row(field: &Field) -> Option<String> {
 /// states are only the places of the buttons (12.7.4.2.3), and then its
 /// [`export`](ChoiceOption::export) is the name. The export value of an option is there only
 /// where it is something else than the option's text.
+///
+/// ```
+/// # use tinker_pdf::form_batch::choices;
+/// # use tinker_pdf::Document;
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// let form = Document::open(std::fs::read(file)?)?;
+/// for field in form.form_fields() {
+///     let states: Vec<String> = choices(&form, &field).into_iter().map(|one| one.text).collect();
+///     match field.name.as_str() {
+///         "agree" => assert_eq!(states, ["On"]),
+///         "colour" => assert_eq!(states.len(), 2),
+///         _ => assert!(states.is_empty(), "a text is typed"),
+///     }
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn choices(document: &Document, field: &Field) -> Vec<ChoiceOption> {
     if !has_states(field.kind) {

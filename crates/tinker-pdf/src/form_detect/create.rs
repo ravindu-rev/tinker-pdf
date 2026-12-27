@@ -14,6 +14,28 @@ use crate::{
 const TICKED: &str = "Yes";
 
 /// A field that [`create_fields`] made.
+///
+/// ```
+/// # use tinker_pdf::form_detect::{create_fields, CreatedField};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F", 10.0, 20.0, 156.0, "First name:");
+/// #     page.raw(b"100 150 180 18 re S\n");
+/// #     page.raw(b"20 100 10 10 re S\n");
+/// #     page.text(b"F", 10.0, 36.0, 101.0, "Married");
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// let places = document.page(0).ok_or("no page")?.detected_fields().fields;
+/// let mut editor = document.editor();
+/// let made: Vec<CreatedField> = create_fields(&mut editor, 0, &places)?;
+/// // A program that has fields of its own to put them beside.
+/// let names: Vec<&str> = made.iter().map(|field| field.name.as_str()).collect();
+/// assert_eq!(names, ["first_name", "married"]);
+/// assert_eq!(editor.fields()[1].reference, made[1].reference);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CreatedField {

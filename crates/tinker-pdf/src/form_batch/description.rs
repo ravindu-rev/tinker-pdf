@@ -14,6 +14,19 @@ use crate::{
 
 /// The version of the JSON object a form is described by. It changes when a key changes meaning
 /// or goes away; a new key does not change it.
+///
+/// ```
+/// # use tinker_pdf::form_batch::{fields_from_json, ImportDefect, FORM_FORMAT_VERSION};
+/// // The object that a program of one's own describes a form by.
+/// let form = |version: u32| {
+///     let field = r#"{"name": "town", "type": "text", "page": 0, "rect": [20, 60, 180, 80]}"#;
+///     format!(r#"{{"format": "tinker-pdf/form", "version": {version}, "fields": [{field}]}}"#)
+/// };
+/// assert_eq!(fields_from_json(&form(FORM_FORMAT_VERSION))?.len(), 1);
+/// let newer = fields_from_json(&form(FORM_FORMAT_VERSION + 1)).err();
+/// assert_eq!(newer.map(|error| error.defect), Some(ImportDefect::Version));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const FORM_FORMAT_VERSION: u32 = 1;
 
 /// What the JSON object says it is.

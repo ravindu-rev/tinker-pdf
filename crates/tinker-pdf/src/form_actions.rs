@@ -86,6 +86,25 @@ impl Document {
     /// [`WarningKind::ActionCycle`](crate::WarningKind::ActionCycle) says so of it among
     /// [`Document::warnings`]. Empty where there is no action, and for an object that is
     /// none of these.
+    ///
+    /// Where the links of a page lead, each with all that following it sets off:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Action, Annotation, Document, DocumentBuilder, Target, annotate};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let link = Annotation::link((20.0, 20.0, 80.0, 40.0));
+    /// # let target = Target::Uri("https://example.com/terms".to_string());
+    /// # annotate::add_link(&mut editor, 0, &link, &target)?;
+    /// # let document = Document::open(editor.save(&Default::default()))?;
+    /// for link in document.page(0).ok_or("no page")?.links() {
+    ///     let actions = document.actions_of(link.reference.ok_or("held in the page")?);
+    ///     let [Action::Uri(uri)] = &actions[..] else { return Err("something else".into()) };
+    ///     assert_eq!(uri, b"https://example.com/terms");
+    /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn actions_of(&self, holder: ObjRef) -> Vec<Action> {
         let object = self.inner.get(holder);
@@ -102,6 +121,21 @@ impl Document {
     ///
     /// Of a field whose widgets differ in what is done as something is done to each, it is that
     /// of the first that has something done.
+    ///
+    /// What a document does as it is opened, for somebody to look at before that is done:
+    ///
+    /// ```
+    /// # use tinker_pdf::form_actions::ActionPlace;
+    /// # use tinker_pdf::{Action, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let named = Action::Named(b"Print".to_vec());
+    /// editor.set_actions(&ActionPlace::Open, &[named.clone()])?;
+    /// let document = Document::open(editor.save(&Default::default()))?;
+    /// assert_eq!(document.actions_at(&ActionPlace::Open), [named]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn actions_at(&self, place: &ActionPlace) -> Vec<Action> {
         tinker_pdf_cos::actions_at(&self.inner, place)
@@ -110,6 +144,24 @@ impl Document {
     /// The actions that the value of an entry sets off, as [`Document::actions_of`] has
     /// those of an annotation: of the catalog's `/OpenAction`, which may be a destination
     /// instead, or of an entry of an `/AA` (12.6.3).
+    ///
+    /// ```
+    /// # use tinker_pdf::form_actions::ActionPlace;
+    /// # use tinker_pdf::{Action, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let named = |name: &[u8]| Action::Named(name.to_vec());
+    /// # editor.set_actions(&ActionPlace::Open, &[named(b"LastPage"), named(b"Print")])?;
+    /// # let document = Document::open(editor.save(&Default::default()))?;
+    /// // The entry of the catalog itself, whose first action has another after it.
+    /// let cos = document.cos();
+    /// let catalog = cos.catalog().ok_or("no catalog")?;
+    /// let entry = cos.resolve_key(&catalog, cos.intern(b"OpenAction"));
+    /// let chain = document.action_chain(&entry);
+    /// assert_eq!(chain, [Action::Named(b"LastPage".to_vec()), Action::Named(b"Print".to_vec())]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn action_chain(&self, entry: &Object) -> Vec<Action> {
         Resolver::new(&self.inner).chain(entry)

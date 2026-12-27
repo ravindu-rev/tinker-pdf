@@ -63,6 +63,26 @@ const LINES: f64 = 2.5;
 const SLOTS: usize = MAX_TABLE_RULES * 4;
 
 /// What a place on a flat form is.
+///
+/// ```
+/// # use tinker_pdf::form_detect::DetectedKind;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     for at in 0..6 {
+/// #         page.raw(format!("{} 150 18 18 re S\n", 100 + 18 * at).as_bytes());
+/// #     }
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// // Six cells beside each other, for a date.
+/// let place = document.page(0).ok_or("no page")?.detected_fields().fields.remove(0);
+/// let room = match place.kind {
+///     DetectedKind::Comb { cells } => cells,
+///     _ => u32::MAX,
+/// };
+/// assert_eq!(room, 6);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DetectedKind {
@@ -81,6 +101,29 @@ pub enum DetectedKind {
 }
 
 /// A place a page leaves to be filled in, as [`Page::detected_fields`] finds it.
+///
+/// ```
+/// # use tinker_pdf::form_detect::{create_fields, DetectedField};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F", 10.0, 20.0, 156.0, "First name:");
+/// #     page.raw(b"100 150 180 18 re S\n");
+/// #     page.raw(b"20 100 10 10 re S\n");
+/// #     page.text(b"F", 10.0, 36.0, 101.0, "Married");
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// // What was found is called as the program would have it, and the square is left out.
+/// let page = document.page(0).ok_or("no page")?;
+/// let mut places: Vec<DetectedField> = page.detected_fields().fields;
+/// places.retain(|place| place.label.as_deref() == Some("First name"));
+/// places[0].name = "applicant.first".to_string();
+/// let mut editor = document.editor();
+/// create_fields(&mut editor, 0, &places)?;
+/// assert_eq!(editor.fields()[0].name, "applicant.first");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct DetectedField {
@@ -108,6 +151,21 @@ pub struct DetectedField {
 impl DetectedField {
     /// A place a caller says is to be filled in, upright and with no label: for
     /// a field that [`create_fields`] is to make where nothing was found.
+    ///
+    /// ```
+    /// # use tinker_pdf::form_detect::{create_fields, DetectedField, DetectedKind};
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(300.0, 200.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// // Somebody draws a box on a page where a text is to be typed.
+    /// let kind = DetectedKind::Text { multiline: true };
+    /// let drawn = DetectedField::new(kind, (40.0, 40.0, 260.0, 120.0), "remarks");
+    /// create_fields(&mut editor, 0, &[drawn])?;
+    /// editor.fill_field("remarks", "Two lines\nof text")?;
+    /// assert_eq!(editor.fields()[0].value.as_text(), "Two lines\nof text");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn new(
         kind: DetectedKind,
@@ -128,6 +186,23 @@ impl DetectedField {
 ///
 /// Remedy: none in the engine, which reads no more lines of a page. Add the
 /// fields by hand with `DocumentEditor::add_field`.
+///
+/// ```
+/// # use tinker_pdf::form_detect::DetectionWarning;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     let line = |at: u32| format!("{} {} m {} {} l S\n", at % 300, at / 300, at % 300, 199);
+/// #     let lines: String = (0..20_000).map(line).collect();
+/// #     page.raw(lines.as_bytes());
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// // A drawing of twenty thousand lines, which nobody fills in.
+/// let found = document.page(0).ok_or("no page")?.detected_fields();
+/// assert!(found.fields.is_empty());
+/// assert_eq!(found.warnings, [DetectionWarning::TooMuchDrawn]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DetectionWarning {
@@ -153,6 +228,26 @@ impl core::fmt::Display for DetectionWarning {
 }
 
 /// The places [`Page::detected_fields`] found on a page.
+///
+/// ```
+/// # use tinker_pdf::form_detect::DetectedFields;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F", 10.0, 20.0, 156.0, "First name:");
+/// #     page.raw(b"100 150 180 18 re S\n");
+/// #     page.raw(b"20 100 10 10 re S\n");
+/// #     page.text(b"F", 10.0, 36.0, 101.0, "Married");
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// let page = document.page(0).ok_or("no page")?;
+/// let DetectedFields { fields, warnings, .. } = page.detected_fields();
+/// assert_eq!((fields.len(), warnings.len()), (2, 0));
+/// // From the top of the page down.
+/// assert!(fields[0].rect.1 > fields[1].rect.1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct DetectedFields {
@@ -169,6 +264,30 @@ impl Page {
     ///
     /// A place that a widget annotation of the page already stands on is not among them,
     /// nor is one with anything in it.
+    ///
+    /// A form that was made to be printed, and what somebody could fill in on it:
+    ///
+    /// ```
+    /// # use tinker_pdf::form_detect::DetectedKind;
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F", 10.0, 20.0, 156.0, "First name:");
+    /// #     page.raw(b"100 150 180 18 re S\n");
+    /// #     page.raw(b"20 100 10 10 re S\n");
+    /// #     page.text(b"F", 10.0, 36.0, 101.0, "Married");
+    /// # });
+    /// # let document = Document::open(builder.finish())?;
+    /// let page = document.page(0).ok_or("no page")?;
+    /// let places = page.detected_fields().fields;
+    /// let told = places.iter().map(|place| (place.name.as_str(), place.kind));
+    /// assert_eq!(told.collect::<Vec<_>>(), [
+    ///     ("first_name", DetectedKind::Text { multiline: false }),
+    ///     ("married", DetectedKind::CheckBox),
+    /// ]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn detected_fields(&self) -> DetectedFields {
         let mut out = DetectedFields::default();

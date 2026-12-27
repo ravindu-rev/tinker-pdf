@@ -59,6 +59,15 @@ pub use table::FormTable;
 
 /// Why a text could not be read ([`FormTable::from_csv`], [`FormTable::from_json`],
 /// [`fields_from_json`], [`import`]).
+///
+/// ```
+/// # use tinker_pdf::form_batch::{FormTable, ImportDefect, ImportError};
+/// // A line of a table that has a value too many, since nobody put the town in quotation marks.
+/// let table = "name,town\r\nAda,London\r\nCharles,Walworth, Surrey\r\n";
+/// let ImportError { line, defect } = FormTable::from_csv(table).err().ok_or("it reads")?;
+/// assert_eq!((line, defect), (3, ImportDefect::Width { values: 3, columns: 2 }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportError {
     /// The line it is wrong on, counted from 1.
@@ -68,6 +77,16 @@ pub struct ImportError {
 }
 
 /// What is wrong on a line of a text that could not be read ([`ImportError`]).
+///
+/// ```
+/// # use tinker_pdf::form_batch::{fields_from_json, FormTable, ImportDefect};
+/// let table = |text: &str| FormTable::from_csv(text).err().map(|error| error.defect);
+/// assert_eq!(table("name,name\r\n"), Some(ImportDefect::Twice("name".to_string())));
+/// let form = |text: &str| fields_from_json(text).err().map(|error| error.defect);
+/// assert_eq!(form("{}"), Some(ImportDefect::NotAForm));
+/// let newer = r#"{"format": "tinker-pdf/form", "version": 99, "fields": []}"#;
+/// assert_eq!(form(newer), Some(ImportDefect::Version));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ImportDefect {
@@ -194,6 +213,28 @@ pub struct Filled {
 ///   whole text, a line that is a string of JSON being what that says;
 /// - an empty text selects nothing in a choice field that has no empty option.
 ///
+/// ```
+/// # use tinker_pdf::form_batch::{fill, FormTable};
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// # let template = Document::open(editor.save(&Default::default()))?;
+/// let table = FormTable::from_json(r#"[{"name": "Ada", "town": "London"}, {"fax": "none"}]"#)?;
+/// let row = |at: usize| table.row(at).unwrap_or_default();
+/// let filled = fill(&template, &row(0))?;
+/// assert_eq!(filled.editor.fields()[1].value.as_text(), "London");
+/// // The second row has a value for a field that the form has not.
+/// let refused = fill(&template, &row(1)).err().ok_or("it has a fax")?;
+/// assert_eq!(refused.field, "fax");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`FillRejection`], with the field that refused, or the name there is no field of.
@@ -211,6 +252,32 @@ pub fn fill(template: &Document, data: &FormData) -> Result<Filled, FillRejectio
 ///
 /// That is [`FdfFile::apply`], each value being taken as [`fill`] takes it.
 ///
+/// ```
+/// # use tinker_pdf::form_batch::fill_file;
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # use tinker_pdf::form_data::FdfFile;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// # let template = Document::open(editor.save(&Default::default()))?;
+/// // Two answers to one form, each in a copy of its own.
+/// for name in ["Ada", "Charles"] {
+///     let answer = format!(
+///         "%FDF-1.2\n1 0 obj\n<< /FDF << /Fields [<< /T (name) /V ({name}) >>] >> >>\nendobj\n\
+///          trailer\n<< /Root 1 0 R >>\n%%EOF"
+///     );
+///     let (copy, done) = fill_file(&template, &FdfFile::read(answer.as_bytes())?)?;
+///     assert_eq!(done.filled.len(), 1);
+///     assert_eq!(copy.fields()[0].value.as_text(), name);
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`FdfRejection`].
@@ -225,6 +292,34 @@ pub fn fill_file(
 
 /// [`fill_file`], with `files` to ask for the other files that the named pages of `file` are in,
 /// as [`FdfFile::apply_with`] asks.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf::form_batch::fill_file_with;
+/// # use tinker_pdf::{Dict, Document, DocumentBuilder, HostResources, Object, ResourceName};
+/// # use tinker_pdf::form_data::{FdfFile, FdfNamedFile, FdfNamedPage, FdfPage, FdfTemplate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let template = Document::open(builder.finish())?;
+/// # let mut editor = template.editor();
+/// # let page = editor.page_ref(0).ok_or("no page")?;
+/// # let tree = editor.add_name_tree(vec![(b"GUEST".to_vec(), Object::Ref(page))])?;
+/// # let names = Dict::from_entries([(editor.intern(b"Pages"), Object::Ref(tree))]);
+/// # editor.set_entry("/Root/Names", Object::Dict(names))?;
+/// # let bytes = editor.save(&Default::default());
+/// # let mut guest = FdfNamedPage::new("GUEST");
+/// # guest.file = Some(FdfNamedFile::new("guests.pdf"));
+/// # let mut file = FdfFile::default();
+/// # file.pages.push(FdfPage::new(vec![FdfTemplate::new(guest)]));
+/// // `file` has a page for the form that is in `guests.pdf`, which the program has.
+/// let ours = move |name: &ResourceName| {
+///     name.as_str().ends_with("guests.pdf").then(|| bytes.clone())
+/// };
+/// let mut files = HostResources::new(Arc::new(ours));
+/// let (copy, done) = fill_file_with(&template, &file, &mut files)?;
+/// assert_eq!((copy.page_count(), done.unplaced.len()), (2, 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -370,6 +465,26 @@ impl JoinedCopy {
 }
 
 /// Why copies were not joined ([`join`]).
+///
+/// ```
+/// # use tinker_pdf::form_batch::{fill_each, join, FormTable, JoinError};
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// # let template = Document::open(editor.save(&Default::default()))?;
+/// // A table that has the names of the fields and no row.
+/// let table = FormTable::from_csv("name,town\r\n")?;
+/// let copies = fill_each(&template, &table).collect::<Result<Vec<_>, _>>()?;
+/// let refused = join(copies, Default::default()).err();
+/// assert_eq!(refused, Some(JoinError::NoCopies));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum JoinError {

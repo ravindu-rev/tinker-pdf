@@ -29,6 +29,31 @@ pub type ReadFile<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
 
 /// What of a submission the program that sends it knows, and the document does not say.
 /// [`submission_by`] takes the same with the function by itself.
+///
+/// What a server is told besides what the fields have: where the form is, and what is in a file
+/// that one of them names:
+///
+/// ```
+/// # use tinker_pdf::form_actions::{submission, Sender, SubmitForm, SubmitFormat, SubmitMethod};
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect, field_flags};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let rect = Rect { x0: 20.0, y0: 40.0, x1: 180.0, y1: 60.0 };
+/// # let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # let mut cv = NewField::new("cv", kind);
+/// # cv.flags = field_flags::FILE_SELECT;
+/// # editor.add_field(&cv)?;
+/// # editor.fill_field("cv", "cv.txt")?;
+/// # let html = SubmitFormat::Html { method: SubmitMethod::Post, coordinates: false };
+/// # let url = Some("https://example.org/form".to_owned());
+/// # let action = SubmitForm { url, format: html, ..SubmitForm::default() };
+/// let read = |path: &str| (path == "cv.txt").then(|| b"a life".to_vec());
+/// let sender = Sender { file: Some("job.pdf"), read: Some(&read), ..Sender::default() };
+/// let sent = submission(&editor, &action, &sender)?;
+/// assert!(sent.body.windows(6).any(|bytes| bytes == b"a life"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Default)]
 pub struct Sender<'a> {
     /// Where the document's file is, its path or its URL: the file that the data say they are
@@ -58,6 +83,32 @@ impl fmt::Debug for Sender<'_> {
 }
 
 /// What a submit-form action sends, where to and how.
+///
+/// A form that is sent in the address itself:
+///
+/// ```
+/// # use tinker_pdf::form_actions::{
+/// #     submission, Sender, Submission, SubmitForm, SubmitFormat, SubmitMethod,
+/// # };
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// # editor.fill_field("name", "Ada")?;
+/// # let html = SubmitFormat::Html { method: SubmitMethod::Get, coordinates: false };
+/// # let url = Some("https://example.org/find".to_owned());
+/// # let action = SubmitForm { url, format: html, ..SubmitForm::default() };
+/// let sent: Submission = submission(&editor, &action, &Sender::default())?;
+/// assert_eq!(sent.method, SubmitMethod::Get);
+/// assert_eq!(sent.url, "https://example.org/find?name=Ada");
+/// assert!(sent.body.is_empty() && sent.content_type.is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Submission {
     /// The URL that the action names, with the data in its query where they are sent by GET.
@@ -73,6 +124,23 @@ pub struct Submission {
 }
 
 /// Why nothing is there to be sent.
+///
+/// ```
+/// # use tinker_pdf::form_actions::{submission, Sender, SubmitError, SubmitForm};
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// // An action that does not say where the form is to go.
+/// let refused = submission(&editor, &SubmitForm::default(), &Sender::default());
+/// assert_eq!(refused, Err(SubmitError::NoUrl));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SubmitError {
@@ -218,6 +286,29 @@ pub fn submission(
 
 /// [`submission`] with what a [`Sender`] is each by itself: `file`, `pressed` and `user` as it
 /// has them, and `read`, which answers with nothing for a file there is none of to be read.
+///
+/// ```
+/// # use tinker_pdf::form_actions::{submission_by, SubmitForm};
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # use tinker_pdf::form_data;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// # editor.fill_field("name", "Ada")?;
+/// # let url = Some("https://example.org/form".to_owned());
+/// # let action = SubmitForm { url, ..SubmitForm::default() };
+/// // As FDF, which says what document the values are of.
+/// let sent = submission_by(&editor, &action, Some("job.pdf"), None, None, |_| None)?;
+/// let data = form_data::read_fdf(&sent.body)?;
+/// assert_eq!(data.source.as_deref(), Some("job.pdf"));
+/// assert_eq!(data.fields[0].value.as_text(), "Ada");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///

@@ -12,6 +12,33 @@ use crate::form_data::{
 use crate::host_resources::HostResources;
 
 /// What an import has done to a form ([`import_data`], [`import_file`]).
+///
+/// What somebody is told of a file that did not all fit into a form:
+///
+/// ```
+/// # use tinker_pdf::form_actions::{import_data, ImportedData};
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// let file = b"%FDF-1.2
+/// 1 0 obj
+/// << /FDF << /Fields [<< /T (name) /V (Ada) >> << /T (fax) /V (none) >>] /Status (Thank you) >> >>
+/// endobj
+/// trailer
+/// << /Root 1 0 R >>
+/// %%EOF";
+/// let done: ImportedData = import_data(&mut editor, file)?;
+/// let told = format!("{} filled in, no field for {}", done.filled.len(), done.missing.join(", "));
+/// assert_eq!(told, "1 filled in, no field for fax");
+/// assert_eq!(done.file.status.as_deref(), Some("Thank you"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ImportedData {
@@ -104,6 +131,38 @@ pub fn import_data(
 /// of its templates that there are, and is not made where that is none; what the file has for
 /// the fields of another is given to none. Nothing is calculated
 /// ([`DocumentEditor::recalculate`]).
+///
+/// A file from somebody unknown, without anything that it would have the form do:
+///
+/// ```
+/// # use tinker_pdf::form_actions::import_file;
+/// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+/// # use tinker_pdf::form_data::FdfFile;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// # let file = b"%FDF-1.2
+/// # 1 0 obj
+/// # << /FDF << /Fields [
+/// # << /T (name) /V (Ada) /A << /S /URI /URI (https://example.com/) >> >> << /T (fax) /V (none) >>
+/// # ] >> >>
+/// # endobj
+/// # trailer
+/// # << /Root 1 0 R >>
+/// # %%EOF";
+/// let mut file = FdfFile::read(file)?;
+/// file.remove_actions();
+/// let done = import_file(&mut editor, file);
+/// // The field that there is has its value, and the one that there is none of hinders nothing.
+/// assert_eq!((done.filled.len(), done.missing.as_slice()), (1, &["fax".to_string()][..]));
+/// assert!(editor.object_at("/Root/AcroForm/Fields/0/A").is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn import_file(editor: &mut DocumentEditor, file: FdfFile) -> ImportedData {
     let _entry = editor.enter("form_actions::import_file");
     imported(editor, file, None)
@@ -111,6 +170,38 @@ pub fn import_file(editor: &mut DocumentEditor, file: FdfFile) -> ImportedData {
 
 /// [`import_file`], with `files` to ask for the other files that the named pages of `file` are
 /// in, as [`FdfFile::apply_with`] asks.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf::form_actions::import_file_with;
+/// # use tinker_pdf::{
+/// #     Dict, Document, DocumentBuilder, HostResources, NewField, NewFieldKind, Object, Rect,
+/// #     ResourceName,
+/// # };
+/// # use tinker_pdf::form_data::{FdfFile, FdfNamedFile, FdfNamedPage, FdfPage, FdfTemplate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let blank = Document::open(builder.finish())?;
+/// # let mut editor = blank.editor();
+/// # let page = editor.page_ref(0).ok_or("no page")?;
+/// # let tree = editor.add_name_tree(vec![(b"GUEST".to_vec(), Object::Ref(page))])?;
+/// # let names = Dict::from_entries([(editor.intern(b"Pages"), Object::Ref(tree))]);
+/// # editor.set_entry("/Root/Names", Object::Dict(names))?;
+/// # let bytes = editor.save(&Default::default());
+/// # let mut guest = FdfNamedPage::new("GUEST");
+/// # guest.file = Some(FdfNamedFile::new("guests.pdf"));
+/// # let mut file = FdfFile::default();
+/// # file.pages.push(FdfPage::new(vec![FdfTemplate::new(guest)]));
+/// # let mut editor = blank.editor();
+/// // `file` has a page for the form that is in `guests.pdf`, which the program has.
+/// let ours = move |name: &ResourceName| {
+///     name.as_str().ends_with("guests.pdf").then(|| bytes.clone())
+/// };
+/// let mut files = HostResources::new(Arc::new(ours));
+/// let done = import_file_with(&mut editor, file, &mut files);
+/// assert_eq!((done.pages.len(), done.unplaced.len()), (1, 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn import_file_with(
     editor: &mut DocumentEditor,
     file: FdfFile,

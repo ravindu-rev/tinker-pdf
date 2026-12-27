@@ -13,15 +13,6 @@ tinker_pdf::export
 tinker_pdf::export::chunks
 tinker_pdf::export::markdown
 tinker_pdf::feature_report
-tinker_pdf::form_actions
-tinker_pdf::form_actions::import
-tinker_pdf::form_actions::submit
-tinker_pdf::form_batch
-tinker_pdf::form_batch::description
-tinker_pdf::form_batch::export
-tinker_pdf::form_batch::table
-tinker_pdf::form_detect
-tinker_pdf::form_detect::create
 tinker_pdf::geo
 tinker_pdf::geo::georeference
 tinker_pdf::inspect
