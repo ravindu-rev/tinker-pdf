@@ -27,6 +27,7 @@
 
 use tinker_pdf_math as math;
 
+pub mod encodings;
 pub mod function;
 pub mod icc;
 mod light;

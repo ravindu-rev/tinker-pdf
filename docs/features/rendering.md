@@ -3545,6 +3545,13 @@ phase is each row's count from the first row the sink is handed, the page
 frame's first for a page, as `to_netpbm` counts a bitmap's rows, and an error
 diffusion's carried error, a plane each, goes on from the row above. What
 `to_netpbm` writes no file of, `begin` refuses as the PNG sink does.
+`PwgSink<W: Write>` writes a stream of PWG Raster of one page after another
+(*PWG Raster output*, below): `PwgSink::new(total_pages, page, out)`, with
+`describe` for what the next page's header says and `finish` for the writer
+back. Its stream is `PwgRaster`'s for the pages drawn whole, byte for byte. It
+keeps a row, and a halftone's state, except where the header has to say what
+is on the page and where the back of a sheet is written from its last row:
+there it keeps the page's coded lines until the last band.
 
 **Past the pixel cap** (RC-16.5). A render in bands allocates a band, not the
 page, so its bands are drawn at the asked scale whatever the page's area:
@@ -3905,6 +3912,75 @@ these: a PBM of the page rendered to one bit by `--screening dither`,
 `diffusion` or `halftones`, a PGM of the page rendered in `Gray8`, a PPM and
 a PAM of the PNG's render, and an inkmap of the page rendered as ink,
 `CmykA8` with `allow_cmyk`, by the screening asked.
+
+**PWG Raster output** (FO-09c; PWG 5102.4-2012, the `image/pwg-raster` a
+driverless printer takes). `PwgRaster::new(total_pages)` is a stream in memory:
+`add(&bitmap, &page)`, `add_bilevel(&bilevel, &page)` and
+`add_separations(&separations, &page)` each write a page into it, `take` hands
+over what was written since it was last asked, and `finish` gives the stream, or
+what is left of it.
+
+```rust
+let samples = PwgType::from_keyword("srgb_8").ok_or("no such type")?;
+let mut render = RenderOptions::at_dpi(300.0);
+render.format = samples.pixel_format().ok_or("a page of plates")?;
+
+let mut stream = PwgRaster::new(document.page_count());
+let mut sheet = PwgPage::new(samples, 300);
+sheet.page_size_name = "iso_a4_210x297mm".to_owned();
+for index in 0..document.page_count() {
+    let page = document.page(index).ok_or("no such page")?;
+    stream.add(&page.render(&render), &sheet)?;
+}
+let file = stream.finish()?;
+```
+
+- **The samples** are a `PwgType`, the colour space and the depth that a printer
+  lists as a keyword (`from_keyword`, `keyword`): `black_1` and `sgray_1`, and at
+  eight bits and sixteen `black`, `sgray`, `srgb`, `adobe-rgb`, `rgb`, `cmyk` and
+  `device1` to `device15`. `PwgType::pixel_format` is the format to render in so
+  that a page's samples are written as they are. A bitmap in another format has
+  each colour re-expressed as `converted` does; `black` is ink, 255 less the
+  grey. One bit is halftoned from the bitmap's grey by `PwgPage::screening`, as
+  `to_netpbm` halftones it, or is a `Bilevel`'s own. Sixteen bits are written of a
+  bitmap that has them, and eight of one that has sixteen are its top bytes.
+- **What the bitmap leaves open is white paper**: light over white by the pixel's
+  alpha, and ink by its share.
+- **`adobe-rgb`** is sRGB's light in Adobe RGB (1998)'s primaries and gamma
+  (`tinker_pdf_color::encodings`), or the values of a destination whose profile is
+  that very encoding, by the light it gives the primaries, white and the greys. A
+  destination's values are written as they are for the space they are of, `rgb`,
+  `cmyk` or `black`, and for `srgb`, `adobe-rgb` and `sgray` where the profile is
+  that encoding's.
+- **Plates** are the colorants of a device: `device5_8` for five, interleaved in
+  their order; `cmyk_8` or `black_8` for the plates of those inks.
+- **The header** is a `PwgPage`, which has a field for each of the standard's
+  (Table 1) but the bitmap's own width, height and line length: the resolution
+  along a row and down the page, the sides of the sheet that are printed, the
+  paper by its size, its name, its colour, its type, its weight and where it comes
+  from, the edge that goes in first, copies, cutting, jogging, a sheet put in
+  before, the quality, the orientation, the content it is printed for, the
+  rendering intent, the image box, a colour in place of black, and a vendor's
+  data. `PwgPage::new(samples, resolution)` has everything else at the default,
+  which leaves it to the printer.
+- **The header is held to the bitmap** before anything is written, and a page that
+  is refused leaves the stream as it was (`PwgError`): a size in points or in a
+  media name (PWG 5101.1) that isn't the bitmap's at its resolution, to within a
+  point and a pixel; an edge the rows don't lie along; an image box outside the
+  bitmap; a colour in place of black for several colours; a type the standard
+  doesn't have, or that the samples aren't of; a text past 63 characters of ASCII;
+  a tray or roll it has no value for; vendor data past 1 088 octets; and at
+  `finish` another number of pages than the headers say. What isn't stated is read
+  off the bitmap: its size in whole points and the edge its rows lie along.
+- **The back of a sheet**: `PwgPage::back` says how the printer takes one (its
+  `pwg-raster-document-sheet-back`), and with `sides` decides the header's two
+  transforms (Table 9). The bitmap is turned round so, and the image box with it.
+- **The image box** is not said, or stated, or `Measured`: the least rectangle
+  that has every pixel in it that isn't paper.
+- **The lines** are coded as 4.4 has it: up to 256 rows alike are one, and in a
+  row 1 to 128 pixels alike, or 2 to 128 that aren't, are each a run. Two alike
+  between others that aren't stay among them where a pixel is one octet, where a
+  run of their own would be no shorter.
 
 **The bitmap toolbox** works on a rendered `Bitmap` in place, every closed
 form the one [bitmap toolbox](../design/bitmap-toolbox.md) states and every
@@ -4486,6 +4562,20 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   their own model only; and no file of plates or of a bitmap that is not a
   picture. `tpdf`'s `render_writes_each_format_through_the_facades_writer`
   holds `--format` and `--screening` to the facade's files.
+- PWG Raster: `print_streams.rs` reads each stream back with a parser of its own,
+  written from the standard's tables: every field of the header at its octets, the
+  reserved ones 0 and each value one its table has, and the lines by their coding.
+  `headers_and_pixels_read_back_as_they_were_set` draws a page in every kind of
+  samples a bitmap or a bilevel has and holds the pixels that are read to the
+  bitmap's and every field to what was set, each at another value than its default;
+  `the_samples_of_the_standard_are_coded_as_it_codes_them` holds the three bitmaps
+  the standard codes as examples to its octets. The rest hold each pair of sides and
+  sheet back to Table 9 and the bitmap, turned back, to the front's; the image box to
+  the pixels; other formats, open pages and a destination's values to the relations
+  above; plates to their tints; a page in bands to the one drawn whole; and every
+  refusal to its error and to a stream that has nothing of it.
+  `a_page_of_pwg_raster_is_the_same_on_every_target` pins a stream of eight pages
+  ([determinism](determinism.md)).
 - A page rendered in bands: `banded_output.rs`'s
   `a_page_rendered_in_bands_to_png_is_the_whole_page_png` draws every
   `region_support` page — `render_regions.rs`'s fixtures, the stroked frame,

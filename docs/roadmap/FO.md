@@ -157,7 +157,7 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-09a.1 | build | PCL raster output, monochrome and colour, with its compression modes and the presets and options a driver needs: paper, duplex, tray, copies and resolution. | `crates/tinker-pdf/src/pcl_out.rs` (new), `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/print_streams.rs` (new) | `print_streams.rs` (new): the byte stream re-read by FI-18a's interpreter reproduces the bitmap. | FI-18a |
+| FO-09a.1 | build | PCL raster output, monochrome and colour, with its compression modes and the presets and options a driver needs: paper, duplex, tray, copies and resolution. | `crates/tinker-pdf/src/pcl_out.rs` (new), `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/print_streams.rs` | `print_streams.rs`: the byte stream re-read by FI-18a's interpreter reproduces the bitmap. | FI-18a |
 
 ## FO-09b — PCLm output
 
@@ -169,11 +169,11 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-09b.1 | build | PCLm output: the bitmap in strips of a stated height, each compressed as PCLm allows. | `crates/tinker-pdf/src/pclm_out.rs` (new), `crates/tinker-pdf/tests/print_streams.rs` (new) | The output re-opened as PDF yields the bitmap strip by strip. | — |
+| FO-09b.1 | build | PCLm output: the bitmap in strips of a stated height, each compressed as PCLm allows. | `crates/tinker-pdf/src/pclm_out.rs` (new), `crates/tinker-pdf/tests/print_streams.rs` | The output re-opened as PDF yields the bitmap strip by strip. | — |
 
-## FO-09c — PWG raster output
+## FO-09d — URF raster output
 
-**PWG raster output** with every header field settable
+**URF raster output**
 
 **Exit criterion.** headers and pixels re-read by a first-party parser in the test
 
@@ -181,19 +181,7 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-09c.1 | build | PWG raster output with every header field settable, and a first-party parser in the test. | `crates/tinker-pdf/src/pwg_out.rs` (new), `crates/tinker-pdf/tests/print_streams.rs` (new) | Headers and pixels re-read by the parser in the test equal what was set and rendered. | — |
-
-## FO-09d — URF raster output
-
-**URF raster output**
-
-**Exit criterion.** as FO-09c
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FO-09d.1 | build | URF raster output, and a first-party parser in the test. | `crates/tinker-pdf/src/pwg_out.rs` (new), `crates/tinker-pdf/tests/print_streams.rs` (new) | Headers and pixels re-read by the parser in the test equal what was written. | FO-09c.1 |
+| FO-09d.1 | build | URF raster output, and a first-party parser in the test. | `crates/tinker-pdf/src/pwg_out.rs`, `crates/tinker-pdf/tests/print_streams.rs` | Headers and pixels re-read by the parser in the test equal what was written. | — |
 
 ## FO-09e — PCL XL vector output
 
@@ -205,9 +193,9 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-09e.1 | build | PCL XL vector output: pages, the graphics state, paths and painting. | `crates/tinker-pdf/src/pclxl_out.rs` (new), `crates/tinker-pdf/tests/print_streams.rs` (new) | Path fixtures re-read by FI-18b's interpreter render to the same pixels. | FI-18b |
-| FO-09e.2 | build | Images and raster patterns. | `crates/tinker-pdf/src/pclxl_out.rs` (new), `crates/tinker-pdf/tests/print_streams.rs` (new) | Image fixtures re-read render to the same pixels. | FO-09e.1 |
-| FO-09e.3 | build | Downloaded fonts and text. | `crates/tinker-pdf/src/pclxl_out.rs` (new), `crates/tinker-pdf/tests/print_streams.rs` (new) | Text fixtures re-read render to the same pixels. | FO-09e.1 |
+| FO-09e.1 | build | PCL XL vector output: pages, the graphics state, paths and painting. | `crates/tinker-pdf/src/pclxl_out.rs` (new), `crates/tinker-pdf/tests/print_streams.rs` | Path fixtures re-read by FI-18b's interpreter render to the same pixels. | FI-18b |
+| FO-09e.2 | build | Images and raster patterns. | `crates/tinker-pdf/src/pclxl_out.rs` (new), `crates/tinker-pdf/tests/print_streams.rs` | Image fixtures re-read render to the same pixels. | FO-09e.1 |
+| FO-09e.3 | build | Downloaded fonts and text. | `crates/tinker-pdf/src/pclxl_out.rs` (new), `crates/tinker-pdf/tests/print_streams.rs` | Text fixtures re-read render to the same pixels. | FO-09e.1 |
 
 ## FO-10 — Transparency flattening
 

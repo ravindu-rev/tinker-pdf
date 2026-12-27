@@ -818,6 +818,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/print_marks.rs",
         test: "a_page_with_a_printer_s_marks_is_the_same_on_every_target",
     },
+    // FO-09c.1: a stream of PWG Raster of a page as grey, black, sRGB, ink, bits,
+    // Adobe RGB at eight bits and sixteen, and its plates.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/print_streams.rs",
+        test: "a_page_of_pwg_raster_is_the_same_on_every_target",
+    },
     // ED-10.3: pages laid on the pages of a document by a map that repeats, in a
     // layer, the saved file and the pixels of every page.
     Fingerprint {

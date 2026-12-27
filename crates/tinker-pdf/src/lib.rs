@@ -133,6 +133,7 @@ mod plain_text;
 mod png_read;
 pub mod portfolio;
 pub mod print_marks;
+mod pwg_out;
 pub mod reading_order;
 mod recode;
 pub mod recolour;
@@ -593,6 +594,14 @@ pub use plain_text::MAX_TEXT_CHARACTERS;
 /// named rather than collapsed, because "not a PNG" and "a colour type Table
 /// 11.1 does not permit" are different answers to show a person.
 pub use png_read::PngReadError;
+/// PWG Raster, the stream a driverless printer takes (PWG 5102.4;
+/// `docs/features/rendering.md`, "PWG Raster output"): the stream in memory and
+/// the sink for a page in bands, what the header of a page says and the values
+/// its fields have.
+pub use pwg_out::{
+    PwgColorSpace, PwgEdge, PwgError, PwgImageBox, PwgMediaPosition, PwgOrientation, PwgPage,
+    PwgQuality, PwgRaster, PwgSheetBack, PwgSides, PwgSink, PwgType, PwgVendor, PwgWhen,
+};
 /// Why [`Page::render_form`] or [`Page::render_annotation`] drew nothing.
 pub use render_part::{NotDrawn, RenderPartError};
 /// One image XObject's samples in its own colour space, for a writer:
