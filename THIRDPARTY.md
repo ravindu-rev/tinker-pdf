@@ -2248,6 +2248,21 @@ current revision, on which every shared property kept its form, and the eleven
 files the agreement gained are eleven `fail` fixtures whose properties the
 cited revisions name and the current tables had dropped.
 
+### The prefixes of XMP's structures
+
+`KNOWN` in `crates/tinker-pdf/src/xmp/write.rs` has eight pairs of a namespace
+and the prefix that its document prefers for it, for the fields of the
+structures that properties are made of. They are facts read off the lists that
+define each structure, and nothing of either document's text is here; both
+carry "All rights reserved", and neither is in this repository.
+
+| pairs | document | fetched from | bytes | SHA-256 |
+| --- | --- | --- | ---: | --- |
+| `stRef` | *XMP Specification Part 1*, Adobe Systems Incorporated, April 2012, the text of ISO 16684-1, 8.2.2.9 | `https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/main/docs/XMPSpecificationPart1.pdf` | 511 034 | `e0056b9d5c29d4d21eda1856cf947b54cee3013944638a9871aed7d67a949090` |
+| the others | *XMP Specification Part 2: Additional Properties*, Adobe Inc., 1.2 | `https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/main/docs/XMPSpecificationPart2.pdf` | 445 056 | `1749401a460699a4f5f69d74f6f4a619e94632d136584fd86d3dc3f59189f759` |
+
+The first is what the model of a packet is written from, by its clauses.
+
 ### The word-box formats' published definitions
 
 Transcribed into [docs/design/word-boxes.md](docs/design/word-boxes.md), which

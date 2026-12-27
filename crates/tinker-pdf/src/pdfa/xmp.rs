@@ -11,11 +11,10 @@
 //!
 //! # What is read, and what is not
 //!
-//! XMP is RDF/XML and a pull parser yields tokens rather than a graph. The
-//! design doc's own risk table says so, and the answer it gives is the one
-//! taken here: parse **only the property shapes ISO 19005 checks** — eight
-//! properties in three namespaces — and treat a packet the subset cannot read
-//! as a finding rather than as a pass.
+//! The properties are [`XmpPacket`]'s, which reads each of RDF's spellings of
+//! one as what it says. A packet that it cannot read as far as an element is a
+//! finding rather than a pass, and one that breaks off after that is judged by
+//! what stands before.
 //!
 //! The largest metadata rule in the standard is here **whole**. ISO 19005-1
 //! 6.7.2 and ISO 19005-2 6.6.2.3 require every property in the packet to
@@ -33,17 +32,21 @@
 //! read would report every conforming file that uses one — which is why they
 //! arrived in one commit.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use tinker_pdf_cos::{decode_text_string, pages, parse_date, CosDocument, Date, Dict, ObjRef};
 use tinker_pdf_xml::limits::MAX_XML_NAME_LEN;
-use tinker_pdf_xml::{Event, Name, Source};
+use tinker_pdf_xml::{Event, Source};
 
 use super::xmp_extension::Extensions;
 use super::xmp_schemas::Written;
 use super::{clauses, FindingKind, Flavour, Machinery, Part, Raw, RuleGroup};
 
 use crate::judged::{Judging, UnreachedPart};
+use crate::xmp::read::qualified;
+use crate::xmp::{
+    XmpArrayKind, XmpDefectKind, XmpEntry, XmpForm, XmpName, XmpPacket, XmpValue, RDF,
+};
 use crate::Document;
 
 /// The Dublin Core namespace.
@@ -52,12 +55,6 @@ const DC: &str = "http://purl.org/dc/elements/1.1/";
 const XMP: &str = "http://ns.adobe.com/xap/1.0/";
 /// The Adobe PDF namespace.
 const PDF: &str = "http://ns.adobe.com/pdf/1.3/";
-
-/// The RDF namespace, whose `rdf:li` carries an array member's text.
-pub(super) const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-/// The XML namespace, which binds `xml:lang` whether a packet declares it or
-/// not — XML 1.0 §2.12 makes the prefix reserved and pre-bound.
-pub(super) const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// One `/Info` entry and the XMP property ISO 19005 pairs it with.
 ///
@@ -183,7 +180,8 @@ pub(super) fn rules(
         packet_header(packet, Some(page.reference), out);
     });
 
-    let Some(properties) = properties(&packet) else {
+    let stated = XmpPacket::read(&packet);
+    let Some(properties) = Properties::of(&stated) else {
         out.push(Raw::file(
             clauses::METADATA,
             FindingKind::MetadataUnreadable,
@@ -196,8 +194,8 @@ pub(super) fn rules(
     // and returns early.
     if let Some(part) = flavour.map(|f| f.part) {
         if part_carries_the_predefined_schema_rule(part) {
-            schema_value_types(&packet, part, out);
-            predefined_schema_membership(document, &packet, part, judging, out);
+            schema_value_types(&stated, part, out);
+            predefined_schema_membership(document, (&packet, &stated), part, judging, out);
         }
     }
 
@@ -393,11 +391,47 @@ pub(super) struct Properties {
 }
 
 impl Properties {
+    /// What `packet` says of the eight, or `None` where it is no XML as far as
+    /// its first element.
+    pub(super) fn of(packet: &XmpPacket) -> Option<Properties> {
+        if !packet.is_xml() {
+            return None;
+        }
+        let members = |pairing| {
+            let mut all = packet.properties().iter().enumerate();
+            let (at, its) = all.find(|(_, property)| matches(&property.name, pairing))?;
+            Some(members(&its.value, packet.is_an_attribute(at)))
+        };
+        Some(Properties {
+            values: PAIRINGS.iter().map(members).collect(),
+        })
+    }
+
     pub(super) fn get(&self, namespace: &str, prefix: &str, local: &str) -> Option<&[String]> {
         let index = PAIRINGS
             .iter()
             .position(|p| p.namespace == namespace && p.prefix == prefix && p.local == local)?;
         self.values.get(index)?.as_deref()
+    }
+}
+
+/// The texts a value has: its own, or one for each item of an array, which is
+/// empty for an item that is no text.
+fn members(value: &XmpValue, is_an_attribute: bool) -> Vec<String> {
+    match &value.form {
+        // Verbatim: an attribute value carries no layout whitespace to strip,
+        // so a space in it is part of the value the packet declares.
+        XmpForm::Text(text) if is_an_attribute => vec![text.clone()],
+        XmpForm::Text(text) => {
+            let text = Some(normalise(text));
+            text.filter(|text| !text.is_empty()).into_iter().collect()
+        }
+        XmpForm::Array { items, .. } => {
+            let items = items.iter();
+            let texts = items.map(|item| normalise(item.as_text().unwrap_or_default()));
+            texts.collect()
+        }
+        XmpForm::Uri(_) | XmpForm::Structure(_) => Vec::new(),
     }
 }
 
@@ -420,112 +454,16 @@ fn normalise(text: &str) -> String {
     }
 }
 
-/// Whether an XML name is the property `pairing` wants.
+/// Whether a name is the property `pairing` wants.
 ///
 /// The prefix **or** the resolved namespace, for the reason milestone 1 gives
 /// for `pdfaid`: a packet that binds the URI to an unconventional prefix is
 /// legal RDF, and a packet that uses the conventional prefix without a visible
 /// binding is what real files do. Requiring both would reject half the corpus;
 /// requiring neither would let another standard's `title` through.
-pub(super) fn matches(name: &Name<'_>, pairing: &Pairing) -> bool {
-    name.local() == pairing.local
-        && (name.prefix() == Some(pairing.prefix) || name.namespace() == Some(pairing.namespace))
-}
-
-/// Whether an XML name is `rdf:li`.
-fn is_rdf_li(name: &Name<'_>) -> bool {
-    name.local() == "li" && (name.prefix() == Some("rdf") || name.namespace() == Some(RDF))
-}
-
-/// Reads the eight properties out of `packet`, or `None` if it will not parse.
-pub(super) fn properties(packet: &[u8]) -> Option<Properties> {
-    // UTF-32 is a legal XMP encoding and not one XML 1.0 asks a reader to
-    // handle; [`super::readable`] says why the transcode lives in the facade.
-    let packet = super::readable(packet);
-    let source = Source::new(&packet).ok()?;
-    let limits = tinker_pdf_xml::Limits::default();
-    let reader = source.reader(&limits);
-
-    let mut values: Vec<Option<Vec<String>>> = vec![None; PAIRINGS.len()];
-    // Which pairing is being collected, and the depth its element opened at.
-    let mut capture: Option<(usize, usize)> = None;
-    let mut items: Vec<String> = Vec::new();
-    let mut buffer = String::new();
-    let mut in_li = false;
-    let mut depth: usize = 0;
-    let mut well_formed = false;
-
-    for event in reader {
-        let Ok(event) = event else {
-            // A packet that stops parsing part way has been read as far as it
-            // goes. Whether that is a finding is the caller's to decide, and
-            // it decides on `well_formed`: a packet that never produced a
-            // single element is unreadable, and one that produced elements and
-            // then broke has been read for what it said.
-            return well_formed.then_some(Properties { values });
-        };
-        match event {
-            Event::Start(element) => {
-                well_formed = true;
-                depth += 1;
-
-                // The attribute form: `<rdf:Description dc:title="x"/>`.
-                for attribute in element.attributes() {
-                    for (index, pairing) in PAIRINGS.iter().enumerate() {
-                        if matches(attribute.name(), pairing) && values[index].is_none() {
-                            // Verbatim: an attribute value carries no layout
-                            // whitespace to strip, so a space in it is part of
-                            // the value the packet declares.
-                            values[index] = Some(vec![attribute.value().to_string()]);
-                        }
-                    }
-                }
-
-                if capture.is_none() {
-                    for (index, pairing) in PAIRINGS.iter().enumerate() {
-                        if matches(element.name(), pairing) && values[index].is_none() {
-                            capture = Some((index, depth));
-                            items.clear();
-                            buffer.clear();
-                            in_li = false;
-                            break;
-                        }
-                    }
-                } else if is_rdf_li(element.name()) {
-                    in_li = true;
-                    buffer.clear();
-                }
-            }
-            Event::Text(text) | Event::Cdata(text) => {
-                if capture.is_some() {
-                    buffer.push_str(&text);
-                }
-            }
-            Event::End(name) => {
-                if let Some((index, at)) = capture {
-                    if in_li && is_rdf_li(&name) {
-                        items.push(normalise(&buffer));
-                        buffer.clear();
-                        in_li = false;
-                    } else if depth == at {
-                        if items.is_empty() {
-                            let text = normalise(&buffer);
-                            if !text.is_empty() {
-                                items.push(text);
-                            }
-                        }
-                        values[index] = Some(core::mem::take(&mut items));
-                        capture = None;
-                        buffer.clear();
-                    }
-                }
-                depth = depth.saturating_sub(1);
-            }
-            _ => {}
-        }
-    }
-
-    well_formed.then_some(Properties { values })
+pub(super) fn matches(name: &XmpName, pairing: &Pairing) -> bool {
+    name.local == pairing.local
+        && (*name.prefix == *pairing.prefix || *name.namespace == *pairing.namespace)
 }
 
 // ---- the predefined schemas ------------------------------------------------
@@ -562,331 +500,42 @@ pub(super) fn kept(namespace: &str) -> &str {
     &namespace[..end]
 }
 
-/// A top-level property found in the packet, and the shape its value took.
-struct Found {
-    /// The resolved namespace URI, as [`kept`] has it.
-    namespace: String,
-    /// The local name.
-    local: String,
-    /// What the serialisation says the value is.
-    written: Written,
-    /// The text of each value the property carries: one entry for a simple
-    /// value, one per `rdf:li` for an array, and none for a structure.
-    ///
-    /// Collected whatever the declared type turns out to be, because the walk
-    /// does not know it: a walk that asked the table first would have to carry
-    /// the part down into it, and the table is looked up once per property
-    /// afterwards either way.
-    values: Vec<String>,
+/// The properties of a packet that the clauses are about: every one it states
+/// but `rdf:type`, which is RDF's own and no schema's, and none of a packet
+/// that is no XML or has its RDF in another namespace than RDF's, which states
+/// none.
+fn judged_of(packet: &XmpPacket) -> impl Iterator<Item = &XmpEntry> {
+    let is_read = packet.is_xml() && packet.is_of_rdf();
+    let properties = if is_read { packet.properties() } else { &[] };
+    let properties = properties.iter();
+    properties.filter(|property| *property.name.namespace != *RDF)
 }
 
-/// The property currently being read, and the depth its element opened at.
-struct Pending {
-    /// The resolved namespace URI, as [`kept`] has it.
-    namespace: String,
-    /// The local name.
-    local: String,
-    /// The path depth its start tag sat at.
-    depth: usize,
-    /// The serialisation settled so far.
-    written: Written,
-    /// Whether a child element has settled the serialisation. The **first**
-    /// direct child decides; a second cannot change it, because a property
-    /// with two container children is malformed RDF rather than a different
-    /// type.
-    settled: bool,
-    /// The values read so far, and the depth whose character data is being
-    /// accumulated into the last of them.
-    values: Vec<String>,
-    /// The depth at which character data belongs to the value being read:
-    /// the property's own depth for a simple value, an `rdf:li`'s for an
-    /// array item. Text arriving at any other depth is not part of the value,
-    /// which is what makes the whitespace between two `rdf:li`s belong to
-    /// neither of them.
-    text_at: Option<usize>,
-}
-
-/// Whether `name` is the RDF element `local`.
-fn is_rdf(name: &Name<'_>, local: &str) -> bool {
-    name.local() == local && (name.prefix() == Some("rdf") || name.namespace() == Some(RDF))
-}
-
-/// Whether a path entry is the RDF element `local`.
-fn is_rdf_element(entry: Option<&Option<String>>, local: &str) -> bool {
-    entry.is_some_and(|name| name.as_deref() == Some(local))
-}
-
-/// Whether the element about to open is a child of an `rdf:Description` that
-/// is itself a child of `rdf:RDF`.
-///
-/// Matched on the path's **tail** rather than at a fixed depth, because
-/// `x:xmpmeta` is optional: a packet inside `/Metadata` normally carries it
-/// and a bare `<rdf:RDF>` is equally legal, so a rule keyed to depth two reads
-/// every property of the wrapped form as a structure field and reports
-/// nothing. That is exactly what the first build of this rule did, and the
-/// corpus said so by not moving at all.
-fn parent_is_a_top_level_description(path: &[Option<String>]) -> bool {
-    let depth = path.len();
-    depth >= 2
-        && is_rdf_element(path.get(depth - 1), "Description")
-        && is_rdf_element(path.get(depth - 2), "RDF")
-}
-
-/// Every top-level property in the packet, with the value form it was written
-/// in.
-///
-/// "Top-level" is the standard's own level and is matched structurally: a
-/// child of an `rdf:Description` that is itself a child of `rdf:RDF`. Matching
-/// on `rdf:Description` alone would count a structure's *fields* as
-/// properties, since a structure value is serialised as a nested
-/// `rdf:Description` — and `stRef:instanceID` inside an `xmpMM:DerivedFrom`
-/// would then be judged as though the document declared it.
-fn top_level_properties(packet: &[u8]) -> Vec<Found> {
-    properties_and_cut(packet).0
-}
-
-/// [`top_level_properties`], and whether the packet has more than the reader
-/// of XML goes through of one, so that what is after that is not among them.
-fn properties_and_cut(packet: &[u8]) -> (Vec<Found>, bool) {
-    let packet = super::readable(packet);
-    let Ok(source) = Source::new(&packet) else {
-        return (Vec::new(), false);
-    };
-    let limits = tinker_pdf_xml::Limits::default();
-    let reader = source.reader(&limits);
-
-    let mut found = Vec::new();
-    // The elements on the way down, each by its local name where it is RDF's
-    // own. Only the two above the cursor are ever consulted, but the whole
-    // path is kept because depth is what says which two those are.
-    let mut path: Vec<Option<String>> = Vec::new();
-    let mut pending: Option<Pending> = None;
-    // Path depth of the `rdf:Alt` whose items are being inspected for
-    // `xml:lang`.
-    let mut alt_at: Option<usize> = None;
-    // Path depth of the `rdf:Bag`, `rdf:Seq` or `rdf:Alt` whose `rdf:li`
-    // children are the values being collected. Separate from `alt_at` because
-    // every container has items and only an `rdf:Alt` has a language.
-    let mut container_at: Option<usize> = None;
-    let mut is_cut = false;
-
-    for event in reader {
-        let event = match event {
-            Ok(event) => event,
-            // Read for what it said, exactly as `properties` does: a packet
-            // that stops part way has already reported the properties it got
-            // through, and `MetadataUnreadable` is the finding for one that
-            // never started.
-            Err(error) => {
-                is_cut = is_a_cap(&error);
-                break;
+/// How a value is written, for a schema to ask. A value that is qualified is
+/// what it is without its qualifiers (ISO 16684-1 6.4).
+fn written(value: &XmpValue) -> Written {
+    match &value.form {
+        XmpForm::Text(_) | XmpForm::Uri(_) => Written::Simple,
+        XmpForm::Structure(_) => Written::Structure,
+        XmpForm::Array { kind, items } => match kind {
+            XmpArrayKind::Bag => Written::Bag,
+            XmpArrayKind::Seq => Written::Seq,
+            // An `rdf:Alt` is a language alternative only if its items say so.
+            XmpArrayKind::Alt if items.iter().any(|item| item.language.is_some()) => {
+                Written::LangAlt
             }
-        };
-        match event {
-            Event::Start(element) => {
-                let name = element.name();
-                let depth = path.len();
-                let of_rdf = (name.namespace() == Some(RDF)).then(|| name.local().to_string());
-
-                if let Some(open) = pending.as_mut() {
-                    if depth == open.depth + 1 && !open.settled {
-                        open.settled = true;
-                        // A container child means the property's own character
-                        // data was whitespace between tags, not a value.
-                        open.values.clear();
-                        open.text_at = None;
-                        open.written = if is_rdf(name, "Seq") {
-                            container_at = Some(depth);
-                            Written::Seq
-                        } else if is_rdf(name, "Bag") {
-                            container_at = Some(depth);
-                            Written::Bag
-                        } else if is_rdf(name, "Alt") {
-                            container_at = Some(depth);
-                            alt_at = Some(depth);
-                            // Provisional. An `rdf:Alt` is a language
-                            // alternative only if its items say so, and no
-                            // item has been seen yet.
-                            Written::Alt
-                        } else {
-                            Written::Structure
-                        };
-                    } else if container_at == Some(depth - 1) && is_rdf_li(name) {
-                        if alt_at == Some(depth - 1) && has_xml_lang(&element) {
-                            open.written = Written::LangAlt;
-                        }
-                        // One value per item, whatever the item turns out to
-                        // contain: an item that is itself a structure ends up
-                        // holding whitespace, and a structure's fields are
-                        // never a type this build reads.
-                        open.values.push(String::new());
-                        open.text_at = Some(depth);
-                    }
-                } else if parent_is_a_top_level_description(&path) && of_rdf.is_none() {
-                    // A property element. Its own attributes can settle the
-                    // form before any child is seen: `rdf:parseType="Resource"`
-                    // and the shorthand in which a structure's fields are
-                    // written as attributes are both structures.
-                    let resource = element.attributes().iter().any(|attribute| {
-                        is_rdf(attribute.name(), "parseType") && attribute.value() == "Resource"
-                    });
-                    let shorthand = element
-                        .attributes()
-                        .iter()
-                        .any(|attribute| is_a_field_of_a_structure(attribute.name()));
-                    let structure = resource || shorthand;
-                    pending = Some(Pending {
-                        namespace: kept(name.namespace().unwrap_or_default()).to_string(),
-                        local: name.local().to_string(),
-                        depth,
-                        written: if structure {
-                            Written::Structure
-                        } else {
-                            Written::Simple
-                        },
-                        settled: structure,
-                        // A structure has no value of its own to read; a
-                        // simple value's text arrives at the property's own
-                        // depth, which is where the accumulator is pointed.
-                        values: if structure {
-                            Vec::new()
-                        } else {
-                            vec![String::new()]
-                        },
-                        text_at: if structure { None } else { Some(depth) },
-                    });
-                }
-
-                // The attribute form of a property, which is written on the
-                // `rdf:Description` itself: `<rdf:Description dc:format="…"/>`.
-                // An attribute value is one string, so the form is simple by
-                // construction.
-                if of_rdf.as_deref() == Some("Description") && is_rdf_element(path.last(), "RDF") {
-                    for attribute in element.attributes() {
-                        if !is_a_field_of_a_structure(attribute.name()) {
-                            continue;
-                        }
-                        let Some(ns) = attribute.name().namespace() else {
-                            continue;
-                        };
-                        found.push(Found {
-                            namespace: kept(ns).to_string(),
-                            local: attribute.name().local().to_string(),
-                            written: Written::Simple,
-                            values: vec![attribute.value().to_string()],
-                        });
-                    }
-                }
-
-                path.push(of_rdf);
-            }
-            Event::End(_) => {
-                let depth = path.len().saturating_sub(1);
-                // No `text_at` reset here, and the omission is measured
-                // rather than an oversight. Clearing the accumulator when the
-                // element it points at closes was written first and injected
-                // out again: **no test moved**, because character data after
-                // an `rdf:li` closes arrives at the *container's* depth and
-                // never at the item's, so the pointer can only go stale
-                // pointing at a depth nothing will match. It is the
-                // property's own `End` that ends the read, below.
-                if container_at == Some(depth) {
-                    container_at = None;
-                }
-                if alt_at == Some(depth) {
-                    alt_at = None;
-                }
-                if pending.as_ref().is_some_and(|open| open.depth == depth) {
-                    let open = pending.take().expect("checked on the line above");
-                    found.push(Found {
-                        namespace: open.namespace,
-                        local: open.local,
-                        written: open.written,
-                        values: open.values,
-                    });
-                    alt_at = None;
-                    container_at = None;
-                }
-                path.pop();
-            }
-            Event::Text(text) | Event::Cdata(text) => {
-                // Character data belongs to a value only when the
-                // accumulator points at the depth it arrived under, so the
-                // whitespace between two `rdf:li`s — which arrives at the
-                // container's depth — belongs to neither. Whitespace between a
-                // property's tag and its `rdf:Bag` is dropped by the container
-                // arm above, which clears what was collected before it.
-                if let Some(open) = pending.as_mut() {
-                    let depth = path.len().saturating_sub(1);
-                    if open.text_at == Some(depth) {
-                        if let Some(last) = open.values.last_mut() {
-                            last.push_str(&text);
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
+            XmpArrayKind::Alt => Written::Alt,
+        },
     }
-    (found, is_cut)
 }
 
-/// Whether `error` is one of the reader's own caps, which says nothing against
-/// the packet.
-fn is_a_cap(error: &tinker_pdf_xml::Error) -> bool {
-    use tinker_pdf_xml::Error;
-    matches!(
-        error,
-        Error::DepthCap | Error::AttributeCap | Error::NameCap | Error::TokenCap
-    )
-}
-
-/// Whether an attribute is a *field of a structure* rather than a statement
-/// about the element that carries it.
-///
-/// XMP lets a structure be written three ways, and the third is the one this
-/// answers: `<xmpMM:DerivedFrom stRef:instanceID="…" stRef:documentID="…"/>`
-/// is the same value as a nested `rdf:Description` with two children. So an
-/// attribute that is a field makes its element a structure — and one that is
-/// not must not, because reporting a conforming file is worse than staying
-/// quiet.
-///
-/// Three exclusions, each for its own reason:
-///
-/// - **The RDF namespace**, excluded as a namespace rather than by listing
-///   `parseType`, `resource`, `about`, `ID`, `nodeID` and `datatype`: every one
-///   of them describes the *statement* and none is part of the value.
-///   `rdf:resource` is the one worth naming — it makes the value a reference,
-///   and counting it would turn every referenced simple value into a structure.
-/// - **The XML namespace**, which is `xml:lang` and also `xml:base` and
-///   `xml:space`. `has_xml_lang` reads `xml:lang` for a different question.
-/// - **An attribute that resolves to no namespace at all** — an unprefixed one,
-///   or one whose prefix was never declared. XMP writes every structure field
-///   qualified, so neither can be one, and the second is a packet this reader
-///   cannot name the namespace of anyway. This is the one exclusion that is
-///   *not* symmetric with `is_rdf` and `has_xml_lang`, which fall back to the
-///   conventional prefix when a declaration is missing: those two answer "is
-///   this the RDF element I am looking for", where guessing costs a rule that
-///   does not fire, and this one answers "is this element a structure", where
-///   guessing costs a conforming file reported.
-///
-/// There is deliberately no `xmlns` exclusion: `tinker-pdf-xml` resolves
-/// namespace declarations rather than reporting them, so they never reach an
-/// `attributes()` list at all. Adding one would be a guard against nothing, and
-/// reading this function without knowing that invites exactly that edit.
-fn is_a_field_of_a_structure(name: &Name<'_>) -> bool {
-    name.namespace()
-        .is_some_and(|namespace| namespace != RDF && namespace != XML_NAMESPACE)
-}
-
-/// Whether an element carries `xml:lang`, which is what makes an `rdf:Alt` a
-/// language alternative rather than an ordinary alternative array.
-fn has_xml_lang(element: &tinker_pdf_xml::Element<'_>) -> bool {
-    element.attributes().iter().any(|attribute| {
-        attribute.name().local() == "lang"
-            && (attribute.name().prefix() == Some("xml")
-                || attribute.name().namespace() == Some(XML_NAMESPACE))
-    })
+/// The text of each value a property carries: one for a simple value, one for
+/// each item of an array, empty where that is no text, and none for a
+/// structure.
+fn texts(value: &XmpValue) -> impl Iterator<Item = &str> {
+    let items = value.items().iter();
+    let items = items.map(|item| item.as_text().unwrap_or_default());
+    value.as_text().into_iter().chain(items)
 }
 
 /// Whether a part requires every property to belong to a predefined schema.
@@ -913,17 +562,30 @@ fn part_carries_the_predefined_schema_rule(part: Part) -> bool {
 /// text of an `rdf:Bag` is an integer, when an integer was declared and a bag
 /// is already the finding, reports the same defect twice and says the second
 /// thing about a value that was never meant to be read on its own.
-fn schema_value_types(packet: &[u8], part: Part, out: &mut Vec<Raw>) {
-    for property in top_level_properties(packet) {
+fn schema_value_types(packet: &XmpPacket, part: Part, out: &mut Vec<Raw>) {
+    let defects = packet.defects().iter();
+    let irregular = defects.filter(|defect| defect.kind == XmpDefectKind::Irregular);
+    let irregular: HashSet<&str> = irregular.map(|defect| &*defect.what).collect();
+    // A value whose element has other properties as attributes. The model has
+    // them qualify it, and RDF has nothing in such an element: they make it a
+    // structure, and that is what is judged.
+    let has_both = |name: &XmpName, value: &XmpValue| {
+        !value.qualifiers.is_empty() && irregular.contains(&*qualified(name))
+    };
+    for XmpEntry { name, value } in judged_of(packet) {
         let Some((shape, item)) =
-            super::xmp_schemas::value_type(&property.namespace, &property.local, part)
+            super::xmp_schemas::value_type(&name.namespace, &name.local, part)
         else {
             // Not a property this revision's table names, so it has no
             // declared type to disagree with. Whether the packet was allowed
             // to carry it at all is the membership half's question, below.
             continue;
         };
-        if !super::xmp_schemas::satisfies(property.written, shape, item) {
+        let written = match has_both(name, value) {
+            true => Written::Structure,
+            false => written(value),
+        };
+        if !super::xmp_schemas::satisfies(written, shape, item) {
             out.push(Raw::file(
                 // One table for every part. `ClauseTable::of` routes by part
                 // already, and `PREDEFINED_SCHEMAS` carries part 1's own
@@ -932,9 +594,9 @@ fn schema_value_types(packet: &[u8], part: Part, out: &mut Vec<Raw>) {
                 // sub-clause.
                 clauses::PREDEFINED_SCHEMAS,
                 FindingKind::XmpValueTypeMismatch {
-                    property: name_of(&property),
+                    property: name_of(name),
                     expected: super::xmp_schemas::wanted(shape, item).describe(),
-                    found: property.written.describe(),
+                    found: written.describe(),
                 },
             ));
             continue;
@@ -942,18 +604,18 @@ fn schema_value_types(packet: &[u8], part: Part, out: &mut Vec<Raw>) {
         let Some(judged) = item.judged() else {
             continue;
         };
-        if value_is_not_read(&property.namespace, &property.local) {
+        if value_is_not_read(&name.namespace, &name.local) {
             continue;
         }
-        for value in &property.values {
-            let text = value.trim();
+        for text in texts(value) {
+            let text = text.trim();
             if judged.admits(text) {
                 continue;
             }
             out.push(Raw::file(
                 clauses::PREDEFINED_SCHEMAS,
                 FindingKind::XmpValueNotOfDeclaredType {
-                    property: name_of(&property),
+                    property: name_of(name),
                     expected: judged.describe(),
                     found: text.to_string(),
                 },
@@ -1009,10 +671,10 @@ fn value_is_not_read(namespace: &str, local: &str) -> bool {
 /// and so reads as a contradiction. Named by the namespace, it says the thing
 /// that is actually wrong. The braces cost a long line in the one case where
 /// a short one would be a lie.
-fn name_of(property: &Found) -> String {
-    match super::xmp_schemas::prefix_of(&property.namespace) {
-        Some(prefix) => format!("{prefix}:{}", property.local),
-        None => format!("{{{}}}{}", property.namespace, property.local),
+fn name_of(name: &XmpName) -> String {
+    match super::xmp_schemas::prefix_of(&name.namespace) {
+        Some(prefix) => format!("{prefix}:{}", name.local),
+        None => format!("{{{}}}{}", kept(&name.namespace), name.local),
     }
 }
 
@@ -1045,18 +707,19 @@ fn name_of(property: &Found) -> String {
 /// part 2. Part 1 has no counterpart fixture and no such term.
 fn predefined_schema_membership(
     document: &Document,
-    catalog: &[u8],
+    (catalog, stated): (&[u8], &XmpPacket),
     part: Part,
     judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     let main = super::xmp_extension::read(catalog);
-    if judge_packet(catalog, None, &main, &main, part, out) {
+    if judge_packet(stated, None, &main, &main, part, out) {
         judging.miss(UnreachedPart::Packet, None, None);
     }
     each_page_packet(&document.inner, judging, |page, packet| {
         let current = super::xmp_extension::read(packet);
-        if judge_packet(packet, Some(page.reference), &current, &main, part, out) {
+        let packet = XmpPacket::read(packet);
+        if judge_packet(&packet, Some(page.reference), &current, &main, part, out) {
             judging.miss(UnreachedPart::Packet, Some(page.index), None);
         }
     });
@@ -1185,7 +848,7 @@ fn each_page_packet(
 /// 2 and 3, the ones `main` describes. Says whether the packet has more than
 /// was judged of it.
 fn judge_packet(
-    packet: &[u8],
+    packet: &XmpPacket,
     object: Option<ObjRef>,
     current: &Extensions,
     main: &Extensions,
@@ -1199,27 +862,26 @@ fn judge_packet(
             kind: kind.clone(),
         });
     }
-    let (properties, is_cut) = properties_and_cut(packet);
-    for property in properties {
-        if is_a_member(&property, part, current, main) {
+    for property in judged_of(packet) {
+        if is_a_member(&property.name, part, current, main) {
             continue;
         }
         out.push(Raw {
             rule: clauses::PREDEFINED_SCHEMAS,
             object,
             kind: FindingKind::XmpPropertyUndescribed {
-                property: name_of(&property),
+                property: name_of(&property.name),
             },
         });
     }
-    is_cut
+    packet.is_cut()
 }
 
 /// The XMP media management namespace, which the one exception below is in.
 const XMP_MM: &str = "http://ns.adobe.com/xap/1.0/mm/";
 
 /// Whether the clause admits this property.
-fn is_a_member(property: &Found, part: Part, current: &Extensions, main: &Extensions) -> bool {
+fn is_a_member(property: &XmpName, part: Part, current: &Extensions, main: &Extensions) -> bool {
     // ISO 19005 defines `pdfaid` and the extension-schema vocabularies itself
     // and requires a conforming file to carry the first of them. No revision
     // of the XMP specification names either, so a rule that judged them would
@@ -1258,7 +920,7 @@ fn is_a_member(property: &Found, part: Part, current: &Extensions, main: &Extens
     // declared one never printed the row. So the exception is membership-only,
     // it lives here rather than in the table where it would be a forgery, and
     // the fail file it forgives keeps its ledger row.
-    if part == Part::One && property.namespace == XMP_MM && property.local == "InstanceID" {
+    if part == Part::One && *property.namespace == *XMP_MM && property.local == "InstanceID" {
         return true;
     }
     if current.describes(&property.namespace, &property.local) {
@@ -1275,7 +937,7 @@ mod tests {
     use super::*;
 
     fn read(packet: &str) -> Option<Properties> {
-        properties(packet.as_bytes())
+        Properties::of(&XmpPacket::read(packet.as_bytes()))
     }
 
     const HEAD: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF
@@ -1346,7 +1008,7 @@ mod tests {
     #[test]
     fn a_packet_that_will_not_parse_at_all_is_unreadable() {
         assert!(read("").is_none());
-        assert!(properties(&[0xFF, 0xFE, 0x00]).is_none());
+        assert!(Properties::of(&XmpPacket::read(&[0xFF, 0xFE, 0x00])).is_none());
     }
 
     /// The same moment written two ways is one moment.
@@ -1385,7 +1047,7 @@ mod tests {
     /// The findings the value-type rule makes about `body`, under `part`.
     fn types(body: &str, part: Part) -> Vec<String> {
         let mut out = Vec::new();
-        schema_value_types(packet(body).as_bytes(), part, &mut out);
+        schema_value_types(&XmpPacket::read(packet(body).as_bytes()), part, &mut out);
         out.into_iter()
             .map(|raw| match raw.kind {
                 FindingKind::XmpValueTypeMismatch {
@@ -1486,9 +1148,10 @@ mod tests {
                     <stRef:documentID>uuid:2</stRef:documentID>\
                     </xmpMM:DerivedFrom></rdf:Description>";
         assert!(types(body, Part::One).is_empty());
-        let found = top_level_properties(packet(body).as_bytes());
+        let packet = XmpPacket::read(packet(body).as_bytes());
+        let found: Vec<_> = judged_of(&packet).collect();
         assert_eq!(found.len(), 1, "only the one property is top-level");
-        assert_eq!(found[0].local, "DerivedFrom");
+        assert_eq!(found[0].name.local, "DerivedFrom");
     }
 
     /// A property the cited revision's table does not name is **not**
@@ -1532,9 +1195,10 @@ mod tests {
              {INNER}</rdf:RDF>"
         );
         for form in [wrapped.as_str(), bare.as_str()] {
-            let found = top_level_properties(form.as_bytes());
+            let packet = XmpPacket::read(form.as_bytes());
+            let found: Vec<_> = judged_of(&packet).collect();
             assert_eq!(found.len(), 1, "{form}");
-            assert_eq!(found[0].written, Written::Simple);
+            assert_eq!(written(&found[0].value), Written::Simple);
         }
     }
 
@@ -1769,7 +1433,8 @@ mod tests {
         let packet = packet(body);
         let current = super::super::xmp_extension::read(packet.as_bytes());
         let mut out = Vec::new();
-        judge_packet(packet.as_bytes(), None, &current, main, part, &mut out);
+        let packet = XmpPacket::read(packet.as_bytes());
+        judge_packet(&packet, None, &current, main, part, &mut out);
         out.into_iter()
             .map(|raw| match raw.kind {
                 FindingKind::XmpPropertyUndescribed { property } => property,
@@ -1881,20 +1546,10 @@ mod tests {
     /// `pdfaid:part is described nowhere` about a schema this rule exempts.
     #[test]
     fn a_property_is_named_by_its_schema_or_by_its_namespace() {
-        let known = Found {
-            namespace: "http://purl.org/dc/elements/1.1/".to_string(),
-            local: "title".to_string(),
-            written: Written::LangAlt,
-            values: Vec::new(),
-        };
+        let known = XmpName::new("http://purl.org/dc/elements/1.1/", "title");
         assert_eq!(name_of(&known), "dc:title");
 
-        let unknown = Found {
-            namespace: "http://www.aiim.org/pdfa/ns/id-but-not-really/".to_string(),
-            local: "part".to_string(),
-            written: Written::Simple,
-            values: Vec::new(),
-        };
+        let unknown = XmpName::new("http://www.aiim.org/pdfa/ns/id-but-not-really/", "part");
         assert_eq!(
             name_of(&unknown),
             "{http://www.aiim.org/pdfa/ns/id-but-not-really/}part"

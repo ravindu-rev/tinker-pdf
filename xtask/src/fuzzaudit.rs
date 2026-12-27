@@ -354,6 +354,11 @@ const UNSIGNED: &[(&str, &str)] = &[
         "xml_structured",
         "a structured generator: the body chooses an element tree and the XML it is written as",
     ),
+    (
+        "xmp",
+        "XMP is XML text, in whichever of Unicode's encodings, and most begin with an instruction \
+         that none has to",
+    ),
 ];
 
 /// The header `fuzz/limits.tsv` opens with, its columns in order.

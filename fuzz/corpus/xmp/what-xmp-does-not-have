@@ -1,0 +1,13 @@
+<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <x:Node xmlns:x="urn:x"><x:a>1</x:a></x:Node>
+  <rdf:Description about="uuid:1" xmlns:x="urn:x" y="1">
+   <x:literal rdf:parseType="Literal">a <b>c</b></x:literal>
+   <x:places><rdf:Seq><rdf:_1>a</rdf:_1><rdf:_2>b</rdf:_2></rdf:Seq></x:places>
+   <x:text x:q="1">a</x:text>
+   <x:text>b</x:text>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>

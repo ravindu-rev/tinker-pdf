@@ -6964,6 +6964,31 @@ fn fuzz_paths() -> Vec<FuzzPath> {
             ],
         ),
         path(
+            "xmp",
+            vec![
+                buffer(
+                    Input,
+                    PARSED,
+                    5,
+                    "the properties of the packet, of the one that is edited and of the one that \
+                     is made, and of the one that is read again its markup and its properties",
+                ),
+                buffer(
+                    Input,
+                    5,
+                    6,
+                    "each of them as bytes and as text, whose characters are references at the \
+                     most, or three bytes for one that is none",
+                ),
+                buffer(
+                    Input,
+                    17,
+                    4,
+                    "the types written out for typed nodes, sixteen bytes a byte and a mebibyte",
+                ),
+            ],
+        ),
+        path(
             "zip_archive",
             vec![
                 buffer(

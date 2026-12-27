@@ -1860,6 +1860,75 @@ fn what_tells_a_name_apart_is_as_long_for_every_namespace() {
     assert_eq!(hashed("u"), hashed(&format!("&amp;{long}")));
 }
 
+/// Two names have one number where their namespaces are the same, however either
+/// is spelled and wherever it was declared; and what no namespace has, has none.
+#[test]
+fn names_of_one_namespace_have_one_number() {
+    let source = b"<p:a xmlns:p=\"u&amp;v\" xmlns:q=\"w\" xml:lang=\"en\" q:x=\"1\" y=\"2\">\
+                   <r:b xmlns:r=\"u&#38;v\"/><c/></p:a>";
+    read(source, |events| {
+        let mut numbers = Vec::new();
+        for event in events {
+            if let Event::Start(element) = event {
+                numbers.push((element.local(), element.name().namespace_number()));
+                let attributes = element.attributes().iter().map(|a| a.name());
+                numbers.extend(attributes.map(|name| (name.local(), name.namespace_number())));
+            }
+        }
+        assert_eq!(
+            numbers,
+            [
+                ("a", Some(1)),
+                ("lang", Some(0)),
+                ("x", Some(2)),
+                ("y", None),
+                ("b", Some(1)),
+                ("c", None),
+            ]
+        );
+    });
+}
+
+/// What a prefix stands for is asked where the reader is: after a start tag, in
+/// the element, and after its end tag round it.
+#[test]
+fn what_a_prefix_stands_for_is_told_where_the_reader_is() {
+    let bytes = b"<r xmlns:p=\"outer\" xmlns=\"d\"><m xmlns:p=\"inner\" xmlns:q=\"q\"/>\
+                  <n xmlns:p=\"\" xmlns=\"\"/></r>";
+    let source = Source::new(bytes).expect("the bytes decode");
+    let mut reader = source.reader(&Limits::DEFAULT);
+    let mut told = Vec::new();
+    while let Some(event) = reader.next() {
+        event.expect("it is well-formed");
+        let of = |prefix| reader.bound(prefix).unwrap_or("-").to_string();
+        told.push([of("p"), of("q"), of("")].join(" "));
+        assert_eq!(reader.bound("xml"), Some(XML_NAMESPACE));
+        assert_eq!(reader.bound("never"), None);
+        assert_eq!(reader.prefix_of(XML_NAMESPACE), Some("xml"));
+        for prefix in ["p", "q"] {
+            let namespace = of(prefix);
+            let found = reader.prefix_of(&namespace);
+            assert_eq!(found, (namespace != "-").then_some(prefix));
+        }
+        assert_eq!(reader.prefix_of("d"), None, "it is the default one's");
+    }
+    let two = Source::new(b"<a xmlns:z=\"u\" xmlns:c=\"u\" xmlns:b=\"v\"/>").expect("it decodes");
+    let mut reader = two.reader(&Limits::DEFAULT);
+    assert!(matches!(reader.next(), Some(Ok(Event::Start(_)))));
+    assert_eq!(reader.prefix_of("u"), Some("c"));
+    assert_eq!(
+        told,
+        [
+            "outer - d", // <r>
+            "inner q d", // <m>
+            "outer - d", // </m>
+            "- - -",     // <n>
+            "outer - d", // </n>
+            "- - -",     // </r>
+        ]
+    );
+}
+
 #[test]
 fn an_undeclared_prefix_is_refused_by_name() {
     assert_eq!(refusal(b"<p:a/>"), Error::UndeclaredPrefix);

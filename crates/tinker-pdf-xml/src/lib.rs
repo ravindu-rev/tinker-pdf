@@ -136,6 +136,32 @@ pub fn xhtml_entity(name: &str) -> Option<char> {
     text::xhtml_entity(name)
 }
 
+/// Whether XML has the character `c` (§2.2, `Char`): a document cannot hold any
+/// other, not by a reference either, so a caller that writes one leaves them
+/// out or refuses the text.
+#[must_use]
+pub fn is_char(c: char) -> bool {
+    text::is_xml_char(c)
+}
+
+/// Whether `name` is an `NCName` (Namespaces in XML §3 [4]): a name without a
+/// colon, as a prefix and a local part each are.
+///
+/// ```
+/// assert!(tinker_pdf_xml::is_ncname("title"));
+/// assert!(!tinker_pdf_xml::is_ncname("dc:title"));
+/// assert!(!tinker_pdf_xml::is_ncname("1st"));
+/// assert!(!tinker_pdf_xml::is_ncname(""));
+/// ```
+#[must_use]
+pub fn is_ncname(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| text::is_name_start(c) && c != ':')
+        && chars.all(|c| text::is_name_char(c) && c != ':')
+}
+
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
@@ -712,12 +738,23 @@ impl<'a> Name<'a> {
         self.namespace.as_ref().map(Namespace::as_str)
     }
 
+    /// Which of its document's namespaces the name is in: two names of one
+    /// document have the same number where their namespaces are the same.
+    ///
+    /// What a namespace is called is as long as a file cares to make it, and
+    /// any number of names may be in it. It was gone through once, where it was
+    /// declared, so a caller that keeps names has this to tell theirs apart by
+    /// and need not go through it again for each. 0 is [`XML_NAMESPACE`]'s, and
+    /// the others count on from 1 as they are declared.
+    #[must_use]
+    pub fn namespace_number(&self) -> Option<usize> {
+        self.namespace.as_ref().map(Namespace::number)
+    }
+
     /// What tells the name from the others of its document: its namespace, by its
-    /// number, and its local part. What the namespace is called was gone through
-    /// where it was declared, and is as long as a file cares to make it.
+    /// number, and its local part.
     fn identity(&self) -> (Option<usize>, &'a str) {
-        let namespace = self.namespace.as_ref().map(Namespace::number);
-        (namespace, self.local())
+        (self.namespace_number(), self.local())
     }
 }
 
@@ -1158,6 +1195,32 @@ impl<'a> Reader<'a> {
     #[must_use]
     pub fn resolves_xhtml_entities(&self) -> bool {
         self.xhtml_entities
+    }
+
+    /// The namespace `prefix` stands for where the reader is: after the event of
+    /// a start tag, in that element. The empty prefix is the default namespace,
+    /// and `None` one that nothing declares there.
+    ///
+    /// For a caller that writes markup into what it read: a name can be written
+    /// with a prefix that stands for its namespace already, and has to declare
+    /// it anywhere else.
+    #[must_use]
+    pub fn bound(&self, prefix: &str) -> Option<&str> {
+        if prefix == "xml" {
+            return Some(XML_NAMESPACE);
+        }
+        self.scope.bound(prefix)
+    }
+
+    /// A prefix that stands for `namespace` where the reader is, as
+    /// [`Reader::bound`] has it: the first by its characters where several do,
+    /// and never the empty one, which stands for no attribute's.
+    #[must_use]
+    pub fn prefix_of(&self, namespace: &str) -> Option<&str> {
+        if namespace == XML_NAMESPACE {
+            return Some("xml");
+        }
+        self.scope.prefix_of(namespace)
     }
 
     fn warn(&mut self, warning: Warning) {

@@ -180,6 +180,7 @@ pub mod watermark;
 mod word_boxes;
 pub mod wrapper;
 pub mod write;
+pub mod xmp;
 pub mod xps;
 
 use std::borrow::Cow;
@@ -4810,14 +4811,37 @@ impl Document {
         tinker_pdf_cos::embedded_file_data(self.inner.as_ref(), stream)
     }
 
-    /// The document's XMP metadata, unparsed (14.3.2).
-    ///
-    /// RDF/XML, handed over as bytes: parsing it needs an XML reader this
-    /// engine does not have and should not grow, and a caller that wants it
-    /// already has one.
+    /// The document's XMP metadata as the bytes the catalog's `/Metadata`
+    /// stream has (14.3.2). [`Document::xmp`] reads them.
     #[must_use]
     pub fn xmp_metadata(&self) -> Option<Vec<u8>> {
         tinker_pdf_cos::xmp_metadata(&self.inner)
+    }
+
+    /// The document's XMP metadata as the properties it states: `None` where
+    /// the catalog has no `/Metadata` stream (14.3.2), or one whose filters do
+    /// not give its data.
+    ///
+    /// A packet that is damaged is read as far as it can be, and says so
+    /// ([`XmpPacket::defects`]). To have an edited one be the document's, hand
+    /// what it writes to [`DocumentEditor::set_xmp_metadata`].
+    ///
+    /// ```no_run
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let document = tinker_pdf::Document::open(std::fs::read("report.pdf")?)?;
+    /// if let Some(packet) = document.xmp() {
+    ///     for property in packet.properties() {
+    ///         println!("{}: {:?}", property.name, property.value.form);
+    ///     }
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// [`XmpPacket::defects`]: crate::xmp::XmpPacket::defects
+    #[must_use]
+    pub fn xmp(&self) -> Option<xmp::XmpPacket> {
+        Some(xmp::XmpPacket::read(&self.xmp_metadata()?))
     }
 
     /// How the document asks to be shown and printed (12.2, Table 147).

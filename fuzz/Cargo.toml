@@ -533,3 +533,9 @@ name = "u3d"
 path = "fuzz_targets/u3d.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "xmp"
+path = "fuzz_targets/xmp.rs"
+test = false
+doc = false

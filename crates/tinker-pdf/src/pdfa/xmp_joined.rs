@@ -22,10 +22,12 @@
 use std::collections::BTreeMap;
 
 use tinker_pdf_cos::ArchivalPart;
-use tinker_pdf_xml::{Element, Event, Limits, Name, Source};
 
-use super::is_pdfaid;
-use super::xmp::{matches, properties, same, Pairing, Properties, PAIRINGS, RDF, XML_NAMESPACE};
+use super::is_the_claims;
+use super::xmp::{matches, same, Pairing, Properties, PAIRINGS};
+use crate::xmp::markup::{Child, Element, Markup};
+use crate::xmp::read::qualified;
+use crate::xmp::{declaration, escaped, XmpName, XmpPacket, HEAD, RDF, TAIL, XML};
 
 /// How many bytes of namespaces are gone through for each byte of a packet, and for a packet of
 /// any length. Each name's is compared with what its prefix stands for in the copy, and a packet
@@ -38,7 +40,9 @@ const NAMED_IN_ANY: usize = 1 << 20;
 /// what `/Info` says, is `claim`. `None` where `own` cannot be read to its end, or takes more room
 /// for its namespaces than [`NAMED_A_BYTE`] has, so that what it says cannot be kept.
 pub(crate) fn joined(own: &[u8], claim: &[u8], part: ArchivalPart) -> Option<Vec<u8>> {
-    let (theirs, ours) = (properties(own)?, properties(claim)?);
+    let own = XmpPacket::with_markup(own);
+    let claim = XmpPacket::with_markup(claim);
+    let (theirs, ours) = (Properties::of(&own.0)?, Properties::of(&claim.0)?);
     let stays = |pairing: &Pairing| match (members(&theirs, pairing), members(&ours, pairing)) {
         (Some(theirs), Some([ours])) => {
             // Part 1 has a property say what `/Info` does and nothing beside it. The others have
@@ -49,27 +53,23 @@ pub(crate) fn joined(own: &[u8], claim: &[u8], part: ArchivalPart) -> Option<Vec
                     .first()
                     .is_some_and(|value| same(value, ours, pairing))
         }
+        (None, Some([_])) => false,
         // `/Info` says nothing of it.
-        (Some(_), _) => true,
-        (None, _) => false,
+        _ => true,
     };
-    let paired = |name: &Name<'_>| PAIRINGS.iter().find(|pairing| matches(name, pairing));
+    let paired = |name: &XmpName| PAIRINGS.iter().find(|pairing| matches(name, pairing));
+    let claims = |name: &XmpName| {
+        let prefix = Some(&*name.prefix);
+        is_the_claims(prefix, Some(&*name.namespace))
+    };
 
-    let own = nodes(own, None, &|name| {
-        !is_pdfaid(name) && paired(name).is_none_or(stays)
+    let own = nodes(&own, None, &|name| {
+        !claims(name) && paired(name).is_none_or(stays)
     })?;
-    let claim = nodes(claim, own.about.as_deref(), &|name| {
+    let claim = nodes(&claim, own.about.as_deref(), &|name| {
         paired(name).is_none_or(|pairing| !stays(pairing))
     })?;
-    let mut out = String::with_capacity(own.text.len() + claim.text.len() + 256);
-    out.push_str("<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n");
-    out.push_str("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n<rdf:RDF xmlns:rdf=\"");
-    out.push_str(RDF);
-    out.push_str("\">\n");
-    out.push_str(&claim.text);
-    out.push_str(&own.text);
-    out.push_str("</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>");
-    Some(out.into_bytes())
+    Some([HEAD, &claim.text, &own.text, TAIL].concat().into_bytes())
 }
 
 fn members<'p>(properties: &'p Properties, pairing: &Pairing) -> Option<&'p [String]> {
@@ -84,14 +84,19 @@ struct Nodes {
     about: Option<String>,
 }
 
-/// The nodes that stand in the `rdf:RDF` of `packet`, each a line or more of text that says its
+/// The nodes that stand in the `rdf:RDF` of a packet, each a line or more of text that says its
 /// own namespaces, and has of an `rdf:Description` the properties that `keeps` keeps. One that
 /// has none left is left out. They are about `about` where that is given. `None` is as in
 /// [`joined`], and where the packet has no such graph.
-fn nodes(packet: &[u8], about: Option<&str>, keeps: &dyn Fn(&Name<'_>) -> bool) -> Option<Nodes> {
-    let packet = super::readable(packet);
-    let source = Source::new(&packet).ok()?;
-    let left = source.text().len().saturating_mul(NAMED_A_BYTE);
+fn nodes(
+    (packet, markup): &(XmpPacket, Markup),
+    about: Option<&str>,
+    keeps: &dyn Fn(&XmpName) -> bool,
+) -> Option<Nodes> {
+    if markup.stop.is_some() {
+        return None;
+    }
+    let left = packet.length().saturating_mul(NAMED_A_BYTE);
     let mut copying = Copying {
         about,
         keeps,
@@ -105,15 +110,8 @@ fn nodes(packet: &[u8], about: Option<&str>, keeps: &dyn Fn(&Name<'_>) -> bool) 
         nodes: Nodes::default(),
         any: false,
     };
-    for event in source.reader(&Limits::default()) {
-        match event.ok()? {
-            Event::Start(element) => copying.start(&element),
-            Event::End(name) => copying.end(&name),
-            Event::Text(text) | Event::Cdata(text) => copying.text(&text),
-            Event::Comment(_) | Event::Instruction { .. } => {}
-        }
-        copying.left?;
-    }
+    copying.copy(markup.root.as_ref()?);
+    copying.left?;
     copying.any.then_some(copying.nodes)
 }
 
@@ -139,7 +137,7 @@ struct Node {
 
 struct Copying<'k> {
     about: Option<&'k str>,
-    keeps: &'k dyn Fn(&Name<'_>) -> bool,
+    keeps: &'k dyn Fn(&XmpName) -> bool,
     /// What each prefix stands for that the node declares: a name of no prefix has an empty one,
     /// and one of no namespace is in an empty one.
     outer: BTreeMap<String, String>,
@@ -158,8 +156,8 @@ struct Copying<'k> {
     any: bool,
 }
 
-fn is_rdf(name: &Name<'_>, local: &str) -> bool {
-    name.local() == local && (name.namespace() == Some(RDF) || name.prefix() == Some("rdf"))
+fn is_rdf(name: &XmpName, local: &str) -> bool {
+    name.local == local && (*name.namespace == *RDF || *name.prefix == *"rdf")
 }
 
 impl Copying<'_> {
@@ -168,8 +166,20 @@ impl Copying<'_> {
         self.open.len().checked_sub(self.graph? + 1)
     }
 
-    fn start(&mut self, element: &Element<'_>) {
-        let name = element.name();
+    /// Copies `element` and what is in it, in the order that they are written in.
+    fn copy(&mut self, element: &Element) {
+        self.start(element);
+        for child in &element.children {
+            match child {
+                Child::Element(element) => self.copy(element),
+                Child::Text(text) => self.text(text),
+            }
+        }
+        self.end(&element.name);
+    }
+
+    fn start(&mut self, element: &Element) {
+        let name = &element.name;
         let declared = self.order.len();
         let Some(depth) = self.depth() else {
             if self.graph.is_none() && is_rdf(name, "RDF") {
@@ -224,41 +234,40 @@ impl Copying<'_> {
     }
 
     /// Writes the start tag of `element`, and says where it ends.
-    fn tag(&mut self, element: &Element<'_>, is_description: bool) -> usize {
-        let is_about = |its: &Name<'_>| is_description && is_rdf(its, "about");
+    fn tag(&mut self, element: &Element, is_description: bool) -> usize {
+        let is_about = |its: &XmpName| is_description && is_rdf(its, "about");
         // A property may be an attribute of the node that it is one of.
-        let is_property = |its: &Name<'_>| {
-            let is_of_the_node = matches!(its.namespace(), Some(RDF | XML_NAMESPACE));
-            is_description && its.prefix().is_some() && !is_of_the_node && !is_about(its)
+        let is_property = |its: &XmpName| {
+            let is_of_the_node = matches!(&*its.namespace, RDF | XML);
+            is_description && !its.prefix.is_empty() && !is_of_the_node && !is_about(its)
         };
         let keeps = self.keeps;
-        let stays = |its: &Name<'_>| !is_property(its) || keeps(its);
-        let attributes = element.attributes().iter();
-        let attributes: Vec<_> = attributes.filter(|its| stays(its.name())).collect();
+        let stays = |its: &XmpName| !is_property(its) || keeps(its);
+        let attributes = element.attributes.iter();
+        let attributes: Vec<_> = attributes.filter(|its| stays(&its.name)).collect();
 
-        let name = element.name();
         self.nodes.text.push('<');
-        self.nodes.text.push_str(name.qualified());
-        self.declare(name);
+        self.nodes.text.push_str(&qualified(&element.name));
+        self.declare(&element.name);
         // An attribute without a prefix is in no namespace, whatever one stands for.
-        let names = attributes.iter().map(|attribute| attribute.name());
+        let names = attributes.iter().map(|attribute| &attribute.name);
         names
-            .filter(|its| its.prefix().is_some())
+            .filter(|its| !its.prefix.is_empty())
             .for_each(|its| self.declare(its));
         for attribute in &attributes {
-            let its = attribute.name();
+            let its = &attribute.name;
             if is_property(its) {
                 self.says();
             }
             let value = match self.about.filter(|_| is_about(its)) {
                 Some(about) => about,
-                None => attribute.value(),
+                None => &attribute.value,
             };
             if is_about(its) && self.nodes.about.is_none() {
                 self.nodes.about = Some(value.to_string());
             }
             self.nodes.text.push(' ');
-            self.nodes.text.push_str(its.qualified());
+            self.nodes.text.push_str(&qualified(its));
             self.nodes.text.push_str("=\"");
             escaped(&mut self.nodes.text, value, true);
             self.nodes.text.push('"');
@@ -274,9 +283,8 @@ impl Copying<'_> {
     /// Has the prefix of `name` stand for its namespace where the copy is. The node declares it
     /// where no name in it had the prefix before, and the element that is being written does where
     /// the prefix stands for another around it.
-    fn declare(&mut self, name: &Name<'_>) {
-        let prefix = name.prefix().unwrap_or_default();
-        let namespace = name.namespace().unwrap_or_default();
+    fn declare(&mut self, name: &XmpName) {
+        let (prefix, namespace) = (&*name.prefix, &*name.namespace);
         self.left = self.left.and_then(|left| left.checked_sub(namespace.len()));
         if prefix == "xml" || self.left.is_none() {
             return;
@@ -319,7 +327,7 @@ impl Copying<'_> {
         self.nodes.text.push('\n');
     }
 
-    fn end(&mut self, name: &Name<'_>) {
+    fn end(&mut self, name: &XmpName) {
         let Some(open) = self.open.pop() else {
             return;
         };
@@ -329,7 +337,7 @@ impl Copying<'_> {
         }
         if open.is_copied {
             self.nodes.text.push_str("</");
-            self.nodes.text.push_str(name.qualified());
+            self.nodes.text.push_str(&qualified(name));
             self.nodes.text.push('>');
         }
         for prefix in self.order.drain(open.declared..) {
@@ -353,34 +361,6 @@ impl Copying<'_> {
         // What stands between the properties of a node is how they are laid out.
         if !(around.is_description && text.trim().is_empty()) {
             escaped(&mut self.nodes.text, text, false);
-        }
-    }
-}
-
-/// Declares that `prefix` stands for `namespace`, in the start tag that `out` ends in.
-fn declaration(out: &mut String, prefix: &str, namespace: &str) {
-    out.push_str(" xmlns");
-    if !prefix.is_empty() {
-        out.push(':');
-        out.push_str(prefix);
-    }
-    out.push_str("=\"");
-    escaped(out, namespace, true);
-    out.push('"');
-}
-
-/// `text` as character data, or as the value of an attribute, whose white space a reader would
-/// take for spaces (XML 1.0, 3.3.3).
-fn escaped(out: &mut String, text: &str, is_attribute: bool) {
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' if is_attribute => out.push_str("&quot;"),
-            '\n' | '\t' if is_attribute => out.push_str(&format!("&#{};", u32::from(ch))),
-            '\r' => out.push_str("&#13;"),
-            _ => out.push(ch),
         }
     }
 }

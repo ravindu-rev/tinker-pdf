@@ -2489,7 +2489,18 @@ const PDFA_ID_NAMESPACE: &str = "http://www.aiim.org/pdfa/ns/id/";
 
 /// Whether a name is in the PDF/A identification schema.
 fn is_pdfaid(name: &tinker_pdf_xml::Name<'_>) -> bool {
-    name.prefix() == Some("pdfaid") || name.namespace() == Some(PDFA_ID_NAMESPACE)
+    is_the_claims(name.prefix(), name.namespace())
+}
+
+/// [`is_pdfaid`], of a name with `prefix` in `namespace`.
+fn is_the_claims(prefix: Option<&str>, namespace: Option<&str>) -> bool {
+    prefix == Some("pdfaid") || namespace == Some(PDFA_ID_NAMESPACE)
+}
+
+/// The prefix that a schema is known by: the one ISO 19005 fixes for each of its own, and
+/// for the predefined ones what the XMP specification prefers.
+pub(crate) fn prefix_of(namespace: &str) -> Option<&'static str> {
+    xmp_extension::prefix_of(namespace).or_else(|| xmp_schemas::prefix_of(namespace))
 }
 
 /// An XMP packet's bytes, in an encoding the XML reader can take.

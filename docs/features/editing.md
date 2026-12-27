@@ -907,16 +907,21 @@ it was.
   not modelled kept. What it says of the document's tags is the caller's to know:
   nothing here makes a document tagged by having it say that it is.
 
+**A packet's own properties are edited in the facade.** `Document::xmp()` reads
+it as an `XmpPacket` ([document model](document-model.md)), whose `set` and
+`remove` change what it says, and `set_xmp_metadata(&packet.to_bytes())` makes
+that the document's. What was not touched stands as it did, and the packet is
+as long as it was where its writer left room for that.
+
 **`/Info` and XMP are not kept in step.** Keeping them in step means parsing
 a packet and rewriting part
 of it, and `tinker-pdf-cos` neither parses nor rewrites XML — it has no edge to
-`tinker-pdf-xml`, for the reason `xmp_metadata`'s own documentation gives —
-while deriving `/Info` from a caller's packet would be a second, smaller XMP
-reader. So neither half is derived from the other, and every setter says what
+`tinker-pdf-xml`, for the reason `xmp_metadata`'s own documentation gives.
+So neither half is derived from the other, and every setter says what
 it left: a `#[must_use]` `MetadataSync`, `Alone` when the other half does not
 exist and `OtherHalfUnchanged` when it does and may now say something else. A
-caller who gets the second is the one who can make the two agree, by supplying
-a packet that says what `/Info` says — which is what the builder's archival
+caller who gets the second is the one who can make the two agree, by an edit of
+the packet or of `/Info` — which is what the builder's archival
 profile does for the documents it creates.
 
 **Replacing deletes what it replaces.** A second `set_outline`,
@@ -5265,7 +5270,7 @@ no file is written (`what_cannot_be_told_is_refused`).
 | Subsetting a program a `/FontDescriptor` embeds that **no font dictionary names** | whole face, `NoFontNamesIt` (`a_program_no_font_dictionary_names_is_left_whole_and_reported`) | there is no font, so no encoding and no glyph usage — nothing to subset it against. It is *reported* because a `Rewrite` keeps unreferenced objects unless `garbage_collect` asks otherwise, so every outline is still in the output | 9.8.1 |
 | Running the subsetter automatically from `DocumentEditor::save` | it cannot: `save` takes `&self` and the pass rewrites the editor, and `WriteOptions` is a crate below the interpreter that drives the walk. That door writes every program through as it arrived and does not offer to do otherwise | a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts`, which **defaults to subsetting** | [writing](writing.md) |
 | Merging what only one document can say of the whole: a second portfolio (`/Collection`), a hierarchy of document parts, an XFA form, a place to open at, preferences of how it is viewed | the document's stands, or it has none, and a source's that is not the same is a typed `MergeWarningKind`, `NotCarried` with its key (`what_one_document_says_for_all_is_told_of`, `what_a_form_leaves_behind_is_told_of`) | each is of its own document's pages, and of two a reader would take one | [design](../design/merge.md) |
-| Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
+| Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos`, whose setters these are, neither parses nor rewrites XML; the caller who is told is the one who can make them agree, with the packet's own model for the one half | [document model](document-model.md) |
 | An outline's item whose action is of another kind than going to a place in the document or to a URI, or has more actions after it, as an entry that `bookmarks::of` reads | `Bookmarks::left_out` names it, with the item's place and title and the kind of each action (`what_an_outline_says_beside_its_entries_is_told`); the entry goes where the item does, or nowhere | an `OutlineEntry` has a `Target`, which no other action is; the item in the document stands as it did until another outline is set | 12.6 |
 | A heading of a page with no tags that is set as the text around it is, or that differs from it in anything but its size and its weight | not in the outline that `bookmarks::generate` makes, whose `Heading::source` says `Inferred` of those that are (`a_heading_is_stated_or_inferred_page_by_page`) | nothing the page draws says that it is one; a number, a colour or a line of capitals is in the text as often as over it. An entry it should have is one to add to `Generated::entries` | 14.8.4.3 |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |

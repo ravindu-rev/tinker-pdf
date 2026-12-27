@@ -394,9 +394,57 @@ not decided here: Table 28 says it, and neither of the sources at hand quotes th
 ([pdf20-deltas](../pdf20-deltas.md)), so the caller gives them; H-95 is the row for
 the text.
 
-**XMP.** The catalog's `/Metadata` stream
-(14.3.2) comes back as decoded raw bytes: XMP is RDF/XML, and a caller that
-wants it parsed already has a reader.
+**XMP.** `Document::xmp()` reads the packet of the catalog's `/Metadata` stream
+(14.3.2) as an `XmpPacket`, and `xmp_metadata()` hands over its bytes as they
+are. The model is ISO 16684-1's (`crates/tinker-pdf/src/xmp.rs`): a packet is a
+set of properties about one resource (`about()`), each an `XmpEntry`, a name and
+an `XmpValue`. A name is one in a namespace, and the prefix it is written with
+is no part of it. What a value is made of is its `XmpForm`: a text, a URI, a
+structure of named fields, or an array of values, unordered, ordered or of
+alternatives. Its `language` (`xml:lang`) and its other `qualifiers` stand
+beside that and change nothing of it. `in_language("de-CH")` takes the item of
+an array of alternatives that is for a language: by its tag, else by one with
+fewer subtags or of the same language, else `x-default`, else the first.
+
+*What it is read from.* RDF writes nearly everything in more than one way, and
+each of those that clause 7 allows is read as what it says: a property, a field
+or a part of a qualified value as an element or as an attribute; a structure as
+a node in the element, as `rdf:parseType="Resource"`, or as the attributes of
+the element itself; a qualified value in each of those, by its `rdf:value`; and
+a typed node, whose type qualifies the value. The packet may be in UTF-8,
+UTF-16 or UTF-32, in either order, with a byte-order mark or without, and may
+stand in an `<?xpacket?>` wrapper, an `x:xmpmeta` element, both or neither. The
+XML is `tinker-pdf-xml`'s, and one place reads it (`xmp/markup.rs`); what stands
+where in it is kept, for an edit.
+
+*What is wrong with it.* No packet is refused. `defects()` tells what is not as
+XMP has it, in the order it stands in, each an `XmpDefectKind` with what it is
+about and how many characters stand before it: markup that breaks off, which is
+read as far as it goes; characters that are none of XML's, which are U+FFFD;
+what RDF has and XMP does not (7.9.3), read as what it says where that is plain
+and left out where it is not; a name that is there twice; and a part that is
+about another resource.
+
+*How it is written.* `set` gives a property a value, `remove` takes one out,
+`set_about` says what the packet is about, and `to_bytes()` writes it. **A
+packet in which nothing was changed is the bytes that were read.** One that was
+edited is those with the edits in them: a property that is changed is written
+over where it stood, on one line, one that is new stands behind the last of the
+node that has its namespace, on a line of its own where they are, and one that
+is taken out takes its line with it. Comments, the layout, the prefixes and
+what is no XMP stay. A namespace is declared where nothing round the element has
+declared it, with the prefix that stands for it there, else with the packet's
+own, else with the one the namespace is known by. The white space that a writer
+leaves behind the graph for later edits, a hundred characters of it or more, is
+made shorter or longer by what the edit adds or takes, so that the packet is as
+long as it was; where it has too little for that it stays as it was and the
+packet grows. A packet that breaks off is written anew from what was read of
+it, in a wrapper, with a node for each namespace; and so is one that is made,
+from `XmpPacket::new()`. To have it be the document's is
+`DocumentEditor::set_xmp_metadata` ([editing](editing.md)). `set` refuses, by
+name (`XmpError`), what would be no property: a name in no namespace or of
+RDF's own, two fields of one name, a character that XML does not have, or a
+language that is no tag.
 
 **Output intents, the catalog's and a page's.** `Document::output_intents()`
 reads the catalog's `/OutputIntents` (14.11.5) and `Page::output_intents()`
@@ -518,7 +566,7 @@ pages before the document's first (`the_ranges_are_the_ones_the_labels_are_of`).
 Everything is on the facade `Document` and `Page`: `metadata()`,
 `pdf_version()`, `outline()`, `article_threads()`, `page_labels()`,
 `page_label_ranges()`, `actions_of()`, `actions_at()`, `action_chain()`, `attachments()`, `embedded_file_info()`, `embedded_file_data()`,
-`portfolio()`, `portfolio_files()`, `xmp_metadata()`, `viewer_preferences()`,
+`portfolio()`, `portfolio_files()`, `xmp_metadata()`, `xmp()`, `viewer_preferences()`,
 `language()`, `page_mode()`, `page_layout()`, `mark_info()`, `output_intents()`,
 `associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
 `fonts()`, and `Page::media_box()`, `crop_box()`, `bleed_box()`,
@@ -535,7 +583,8 @@ its arms hold in `form_actions`, `Link`, `Attachment`, `EmbeddedFileInfo`,
 `PrintScaling`, `Duplex`, `EnforcedPreference`, `PageBoundary`, `PageMode`,
 `PageArrangement`, `MarkInfo`, `OptionalGroup`, `Annotation`, `AnnotationKind`,
 `AnnotationFlags`,
-`OutputIntent`, `AssociatedFile`, `FileRelationship`, `DeveloperExtension` — are re-exported from the same crate. The writing side takes the same vocabulary: `Target` wraps a page
+`OutputIntent`, `AssociatedFile`, `FileRelationship`, `DeveloperExtension` — are re-exported from the same crate, and those of a packet of
+XMP are in its `xmp`. The writing side takes the same vocabulary: `Target` wraps a page
 plus `DestKind`, a registered name or a URI for `PageBuilder::link` and
 `OutlineEntry`, so a write followed by a read is an equality, not a
 translation.
@@ -799,6 +848,9 @@ a question about targets rather than about annotations (ruling 6).
 | What a page's transition says that Table 162 does not have, or a `/Dur` that is no number of seconds | none — the table's default, and no duration (`a_transition_is_read_as_the_table_has_it`) | the table states what each entry is where it is not there; a read that warned would make `Document::warnings` depend on who asked first | 12.4.4 |
 | The navigator of a portfolio, the colours it is shown in and how its window is split | not read; an editor leaves them where they are | a navigator is a program for one processor to run, and the rest is how the window of one looks | 12.3.5 |
 | The label of a page past `MAX_LABEL_BYTES` of the labels before it | an empty one, `WarningKind::PageLabelsTruncated` | one prefix of any length is copied for any number of pages | [ruling 1](../rulings.md) |
+| Reading what RDF or XML has in a packet and XMP does not where a property, a field, an item or a qualifier is to stand: a typed node at the top, `rdf:ID`, `rdf:nodeID` and `rdf:datatype`, a text beside elements, an attribute without a prefix | `XmpDefectKind::Unread`, with its name; an edit leaves it where it is | the model has nothing that would hold it, and guessing at one would state what the packet does not | ISO 16684-1 7.2, 7.9.3 |
+| Values of a packet that stand in more than sixty others, and what a packet has past the bounds of the reader of XML | `XmpDefectKind::Unread`, `TooMuch`; `XmpError::TooDeep` for one that is to be written | nothing is modelled so deep, and a value of it could not be handed to another language | [ruling 1](../rulings.md) |
+| What a packet has after its markup breaks off | `XmpDefectKind::BreaksOff`; a packet that is edited is written without it | nothing says what it is any more; what stands before is read | ISO 16684-1 7.1 |
 | A name/number tree cycle, cap breach, or odd-length leaf | `WarningKind::TreeCycle`, `TreeTruncated`, `TreeOddEntries` | the last key of an odd `/Names` array has no value | [ruling 10](../rulings.md) |
 | An embedded file whose bytes are not those its `/CheckSum` is of, or not as many as its `/Size` | `FileChecksum::Differs` and `WarningKind::EmbeddedFileChecksum`; `WarningKind::EmbeddedFileSize` | the bytes there are are handed over; a file damaged or changed since it was embedded is on the record | [ruling 10](../rulings.md); 7.11.4 |
 | No readable version in header or catalog | `WarningKind::HeaderMissing` | the 1.7 baseline is reported and the guess stays on the record | [ruling 10](../rulings.md) |
@@ -878,6 +930,18 @@ a question about targets rather than about annotations (ruling 6).
   folders in folders reads as it is stated, with what is listed of each file and the
   folder it is in; one that is damaged reads as far as it goes, with the warning, and a
   document that is none has its files in no folder.
+- `crates/tinker-pdf/src/xmp/tests.rs` — each form that RDF has for a value, read
+  as the value that it is, and what is told of those XMP does not have; every
+  form written and read back; what an edit leaves as it stood, to the byte; the
+  room behind a packet taken up and given back in each width of character; and
+  what is refused.
+- `crates/tinker-pdf/tests/xmp_model.rs` — every packet of the committed
+  documents, of the writer's own and of fixtures in ten encodings, whole and
+  damaged, is its own bytes where nothing was changed; an edit is there after a
+  save of either kind; each form of a property held against each type that a
+  PDF/A schema has for one; and, by property, that arbitrary packets never panic
+  and any value reads back as it was set. `fuzz/fuzz_targets/xmp.rs` holds the
+  same over bytes.
 - `crates/tinker-pdf/tests/hostile_input.rs` — mutation rounds that call
   `metadata()`, `pdf_version()`, `outline()`, `article_threads()`, `page_labels()`,
   `viewer_preferences()` and every page boundary on every damaged document

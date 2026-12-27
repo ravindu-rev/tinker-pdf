@@ -51,9 +51,10 @@ its clauses.
   compliance. Conversion with fix-ups is [ROADMAP](../ROADMAP.md) row SD-02.
 - **A general RDF store.** XMP is RDF/XML, and the doc comment on
   `xmp_metadata` in `crates/tinker-pdf-cos/src/outline.rs` records why
-  `tinker-pdf-cos` does not parse it. The validator reads exactly the XMP
-  shapes 19005 checks — not arbitrary RDF graphs. An XMP model with schemas,
-  editing and repair is [ROADMAP](../ROADMAP.md) row SD-23.
+  `tinker-pdf-cos` does not parse it. The validator reads the properties that
+  the facade's model of a packet has (`crates/tinker-pdf/src/xmp.rs`) — not
+  arbitrary RDF graphs. Its schemas, `/Info` beside it and repair are
+  [ROADMAP](../ROADMAP.md) row SD-23.
 - **Bundled typefaces.** The no-bundled-faces policy
   ([THIRDPARTY.md](../../THIRDPARTY.md)) stands: the writer profile
   requires embedding, therefore the caller must supply face bytes, and the
@@ -72,8 +73,8 @@ facade is the one crate that depends on all four
 (`crates/tinker-pdf/Cargo.toml`). Putting XMP parsing in `tinker-pdf-cos`
 would add the cos→xml edge the `xmp_metadata` doc comment deliberately
 refuses; putting the engine anywhere lower splits it. `xmp_metadata` keeps
-its bytes-out contract, and the facade parses those bytes through the
-`tinker-pdf-xml` `Reader`/`Event` pull API into the properties 19005's
+its bytes-out contract, and the facade reads those bytes, through the
+`tinker-pdf-xml` `Reader`/`Event` pull API, as the properties that 19005's
 metadata clauses examine.
 
 **Types.** A `Flavour { part, level }` names what is being validated
@@ -721,6 +722,6 @@ that is declared once has to be compared with what every name in it stands for.
 | --- | --- |
 | ISO 19005 has hundreds of sub-clauses; "validates PDF/A" overclaims what any rule engine checks | Coverage is stated, not implied: `PdfACoverage` says which groups ran, staged rules are named refusals in `PDFA_STAGED` with tests, the census prints agreement per clause group, and every disagreement is a ledger row with a reason |
 | **Nothing outside this repository ever validates a file this engine wrote** (ruling 13), so the writer is checked by the rule table that would also accept its mistakes | Every built fixture has a near-miss twin that must fail. Twins show the rules *discriminate*; they do not show they discriminate on the right axis, because a twin fails against the same table its fixture passed. [The limit the twins narrow and do not close](#the-limit-the-twins-narrow-and-do-not-close) says so at length. **Not closed** |
-| XMP is a graph serialisation; a pull parser yields tokens, not the graph (the `xmp_metadata` doc comment's own warning) | Parse only the property shapes 19005 checks, in the facade, behind fixtures taken from real producers' packets; a packet the subset cannot read is a finding (`MetadataUnreadable`), not a pass |
+| XMP is a graph serialisation; a pull parser yields tokens, not the graph | The facade reads the subset of RDF that XMP has, each of its forms as what it says (`xmp/read.rs`), and tells what is not in it; a packet that is no XML as far as an element is a finding (`MetadataUnreadable`), not a pass |
 | No shippable licence for the ICC's own profile files (NG-03) | They carry a permission notice with no SPDX identifier, so none is vendored; the engine computes its own sRGB profile from IEC 61966-2-1's published numbers ([icc](icc.md), RC-19), `tinker_pdf::SRGB_PROFILE`, which a caller states as the destination. `ArchivalProfile::destination_profile` stays mandatory with no default and the type's own documentation says why, matching the no-bundled-faces precedent |
 | Writer profile refusals drift from validator rules, so the builder emits what the validator rejects | Builder refusals cite their ISO 19005 clause (`ArchivalRefusal::clause`), and `pdfa_writer.rs` validates every built fixture with the full validator in the same suite |

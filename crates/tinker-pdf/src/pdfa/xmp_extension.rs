@@ -125,6 +125,15 @@ pub(super) fn is_an_iso_19005_namespace(uri: &str) -> bool {
     )
 }
 
+/// The prefix that ISO 19005 fixes for a namespace of its own.
+pub(super) fn prefix_of(uri: &str) -> Option<&'static str> {
+    match uri {
+        IDENTIFICATION => Some("pdfaid"),
+        EXTENSION => Some("pdfaExtension"),
+        _ => Vocabulary::of(uri).map(Vocabulary::prefix),
+    }
+}
+
 /// Which of the four description vocabularies an element belongs to.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Vocabulary {
@@ -220,9 +229,8 @@ impl Extensions {
 
 /// Reads a packet's `pdfaExtension:schemas`.
 ///
-/// The walk is one pass over the element stream, the same shape
-/// `super::xmp::top_level_properties` uses and for the same reason: RDF/XML is
-/// a graph serialisation and this is the part of it the clause talks about.
+/// The walk is one pass over the element stream: RDF/XML is a graph
+/// serialisation and this is the part of it the clause talks about.
 /// A packet that stops part way keeps what it got through, because a truncated
 /// packet has already been reported as unreadable by the time this matters.
 pub(super) fn read(packet: &[u8]) -> Extensions {

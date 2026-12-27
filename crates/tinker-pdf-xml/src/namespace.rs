@@ -135,6 +135,24 @@ impl<'a> Scope<'a> {
         self.by_prefix.get(prefix)?.last()?.clone()
     }
 
+    /// What the innermost binding of `prefix` is called, as [`Scope::lookup`]
+    /// finds it.
+    pub(crate) fn bound(&self, prefix: &str) -> Option<&str> {
+        let namespace = self.by_prefix.get(prefix)?.last()?.as_ref()?;
+        Some(namespace.as_str())
+    }
+
+    /// The first, by its characters, of the prefixes that have one and that
+    /// `namespace` is bound to. Every binding in scope is asked, so this is for
+    /// a caller that asks for a namespace and not for a name.
+    pub(crate) fn prefix_of(&self, namespace: &str) -> Option<&str> {
+        let named = self.by_prefix.iter().filter(|(prefix, stack)| {
+            let innermost = stack.last().and_then(Option::as_ref);
+            !prefix.is_empty() && innermost.is_some_and(|its| its.as_str() == namespace)
+        });
+        named.map(|(prefix, _)| *prefix).min()
+    }
+
     /// Unbinds the last `count` bindings made, which brings back whatever
     /// each of them shadowed.
     pub(crate) fn unbind(&mut self, count: usize) {

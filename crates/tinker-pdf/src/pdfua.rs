@@ -875,6 +875,11 @@ const UA_ID_NAMESPACE: &str = "http://www.aiim.org/pdfua/ns/id/";
 /// The prefix the identification schema fixes.
 const UA_ID_PREFIX: &str = "pdfuaid";
 
+/// The prefix of the identification schema, where `namespace` is its.
+pub(crate) fn prefix_of(namespace: &str) -> Option<&'static str> {
+    (namespace == UA_ID_NAMESPACE).then_some(UA_ID_PREFIX)
+}
+
 /// The Dublin Core schema's namespace, whose `title` is the document's.
 const DC_NAMESPACE: &str = "http://purl.org/dc/elements/1.1/";
 

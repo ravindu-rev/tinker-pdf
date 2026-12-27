@@ -39,7 +39,7 @@ never happens.
   part 4's constraints on `/Info` and the catalog's `/Version`, and **every
   annotation** — the subtypes each part admits, the `/F` flag word, `/CA`, and
   the presence and shape of an appearance dictionary.
-- **Metadata** needs the XMP pull parser: the packet's well-formedness; its
+- **Metadata** needs the packet read as XMP ([document model](document-model.md)): its well-formedness; its
   header's `bytes` and `encoding` attributes, which every part forbids (6.7.5,
   6.6.2.1, 6.7.2.1), on the catalog's packet and every page's; the
   eight `/Info` entries ISO 19005-1 6.7.3 pairs with an XMP property, for
@@ -49,8 +49,10 @@ never happens.
   its own, in the `pdfaExtension` markup ISO 19005-1 6.7.8 and ISO 19005-2
   6.6.2.3.2 define, with the entries and the five fixed `pdfa*` prefixes ISO
   19005-2 6.6.2.3.3 requires. **Value type** — a simple value, an array, a
-  language alternative or a structure, read from the serialisation's own shape
-  rather than from its text. Both read **the revision the part cites**: part 1
+  language alternative or a structure, whichever of RDF's ways it is written
+  in: a value with qualifiers is judged as the value (ISO 16684-1 6.4), and an
+  element that has both a value and properties as its attributes, which no RDF
+  has, as the structure that they make it. Both read **the revision the part cites**: part 1
   the January 2004 XMP specification, parts 2 and 3 the September 2005 one.
   Parts 1 to 3 carry the requirement and **part 4 dropped it**, so neither half
   runs there. Under parts 2 and 3 the catalog's packet may describe a property
@@ -209,7 +211,8 @@ through to its end and finds nothing against
   has on two, no update, and nothing that the document does not lead to. A save
   that is asked to encrypt is refused.
 - **What the document says of itself stays.** Its own packet is read, and every
-  property of it but the claim is in the file's, in the words it had, each node
+  property of it but the claim is in the file's, in the words it had, what is no
+  XMP with it, each node
   with the namespaces it is in (`pdfa/xmp_joined.rs`); one that `/Info` states
   too stays where the two agree, and is `/Info`'s where they do not. An output
   intent for another purpose than PDF/A's stays where it is for the same
