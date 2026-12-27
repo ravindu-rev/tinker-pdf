@@ -578,11 +578,12 @@ impl Package {
     /// `nav` and `cover-image` are absent from the answer because they are
     /// recorded rather than unimplemented: they name a resource this build
     /// finds and later milestones read. `mathml` is absent because a formula is
-    /// laid out as one ([`super::mathml`]). Three of the others name behaviour
-    /// this build does not have, and `remote-resources` what the host of the
-    /// caller is to answer for: a package says nothing of there being one, so it
-    /// is counted here, and [`super::synthesise`] reports it of the items the
-    /// host was asked nothing for.
+    /// laid out as one ([`super::mathml`]), and `switch` because each is drawn as
+    /// the branch that its rules select ([`super::xhtml`]). `scripted` and `svg`
+    /// name behaviour this build does not have, and `remote-resources` what the
+    /// host of the caller is to answer for: a package says nothing of there being
+    /// one, so it is counted here, and [`super::synthesise`] reports it of the
+    /// items the host was asked nothing for.
     #[must_use]
     pub fn unimplemented(&self) -> Vec<(Property, u32)> {
         self.unimplemented_but(|_| false)
@@ -601,7 +602,9 @@ impl Package {
                     continue;
                 };
                 match property {
-                    Property::Nav | Property::CoverImage | Property::MathMl => continue,
+                    Property::Nav | Property::CoverImage | Property::MathMl | Property::Switch => {
+                        continue
+                    }
                     Property::RemoteResources if provided(item) => continue,
                     _ => {}
                 }

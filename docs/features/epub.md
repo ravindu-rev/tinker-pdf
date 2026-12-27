@@ -45,6 +45,18 @@ two — has XHTML 1.0's 253 named character references resolved (`&nbsp;`,
 not, since no DTD declares them there, and `&nbsp;` in it is refused by name
 as XML 1.0 requires.
 
+**An `epub:switch` is drawn as the branch that its rules select** (EPUB Content
+Documents 3.0.1 §2.1.3.3, which EPUB 3.3 §6.1.3.3 refers to): the first
+`epub:case` whose `required-namespace` this build draws in a content document,
+MathML's or XHTML's, and the `epub:default` where it draws none of them. The
+branch stands where the switch does, in a line or between blocks, and the others
+are in no tree: no rule of a style sheet shows one and no picture in one is asked
+for. A switch with neither draws nothing, and the report says so
+(`MarkupDefect::SwitchWithoutDefault`). In the structure tree a switch and its
+branch are `/NonStruct`, which says nothing of what is in them
+(`a_switch_is_drawn_as_the_branch_its_rules_select`,
+`a_book_has_nothing_of_the_branches_that_are_not_drawn`).
+
 **The CSS engine** (`tinker-pdf-css`, a leaf crate): a `css-syntax-3`
 tokenizer with the spec's normative error recovery; `selectors-4` matching
 and specificity, with **every pseudo-class a static document can decide

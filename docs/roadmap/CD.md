@@ -84,7 +84,6 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| CD-06.1 | build | `epub:switch` honoured: the first `epub:case` whose required namespace this build supports drawn, else `epub:default`. | `crates/tinker-pdf/src/epub/xhtml.rs`, `crates/tinker-pdf/tests/epub_reading.rs` | Fixtures per case draw the branch the rules select, and `UnimplementedFeature` no longer names it. | — |
 | CD-06.2 | build | The other conditional constructs EPUB 3 defines: manifest fallback chains, and `<object>` fallback content. | `crates/tinker-pdf/src/epub/package.rs`, `crates/tinker-pdf/src/epub/xhtml.rs`, `crates/tinker-pdf/tests/epub_reading.rs` | Fixtures per case draw the item or fallback the rules select. | — |
 
 ## CD-07 — The EPUB corpus gaps

@@ -32,7 +32,10 @@ mod written_support;
 
 use std::collections::BTreeSet;
 
+use epub_support::book::{chapter, packaged_book, styled_book};
+use epub_support::layout::{document, lay_out, lines, Line};
 use tinker_pdf::epub::read::UA_STYLESHEET;
+use tinker_pdf::epub::xhtml::{MarkupDefect, MATHML_NAMESPACE};
 use tinker_pdf::epub::SpineDefect;
 use tinker_pdf::{ArchiveWarning, Document, OpenOptions};
 
@@ -1052,6 +1055,218 @@ fn the_callers_base_font_size_changes_the_pagination() {
     let small_text: String = pages_text(&small).join(" ").split_whitespace().collect();
     let large_text: String = pages_text(&large).join(" ").split_whitespace().collect();
     assert_eq!(small_text, large_text);
+}
+
+// ---- content a book has in more than one form ----------------------------------
+
+/// Everything a content document of this body draws, line by line.
+fn drawn(body: &str) -> Vec<Line> {
+    lines(&lay_out(&document(body), "", 400.0, 4_000.0).2)
+}
+
+/// **An `epub:switch` is drawn as the branch that its rules select**, where it stands
+/// (EPUB Content Documents 3.0.1, 2.1.3.3): the first `epub:case` whose
+/// `required-namespace` this build draws, and the `epub:default` where it draws none of
+/// them.
+///
+/// Each page is that of the document that has what the branch holds written in the place
+/// of the switch, in a line and between paragraphs.
+#[test]
+fn a_switch_is_drawn_as_the_branch_its_rules_select() {
+    let formula = |n: u8| format!(r#"<math xmlns="{MATHML_NAMESPACE}"><mn>{n}</mn></math>"#);
+    let case = |required: &str, inside: &str| {
+        format!(r#"<epub:case required-namespace="{required}">{inside}</epub:case>"#)
+    };
+    let default = |inside: &str| format!("<epub:default>{inside}</epub:default>");
+    let switch = |inside: &str| {
+        format!(r#"<epub:switch xmlns:epub="http://www.idpf.org/2007/ops">{inside}</epub:switch>"#)
+    };
+    let mathml = |n| case(MATHML_NAMESPACE, &formula(n));
+    let chemistry = case(
+        "http://www.xml-cml.org/schema",
+        r#"<cml xmlns="http://www.xml-cml.org/schema">sulfuric</cml>"#,
+    );
+    let vector = case("http://www.w3.org/2000/svg", "drawn elsewhere");
+    let letters = |text: &str| format!("<i>{text}</i>");
+    let cases = [
+        ("a formula", mathml(1) + &default("D"), formula(1)),
+        (
+            "none that is drawn",
+            chemistry.clone() + &vector + &default(&letters("D")),
+            letters("D"),
+        ),
+        (
+            "the first of two",
+            mathml(1) + &mathml(2) + &default("D"),
+            formula(1),
+        ),
+        (
+            "the second, where the first is not drawn",
+            chemistry.clone() + &mathml(2) + &default("D"),
+            formula(2),
+        ),
+        (
+            "XHTML's own namespace",
+            case("http://www.w3.org/1999/xhtml", &letters("x")) + &default("D"),
+            letters("x"),
+        ),
+        (
+            "a namespace with white space round it",
+            case(&format!(" {MATHML_NAMESPACE}\n"), &formula(1)) + &default("D"),
+            formula(1),
+        ),
+        (
+            "a case that requires nothing by name",
+            format!("<epub:case>{}</epub:case>", formula(1))
+                + &case("", "x")
+                + &default(&letters("D")),
+            letters("D"),
+        ),
+        (
+            "a default that is written first",
+            default("D") + &mathml(1),
+            formula(1),
+        ),
+        (
+            "two defaults",
+            chemistry.clone() + &default(&letters("D")) + &default("E"),
+            letters("D"),
+        ),
+        (
+            "a switch in the branch that is drawn",
+            chemistry.clone() + &default(&(letters("in ") + &switch(&(mathml(3) + "E")))),
+            letters("in ") + &formula(3),
+        ),
+        (
+            "a switch in one that is not",
+            mathml(1) + &default(&switch(&default("E"))),
+            formula(1),
+        ),
+        (
+            "what is in a switch and in no branch of it",
+            format!("\n  text <b>bold</b>\n  {}\n", mathml(1)) + "\n  " + &default("D") + "\n",
+            formula(1),
+        ),
+        (
+            "elements of the same names that are not EPUB's",
+            default("<switch><case>b</case><default>c</default></switch>"),
+            "<switch><case>b</case><default>c</default></switch>".to_owned(),
+        ),
+    ];
+    for (what, inside, place) in cases {
+        let in_a_line = |middle: &str| format!("<p>One {middle}, two.</p>");
+        assert_eq!(
+            drawn(&in_a_line(&switch(&inside))),
+            drawn(&in_a_line(&place)),
+            "{what}, in a line"
+        );
+        let between =
+            |middle: &str| format!("<p>One</p><div><p>{middle}</p></div><ul><li>two</li></ul>");
+        assert_eq!(
+            drawn(&between(&switch(&inside))),
+            drawn(&between(&place)),
+            "{what}, between blocks"
+        );
+    }
+    let blocks = "<h2>Two</h2><p>three</p><ul><li>four</li></ul>";
+    let around = |middle: &str| format!("<p>One</p>{middle}<p>five</p>");
+    assert_eq!(
+        drawn(&around(&switch(&(chemistry + &default(blocks))))),
+        drawn(&around(blocks)),
+        "a branch of blocks"
+    );
+    assert_ne!(drawn(&around(blocks)), drawn(&around("")));
+}
+
+/// **A book with a switch draws the one branch and is told of nothing else in it**: no
+/// style sheet shows another branch, a picture in one is not asked for, the manifest's
+/// `switch` is no feature that is missing, and a reference to the switch goes to its page.
+#[test]
+fn a_book_has_nothing_of_the_branches_that_are_not_drawn() {
+    use tinker_pdf_cos::dest::{Action, Destination};
+
+    let style = "<style>case, default, switch * { display: block !important }</style>";
+    let formula = format!(
+        concat!(
+            "<epub:switch id=\"s\">",
+            r#"<epub:case required-namespace="{ns}"><math xmlns="{ns}"><mn>7</mn></math></epub:case>"#,
+            r#"<epub:default>seven <img src="seven.png" alt="7"/></epub:default></epub:switch>"#
+        ),
+        ns = MATHML_NAMESPACE
+    );
+    let first = chapter(style, "<p><a href=\"two.xhtml#s\">the seventh</a></p>");
+    let second = chapter(
+        style,
+        &format!("<p style=\"break-after: page\">Is</p><p>{formula}</p>"),
+    );
+    let document = converted(
+        "a book with a switch",
+        Document::open(packaged_book(
+            concat!(
+                r#"<item id="a" href="one.xhtml" media-type="application/xhtml+xml"/>"#,
+                r#"<item id="b" href="two.xhtml" media-type="application/xhtml+xml""#,
+                r#" properties="mathml switch"/>"#
+            ),
+            r#"<itemref idref="a"/><itemref idref="b"/>"#,
+            &[("EPUB/one.xhtml", &first), ("EPUB/two.xhtml", &second)],
+        ))
+        .expect("a book"),
+    );
+    let text: Vec<String> = pages_text(&document)
+        .iter()
+        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    assert_eq!(text, ["the seventh", "Is", "7"]);
+    let warnings = document.archive().expect("a report").warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let links = document.page(0).expect("a page").links();
+    let targets: Vec<Option<u32>> = links
+        .into_iter()
+        .map(|link| match link.target {
+            Some(Action::GoTo(Destination::Explicit { page_index, .. })) => page_index,
+            other => panic!("a cross-reference became {other:?}"),
+        })
+        .collect();
+    assert_eq!(targets, [Some(2)]);
+    let tree = document.structure().expect("a structure tree");
+    let elements = tree.elements();
+    let around: Vec<(&str, &str)> = elements
+        .iter()
+        .map(|element| (&*element.raw_type, &*element.standard_type))
+        .skip_while(|(name, _)| *name != "switch")
+        .take(3)
+        .collect();
+    assert_eq!(
+        around,
+        [
+            ("switch", "NonStruct"),
+            ("case", "NonStruct"),
+            ("Formula", "Formula")
+        ]
+    );
+}
+
+/// A switch none of whose cases is drawn here, and that has no default, draws nothing, and
+/// the report says so once for the document.
+#[test]
+fn a_switch_with_nothing_to_draw_is_named() {
+    let switch = concat!(
+        r#"<epub:switch xmlns:epub="http://www.idpf.org/2007/ops">"#,
+        r#"<epub:case required-namespace="urn:x">gone</epub:case></epub:switch>"#
+    );
+    let body = format!("<p>One{switch}{switch}two</p>");
+    let document = converted(
+        "a switch with nothing to draw",
+        Document::open(styled_book("en", "", &body)).expect("a book"),
+    );
+    assert_eq!(pages_text(&document).concat().trim(), "Onetwo");
+    assert_eq!(
+        document.archive().expect("a report").warnings(),
+        [ArchiveWarning::Markup {
+            item: "EPUB/ch1.xhtml".to_owned(),
+            defect: MarkupDefect::SwitchWithoutDefault,
+        }]
+    );
 }
 
 /// `document`, and what `Document::open` synthesised for it held to the

@@ -1334,6 +1334,48 @@ fn elements_are_in_document_order() {
     assert_eq!(names, ["a", "b", "c", "d", "e", "f"]);
 }
 
+/// **The tree of a document with an `epub:switch` is that of the document in which the
+/// switch holds nothing but the branch that is drawn**, every link of it, whatever else is
+/// written in the switch and however the elements after it were numbered.
+#[test]
+fn the_branches_that_are_not_drawn_are_in_no_tree() {
+    use super::xhtml::MarkupDefect;
+
+    let document = |before: &str, after: &str| {
+        dom(&format!(
+            concat!(
+                "<d xmlns:e=\"http://www.idpf.org/2007/ops\"><p/>x<e:switch>{}",
+                "<e:default><i>a</i> <b/></e:default>{}</e:switch>y<p id=\"p\"><q/></p><p/></d>"
+            ),
+            before, after
+        ))
+    };
+    let case = "<e:case required-namespace=\"urn:x\"><u><s/></u>t</e:case>";
+    let alone = document("", "");
+    assert_eq!(alone.nodes.len(), 9);
+    let two = format!("\n  {case}\n  {case}\n");
+    let nested = case.replace("<s/>", &format!("<e:switch>{case}</e:switch>"));
+    for (before, after) in [
+        (case, ""),
+        ("\n  ", "\n"),
+        (&*two, "<e:default><u/></e:default>"),
+        (case, &*two),
+        (&*nested, "<u/>"),
+    ] {
+        let read = document(before, after);
+        assert_eq!(read.nodes, alone.nodes, "{before} {after}");
+        assert_eq!((read.root, read.defects), (Some(0), Vec::new()));
+        assert_eq!(read.nodes[6].id.as_deref(), Some("p"));
+    }
+    let undrawn = dom(&format!(
+        "<e:switch xmlns:e=\"http://www.idpf.org/2007/ops\">{two}</e:switch>"
+    ));
+    assert_eq!(undrawn.nodes.len(), 1);
+    assert_eq!(undrawn.defects, [MarkupDefect::SwitchWithoutDefault]);
+    let empty = dom("<e:switch xmlns:e=\"http://www.idpf.org/2007/ops\"> </e:switch>");
+    assert_eq!((empty.nodes.len(), empty.defects), (1, Vec::new()));
+}
+
 /// A CDATA section is character data, and losing it loses a stylesheet.
 ///
 /// Not hypothetical: it is where a producer puts a `<style>` element's body.

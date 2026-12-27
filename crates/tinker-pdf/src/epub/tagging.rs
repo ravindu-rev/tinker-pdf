@@ -1289,6 +1289,9 @@ pub(crate) fn structure_type(name: &str) -> &'static str {
         // what a reader does with an unknown tag anyway — and is honest,
         // because the alternative is inventing a type from a class attribute.
         "div" | "body" | "html" | "form" | "fieldset" => "Div",
+        // An `epub:switch` and the branch of it that is drawn say nothing of
+        // what they hold, which stands where the switch does.
+        "switch" | "case" | "default" => "NonStruct",
         _ => "Span",
     }
 }

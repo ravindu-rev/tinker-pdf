@@ -203,6 +203,51 @@ pub fn styled_book(language: &str, style: &str, body: &str) -> Vec<u8> {
     ocf_zip(&entries, &directory)
 }
 
+/// A book as its package has it: the `<item>`s of its manifest, the `<itemref>`s of its
+/// spine and the `files` beside the package document, each at its path in the container and
+/// one under `META-INF/` among them where a test has one.
+///
+/// The package document is `EPUB/content.opf`, which is what an `href` is relative to.
+#[must_use]
+pub fn packaged_book(manifest: &str, spine: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+    let package = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="utf-8"?>"#,
+            r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">"#,
+            r#"<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">"#,
+            r#"<dc:identifier id="pub-id">urn:uuid:1f0c2c1e-0000-4000-8000-0000000000d0</dc:identifier>"#,
+            r#"<dc:title>A Packaged Book</dc:title><dc:language>en</dc:language></metadata>"#,
+            r#"<manifest>{manifest}</manifest><spine>{spine}</spine></package>"#
+        ),
+        manifest = manifest,
+        spine = spine
+    );
+    let mut entries = vec![
+        OcfEntry::stored("mimetype", b"application/epub+zip"),
+        OcfEntry::deflated("META-INF/container.xml", CONTAINER_XML.as_bytes()),
+        OcfEntry::deflated("EPUB/content.opf", package.as_bytes()),
+    ];
+    let files = files.iter();
+    entries.extend(files.map(|(path, bytes)| OcfEntry::deflated(path, bytes)));
+    let directory: Vec<usize> = (0..entries.len()).collect();
+    ocf_zip(&entries, &directory)
+}
+
+/// An XHTML content document with this `<head>`, after its title, and this `<body>`.
+#[must_use]
+pub fn chapter(head: &str, body: &str) -> Vec<u8> {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="utf-8"?>"#,
+            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">"#,
+            r#"<head><title>A Chapter</title>{head}</head><body>{body}</body></html>"#
+        ),
+        head = head,
+        body = body
+    )
+    .into_bytes()
+}
+
 /// The justified Arabic book elongation's price is taken over
 /// (`docs/design/shaping.md`, *The price of the default*):
 /// [`JUSTIFIED_PARAGRAPHS`] paragraphs of fifty words of beh, hah and meem,

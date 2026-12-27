@@ -58,6 +58,9 @@ pub const XHTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 /// MathML's, which is what makes an element part of a formula.
 pub use tinker_pdf_cos::MATHML_NAMESPACE;
 
+/// EPUB's own, which an `epub:switch` and what it chooses from are in.
+const OPS_NAMESPACE: &str = "http://www.idpf.org/2007/ops";
+
 /// One element of a content document.
 ///
 /// The four fields the cascade needs are precomputed rather than derived on
@@ -156,6 +159,11 @@ impl Node {
     #[must_use]
     pub fn is_formula(&self) -> bool {
         self.name == "math" && self.is_mathml()
+    }
+
+    /// Whether this is the element of EPUB's own that has the name.
+    fn is_ops(&self, name: &str) -> bool {
+        self.name == name && self.namespace.as_deref() == Some(OPS_NAMESPACE)
     }
 
     /// An attribute's value, by the name the source spelled.
@@ -456,6 +464,32 @@ pub enum MarkupDefect {
     /// kept, in the deepest element the cap allows, and their structure is
     /// not.
     TooDeep,
+    /// Nothing is drawn of an `epub:switch`: this build draws the vocabulary of
+    /// none of its cases, and it has no `epub:default`, which every one is to
+    /// have (EPUB Content Documents 3.0.1, 2.1.3.3.2.3).
+    SwitchWithoutDefault,
+}
+
+/// Whether this build draws what is in a namespace where it stands in an XHTML
+/// content document.
+fn is_drawn(namespace: &str) -> bool {
+    matches!(namespace, XHTML_NAMESPACE | MATHML_NAMESPACE)
+}
+
+/// The child of an `epub:switch` that is drawn in its place (EPUB Content
+/// Documents 3.0.1, 2.1.3.3.2.1): the first `epub:case` whose vocabulary this
+/// build draws, or else the `epub:default`, wherever among them it is written.
+fn branch_of(nodes: &[Node], switch: &Node) -> Option<usize> {
+    let mut children = switch.children.iter().filter_map(|child| match child {
+        Child::Element(at) => Some(*at),
+        Child::Text(_) => None,
+    });
+    let is_case = |at: &usize| {
+        let required = nodes[*at].attr("required-namespace").map(str::trim);
+        nodes[*at].is_ops("case") && required.is_some_and(is_drawn)
+    };
+    let case = children.clone().find(is_case);
+    case.or_else(|| children.find(|at| nodes[*at].is_ops("default")))
 }
 
 /// HTML §15.3.5's bidirectional rendering, as the declarations an element's
@@ -751,10 +785,73 @@ impl Dom {
         if self.nodes.is_empty() {
             self.defects.push(MarkupDefect::Empty);
         }
+        self.take_branches();
         adopt_formulas(&mut self.nodes);
         super::mathml::attach_rules(&mut self.nodes);
         resolve_auto_directions(&mut self.nodes);
         self
+    }
+
+    /// Leaves each `epub:switch` the one child that is drawn of it ([`branch_of`]).
+    ///
+    /// EPUB Content Documents 3.0.1 (2.1.3.3.3) has its other children processed as
+    /// though they had HTML's `hidden`. They are taken out of the tree, so that no
+    /// rule of a style sheet shows one again and nothing that one names is asked for,
+    /// and with them the text between them, which is the source's own white space.
+    fn take_branches(&mut self) {
+        if !self.nodes.iter().any(|node| node.is_ops("switch")) {
+            return;
+        }
+        let mut kept = vec![true; self.nodes.len()];
+        let mut undrawn = false;
+        for (at, node) in self.nodes.iter().enumerate() {
+            // A parent is before what is in it, so all is said of it by now.
+            if node.parent.is_some_and(|parent| !kept[parent]) {
+                kept[at] = false;
+            }
+            if !kept[at] || !node.is_ops("switch") {
+                continue;
+            }
+            let branch = branch_of(&self.nodes, node);
+            for child in &node.children {
+                if let Child::Element(child) = child {
+                    kept[*child] = Some(*child) == branch;
+                    undrawn |= branch.is_none();
+                }
+            }
+        }
+        let mut places = Vec::with_capacity(kept.len());
+        let mut next = 0;
+        for kept in kept {
+            places.push(kept.then_some(next));
+            next += usize::from(kept);
+        }
+        let nodes = std::mem::take(&mut self.nodes);
+        for (mut node, _) in nodes
+            .into_iter()
+            .zip(&places)
+            .filter(|(_, at)| at.is_some())
+        {
+            for link in [&mut node.parent, &mut node.previous, &mut node.next] {
+                *link = link.and_then(|at| places[at]);
+            }
+            let is_switch = node.is_ops("switch");
+            node.children.retain_mut(|child| match child {
+                Child::Text(_) => !is_switch,
+                Child::Element(at) => match places[*at] {
+                    Some(place) => {
+                        *at = place;
+                        true
+                    }
+                    None => false,
+                },
+            });
+            self.nodes.push(node);
+        }
+        self.root = self.root.and_then(|root| places[root]);
+        if undrawn {
+            self.defects.push(MarkupDefect::SwitchWithoutDefault);
+        }
     }
 
     /// The tree with every element that is in the namespace of its document element in
