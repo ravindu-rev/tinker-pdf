@@ -40,7 +40,9 @@ use tinker_pdf::form_detect::create_fields;
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
 use tinker_pdf::media::MediaContent;
 use tinker_pdf::page_objects::{self, ObjectKind};
+use tinker_pdf::pagination::Tokens;
 use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
+use tinker_pdf::print_marks::{MarkCarrier, PrintMarks};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
 use tinker_pdf::review::{self, State, Summary};
 use tinker_pdf::spelling;
@@ -1434,6 +1436,14 @@ const EDITS: &[Edit] = &[
         // of the twin alone.
         editor.shed_loose();
         told(&import_file(editor, file))
+    }),
+    ("put a printer's marks round the pages", |_, editor| {
+        let marks = PrintMarks::new(Tokens::new(Date::default()));
+        let content = PrintMarks {
+            carrier: MarkCarrier::Content,
+            ..marks.clone()
+        };
+        told(&[marks, content].map(|marks| marks.add(editor)))
     }),
     ("put in the pages of a file", |_, editor| {
         told(&import_file(editor, with_pages("")))

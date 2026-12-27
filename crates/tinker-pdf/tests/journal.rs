@@ -25,6 +25,7 @@ use tinker_pdf::geometry::{self, Bleed, BoxExtent, Insets, PaperSize, Resize};
 use tinker_pdf::overlay::{Overlay, PageMap};
 use tinker_pdf::page_objects::{self, Edit};
 use tinker_pdf::pagination::{BatesCounter, HeaderFooter, Parity, Tokens};
+use tinker_pdf::print_marks::{self, PrintMarks};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
 use tinker_pdf::review::{self, State};
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
@@ -92,6 +93,11 @@ fn named(editor: &mut DocumentEditor) -> ObjRef {
     let window = Annotation::popup_window(note, (60.0, 20.0, 160.0, 80.0));
     annotate::add(editor, 0, &window).expect("its window");
     note
+}
+
+fn pressed(editor: &mut DocumentEditor) {
+    let marks = PrintMarks::new(Tokens::new(DATE));
+    marks.add(editor).expect("marks");
 }
 
 fn numbered() -> HeaderFooter {
@@ -256,6 +262,12 @@ fn passes() -> Vec<Row> {
                 Watermark::recorded(editor).remove(0).remove(editor);
             },
         ),
+        row("print_marks::PrintMarks::add", |_, editor| {
+            pressed(editor);
+        }),
+        after("print_marks::remove", pressed, |_, editor| {
+            print_marks::remove(editor, pages(1, None, Parity::All));
+        }),
         row("geometry::set_boxes", |_, editor| {
             let extent = BoxExtent::At([10.0, 10.0, 290.0, 390.0]);
             let set = geometry::set_boxes(editor, &PAGES, PageBoundary::CropBox, extent);

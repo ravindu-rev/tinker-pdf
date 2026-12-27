@@ -1,5 +1,5 @@
 //! What this engine lays on the pages of a document so that it can be found
-//! again: headers and footers, Bates numbers, watermarks.
+//! again: headers and footers, Bates numbers, watermarks, a printer's marks.
 //!
 //! Each piece is one form XObject, and the form carries the record of it: a
 //! page-piece dictionary (14.5), which Table 95 gives a form as Table 30 gives
@@ -205,8 +205,8 @@ impl Record {
     }
 }
 
-/// The watermark annotations of `page` (12.5.6.22), each with the form that is
-/// its normal appearance.
+/// The watermark annotations of `page` (12.5.6.22) and its printer's marks
+/// (12.5.6.20), each with the form that is its normal appearance.
 fn annotations(editor: &DocumentEditor, page: ObjRef) -> Vec<(ObjRef, ObjRef)> {
     let key = |bytes: &[u8]| editor.intern(bytes);
     let Some(Object::Dict(page)) = editor.get(page) else {
@@ -217,10 +217,13 @@ fn annotations(editor: &DocumentEditor, page: ObjRef) -> Vec<(ObjRef, ObjRef)> {
     let of = |entry: &Object| {
         let annotation = entry.as_objref()?;
         let object = Resolve::get(editor, annotation).ok()?;
-        let watermark = object.as_dict()?.get_name(key(b"Subtype")) == Some(key(b"Watermark"));
+        let subtype = object.as_dict()?.get_name(key(b"Subtype"))?;
+        let is_laid = [&b"Watermark"[..], b"PrinterMark"]
+            .map(key)
+            .contains(&subtype);
         let states = Resolve::resolve_key(editor, object.as_dict()?, key(b"AP"));
         let form = states.as_dict()?.get_ref(key(b"N"))?;
-        watermark.then_some((annotation, form))
+        is_laid.then_some((annotation, form))
     };
     list.iter().filter_map(of).collect()
 }

@@ -631,6 +631,14 @@ committed value (`WATERMARKED_PAGE`): where each stands, by the turn's own sine
 and cosine and by what the letters cover. Before it hashes, it holds the two
 renders to be other pictures and the records to be read back.
 
+**A page with a printer's marks round it is pinned as two documents and their pixels.**
+`a_page_with_a_printer_s_marks_is_the_same_on_every_target` (`print_marks.rs`) marks a
+turned page of two inks and a spot, by annotations and in its content
+([editing](editing.md), *Printer's marks*), with a line of information in a face the
+test builds, saves each and draws it for print, and holds the SHA-256 of the files and
+the pixels to a committed value (`MARKED_PAGE`): which squares there are is read off
+the page's plates, and where they stand off its boxes.
+
 **A document with pages laid on it is pinned as a document and as pixels.**
 `an_overlaid_document_is_the_same_on_every_target` lays the two pages of a
 document written by hand, one of them cropped, turned, of a `/UserUnit` of its
@@ -1188,7 +1196,8 @@ text drawn as outlines, a filled text box's document, a table of contents'
 document and its pages' pixels,
 a paginated document and one page's pixels, two numbered documents and a
 page's pixels of each, a watermarked page's document and its pixels for paper
-and for a screen, a document with pages laid on its pages and their pixels,
+and for a screen, a page with a printer's marks as annotations and in its
+content and its pixels, a document with pages laid on its pages and their pixels,
 a sheet with pages and marks on it and its pixels,
 the frames of every transition between two pages,
 a page whose 3D annotations show their artwork,

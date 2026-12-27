@@ -1829,6 +1829,60 @@ scanned one does, hides what is under it.
 A setting that is no number to draw with and a source that shows nothing are
 each a `WatermarkError` too, and nothing is changed.
 
+**Printer's marks.** A page for a press is printed on paper that is larger than it
+and cut (14.11.2.1): its trim box is what is left, its bleed box how far what it
+draws goes past that. `print_marks::PrintMarks` puts round the pages of a document
+what the paper is cut and the plates are laid on each other by (14.11.3), each kind
+on a switch of its own. `PrintMarks::new(tokens)` has all of them but the text;
+`add(&mut editor)` puts them on the pages the tokens say.
+
+- **Where they stand** is worked out from the page's boxes, on the page as it is
+  shown and in points, whatever its `/Rotate` and `/UserUnit`. Every mark begins
+  `offset` outside the bleed box, and so clear of what is printed there. A *crop
+  mark* is a line in line with a side of the trim box, `length` long, two at each
+  corner. A *bleed mark* is one of the bleed box, half as long, on a side that has
+  a bleed. A *registration target*, a circle and a cross, stands in the middle of
+  each side. The *colour bars* are squares `length` wide over the page, from its
+  left side on, on both sides of the target there and then in rows above it. The
+  *information*, a text with the tokens headers and footers have, hangs under the
+  page from its left side, broken where it is longer than the page is wide. On a
+  small page the targets and the squares are as much smaller as leaves them clear of
+  the crop marks.
+- **What a page does not state** it has as 14.11.2.1 says: the crop box for a trim
+  box or a bleed box that is not there. It states both from then on. In a document
+  that claims to be PDF/X a page with an art box and no trim box is marked round
+  that, and none is added, since it may not have both.
+- **The paper grows by what they need**: the media box and the crop box take every
+  mark in, so that a page whose crop box shows no more than what is left of it shows
+  its marks too. A page that has room keeps its boxes. Nothing it draws is moved, and
+  what it draws outside the crop box it had is cut off, but for its bleed: it was not
+  shown before, and the paper it stands on now is part of the print.
+- **In which inks.** Lines, targets and the information are in `/All` (8.6.6.4), so
+  that they are on every plate. The colour bars are in the inks that a print of the
+  page has something in within its bleed, read off its plates
+  ([rendering](rendering.md), "Separations"): a square of each, of what every two of
+  cyan, magenta and yellow make and of what all three do, and of three quarters, a
+  half and a quarter of each ink. A spot is in the space the page itself has it in. An
+  ink that is only named, or is only outside the bleed, has none; text whose font this
+  build has no face for has the ink it is set in.
+- **What of the page they are.** `MarkCarrier::Annotations`, the default, has each
+  mark a printer's mark annotation of its own (12.5.6.20), printed and read-only and
+  nothing else, named by its kind in `/MN` and for a person in its form's
+  `/MarkStyle`, a colour bar with its `/Colorants`. No rectangle of them reaches into
+  the page. `MarkCarrier::Content` draws all of a page's in its content, as a page
+  artifact (14.8.2.2.2), for whatever draws no annotations.
+- **Once a page.** Pages that are alike share the forms of their marks. A page that is
+  marked again has the new ones in the place of the old, and `print_marks::remove`
+  takes them off the pages it is given; both find them by the record that headers have.
+  The paper stays as large as it was made.
+- **What the document claims of itself stays true.** In a document that claims to be
+  PDF/A and has given ink no meaning, `/All` looks grey and colour bars are refused
+  (`PrintMarksError::Refused`), as is a text its part has no place for.
+
+A setting that is no number to draw with, a size nothing can be set at and a token
+that stands for nothing are each a `PrintMarksError` too, and nothing is changed.
+`Marked` says of each page where its boxes are now and where every mark is.
+
 **Pages on pages.** `overlay::Overlay` lays pages of one document over all that
 the pages of another draw, or under it: the paper a letter is printed on, a
 stamp that came as a page, a grid to read a drawing against.
@@ -4707,6 +4761,22 @@ for set in Watermark::recorded(&editor) {
 }
 ```
 
+`print_marks::PrintMarks` (`new`, `add`) with its public fields and `MarkCarrier` and
+`MarkInformation`, `Marked`, `MarkedPage`, `PlacedMark` and `PrintMark`,
+`print_marks::remove` and `PrintMarksError` put a printer's marks round pages:
+
+```rust
+use tinker_pdf::pagination::Tokens;
+use tinker_pdf::print_marks::{MarkInformation, PrintMarks};
+
+let mut marks = PrintMarks::new(Tokens::new(today));
+marks.information = Some(MarkInformation {
+    text: "{label}  {date}".to_owned(),
+    style: TextStyle::new(&font, 8.0),
+});
+let marked = marks.add(&mut editor)?;
+```
+
 `overlay::Overlay` (`over`, `under`, `lay`) with its public fields, `PageMap`
 (`every`, `cycling`, `pairs`), `Scale` and `OverlayError` lay pages on pages, and
 `DocumentEditor::import_shown_pages(&source, &pages)` brings pages in as forms
@@ -5578,6 +5648,19 @@ no file is written (`what_cannot_be_told_is_refused`).
   `crates/tinker-pdf-cos/src/edit/layers.rs`'s the layers that are added and
   taken out. The determinism suite holds the bytes and the pixels of a page with
   three of them ([determinism](determinism.md)).
+- `crates/tinker-pdf/tests/print_marks.rs` — where every mark stands is worked out
+  anew from the boxes of the page, with and without a trim box and a bleed box, with a
+  bleed on two sides, under a crop box that shows no more than what is left, on a small
+  page, turned each way and in units of two points; and found there in what `add`
+  answers and in the pixels of the page that is saved and opened again, which has
+  nothing else outside its bleed
+  (`marks_sit_at_the_geometry_computed_from_the_boxes`). The plates of a square have
+  the ink and the tint it is of and no other, and those under a line and a target all
+  have some (`the_bars_are_in_the_inks_of_the_page`). Each is an annotation as 14.11.3
+  has it; the information reads upright; marks are put in the place of older ones and
+  taken off; what was not shown is not; and archival documents of every part keep to it
+  (`marks_keep_what_the_document_claims`). The determinism roster holds the bytes and
+  the pixels of a marked page ([determinism](determinism.md)).
 - `crates/tinker-pdf/tests/impose.rs` — where every layout puts a page is worked
   out anew from the size of the paper and of the page: grids of 2, 4, 6, 8, 9 and
   16 by row and by column, from the left and from the right, with gaps, margins and

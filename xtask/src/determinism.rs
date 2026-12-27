@@ -812,6 +812,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_watermarked_page_is_the_same_on_every_target",
     },
+    // FO-22.1: a turned page of two inks and a spot with a printer's marks round it,
+    // as annotations and in its content, the saved files and the pixels.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/print_marks.rs",
+        test: "a_page_with_a_printer_s_marks_is_the_same_on_every_target",
+    },
     // ED-10.3: pages laid on the pages of a document by a map that repeats, in a
     // layer, the saved file and the pixels of every page.
     Fingerprint {

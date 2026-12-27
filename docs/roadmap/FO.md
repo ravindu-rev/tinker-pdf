@@ -495,18 +495,6 @@ preflight — that the standards tier's conversions need.
 | FO-21.2 | build | Tiling oversized pages, N-up and booklets through ED-08, and duplex and collation. | `crates/tinker-pdf/src/print_layout.rs` (new), `crates/tinker-pdf/tests/print_layout.rs` (new) | Each setting's placements and sheet order equal the test's computation. | FO-21.1, ED-08 |
 | FO-21.3 | build | Annotations and comment summaries (`review::Summary`) included or not, `/ViewerPreferences`' print keys honoured, and a print-as-image fallback. | `crates/tinker-pdf/src/print_layout.rs` (new), `crates/tinker-pdf/tests/print_layout.rs` (new), `docs/features/rendering.md` | Viewer-preference keys are read and applied; the image fallback places the rendered page as computed. | FO-21.1, AN-07 |
 
-## FO-22 — Print-intent rendering and printer marks
-
-**Print-intent rendering and printer marks**: crop, bleed and registration marks, colour bars, page information, hairline fix-up
-
-**Exit criterion.** marks placed at the geometry computed from the boxes; hairlines at the stated minimum
-
-**Doc:** — · **Depends on:** RC-13
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FO-22.1 | build | Printer marks: crop, bleed and registration marks, colour bars and page information, placed from the boxes. | `crates/tinker-pdf/src/print_marks.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/print_marks.rs` (new) | `print_marks.rs` (new): marks sit at the geometry computed from the boxes. | — |
-
 ## FO-23 — Ink coverage and total-area-coverage analysis
 
 **Ink coverage and total-area-coverage analysis**: per page and plate, a heat map and its maximum, spot and overprint inventories

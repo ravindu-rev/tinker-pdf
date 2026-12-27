@@ -131,6 +131,7 @@ mod placing;
 mod plain_text;
 mod png_read;
 pub mod portfolio;
+pub mod print_marks;
 pub mod reading_order;
 mod recode;
 pub mod recolour;
