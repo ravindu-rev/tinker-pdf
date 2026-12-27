@@ -72,6 +72,7 @@ internal static class Projected
         ("validation", RunValidationScript),
         ("search", RunSearchScript),
         ("redaction", RunRedactionScript),
+        ("patterns", RunPatternsScript),
         ("render-parts", RunRenderPartsScript),
         ("barcodes", RunBarcodesScript),
     };
@@ -2169,11 +2170,9 @@ internal static class Projected
         shown.Line(Shown.Bool(@first.IsDirectory()));
         shown.Line(Shown.List(@rar.Warnings(), v => Value.Show(v)));
         shown.Line(Shown.List(@sevenz.Warnings(), v => Value.Show(v)));
-        shown.Tries(() => { @stored.Charge(1UL, new ushort[] { (ushort)3, (ushort)4 }); return "none"; }, e => Value.Show(((ZipEntryError)e)));
         shown.Line(Shown.Uint(@stored.Inflated()));
         shown.Line(Value.Show(@stored.Limits()));
-        shown.Line(Shown.Option(@stored.LocalExtra(5UL), v => Shown.Bytes(v)));
-        shown.Tries(() => { var v = @stored.Peek(6UL, 7UL); return Shown.Option(v, v => Shown.Bytes(v)); }, e => Value.Show(((ZipEntryError)e)));
+        shown.Line(Shown.Option(@stored.LocalExtra(1UL), v => Shown.Bytes(v)));
         shown.Line(Shown.List(@stored.Warnings(), v => Value.Show(v)));
         shown.Line(Shown.List(@tar.Warnings(), v => Value.Show(v)));
         foreach (var @one in new ImageDefect[] { new ImageDefect.Unresolved(), new ImageDefect.UnsupportedFormat(CbzImageFormat.Png), new ImageDefect.Unknown(), new ImageDefect.Undecodable() })
@@ -5880,6 +5879,20 @@ internal static class Projected
         shown.Line(Shown.Uint(Redact.MaxFormCopyBytes));
         shown.Line(Shown.Uint(Redact.MaxPlacements));
         shown.Line(Shown.List(Redact.PrivacyActCodes, v => Shown.Text(v)));
+    }
+
+    private static void RunPatternsScript(Shown shown)
+    {
+        var @every = PatternOptions.Default;
+        shown.Line(Value.Show(@every));
+        shown.Line(Shown.List(Patterns.Find("Card 4111 1111 1111 1111, account GB82 WEST 1234 5698 7654 32, a.pilot@example.com, 10.0.0.1 on 3 March 2026.", @every), v => Value.Show(v)));
+        var @mails = (PatternOptions.Nothing() with { Emails = true });
+        shown.Line(Shown.List(Patterns.Find("Card 4111 1111 1111 1111, a.pilot@example.com", @mails), v => Value.Show(v)));
+        using var @made = Document.OpenText(new byte[] { 87, 114, 105, 116, 101, 32, 116, 111, 32, 97, 46, 112, 105, 108, 111, 116, 64, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 44, 32, 111, 114, 32, 112, 97, 121, 32, 116, 111, 10, 71, 66, 56, 50, 32, 87, 69, 83, 84, 32, 49, 50, 51, 52, 32, 53, 54, 57, 56, 32, 55, 54, 53, 52, 32, 51, 50, 46, 10 }, OpenOptions.Default);
+        shown.Line(Shown.List(@made.Patterns(@every), v => Value.Show(v)));
+        shown.Line(Shown.List(@made.Page(0u)!.Patterns(@mails), v => Value.Show(v)));
+        shown.Line(Shown.List(NationalIdCalls.All(), v => Shown.Arm(1516, (int)v)));
+        shown.Line(Shown.List(PhoneRegionCalls.All(), v => Shown.Arm(1520, (int)v)));
     }
 
     private static void RunRenderPartsScript(Shown shown)

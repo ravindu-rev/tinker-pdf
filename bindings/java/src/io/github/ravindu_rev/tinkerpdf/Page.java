@@ -814,6 +814,15 @@ public final class Page extends Live {
         }
     }
 
+    /** The values of <code>options</code> that the page has, in the order they are read in. */
+    public java.util.List<PagePattern> patterns(PatternOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePatterns.tpdf_page_patterns, call.lend(this), call.value(options::write), out);
+            return call.take(out, r -> r.list(PagePattern::read));
+        }
+    }
+
     /**
      * The text one of the page's annotations draws, read as
      * <code>Page::text</code> reads the page's own.

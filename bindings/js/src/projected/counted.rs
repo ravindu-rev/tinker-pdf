@@ -366,8 +366,11 @@ export interface Stats {
    */
   objectsParsed: bigint;
   /**
-   * Bytes the repair scan's keyword searches examined, one step a byte: a
-   * search that remembered its answer examines nothing again.
+   * Bytes looked through rather than lexed, one step a byte: those the repair
+   * scan's keyword searches examined, where a search that remembered its
+   * answer examines nothing again, and those gone over between where a
+   * cross-reference entry leads and a header that is not among the next few,
+   * where one look goes by what another remembered.
    */
   bytesScanned: bigint;
   /**

@@ -42,6 +42,7 @@ pub mod page_assembly;
 pub mod page_marks;
 pub mod page_objects;
 pub mod page_walks;
+pub mod patterns;
 pub mod render_parts;
 pub mod rendering;
 pub mod reports;
@@ -128,6 +129,7 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     outputs::register(module)?;
     validation::register(module)?;
     search::register(module)?;
+    patterns::register(module)?;
     render_parts::register(module)?;
     barcodes::register(module)?;
     Ok(())

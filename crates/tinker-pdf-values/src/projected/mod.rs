@@ -39,6 +39,7 @@ mod outputs;
 mod page_assembly;
 mod page_marks;
 mod page_objects;
+mod patterns;
 mod render_parts;
 mod rendering;
 mod reports;
@@ -343,6 +344,7 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1493 => <tinker_pdf::xmp::XmpValue>::default().take(cx),
         1497 => <tinker_pdf::MixingHints>::default().take(cx),
         1499 => <tinker_pdf::ProfileReference>::default().take(cx),
+        1519 => <tinker_pdf::patterns::PatternOptions>::default().take(cx),
         _ => return None,
     })
 }

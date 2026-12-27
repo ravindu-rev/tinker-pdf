@@ -68,6 +68,7 @@ module Projected
     'validation' => :validation_script,
     'search' => :search_script,
     'redaction' => :redaction_script,
+    'patterns' => :patterns_script,
     'render-parts' => :render_parts_script,
     'barcodes' => :barcodes_script,
   }.freeze
@@ -1869,11 +1870,9 @@ module Projected
     shown.line(TinkerPdf::Values.show(the_first.is_directory, 'b'))
     shown.line(TinkerPdf::Values.show(the_rar.warnings, '[#373;'))
     shown.line(TinkerPdf::Values.show(the_sevenz.warnings, '[#380;'))
-    shown.tries('n', '#390;') { the_stored.charge(1, [3, 4]) }
     shown.line(TinkerPdf::Values.show(the_stored.inflated, 'z'))
     shown.line(TinkerPdf::Values.show(the_stored.limits, '#392;'))
-    shown.line(TinkerPdf::Values.show(the_stored.local_extra(5), '?y'))
-    shown.tries('?y', '#390;') { the_stored.peek(6, 7) }
+    shown.line(TinkerPdf::Values.show(the_stored.local_extra(1), '?y'))
     shown.line(TinkerPdf::Values.show(the_stored.warnings, '[#396;'))
     shown.line(TinkerPdf::Values.show(the_tar.warnings, '[#387;'))
     [TinkerPdf::ImageDefect::Unresolved.new, TinkerPdf::ImageDefect::UnsupportedFormat.new(value: TinkerPdf::CbzImageFormat::PNG), TinkerPdf::ImageDefect::Unknown.new, TinkerPdf::ImageDefect::Undecodable.new].each do |the_one|
@@ -5154,6 +5153,19 @@ module Projected
     shown.line(TinkerPdf::Values.show(TinkerPdf::Redact::MAX_FORM_COPY_BYTES, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Redact::MAX_PLACEMENTS, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Redact::PRIVACY_ACT_CODES, '[t'))
+  end
+
+  def self.patterns_script(shown)
+    the_every = TinkerPdf::PatternOptions.default
+    shown.line(TinkerPdf::Values.show(the_every, '#1519;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Patterns.find("Card 4111 1111 1111 1111, account GB82 WEST 1234 5698 7654 32, a.pilot@example.com, 10.0.0.1 on 3 March 2026.", the_every), '[#1521;'))
+    the_mails = TinkerPdf::PatternOptions.nothing.dup.tap { |v| v.emails = true }
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Patterns.find("Card 4111 1111 1111 1111, a.pilot@example.com", the_mails), '[#1521;'))
+    the_made = TinkerPdf::Document.open_text("\x57\x72\x69\x74\x65\x20\x74\x6f\x20\x61\x2e\x70\x69\x6c\x6f\x74\x40\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x2c\x20\x6f\x72\x20\x70\x61\x79\x20\x74\x6f\x0a\x47\x42\x38\x32\x20\x57\x45\x53\x54\x20\x31\x32\x33\x34\x20\x35\x36\x39\x38\x20\x37\x36\x35\x34\x20\x33\x32\x2e\x0a".b, TinkerPdf::OpenOptions.default)
+    shown.line(TinkerPdf::Values.show(the_made.patterns(the_every), '[#1517;'))
+    shown.line(TinkerPdf::Values.show(the_made.page(0).patterns(the_mails), '[#1517;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::NationalId.all, '[#1516;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::PhoneRegion.all, '[#1520;'))
   end
 
   def self.render_parts_script(shown)

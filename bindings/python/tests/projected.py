@@ -1810,11 +1810,9 @@ def comic_archives_script(shown):
     shown.line(tinker_pdf.show_value(the_first.is_directory(), "b"))
     shown.line(tinker_pdf.show_value(the_rar.warnings(), "[#373;"))
     shown.line(tinker_pdf.show_value(the_sevenz.warnings(), "[#380;"))
-    shown.tries(lambda: the_stored.charge(1, [3, 4]), "n", "#390;")
     shown.line(tinker_pdf.show_value(the_stored.inflated(), "z"))
     shown.line(tinker_pdf.show_value(the_stored.limits(), "#392;"))
-    shown.line(tinker_pdf.show_value(the_stored.local_extra(5), "?y"))
-    shown.tries(lambda: the_stored.peek(6, 7), "?y", "#390;")
+    shown.line(tinker_pdf.show_value(the_stored.local_extra(1), "?y"))
     shown.line(tinker_pdf.show_value(the_stored.warnings(), "[#396;"))
     shown.line(tinker_pdf.show_value(the_tar.warnings(), "[#387;"))
     for the_one in [tinker_pdf.ImageDefect("unresolved"), tinker_pdf.ImageDefect("unsupported_format", value="png"), tinker_pdf.ImageDefect("unknown"), tinker_pdf.ImageDefect("undecodable")]:
@@ -5106,6 +5104,19 @@ def redaction_script(shown):
     shown.line(tinker_pdf.show_value(tinker_pdf.redact.PRIVACY_ACT_CODES, "[t"))
 
 
+def patterns_script(shown):
+    the_every = tinker_pdf.PatternOptions()
+    shown.line(tinker_pdf.show_value(the_every, "#1519;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.patterns.find("Card 4111 1111 1111 1111, account GB82 WEST 1234 5698 7654 32, a.pilot@example.com, 10.0.0.1 on 3 March 2026.", the_every), "[#1521;"))
+    the_mails = tinker_pdf.PatternOptions.nothing()._replace(emails=True)
+    shown.line(tinker_pdf.show_value(tinker_pdf.patterns.find("Card 4111 1111 1111 1111, a.pilot@example.com", the_mails), "[#1521;"))
+    the_made = tinker_pdf.Document.open_text(b"\x57\x72\x69\x74\x65\x20\x74\x6f\x20\x61\x2e\x70\x69\x6c\x6f\x74\x40\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x2c\x20\x6f\x72\x20\x70\x61\x79\x20\x74\x6f\x0a\x47\x42\x38\x32\x20\x57\x45\x53\x54\x20\x31\x32\x33\x34\x20\x35\x36\x39\x38\x20\x37\x36\x35\x34\x20\x33\x32\x2e\x0a", tinker_pdf.OpenOptions())
+    shown.line(tinker_pdf.show_value(the_made.patterns(the_every), "[#1517;"))
+    shown.line(tinker_pdf.show_value(the_made.page(0).patterns(the_mails), "[#1517;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.NationalId.all(), "[#1516;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.PhoneRegion.all(), "[#1520;"))
+
+
 def render_parts_script(shown):
     the_doc = shown.given_open(shown.file("testdata/annotations.pdf"))
     the_page = the_doc.page(0)
@@ -5243,6 +5254,7 @@ SCRIPTS = {
     "validation": validation_script,
     "search": search_script,
     "redaction": redaction_script,
+    "patterns": patterns_script,
     "render-parts": render_parts_script,
     "barcodes": barcodes_script,
 }

@@ -40,6 +40,7 @@ pub mod page_assembly;
 pub mod page_marks;
 pub mod page_objects;
 pub mod page_walks;
+pub mod patterns;
 pub mod render_parts;
 pub mod rendering;
 pub mod reports;

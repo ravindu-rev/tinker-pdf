@@ -873,6 +873,11 @@ cross IndexedWord::* MAX_DOCUMENT_WORDS create_links LinkOutcome::* Query::* Que
 cross HitWord::* MAX_PROXIMITY MAX_EDIT_DISTANCE TextPage::search_pattern TextPage::search_pattern_counted
 script search redaction
 
+area patterns
+step SU-12.21
+cross Document::patterns Page::patterns patterns::*
+script patterns
+
 area render_parts
 step SU-12.23
 cross Page::render_form Page::render_annotation Page::render_annotation_appearance Page::annotation_text

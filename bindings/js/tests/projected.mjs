@@ -66,6 +66,7 @@ export const SCRIPTS = {
   "validation": validation_script,
   "search": search_script,
   "redaction": redaction_script,
+  "patterns": patterns_script,
   "render-parts": render_parts_script,
   "barcodes": barcodes_script,
 };
@@ -1868,11 +1869,9 @@ function comic_archives_script(pdf, shown) {
   shown.line(pdf.showValue(first_.isDirectory(), "b"));
   shown.line(pdf.showValue(rar_.warnings(), "[#373;"));
   shown.line(pdf.showValue(sevenz_.warnings(), "[#380;"));
-  shown.tries(() => stored_.charge(1, [3, 4]), "n", "#390;");
   shown.line(pdf.showValue(stored_.inflated(), "z"));
   shown.line(pdf.showValue(stored_.limits(), "#392;"));
-  shown.line(pdf.showValue(stored_.localExtra(5), "?y"));
-  shown.tries(() => stored_.peek(6, 7), "?y", "#390;");
+  shown.line(pdf.showValue(stored_.localExtra(1), "?y"));
   shown.line(pdf.showValue(stored_.warnings(), "[#396;"));
   shown.line(pdf.showValue(tar_.warnings(), "[#387;"));
   for (const one_ of [{ kind: "unresolved" }, { kind: "unsupported_format", value: "png" }, { kind: "unknown" }, { kind: "undecodable" }]) {
@@ -5159,6 +5158,19 @@ function redaction_script(pdf, shown) {
   shown.line(pdf.showValue(pdf.redactMaxFormCopyBytes(), "z"));
   shown.line(pdf.showValue(pdf.redactMaxPlacements(), "z"));
   shown.line(pdf.showValue(pdf.redactPrivacyActCodes(), "[t"));
+}
+
+function patterns_script(pdf, shown) {
+  const every_ = {};
+  shown.line(pdf.showValue(every_, "#1519;"));
+  shown.line(pdf.showValue(pdf.patternsFind("Card 4111 1111 1111 1111, account GB82 WEST 1234 5698 7654 32, a.pilot@example.com, 10.0.0.1 on 3 March 2026.", every_), "[#1521;"));
+  const mails_ = { ...pdf.patternOptionsNothing(), emails: true };
+  shown.line(pdf.showValue(pdf.patternsFind("Card 4111 1111 1111 1111, a.pilot@example.com", mails_), "[#1521;"));
+  const made_ = pdf.PdfDocument.openText(new Uint8Array([87, 114, 105, 116, 101, 32, 116, 111, 32, 97, 46, 112, 105, 108, 111, 116, 64, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 44, 32, 111, 114, 32, 112, 97, 121, 32, 116, 111, 10, 71, 66, 56, 50, 32, 87, 69, 83, 84, 32, 49, 50, 51, 52, 32, 53, 54, 57, 56, 32, 55, 54, 53, 52, 32, 51, 50, 46, 10]), {});
+  shown.line(pdf.showValue(made_.patterns(every_), "[#1517;"));
+  shown.line(pdf.showValue(made_.page(0).patterns(mails_), "[#1517;"));
+  shown.line(pdf.showValue(pdf.nationalIdAll(), "[#1516;"));
+  shown.line(pdf.showValue(pdf.phoneRegionAll(), "[#1520;"));
 }
 
 function render_parts_script(pdf, shown) {

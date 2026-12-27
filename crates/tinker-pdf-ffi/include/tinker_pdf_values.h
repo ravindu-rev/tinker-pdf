@@ -1536,6 +1536,12 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_PAGE_FEATURE = 1513,
   TPDF_TYPE_SECURITY_FEATURES = 1514,
   TPDF_TYPE_XMP_FEATURES = 1515,
+  TPDF_TYPE_NATIONAL_ID = 1516,
+  TPDF_TYPE_PAGE_PATTERN = 1517,
+  TPDF_TYPE_PATTERN_KIND = 1518,
+  TPDF_TYPE_PATTERN_OPTIONS = 1519,
+  TPDF_TYPE_PHONE_REGION = 1520,
+  TPDF_TYPE_TEXT_PATTERN = 1521,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -2050,6 +2056,9 @@ typedef TpdfValue TpdfOutputIntentFeature;
 typedef TpdfValue TpdfPageFeature;
 typedef TpdfValue TpdfSecurityFeatures;
 typedef TpdfValue TpdfXmpFeatures;
+typedef TpdfValue TpdfPagePattern;
+typedef TpdfValue TpdfPatternKind;
+typedef TpdfValue TpdfTextPattern;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -9753,7 +9762,7 @@ static inline uint64_t tpdf_stats_xref_entries_read(const TpdfStats *of) { retur
 /* Indirect objects parsed: each `N G obj` header a parse read through to its object, from the file, from a window of it or in the repair scan, and each object read out of an object stream. */
 static inline uint64_t tpdf_stats_objects_parsed(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 38)); }
 
-/* Bytes the repair scan's keyword searches examined, one step a byte: a search that remembered its answer examines nothing again. */
+/* Bytes looked through rather than lexed, one step a byte: those the repair scan's keyword searches examined, where a search that remembered its answer examines nothing again, and those gone over between where a cross-reference entry leads and a header that is not among the next few, where one look goes by what another remembered. */
 static inline uint64_t tpdf_stats_bytes_scanned(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 39)); }
 
 /* Tokens the content interpreter took from its tokenizer: each operand and each operator of the stream it was handed, and of every form, soft mask's group and Type 3 glyph procedure that stream runs. */
@@ -51857,6 +51866,242 @@ static inline const TpdfValue *tpdf_xmp_features_properties(const TpdfXmpFeature
 
 /* What is not as XMP has it. */
 static inline const TpdfValue *tpdf_xmp_features_defects(const TpdfXmpFeatures *of) { return tpdf_value_at(of, 2); }
+
+/* ---- patterns::NationalId.
+ * A number that a state gives a person, or several states by one rule. */
+
+typedef enum TpdfNationalIdKind {
+  /* Austria's social insurance number, `1237 010180`. */
+  TPDF_NATIONAL_ID_AUSTRIAN_SVNR = 0,
+  /* The personal code of Estonia, and Lithuania's, which has the same rule: `37605030299`. */
+  TPDF_NATIONAL_ID_BALTIC_PERSONAL_CODE = 1,
+  /* Belgium's number of the national register, `85.07.30-033 28`. */
+  TPDF_NATIONAL_ID_BELGIAN_REGISTER_NUMBER = 2,
+  /* Brazil's taxpayer number, `111.444.777-35`. In one piece it needs its name, CPF. */
+  TPDF_NATIONAL_ID_BRAZILIAN_CPF = 3,
+  /* The number of the National Health Service in England and Wales, `943 476 5919`, which a telephone number may look like. It needs its name, NHS. */
+  TPDF_NATIONAL_ID_BRITISH_NHS_NUMBER = 4,
+  /* Bulgaria's uniform civil number. It needs its name, ЕГН. */
+  TPDF_NATIONAL_ID_BULGARIAN_EGN = 5,
+  /* Canada's social insurance number, `046 454 286`. It needs its name, SIN or NAS. */
+  TPDF_NATIONAL_ID_CANADIAN_SIN = 6,
+  /* The number of a Chinese resident's identity card, `11010519491231002X`. */
+  TPDF_NATIONAL_ID_CHINESE_RESIDENT_ID = 7,
+  /* Croatia's personal identification number. It needs its name, OIB. */
+  TPDF_NATIONAL_ID_CROATIAN_OIB = 8,
+  /* The birth number of Czechia and of Slovakia, `710319/2745`. In one piece it needs its name, rodné číslo. */
+  TPDF_NATIONAL_ID_CZECH_BIRTH_NUMBER = 9,
+  /* The citizen service number of the Netherlands. It needs its name, BSN. */
+  TPDF_NATIONAL_ID_DUTCH_BSN = 10,
+  /* Finland's personal identity code, `131052-308T`. */
+  TPDF_NATIONAL_ID_FINNISH_HETU = 11,
+  /* France's number of the register of persons, `2 69 05 49 588 157 80`. */
+  TPDF_NATIONAL_ID_FRENCH_NIR = 12,
+  /* Germany's tax identification number, `86 095 742 719`. */
+  TPDF_NATIONAL_ID_GERMAN_TAX_ID = 13,
+  /* India's Aadhaar number, `2341 2341 2346`. It needs its name. */
+  TPDF_NATIONAL_ID_INDIAN_AADHAAR = 14,
+  /* Ireland's personal public service number, `1234567T`. */
+  TPDF_NATIONAL_ID_IRISH_PPS_NUMBER = 15,
+  /* Italy's fiscal code, `RSSMRA85T10A562S`. */
+  TPDF_NATIONAL_ID_ITALIAN_CODICE_FISCALE = 16,
+  /* Japan's individual number, `1234 5678 9018`. It needs its name, 個人番号 or マイナンバー. */
+  TPDF_NATIONAL_ID_JAPANESE_MY_NUMBER = 17,
+  /* Mexico's population registry code, `HEGG560427MVZRRL04`. */
+  TPDF_NATIONAL_ID_MEXICAN_CURP = 18,
+  /* Norway's national identity number, or the D number of a foreigner: `010100 01233`. */
+  TPDF_NATIONAL_ID_NORWEGIAN_IDENTITY_NUMBER = 19,
+  /* Poland's PESEL number. It needs its name. */
+  TPDF_NATIONAL_ID_POLISH_PESEL = 20,
+  /* Romania's personal numerical code. */
+  TPDF_NATIONAL_ID_ROMANIAN_CNP = 21,
+  /* South Africa's identity number, `8001015009087`. */
+  TPDF_NATIONAL_ID_SOUTH_AFRICAN_ID = 22,
+  /* The number of Spain's identity document, `12345678Z`, or of a foreigner, `X1234567L`. */
+  TPDF_NATIONAL_ID_SPANISH_DNI = 23,
+  /* Sweden's personal identity number, or a co-ordination number: `811228-9874`. */
+  TPDF_NATIONAL_ID_SWEDISH_PERSONNUMMER = 24,
+  /* Switzerland's old age and survivors' insurance number, `756.9217.0769.85`. */
+  TPDF_NATIONAL_ID_SWISS_AHV = 25,
+  /* Turkey's identity number. */
+  TPDF_NATIONAL_ID_TURKISH_KIMLIK = 26,
+  /* The social security number of the United States, which has **no check digit**: one is found that is written `123-45-6789` and that the Social Security Administration does not call impossible. Any other way it needs its name, SSN or social security. */
+  TPDF_NATIONAL_ID_UNITED_STATES_SSN = 27,
+} TpdfNationalIdKind;
+
+/* ---- patterns::PagePattern.
+ * A value on a page (`Page::patterns`). */
+
+/* What it is. */
+static inline const TpdfPatternKind *tpdf_page_pattern_kind(const TpdfPagePattern *of) { return tpdf_value_at(of, 0); }
+
+/* The page, from zero. */
+static inline uint32_t tpdf_page_pattern_page(const TpdfPagePattern *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Where it stands: a quad for each line that has some of it, in the order it is read in. */
+static inline const TpdfValue *tpdf_page_pattern_quads(const TpdfPagePattern *of) { return tpdf_value_at(of, 2); }
+
+/* It as the page has it, with a space where a line ends. */
+static inline const char *tpdf_page_pattern_text(const TpdfPagePattern *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* The value by itself, so that one that is written in two ways is found to be one. A number has no spaces and no dashes, and a telephone number begins with `+` and its country's code; a day is `2024-03-12` where it is certain which is the month, and as it is written where it is not; an address is as it is written. */
+static inline const char *tpdf_page_pattern_value(const TpdfPagePattern *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* ---- patterns::PatternKind.
+ * What a value is. */
+
+typedef enum TpdfPatternKindKind {
+  /* The number of a bank account. */
+  TPDF_PATTERN_KIND_IBAN = 0,
+  /* The number of a payment card. */
+  TPDF_PATTERN_KIND_CARD_NUMBER = 1,
+  /* A number that a state gives a person. */
+  TPDF_PATTERN_KIND_NATIONAL_ID = 2,
+  /* An e-mail address. */
+  TPDF_PATTERN_KIND_EMAIL = 3,
+  /* The address of a machine. */
+  TPDF_PATTERN_KIND_IP_ADDRESS = 4,
+  /* A day. */
+  TPDF_PATTERN_KIND_DATE = 5,
+  /* A telephone number. */
+  TPDF_PATTERN_KIND_PHONE_NUMBER = 6,
+} TpdfPatternKindKind;
+
+static inline TpdfPatternKindKind tpdf_pattern_kind_kind(const TpdfPatternKind *of) { return (TpdfPatternKindKind)tpdf_value_arm(of); }
+
+static inline TpdfPatternKind *tpdf_pattern_kind_new_iban(void) {
+  TpdfPatternKind *of = tpdf_value_new_record(1518, 0);
+  return of;
+}
+
+static inline TpdfPatternKind *tpdf_pattern_kind_new_card_number(void) {
+  TpdfPatternKind *of = tpdf_value_new_record(1518, 1);
+  return of;
+}
+
+/* A number that a state gives a person. */
+static inline int tpdf_pattern_kind_national_id_value(const TpdfPatternKind *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_PATTERN_KIND_NATIONAL_ID ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPatternKind *tpdf_pattern_kind_new_national_id(int value) {
+  TpdfPatternKind *of = tpdf_value_new_record(1518, 2);
+  tpdf_value_push(of, tpdf_value_new_arm(1516, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfPatternKind *tpdf_pattern_kind_new_email(void) {
+  TpdfPatternKind *of = tpdf_value_new_record(1518, 3);
+  return of;
+}
+
+static inline TpdfPatternKind *tpdf_pattern_kind_new_ip_address(void) {
+  TpdfPatternKind *of = tpdf_value_new_record(1518, 4);
+  return of;
+}
+
+static inline TpdfPatternKind *tpdf_pattern_kind_new_date(void) {
+  TpdfPatternKind *of = tpdf_value_new_record(1518, 5);
+  return of;
+}
+
+static inline TpdfPatternKind *tpdf_pattern_kind_new_phone_number(void) {
+  TpdfPatternKind *of = tpdf_value_new_record(1518, 6);
+  return of;
+}
+
+/* ---- patterns::PatternOptions.
+ * What is looked for (`Document::patterns`). */
+
+/* Numbers of payment cards (ISO/IEC 7812-1): of a card scheme's own numbers and lengths, in one piece or in the groups they are printed in, whose last digit is the check digit. */
+static inline int tpdf_pattern_options_card_numbers(const TpdfPatternOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* International bank account numbers (ISO 13616-1): of the length and the make-up that the country they name gives them, in one piece or in groups of four, whose check digits are right. */
+static inline int tpdf_pattern_options_ibans(const TpdfPatternOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* Which numbers that a state gives a person, each by its own rule. */
+static inline const TpdfValue *tpdf_pattern_options_national_ids(const TpdfPatternOptions *of) { return tpdf_value_at(of, 2); }
+
+/* Telephone numbers written with a country's code (ITU-T E.123), `+44 20 7946 0958`: of a code that is assigned, and as long as the numbers of that country are. */
+static inline int tpdf_pattern_options_phone_numbers(const TpdfPatternOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* The regions whose numbers are found as they are written in the region itself, `020 7946 0958`, for the regions a document is of or for. None by default: what is a telephone number in one is any number in the next. */
+static inline const TpdfValue *tpdf_pattern_options_phone_regions(const TpdfPatternOptions *of) { return tpdf_value_at(of, 4); }
+
+/* E-mail addresses (RFC 5321), a name and a domain of two labels or more. */
+static inline int tpdf_pattern_options_emails(const TpdfPatternOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* Days, in figures or with the name of their month in one of twelve languages, that the calendar has. */
+static inline int tpdf_pattern_options_dates(const TpdfPatternOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 6)); }
+
+/* Addresses of machines, of version 4 and of version 6 of the internet protocol. */
+static inline int tpdf_pattern_options_ip_addresses(const TpdfPatternOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+static inline void tpdf_pattern_options_set_card_numbers(TpdfPatternOptions *of, int card_numbers) { tpdf_value_set(of, 0, tpdf_value_new_bool(card_numbers)); }
+static inline void tpdf_pattern_options_set_ibans(TpdfPatternOptions *of, int ibans) { tpdf_value_set(of, 1, tpdf_value_new_bool(ibans)); }
+static inline void tpdf_pattern_options_set_national_ids(TpdfPatternOptions *of, TpdfValue *national_ids) { tpdf_value_set(of, 2, national_ids); }
+static inline void tpdf_pattern_options_set_phone_numbers(TpdfPatternOptions *of, int phone_numbers) { tpdf_value_set(of, 3, tpdf_value_new_bool(phone_numbers)); }
+static inline void tpdf_pattern_options_set_phone_regions(TpdfPatternOptions *of, TpdfValue *phone_regions) { tpdf_value_set(of, 4, phone_regions); }
+static inline void tpdf_pattern_options_set_emails(TpdfPatternOptions *of, int emails) { tpdf_value_set(of, 5, tpdf_value_new_bool(emails)); }
+static inline void tpdf_pattern_options_set_dates(TpdfPatternOptions *of, int dates) { tpdf_value_set(of, 6, tpdf_value_new_bool(dates)); }
+static inline void tpdf_pattern_options_set_ip_addresses(TpdfPatternOptions *of, int ip_addresses) { tpdf_value_set(of, 7, tpdf_value_new_bool(ip_addresses)); }
+
+/* ---- patterns::PhoneRegion.
+ * A region whose telephone numbers are found as they are written in it
+ * (`PatternOptions::phone_regions`): with the nought that a call within the country begins
+ * with, where it does, and without the code of the country. */
+
+typedef enum TpdfPhoneRegionKind {
+  /* Australia: `(02) 9876 5432`, `0412 345 678`. */
+  TPDF_PHONE_REGION_AUSTRALIA = 0,
+  /* Austria: `01 5123456`, `0664 1234567`. */
+  TPDF_PHONE_REGION_AUSTRIA = 1,
+  /* Belgium: `02 123 45 67`, `0470 12 34 56`. */
+  TPDF_PHONE_REGION_BELGIUM = 2,
+  /* Brazil: `(11) 91234-5678`. */
+  TPDF_PHONE_REGION_BRAZIL = 3,
+  /* Denmark: `32 34 56 78`. */
+  TPDF_PHONE_REGION_DENMARK = 4,
+  /* France: `01 23 45 67 89`. */
+  TPDF_PHONE_REGION_FRANCE = 5,
+  /* Germany: `030 123456`, `0170/1234567`. */
+  TPDF_PHONE_REGION_GERMANY = 6,
+  /* India: `98765 43210`, `022 2345 6789`. */
+  TPDF_PHONE_REGION_INDIA = 7,
+  /* Ireland: `01 234 5678`, `087 123 4567`. */
+  TPDF_PHONE_REGION_IRELAND = 8,
+  /* Italy: `06 1234 5678`, `347 123 4567`. */
+  TPDF_PHONE_REGION_ITALY = 9,
+  /* Japan: `03-1234-5678`, `090-1234-5678`. */
+  TPDF_PHONE_REGION_JAPAN = 10,
+  /* The Netherlands: `020 123 4567`, `06 12345678`. */
+  TPDF_PHONE_REGION_NETHERLANDS = 11,
+  /* The countries of the North American plan, the United States and Canada among them: `(212) 555-0123`. */
+  TPDF_PHONE_REGION_NORTH_AMERICA = 12,
+  /* Norway: `22 33 44 55`, `912 34 567`. */
+  TPDF_PHONE_REGION_NORWAY = 13,
+  /* Poland: `22 123 45 67`, `501 234 567`. */
+  TPDF_PHONE_REGION_POLAND = 14,
+  /* Portugal: `21 123 4567`, `912 345 678`. */
+  TPDF_PHONE_REGION_PORTUGAL = 15,
+  /* Spain: `912 345 678`, `91 234 56 78`. */
+  TPDF_PHONE_REGION_SPAIN = 16,
+  /* Sweden: `08-123 456 78`, `070-123 45 67`. */
+  TPDF_PHONE_REGION_SWEDEN = 17,
+  /* Switzerland: `044 668 18 00`. */
+  TPDF_PHONE_REGION_SWITZERLAND = 18,
+  /* The United Kingdom: `020 7946 0958`, `07700 900123`. */
+  TPDF_PHONE_REGION_UNITED_KINGDOM = 19,
+} TpdfPhoneRegionKind;
+
+/* ---- patterns::TextPattern.
+ * A value in a string (`find`). */
+
+/* What it is. */
+static inline const TpdfPatternKind *tpdf_text_pattern_kind(const TpdfTextPattern *of) { return tpdf_value_at(of, 0); }
+
+/* Which bytes of the string it is. */
+static inline const TpdfValue *tpdf_text_pattern_range(const TpdfTextPattern *of) { return tpdf_value_at(of, 1); }
+
+/* The value by itself, as `PagePattern::value` has it. */
+static inline const char *tpdf_text_pattern_value(const TpdfTextPattern *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
 
 #ifdef __cplusplus
 }  /* extern "C" */

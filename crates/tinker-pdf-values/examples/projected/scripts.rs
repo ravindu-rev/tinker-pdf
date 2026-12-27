@@ -70,6 +70,7 @@ pub const SCRIPTS: &[Script] = &[
     ("validation", validation_script),
     ("search", search_script),
     ("redaction", redaction_script),
+    ("patterns", patterns_script),
     ("render-parts", render_parts_script),
     ("barcodes", barcodes_script),
 ];
@@ -17507,14 +17508,6 @@ fn comic_archives_script(out: &mut Shown) {
             cx,
         ))
     }));
-    out.tries(|cx| {
-        let mut on = hold::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
-        let a0: usize = moved(Node::Uint(1), cx);
-        let a1: Vec<u16> = moved(Node::List(vec![Node::Uint(3), Node::Uint(4)]), cx);
-        tinker_pdf::cbz::ZipArchive::charge(&mut on, a0, &a1)
-            .map_err(|error| refused(error, cx))?;
-        Ok(Take::take((), cx))
-    });
     out.show(&answer(|cx| {
         let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
         Ok(Take::take(tinker_pdf::cbz::ZipArchive::inflated(&on), cx))
@@ -17525,21 +17518,12 @@ fn comic_archives_script(out: &mut Shown) {
     }));
     out.show(&answer(|cx| {
         let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
-        let a0: usize = moved(Node::Uint(5), cx);
+        let a0: usize = moved(Node::Uint(1), cx);
         Ok(Take::take(
             tinker_pdf::cbz::ZipArchive::local_extra(&on, a0),
             cx,
         ))
     }));
-    out.tries(|cx| {
-        let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
-        let a0: usize = moved(Node::Uint(6), cx);
-        let a1: usize = moved(Node::Uint(7), cx);
-        Ok(Take::take(
-            tinker_pdf::cbz::ZipArchive::peek(&on, a0, a1).map_err(|error| refused(error, cx))?,
-            cx,
-        ))
-    });
     out.show(&answer(|cx| {
         let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
         Ok(Take::take(tinker_pdf::cbz::ZipArchive::warnings(&on), cx))
@@ -51739,6 +51723,66 @@ fn redaction_script(out: &mut Shown) {
     }));
     out.show(&answer(|cx| {
         Ok(Take::take(tinker_pdf::redact::PRIVACY_ACT_CODES, cx))
+    }));
+}
+
+fn patterns_script(out: &mut Shown) {
+    let the_every = &defaulted::<tinker_pdf::patterns::PatternOptions>(vec![]);
+    out.show(the_every);
+    out.show(&answer(|cx| { let a0: &str = moved(Node::Text("Card 4111 1111 1111 1111, account GB82 WEST 1234 5698 7654 32, a.pilot@example.com, 10.0.0.1 on 3 March 2026.".to_owned()), cx); let a1: tinker_pdf::patterns::PatternOptions = made(the_every, cx); Ok(Take::take(tinker_pdf::patterns::find(a0, &a1), cx)) }));
+    let the_mails = &changed(
+        answer(|cx| {
+            Ok(Take::take(
+                tinker_pdf::patterns::PatternOptions::nothing(),
+                cx,
+            ))
+        }),
+        vec![(5, Node::Bool(true))],
+    );
+    out.show(&answer(|cx| {
+        let a0: &str = moved(
+            Node::Text("Card 4111 1111 1111 1111, a.pilot@example.com".to_owned()),
+            cx,
+        );
+        let a1: tinker_pdf::patterns::PatternOptions = made(the_mails, cx);
+        Ok(Take::take(tinker_pdf::patterns::find(a0, &a1), cx))
+    }));
+    let the_made = &answer(|cx| {
+        let a0: std::sync::Arc<[u8]> = moved(
+            Node::Bytes(vec![
+                87, 114, 105, 116, 101, 32, 116, 111, 32, 97, 46, 112, 105, 108, 111, 116, 64, 101,
+                120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 44, 32, 111, 114, 32, 112, 97, 121,
+                32, 116, 111, 10, 71, 66, 56, 50, 32, 87, 69, 83, 84, 32, 49, 50, 51, 52, 32, 53,
+                54, 57, 56, 32, 55, 54, 53, 52, 32, 51, 50, 46, 10,
+            ]),
+            cx,
+        );
+        let a1: tinker_pdf::OpenOptions = moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_text(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_made);
+        let a0: tinker_pdf::patterns::PatternOptions = made(the_every, cx);
+        Ok(Take::take(tinker_pdf::Document::patterns(&on, &a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| {
+            let on = cloned::<tinker_pdf::Document>(the_made);
+            let a0: u32 = moved(Node::Uint(0), cx);
+            Ok(Take::take(tinker_pdf::Document::page(&on, a0), cx))
+        });
+        let on = cloned::<tinker_pdf::Page>(held(&on_of));
+        let a0: tinker_pdf::patterns::PatternOptions = made(the_mails, cx);
+        Ok(Take::take(tinker_pdf::Page::patterns(&on, &a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::patterns::NationalId::ALL, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::patterns::PhoneRegion::ALL, cx))
     }));
 }
 

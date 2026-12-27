@@ -12,18 +12,6 @@ public final class ZipArchive extends Live {
         return new ZipArchive(pointer);
     }
 
-    /**
-     * Spends on an entry what a read of it spends of the archive's total
-     * (<code>Limits::max_inflated_total</code>), by what the directory says of it, and reads nothing.
-     * For a caller who reads one entry of many as it is read when those before it have been;
-     * <code>accepts</code> is the methods beyond stored and deflated that it has a decoder for.
-     */
-    public void charge(long index, java.util.List<Integer> accepts) {
-        try (Crossing call = new Crossing()) {
-            Native.check(NativeComics.tpdf_zip_archive_charge, call.lend(this), index, call.value(w -> { w.list(accepts, (x0, v0) -> w.small(v0)); }));
-        }
-    }
-
     /** The entries, in the archive's own order. */
     public java.util.List<ZipEntry> entries() {
         try (Crossing call = new Crossing()) {
@@ -69,20 +57,6 @@ public final class ZipArchive extends Live {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeComics.tpdf_zip_archive_open, call.bytes(bytes), Crossing.length(bytes), call.value(limits::write), out);
             return ZipArchive.own(out.get(Native.ADDRESS, 0));
-        }
-    }
-
-    /**
-     * What the data of an entry begins with: <code>most</code> bytes of it, or all there are of a
-     * shorter one. For a caller who tells by that what an entry is, and who reads of an
-     * archive that comes by ranges (<code>Archive::open_ranges</code>) the front of each entry and no
-     * more.
-     */
-    public byte[] peek(long index, long most) {
-        try (Crossing call = new Crossing()) {
-            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeComics.tpdf_zip_archive_peek, call.lend(this), index, most, out);
-            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
         }
     }
 

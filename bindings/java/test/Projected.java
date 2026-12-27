@@ -70,6 +70,7 @@ final class Projected {
         each.accept("validation", Projected::validationScript);
         each.accept("search", Projected::searchScript);
         each.accept("redaction", Projected::redactionScript);
+        each.accept("patterns", Projected::patternsScript);
         each.accept("render-parts", Projected::renderPartsScript);
         each.accept("barcodes", Projected::barcodesScript);
     }
@@ -1967,11 +1968,9 @@ final class Projected {
         shown.line(Shown.bool(first_.isDirectory()));
         shown.line(Shown.list(rar_.warnings(), v0 -> v0.show()));
         shown.line(Shown.list(sevenz_.warnings(), v0 -> v0.show()));
-        shown.tries(() -> { stored_.charge(1L, java.util.List.of(3, 4)); return "none"; }, e -> ((ZipEntryError) e).show());
         shown.line(Shown.unsigned(stored_.inflated()));
         shown.line(stored_.limits().show());
-        shown.line(Shown.option(stored_.localExtra(5L), v0 -> Shown.bytes(v0)));
-        shown.tries(() -> { var v = stored_.peek(6L, 7L); return Shown.option(v, v0 -> Shown.bytes(v0)); }, e -> ((ZipEntryError) e).show());
+        shown.line(Shown.option(stored_.localExtra(1L), v0 -> Shown.bytes(v0)));
         shown.line(Shown.list(stored_.warnings(), v0 -> v0.show()));
         shown.line(Shown.list(tar_.warnings(), v0 -> v0.show()));
         for (ImageDefect one_ : java.util.List.of(new ImageDefect.Unresolved(), new ImageDefect.UnsupportedFormat(CbzImageFormat.PNG), new ImageDefect.Unknown(), new ImageDefect.Undecodable())) {
@@ -5354,6 +5353,19 @@ final class Projected {
         shown.line(Shown.unsigned(Redact.MAX_FORM_COPY_BYTES));
         shown.line(Shown.unsigned(Redact.MAX_PLACEMENTS));
         shown.line(Shown.list(Redact.PRIVACY_ACT_CODES, v0 -> Shown.text(v0)));
+    }
+
+    private static void patternsScript(Shown shown) {
+        PatternOptions every_ = PatternOptions.defaults();
+        shown.line(every_.show());
+        shown.line(Shown.list(Patterns.find("Card 4111 1111 1111 1111, account GB82 WEST 1234 5698 7654 32, a.pilot@example.com, 10.0.0.1 on 3 March 2026.", every_), v0 -> v0.show()));
+        PatternOptions mails_ = PatternOptions.nothing().withEmails(true);
+        shown.line(Shown.list(Patterns.find("Card 4111 1111 1111 1111, a.pilot@example.com", mails_), v0 -> v0.show()));
+        Document made_ = Document.openText(new byte[] {87, 114, 105, 116, 101, 32, 116, 111, 32, 97, 46, 112, 105, 108, 111, 116, 64, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 44, 32, 111, 114, 32, 112, 97, 121, 32, 116, 111, 10, 71, 66, 56, 50, 32, 87, 69, 83, 84, 32, 49, 50, 51, 52, 32, 53, 54, 57, 56, 32, 55, 54, 53, 52, 32, 51, 50, 46, 10}, OpenOptions.defaults());
+        shown.line(Shown.list(made_.patterns(every_), v0 -> v0.show()));
+        shown.line(Shown.list(made_.page(0L).patterns(mails_), v0 -> v0.show()));
+        shown.line(Shown.list(NationalId.all(), v0 -> Shown.arm(1516, v0)));
+        shown.line(Shown.list(PhoneRegion.all(), v0 -> Shown.arm(1520, v0)));
     }
 
     private static void renderPartsScript(Shown shown) {

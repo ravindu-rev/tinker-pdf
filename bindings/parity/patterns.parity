@@ -1,0 +1,12 @@
+# What says who somebody is, in a text and on the pages of a document.
+let every = patterns::PatternOptions::default()
+show every
+show patterns::find("Card 4111 1111 1111 1111, account GB82 WEST 1234 5698 7654 32, a.pilot@example.com, 10.0.0.1 on 3 March 2026.", every)
+let mails = patterns::PatternOptions { emails: true, ..patterns::PatternOptions::nothing() }
+show patterns::find("Card 4111 1111 1111 1111, a.pilot@example.com", mails)
+let made = Document::open_text(b"Write to a.pilot@example.com, or pay to\nGB82 WEST 1234 5698 7654 32.\n", OpenOptions::default())
+show made.patterns(every)
+show made.page(0)!.patterns(mails)
+show patterns::NationalId::ALL
+show patterns::PhoneRegion::ALL
+rest

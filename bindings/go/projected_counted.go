@@ -293,8 +293,11 @@ type Stats struct {
 	// its object, from the file, from a window of it or in the repair scan,
 	// and each object read out of an object stream.
 	ObjectsParsed uint64
-	// BytesScanned: Bytes the repair scan's keyword searches examined, one step a byte: a
-	// search that remembered its answer examines nothing again.
+	// BytesScanned: Bytes looked through rather than lexed, one step a byte: those the repair
+	// scan's keyword searches examined, where a search that remembered its
+	// answer examines nothing again, and those gone over between where a
+	// cross-reference entry leads and a header that is not among the next few,
+	// where one look goes by what another remembered.
 	BytesScanned uint64
 	// ContentTokensRead: Tokens the content interpreter took from its tokenizer: each operand
 	// and each operator of the stream it was handed, and of every form, soft

@@ -1352,6 +1352,18 @@ abstract class DocumentCalls extends Held {
     }
 
     /**
+     * The values of <code>options</code> that the pages have, page by page in the order they are read in:
+     * for each what it is, and where it stands.
+     */
+    public java.util.List<PagePattern> patterns(PatternOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePatterns.tpdf_document_patterns, call.lend(this), call.value(options::write), out);
+            return call.take(out, r -> r.list(PagePattern::read));
+        }
+    }
+
+    /**
      * The document's alternate optional-content configurations, the entries
      * of <code>/OCProperties /Configs</code> in their array's order (8.11.4.3): each its
      * <code>/Name</code> and <code>/Creator</code>, or <code>None</code> for an entry that is no dictionary,

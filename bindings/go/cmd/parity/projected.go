@@ -72,6 +72,7 @@ var projected = []struct {
 	{"validation", validationScript},
 	{"search", searchScript},
 	{"redaction", redactionScript},
+	{"patterns", patternsScript},
 	{"render-parts", renderPartsScript},
 	{"barcodes", barcodesScript},
 }
@@ -5892,7 +5893,6 @@ func comicArchivesScript(out *shown) {
 		v := got(sevenz_.Warnings())
 		out.line(showList(v, func(v SevenZipWarning) string { return got(ShowValue(v)) }))
 	}
-	out.tries(func() (string, error) { return "none", stored_.Charge(uint64(1), []uint16{uint16(3), uint16(4)}) }, func(v any) string { return got(ShowValue(v.(ZipEntryError))) })
 	{
 		v := got(stored_.Inflated())
 		out.line(showUint(v))
@@ -5902,17 +5902,9 @@ func comicArchivesScript(out *shown) {
 		out.line(got(ShowValue(v)))
 	}
 	{
-		v := got(stored_.LocalExtra(uint64(5)))
+		v := got(stored_.LocalExtra(uint64(1)))
 		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
 	}
-	out.tries(func() (string, error) {
-		v, err := stored_.Peek(uint64(6), uint64(7))
-		_ = v
-		if err != nil {
-			return "", err
-		}
-		return showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }), nil
-	}, func(v any) string { return got(ShowValue(v.(ZipEntryError))) })
 	{
 		v := got(stored_.Warnings())
 		out.line(showList(v, func(v ZipWarning) string { return got(ShowValue(v)) }))
@@ -15879,6 +15871,44 @@ func redactionScript(out *shown) {
 	{
 		v := got(RedactPrivacyActCodes())
 		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+}
+
+func patternsScript(out *shown) {
+	every_ := got(DefaultPatternOptions())
+	_ = every_
+	{
+		v := every_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PatternsFind("Card 4111 1111 1111 1111, account GB82 WEST 1234 5698 7654 32, a.pilot@example.com, 10.0.0.1 on 3 March 2026.", every_))
+		out.line(showList(v, func(v TextPattern) string { return got(ShowValue(v)) }))
+	}
+	mails_ := with(got(PatternOptionsNothing()), func(v *PatternOptions) { v.Emails = true })
+	_ = mails_
+	{
+		v := got(PatternsFind("Card 4111 1111 1111 1111, a.pilot@example.com", mails_))
+		out.line(showList(v, func(v TextPattern) string { return got(ShowValue(v)) }))
+	}
+	made_ := got(DocumentOpenText([]byte("\x57\x72\x69\x74\x65\x20\x74\x6f\x20\x61\x2e\x70\x69\x6c\x6f\x74\x40\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x2c\x20\x6f\x72\x20\x70\x61\x79\x20\x74\x6f\x0a\x47\x42\x38\x32\x20\x57\x45\x53\x54\x20\x31\x32\x33\x34\x20\x35\x36\x39\x38\x20\x37\x36\x35\x34\x20\x33\x32\x2e\x0a"), got(DefaultOpenOptions())))
+	_ = made_
+	defer made_.Close()
+	{
+		v := got(made_.Patterns(every_))
+		out.line(showList(v, func(v PagePattern) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(got(made_.Page(uint32(0))).Patterns(mails_))
+		out.line(showList(v, func(v PagePattern) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(NationalIdAll())
+		out.line(showList(v, func(v NationalId) string { return showArm(1516, int(v)) }))
+	}
+	{
+		v := got(PhoneRegionAll())
+		out.line(showList(v, func(v PhoneRegion) string { return showArm(1520, int(v)) }))
 	}
 }
 

@@ -49,13 +49,11 @@ module TinkerPdf
     extern 'int tpdf_tar_archive_read(void *tar_archive, uint64_t index, void **out)'
     extern 'int tpdf_tar_archive_warnings(void *tar_archive, void **out)'
     extern 'int tpdf_tar_entry_is_directory(void *tar_entry, int *out)'
-    extern 'int tpdf_zip_archive_charge(void *zip_archive, uint64_t index, void *accepts)'
     extern 'int tpdf_zip_archive_entries(void *zip_archive, void **out)'
     extern 'int tpdf_zip_archive_inflated(void *zip_archive, uint64_t *out)'
     extern 'int tpdf_zip_archive_limits(void *zip_archive, void **out)'
     extern 'int tpdf_zip_archive_local_extra(void *zip_archive, uint64_t index, void **out)'
     extern 'int tpdf_zip_archive_open(const uint8_t *bytes, size_t bytes_len, void *limits, void **out)'
-    extern 'int tpdf_zip_archive_peek(void *zip_archive, uint64_t index, uint64_t most, void **out)'
     extern 'int tpdf_zip_archive_read(void *zip_archive, uint64_t index, void **out)'
     extern 'int tpdf_zip_archive_route(void *zip_archive, int *out)'
     extern 'int tpdf_zip_archive_warnings(void *zip_archive, void **out)'
@@ -943,16 +941,6 @@ module TinkerPdf
   end
 
   class ZipArchive
-    # Spends on an entry what a read of it spends of the archive's total
-    # (`Limits::max_inflated_total`), by what the directory says of it, and reads nothing.
-    # For a caller who reads one entry of many as it is read when those before it have been;
-    # `accepts` is the methods beyond stored and deflated that it has a decoder for.
-    def charge(index, accepts)
-      Crossing.open do |call|
-        call.answer('n') { Native.tpdf_zip_archive_charge(call.lend(self, 388, 'zip_archive'), call.integer(index, 'z', 'index'), call.value(accepts, '[u16', 'accepts')) }
-      end
-    end
-
     # The entries, in the archive's own order.
     def entries
       Crossing.open do |call|
@@ -986,16 +974,6 @@ module TinkerPdf
     def self.open(bytes, limits)
       Crossing.open do |call|
         call.answer('#388;') { |out| Native.tpdf_zip_archive_open(call.bytes(bytes, 'bytes'), bytes.bytesize, call.value(limits, '#392;', 'limits'), out) }
-      end
-    end
-
-    # What the data of an entry begins with: `most` bytes of it, or all there are of a
-    # shorter one. For a caller who tells by that what an entry is, and who reads of an
-    # archive that comes by ranges (`Archive::open_ranges`) the front of each entry and no
-    # more.
-    def peek(index, most)
-      Crossing.open do |call|
-        call.answer('?y') { |out| Native.tpdf_zip_archive_peek(call.lend(self, 388, 'zip_archive'), call.integer(index, 'z', 'index'), call.integer(most, 'z', 'most'), out) }
       end
     end
 

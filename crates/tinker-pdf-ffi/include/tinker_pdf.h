@@ -6416,6 +6416,11 @@ typedef TpdfValue TpdfPlaceholder;
 // How an operation spends threads on its independent parts.
 typedef TpdfValue TpdfParallelism;
 
+// `patterns::PatternOptions`.
+//
+// What is looked for (`Document::patterns`).
+typedef TpdfValue TpdfPatternOptions;
+
 // `LayerTree`.
 //
 // A configuration's `/Order` as a tree (8.11.4.3 Table 99): "the order for
@@ -16816,20 +16821,6 @@ enum TpdfStatus tpdf_tar_archive_warnings(const struct TpdfTarArchive *tar_archi
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_tar_entry_is_directory(const TpdfTarEntry *tar_entry, int *out);
 
-// `cbz::ZipArchive::charge`.
-//
-// Spends on an entry what a read of it spends of the archive's total
-// (`Limits::max_inflated_total`), by what the directory says of it, and reads nothing.
-// For a caller who reads one entry of many as it is read when those before it have been;
-// `accepts` is the methods beyond stored and deflated that it has a decoder for.
-//
-// # Safety
-//
-// As [`crate::projected`] says of every call in it.
-enum TpdfStatus tpdf_zip_archive_charge(struct TpdfZipArchive *zip_archive,
-                                        uint64_t index,
-                                        const TpdfValue *accepts);
-
 // `cbz::ZipArchive::entries`.
 //
 // The entries, in the archive's own order.
@@ -16881,21 +16872,6 @@ enum TpdfStatus tpdf_zip_archive_open(const uint8_t *bytes,
                                       size_t bytes_len,
                                       const TpdfZipLimits *limits,
                                       struct TpdfZipArchive **out);
-
-// `cbz::ZipArchive::peek`.
-//
-// What the data of an entry begins with: `most` bytes of it, or all there are of a
-// shorter one. For a caller who tells by that what an entry is, and who reads of an
-// archive that comes by ranges (`Archive::open_ranges`) the front of each entry and no
-// more.
-//
-// # Safety
-//
-// As [`crate::projected`] says of every call in it.
-enum TpdfStatus tpdf_zip_archive_peek(const struct TpdfZipArchive *zip_archive,
-                                      uint64_t index,
-                                      uint64_t most,
-                                      struct TpdfBuffer **out);
 
 // `cbz::ZipArchive::read`.
 //
@@ -33000,6 +32976,75 @@ enum TpdfStatus tpdf_document_walk_pages(const struct TpdfDocument *document,
                                          void *work_ctx,
                                          TpdfValue *(*each)(void *ctx, const TpdfValue *args),
                                          void *each_ctx);
+
+// The facade's default of `patterns::PatternOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pattern_options_default(TpdfPatternOptions **out);
+
+// `Document::patterns`.
+//
+// The values of `options` that the pages have, page by page in the order they are read in:
+// for each what it is, and where it stands.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_patterns(const struct TpdfDocument *document,
+                                       const TpdfPatternOptions *options,
+                                       TpdfValue **out);
+
+// `Page::patterns`.
+//
+// The values of `options` that the page has, in the order they are read in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_patterns(const struct TpdfPage *page,
+                                   const TpdfPatternOptions *options,
+                                   TpdfValue **out);
+
+// `patterns::NationalId::ALL`.
+//
+// Every one there is a rule for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_national_id_all(TpdfValue **out);
+
+// `patterns::PatternOptions::nothing`.
+//
+// Nothing at all, for whoever turns on what they look for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pattern_options_nothing(TpdfPatternOptions **out);
+
+// `patterns::PhoneRegion::ALL`.
+//
+// Every one there is a rule for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_phone_region_all(TpdfValue **out);
+
+// `patterns::find`.
+//
+// The values of `options` that `text` has, in the order they stand in it: of a field of a form,
+// a note, a title or anything else that is no page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_patterns_find(const char *text,
+                                   const TpdfPatternOptions *options,
+                                   TpdfValue **out);
 
 // The facade's default of `LayerTree`, to set the fields of.
 //
