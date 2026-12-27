@@ -1,5 +1,5 @@
 //! The check held to small facades whose answers are written out here, and the
-//! list of what is owed to the repository's own.
+//! repository's own to it.
 
 use super::*;
 
@@ -57,7 +57,7 @@ assert!(drawn(&picture));";
 /// what is on another page.
 #[test]
 fn an_example_shows_what_its_page_has_and_it_uses_by_name() {
-    let outcome = judge(&lib(&with(DRAWS, PICTURE)), "", &[]);
+    let outcome = judge(&lib(&with(DRAWS, PICTURE)), &[]);
     assert_eq!(
         shown(&outcome),
         ["Picture", "Picture::BLANK", "Picture::height"]
@@ -77,7 +77,7 @@ fn a_module_s_example_shows_what_is_in_the_module() {
     let on_the_crate = on_the_crate
         .replace("//! //! ", "//! ")
         .replace("/// ```", "//! ```");
-    let outcome = judge(&lib(&format!("{on_the_crate}{PICTURE}")), "", &[]);
+    let outcome = judge(&lib(&format!("{on_the_crate}{PICTURE}")), &[]);
     assert_eq!(
         shown(&outcome),
         [
@@ -104,7 +104,6 @@ fn a_module_s_example_shows_what_is_in_the_module() {
                 &format!("{example}{inner}"),
             ),
         ]),
-        "",
         &[],
     );
     assert_eq!(shown(&outcome), ["shapes::Edge", "shapes::Edge::new"]);
@@ -134,7 +133,7 @@ pub enum Cap { BUTT Butt, Round }
         let text = others
             .iter()
             .fold(text, |text, mark| text.replace(mark, ""));
-        judge(&lib(&text), "", &[])
+        judge(&lib(&text), &[])
     };
     let widens = "assert_eq!(tinker_pdf::Pen::new().wider().width, 1);";
     let of_pen = ["Pen", "Pen::new", "Pen::wider"];
@@ -222,7 +221,6 @@ pub mod flags {
             ("crates/tinker-pdf-cos/src/build.rs", build),
             ("crates/tinker-pdf-cos/src/form.rs", form),
         ]),
-        "",
         &[],
     );
     assert_eq!(
@@ -274,12 +272,12 @@ fn a_use_a_reader_does_not_see_or_nothing_is_asserted_of_shows_nothing() {
             "the example on `Pen` uses it and asserts nothing",
         ),
     ] {
-        let outcome = judge(&lib(&with(example, pen)), "", &[]);
+        let outcome = judge(&lib(&with(example, pen)), &[]);
         assert!(shown(&outcome).is_empty(), "{example}");
         assert_eq!(why(&outcome, "Pen::new"), reason, "{example}");
     }
     let asserts = "let pen = tinker_pdf::Pen::new();\n# assert_eq!(pen.0, 0);";
-    let outcome = judge(&lib(&with(asserts, pen)), "", &[]);
+    let outcome = judge(&lib(&with(asserts, pen)), &[]);
     assert_eq!(shown(&outcome), ["Pen", "Pen::new"]);
 }
 
@@ -297,7 +295,7 @@ fn a_block_that_rustdoc_does_not_run_is_no_example() {
     };
     for says in ["", "rust", "should_panic", "rust,edition2021", " rust "] {
         for fence in ["```", "~~~", "`````"] {
-            let outcome = judge(&page(fence, says), "", &[]);
+            let outcome = judge(&page(fence, says), &[]);
             assert_eq!(shown(&outcome), ["fetched"], "{fence}{says}");
         }
     }
@@ -310,22 +308,22 @@ fn a_block_that_rustdoc_does_not_run_is_no_example() {
         "compile_fail",
         "compile_fail,E0433",
     ] {
-        let outcome = judge(&page("```", says), "", &[]);
+        let outcome = judge(&page("```", says), &[]);
         assert_eq!(why(&outcome, "fetched"), "no example uses it", "{says}");
     }
 
     let not_run = page("```", "no_run");
-    let outcome = judge(&not_run, "", &[]);
+    let outcome = judge(&not_run, &[]);
     assert_eq!(
         why(&outcome, "fetched"),
         "the example on `fetched` uses it and is `no_run`"
     );
-    let outcome = judge(&not_run, "", &[("fetched", "a network")]);
+    let outcome = judge(&not_run, &[("fetched", "a network")]);
     assert_eq!(shown(&outcome), ["fetched"]);
     assert!(outcome.problems.is_empty(), "{:?}", outcome.problems);
     let outside = [("fetched", "a network"), ("gone", "a file")];
     assert_eq!(
-        judge(&page("```", ""), "", &outside).problems,
+        judge(&page("```", ""), &outside).problems,
         [
             "`fetched`, said to need a network, is shown by an example that runs: take it off",
             "`gone`, said to need a file, is no public item",
@@ -377,7 +375,7 @@ impl Lines { pub fn read(text: &str) -> Lines { todo!() } pub fn len(&self) -> u
 pub struct Rule { pub width: u8 }
 impl Rule { pub fn color(self, color: u8) -> Rule { self } pub fn width(self) -> Rule { self } }
 ";
-    let outcome = judge(&lib(text), "", &[]);
+    let outcome = judge(&lib(text), &[]);
     assert_eq!(
         shown(&outcome),
         [
@@ -414,7 +412,7 @@ impl Pen { pub fn widened(&self) -> Pen { todo!() } pub fn both(&self) -> usize 
 pub struct Brush(u8);
 impl Brush { pub fn both(&self) -> usize { 0 } }
 ";
-    let outcome = judge(&lib(text), "", &[]);
+    let outcome = judge(&lib(text), &[]);
     assert_eq!(shown(&outcome), ["Pen::widened"]);
     let unsure = "the example on the crate calls that name on a value whose type the check \
                   cannot tell";
@@ -442,7 +440,7 @@ pub fn rows() {}
 pub const MOST: u8 = 1;
 ";
     let tree = lib(text);
-    let outcome = judge(&tree, "", &[]);
+    let outcome = judge(&tree, &[]);
     let kinds = outcome.items.iter();
     let kinds: Vec<(&str, Kind)> = kinds.map(|(path, of)| (path.as_str(), of.0.kind)).collect();
     assert_eq!(
@@ -463,47 +461,35 @@ pub const MOST: u8 = 1;
     assert!(outcome.items.keys().eq(found.items.keys()));
 }
 
-/// **An item without an example fails, but in a module on the list; a module on
-/// the list that owes nothing fails too**, and so does one that is on it twice.
-/// A module is its source file, and a line that begins with `#` is about the
-/// list.
+/// An item is named with the module it is written in, which is what the task is
+/// asked for.
 #[test]
-fn the_list_excuses_the_modules_on_it_and_no_other() {
+fn an_item_that_no_example_uses_is_a_problem() {
     let files = tree(&[
         (
             "crates/tinker-pdf/src/lib.rs",
-            "mod pens;\npub use pens::Pen;\npub fn drawn() {}\npub fn told() {}\n",
+            "mod pens;\npub use pens::{Ink, Pen};\npub fn drawn() {}\n",
         ),
         (
             "crates/tinker-pdf/src/pens.rs",
             "/// ```\n/// assert_eq!(tinker_pdf::Pen::new().ink(), 0);\n/// ```\n\
              pub struct Pen(u8);\n\
-             impl Pen { pub fn new() -> Pen { Pen(0) } pub fn ink(&self) -> u8 { 0 } }\n",
+             impl Pen { pub fn new() -> Pen { Pen(0) } pub fn ink(&self) -> u8 { 0 } }\n\
+             pub struct Ink;\n",
         ),
     ]);
-    let owed = "# What is owed.\n\ntinker_pdf\n";
-    assert_eq!(judge(&files, owed, &[]).problems, Vec::<String>::new());
     assert_eq!(
-        judge(&files, "", &[]).problems,
+        judge(&files, &[]).problems,
         [
+            "`Ink`, in tinker_pdf::pens, is shown by no example: no example uses it",
             "`drawn`, in tinker_pdf, is shown by no example: no example uses it",
-            "`told`, in tinker_pdf, is shown by no example: no example uses it",
-        ]
-    );
-    let owed = "tinker_pdf\ntinker_pdf::pens\ntinker_pdf::gone\ntinker_pdf\n";
-    assert_eq!(
-        judge(&files, owed, &[]).problems,
-        [
-            "xtask/src/doc_examples_owed.txt: tinker_pdf::pens owes nothing: take its line off",
-            "xtask/src/doc_examples_owed.txt: tinker_pdf::gone owes nothing: take its line off",
-            "xtask/src/doc_examples_owed.txt has tinker_pdf twice",
         ]
     );
 }
 
-/// The list in the repository is what the repository owes.
+/// Every public item of this repository's facade is shown.
 #[test]
-fn this_repository_owes_what_its_list_says() {
+fn this_repository_shows_every_item() {
     let problems = check(&crate::repo_root()).err().unwrap_or_default();
     assert!(problems.is_empty(), "{problems:#?}");
 }

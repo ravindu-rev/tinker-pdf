@@ -79,10 +79,7 @@ usage:
                         list every public facade item that no tested example
                         uses by name where a reader finds it, those of the
                         modules named where any is, each with why the nearest
-                        example is none, then the problems: such an item in a
-                        module that {owed}
-                        does not name, or a module there that owes nothing.
-                        `check` runs it without the listing
+                        example is none. `check` fails on any
   cargo xtask warnings  write docs/warnings.md, what every typed warning and
                         refusal of the facade means and what to do about it,
                         from the doc comments of the variants. Fails on one
@@ -324,7 +321,6 @@ fn usage() -> String {
             "{session}",
             &fuzzservice::SESSION_TIMEOUT_SECONDS.to_string(),
         )
-        .replace("{owed}", doc_examples::OWED)
 }
 
 fn main() -> ExitCode {
@@ -2704,14 +2700,10 @@ mod tests {
         }
     }
 
-    /// `doc-examples`' usage text names the task and the list it reads, from
-    /// the constant it reads it by.
+    /// `doc-examples`' usage text names the task and the module it takes.
     #[test]
-    fn the_usage_text_names_the_modules_that_owe_examples() {
-        let text = usage();
-        assert!(text.contains("cargo xtask doc-examples [MODULE...]"));
-        assert!(text.contains(doc_examples::OWED));
-        assert!(!text.contains("{owed}"), "{{owed}} is left unfilled");
+    fn the_usage_text_names_the_check_of_examples() {
+        assert!(usage().contains("cargo xtask doc-examples [MODULE...]"));
     }
 
     /// `search-split`'s usage text names the task and its tenth.

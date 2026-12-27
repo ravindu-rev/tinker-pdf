@@ -264,7 +264,7 @@ is checked for breaks and documented by examples that run.
 
 ## SU-19 — The documentation set
 
-**The documentation set**: rustdoc examples everywhere; a guide and a task cookbook ("fill a form", "sign with a key file", "make PDF/A"); per-binding references; runnable examples per binding, run locally; manual pages
+**The documentation set**: a guide and a task cookbook ("fill a form", "sign with a key file", "make PDF/A"); per-binding references; runnable examples per binding, run locally; manual pages
 
 **Exit criterion.** every example compiles under CI's tests and runs in a local run, recorded here
 
@@ -272,7 +272,6 @@ is checked for breaks and documented by examples that run.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SU-19.1b | build | Rustdoc examples, run as doctests, that use by name every public type, function, method and constant of the facade in the modules `xtask/src/doc_examples_owed.txt` names, each module taken off the list with the last example it owes. | the source files of those modules, `xtask/src/doc_examples_owed.txt` | The list names no module, and `cargo xtask doc-examples` finds no public item without an example; doctests pass in both builds in CI. | — |
 | SU-19.2 | doc | A guide and a task cookbook, fill a form, sign with a key file, make PDF/A and the rest, each recipe a compiled example. | `docs/guide` (new), `crates/tinker-pdf/examples`, `docs/README.md` | Every recipe's code compiles under CI's tests and runs in the gates' examples gate. | SG-06 |
 | SU-19.3 | doc | Per-binding references and runnable examples per binding. | `bindings/dotnet`, `bindings/go`, `bindings/java`, `bindings/ruby`, `bindings/python`, `bindings/js` | Every binding example runs in a local run, recorded here. | — |
 | SU-19.4 | doc | Manual pages for `tpdf`, generated from SU-01.1's verb table. | `tools/tpdf/src/main.rs`, `tools/tpdf/man` (new) | A page per verb is generated and a verb without one fails the generator. | SU-01.1 |

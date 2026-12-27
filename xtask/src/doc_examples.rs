@@ -40,14 +40,6 @@
 //! seen by a reader. Neither does a `use`, which lists names and does nothing
 //! with them, and nor does an example that asserts nothing, in a line that is
 //! shown or in one that is hidden.
-//!
-//! # What is still owed
-//!
-//! [`OWED`] names the modules, one a line, that still have items without an
-//! example, each by the crate and the module that its source file is: where an
-//! item is written, and so its comment, says whose it is. The list only gets
-//! shorter: the check fails on an item without an example in a module that is
-//! not on it, and on a module on it that owes nothing.
 
 mod standard;
 #[cfg(test)]
@@ -65,9 +57,6 @@ use crate::coverage::{
 use crate::projection::read::{self as signatures, Surface};
 use crate::projection::types::Name;
 use uses::{Code, Names, Uses};
-
-/// The modules that still owe an example of something, one a line.
-pub const OWED: &str = "xtask/src/doc_examples_owed.txt";
 
 /// The items whose examples may be `no_run`, each with the network or the file
 /// of the host's that it needs. The engine opens neither: a document comes to it
@@ -621,43 +610,20 @@ fn reason(standing: &Standing) -> String {
     }
 }
 
-/// The modules a list names, one a line; a line that begins with `#` is about
-/// the list.
-fn modules_in(list: &str) -> Vec<&str> {
-    let lines = list.lines().map(str::trim);
-    lines
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
-}
-
-/// Judges the facade in `tree` against the modules that `owed` names, where the
-/// examples of the items `outside` may be `no_run`.
-pub fn judge(tree: &Tree, owed: &str, outside: &[(&str, &str)]) -> Outcome {
+/// Judges the facade in `tree`, where the examples of the items `outside` may be
+/// `no_run`.
+pub fn judge(tree: &Tree, outside: &[(&str, &str)]) -> Outcome {
     let book = read(tree);
     let standings = standings(&book, outside);
     let mut problems = Vec::new();
-    let owed = modules_in(owed);
-    let mut owing: BTreeSet<&str> = BTreeSet::new();
     for (path, item) in &book.items {
         let standing = &standings[path];
-        if *standing == Standing::Shown {
-            continue;
-        }
-        owing.insert(&item.module);
-        if !owed.contains(&item.module.as_str()) {
+        if *standing != Standing::Shown {
             problems.push(format!(
                 "`{path}`, in {}, is shown by no example: {}",
                 item.module,
                 reason(standing)
             ));
-        }
-    }
-    let mut seen = BTreeSet::new();
-    for module in owed {
-        if !seen.insert(module) {
-            problems.push(format!("{OWED} has {module} twice"));
-        } else if !owing.contains(module) {
-            problems.push(format!("{OWED}: {module} owes nothing: take its line off"));
         }
     }
     if !outside.is_empty() {
@@ -686,17 +652,14 @@ pub fn judge(tree: &Tree, owed: &str, outside: &[(&str, &str)]) -> Outcome {
 
 fn outcome(root: &Path) -> Result<Outcome, Vec<String>> {
     let tree = read_tree(root).map_err(|problem| vec![problem])?;
-    let owed = std::fs::read_to_string(root.join(OWED));
-    let owed = owed.map_err(|error| vec![format!("{OWED}: {error}")])?;
-    Ok(judge(&tree, &owed, OUTSIDE))
+    Ok(judge(&tree, OUTSIDE))
 }
 
 /// `cargo xtask check`'s part: the problems, none printed.
 ///
 /// # Errors
 ///
-/// Each item without an example in a module that is not owed, and each owed
-/// module that owes nothing.
+/// Each item without an example.
 pub fn check(root: &Path) -> Result<(), Vec<String>> {
     let Outcome { problems, .. } = outcome(root)?;
     if problems.is_empty() {

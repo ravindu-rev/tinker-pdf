@@ -190,8 +190,7 @@ property for every parser and decoder.
 
 A public type, function, method or constant of the facade is used by name in an
 example of its own, of its type or of its module, which does what a caller would
-and asserts what comes out. `cargo xtask doc-examples` fails on one that is not,
-but in the modules that `xtask/src/doc_examples_owed.txt` still names
+and asserts what comes out. `cargo xtask doc-examples` fails on one that is not
 ([docs/verification.md](docs/verification.md)). An example builds the small
 document it needs in its own lines, those a reader has no use for hidden behind
 `# `, and hands errors on with `?`.

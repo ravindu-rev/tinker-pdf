@@ -1398,12 +1398,8 @@ needs a network or a file of the host's and for no other: the engine opens
 neither, so an example builds the document it needs in its own lines, and the
 table of such items in `xtask/src/doc_examples.rs` is empty.
 
-`xtask/src/doc_examples_owed.txt` names the modules, one a line, each its crate
-and its source file, that still have items without an example. The list only gets
-shorter: the check fails on an item without one in a module that is not on it, a
-new item among them, and on a module on it that owes nothing. `cargo xtask
-doc-examples MODULE` lists what a module owes, each item with why the nearest
-example is none for it.
+`cargo xtask doc-examples MODULE` lists the items of a module that have none, each
+with why the nearest example is none for it.
 
 `cargo xtask names` holds the roadmap to the owner's answer on how far the
 never-name rule reaches (ruling 23, H-07): `docs/ROADMAP.md` and every file
