@@ -1659,7 +1659,8 @@ Every space a group can declare has a buffer. The group of a soft mask composite
 the one that it declares too, whatever the page is composited in (11.6.5.2, 11.7.2;
 `blend_modes.rs`: `the_group_of_a_soft_mask_composites_in_its_own_space`), and in the
 page's where it declares none; in ink it is over the ink that `/BC` says
-(`MaskGroup::backdrop_ink`), of which a command stream has the light alone. ExtGState `/SMask` works in
+(`MaskGroup::backdrop_ink`), drawn from a command stream as well, whose
+`BeginSoftMask` carries it from minor 8. ExtGState `/SMask` works in
 both kinds — `/Alpha` and `/Luminosity` (11.6.5.2) — with `/BC` read in the
 mask group's own `/Group /CS` and defaulting to black (fully masked, the
 default that does not invert every drop shadow), and `/TR` read as written —

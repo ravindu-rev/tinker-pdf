@@ -311,7 +311,7 @@ pub struct MaskGroup {
     /// group that composites in ink is over this, and not over what `backdrop`'s
     /// light makes of ink. `None` in every other space, one that stands in for
     /// DeviceCMYK by default (8.6.5.6) among them, and where the mask came from a
-    /// command stream, which carries the light alone.
+    /// command stream of a minor version before 8, which carries the light alone.
     pub backdrop_ink: Option<[u8; 4]>,
     /// `/TR`, pre-sampled to 256 entries; `None` is `/Identity`.
     ///

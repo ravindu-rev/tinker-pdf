@@ -788,6 +788,99 @@ fn a_page_s_unit_travels_in_its_record() {
     );
 }
 
+/// A 40 x 40 page that is black through a luminosity mask whose group is in
+/// `space`: half of all the cyan, or of the grey, over what `/BC` says, which is
+/// `over`.
+fn page_masked_over(space: &str, over: &str, half: &str) -> Vec<u8> {
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R \
+         /Resources << /ExtGState << /M << /SMask << /Type /Mask /S /Luminosity /G 5 0 R {over} \
+         >> >> >> >> >>"
+    );
+    let group = format!(
+        "/Type /XObject /Subtype /Form /BBox [0 0 40 20] \
+         /Group << /S /Transparency /CS {space} >> /Resources << /ExtGState << /H << /ca 0.5 >> >> >>"
+    );
+    raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        page.into_bytes(),
+        raw_stream("", b"/M gs 0 g 0 0 40 40 re f"),
+        raw_stream(&group, format!("/H gs {half} 0 0 40 40 re f").as_bytes()),
+    ])
+}
+
+/// **The ink of a soft mask's `/BC` travels in its record** (11.6.5.2; the
+/// design's minor 8): a group in DeviceCMYK is over the ink that `/BC` says,
+/// and a stream draws it so, at eight bits and at sixteen, on a page of light
+/// and on one of ink. A record ends before the ink where the group's space is
+/// another, as minor 7 wrote it, and one that does so for a group of ink reads
+/// at minor 7 and draws as a reader of it drew: over the ink that the light of
+/// `/BC` makes. An ink of another length is refused.
+#[test]
+fn a_soft_mask_s_backdrop_ink_travels_in_its_record() {
+    let place = CommandKind::BeginSoftMask
+        .fields()
+        .iter()
+        .position(|field| *field == "backdrop ink");
+    assert_eq!(place, Some(15), "appended to the kind");
+    let mask_of = |stream: &CommandStream| {
+        let records = stream.records();
+        let kind = CommandKind::BeginSoftMask.number();
+        let at = records.iter().position(|record| record.kind == kind);
+        at.expect("a mask")
+    };
+
+    // Three inks at a half have the light of about half of black, and are not it.
+    let bytes = page_masked_over("/DeviceCMYK", "/BC [0.5 0.5 0.5 0]", "1 0 0 0 k");
+    let (document, stream) = page_and_stream(bytes);
+    let page = document.page(0).expect("a page");
+    let formats = [PixelFormat::Rgb8, PixelFormat::Rgb16, PixelFormat::CmykA8];
+    for format in formats {
+        let options = RenderOptions {
+            format,
+            allow_cmyk: true,
+            ..RenderOptions::default()
+        };
+        let what = format!("{format:?}");
+        same(&stream.render(&options), &page.render(&options), &what);
+    }
+    assert_eq!(stream.to_bytes(), page.command_stream());
+
+    let at = mask_of(&stream);
+    let mut records = stream.records().to_vec();
+    let ink = CommandField::Bytes([128u8, 128, 128, 0][..].into());
+    assert_eq!(records[at].fields.len(), 16);
+    assert_eq!(records[at].fields[15], ink);
+    records[at].fields[15] = CommandField::Bytes([128u8, 128, 128][..].into());
+    assert!(
+        matches!(
+            CommandStream::from_records(&records).err(),
+            Some(CommandStreamError::Malformed { kind, .. })
+                if kind == CommandKind::BeginSoftMask.number()
+        ),
+        "three inks are none"
+    );
+
+    // As minor 7 wrote it, with the light alone: 128 of 255, which 127 of
+    // black makes.
+    records[at].fields.truncate(15);
+    let older = tinker_pdf_content::commands::write_stream_at(COMMAND_STREAM_MAJOR, 7, &records);
+    let older = CommandStream::parse(&older).expect("minor 7 reads");
+    let black = page_masked_over("/DeviceCMYK", "/BC [0 0 0 0.498]", "1 0 0 0 k");
+    let black = Document::open(black).expect("it opens");
+    let options = RenderOptions::default();
+    let drawn = older.render(&options);
+    let of_black = black.page(0).expect("a page").render(&options);
+    same(&drawn, &of_black, "minor 7's record, over the light's ink");
+    assert_ne!(drawn.data, page.render(&options).data, "another mask");
+
+    // A group of light has no ink to say.
+    let grey = page_masked_over("/DeviceGray", "/BC [0.5]", "1 g");
+    let (_, stream) = page_and_stream(grey);
+    assert_eq!(stream.records()[mask_of(&stream)].fields.len(), 15);
+}
+
 /// A 40 x 40 page whose group `/P` is on in `/D` and off in print, under an
 /// `/AS` entry for print: a red square in the group, a blue one outside it.
 fn print_usage_page() -> Vec<u8> {

@@ -140,7 +140,7 @@ const EXPECTED: &[(&str, &str)] = &[
     ),
     (
         "command-stream",
-        "a30cf6fc25f9d47d91f78c73514a8b2ec0794098807494bde60e980f879c9fe8",
+        "c44b0e8c9a9ed8238e2b7b9ff351ac4ef6d4b8504ee132bc5e24e7720156e8f4",
     ),
     (
         "tagged",

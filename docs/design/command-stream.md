@@ -56,7 +56,7 @@ read, for roadmap row RC-18, and names the test that holds each part.
 stream  := magic major minor record* end
 magic   := 89 54 50 43 4D 44 0D 0A          ("\x89TPCMD\r\n")
 major   := u16, little-endian                 (1)
-minor   := u16, little-endian                 (7)
+minor   := u16, little-endian                 (8)
 record  := kind:varint length:varint field*   (length counts the fields' bytes)
 end     := the record of kind 0, with no fields, and nothing after it
 field   := tag:u8 value
@@ -110,7 +110,12 @@ Minor 7 appends a field to `Page`, its `/UserUnit` — the points a unit of its
 default user space is (Table 30) — written only where it is not 1: a reader
 takes a page that ends before it as one whose unit is a point, which is how a
 reader of an earlier minor draws every page. A unit that is not a finite
-number above zero is refused.
+number above zero is refused. Minor 8 appends a field to `BeginSoftMask`, the
+ink of the mask's `/BC` (11.6.5.2), written only where the space of the mask's
+group is DeviceCMYK: a reader takes a record that ends before it as over the
+light of `/BC` alone, and so over the ink that the light makes where the group
+composites in ink, which is what a reader of an earlier minor draws every mask
+over.
 
 A reference is a field `Unsigned(i)`, the `i`th record of its table counted
 from zero in stream order, or `Nothing` for none. Every definition precedes
@@ -177,7 +182,7 @@ Lab.
 | 29 | `EndForm` | id |
 | 30 | `BeginGroup` | state, isolated, knockout, space, entered |
 | 31 | `EndGroup` | — |
-| 32 | `BeginSoftMask` | state, content, matrix, bbox, group present, isolated, knockout, space, stream, luminosity, backdrop, transfer, bbox operators, bbox numbers, entered |
+| 32 | `BeginSoftMask` | state, content, matrix, bbox, group present, isolated, knockout, space, stream, luminosity, backdrop, transfer, bbox operators, bbox numbers, entered; and, from minor 8 and only where the group's space is DeviceCMYK and `/BC` is stated, the backdrop's four inks |
 | 33 | `EndSoftMask` | — |
 | 34 | `ClearSoftMask` | — |
 | 35 | `GroupBudgetSpent` | — |

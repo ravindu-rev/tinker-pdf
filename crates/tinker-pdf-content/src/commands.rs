@@ -92,6 +92,11 @@ pub const MAJOR: u16 = 1;
 /// stream. Minor 7 appends to [`CommandKind::Page`] the page's `/UserUnit`
 /// (Table 30), the points a unit of its default user space is, written only
 /// where it is not 1, so a page record that ends before it reads as 1.
+/// Minor 8 appends to [`CommandKind::BeginSoftMask`] the ink of the mask's
+/// `/BC` (`MaskGroup::backdrop_ink`, 11.6.5.2), written only where its group's
+/// space is DeviceCMYK, so a record that ends before it reads as one whose
+/// backdrop is its light alone, which is what a reader of an earlier minor
+/// composites every mask over.
 ///
 /// ```
 /// use tinker_pdf_content::commands::{read_stream, write_stream_at, Budgets, Meter, MAJOR, MINOR};
@@ -102,7 +107,7 @@ pub const MAJOR: u16 = 1;
 /// assert_eq!(stream.minor, MINOR + 1);
 /// # Ok::<(), tinker_pdf_content::commands::CommandError>(())
 /// ```
-pub const MINOR: u16 = 7;
+pub const MINOR: u16 = 8;
 
 /// The most glyphs one [`CommandKind::GlyphRun`] holds; a longer run of one
 /// font and state is written as several.
@@ -336,7 +341,7 @@ kinds! {
     29 EndForm "EndForm" ["id"]
     30 BeginGroup "BeginGroup" ["state", "isolated", "knockout", "space", "entered"]
     31 EndGroup "EndGroup" []
-    32 BeginSoftMask "BeginSoftMask" ["state", "content", "matrix", "bbox", "group", "isolated", "knockout", "space", "stream", "luminosity", "backdrop", "transfer", "bbox operators", "bbox numbers", "entered"]
+    32 BeginSoftMask "BeginSoftMask" ["state", "content", "matrix", "bbox", "group", "isolated", "knockout", "space", "stream", "luminosity", "backdrop", "transfer", "bbox operators", "bbox numbers", "entered", "backdrop ink"]
     33 EndSoftMask "EndSoftMask" []
     34 ClearSoftMask "ClearSoftMask" []
     35 GroupBudgetSpent "GroupBudgetSpent" []
@@ -1496,6 +1501,15 @@ fn ink_at(fields: &Fields<'_>, at: usize) -> Result<Option<[u8; 4]>, CommandErro
     }
 }
 
+/// An ink that a later minor appended to its kind: [`ink_at`], and none where
+/// the record ends before it.
+fn appended_ink_at(fields: &Fields<'_>, at: usize) -> Result<Option<[u8; 4]>, CommandError> {
+    match fields.fields.len() > at {
+        true => ink_at(fields, at),
+        false => Ok(None),
+    }
+}
+
 // ---- the definitions: functions ---------------------------------------------------
 
 /// A calculator's program as its flat code, numbers and operators.
@@ -2292,7 +2306,7 @@ impl EventWriter {
                     None => (flag(false), flag(false), flag(false), Field::Nothing),
                 };
                 let (ops, numbers) = put_path(bbox);
-                Record::new(CommandKind::BeginSoftMask)
+                let record = Record::new(CommandKind::BeginSoftMask)
                     .with(state)
                     .with(Field::bytes(&form.content))
                     .with(matrix_field(&form.matrix))
@@ -2310,7 +2324,12 @@ impl EventWriter {
                     )
                     .with(ops)
                     .with(numbers)
-                    .with(flag(*entered))
+                    .with(flag(*entered));
+                // Minor 8, written only where the group is over an ink.
+                match mask.backdrop_ink {
+                    Some(ink) => record.with(ink_field(Some(ink))),
+                    None => record,
+                }
             }
             Event::EndSoftMask => Record::new(CommandKind::EndSoftMask),
             Event::ClearSoftMask => Record::new(CommandKind::ClearSoftMask),
@@ -3167,7 +3186,7 @@ impl EventReader {
                         },
                         luminosity: fields.flag(9)?,
                         backdrop,
-                        backdrop_ink: None,
+                        backdrop_ink: appended_ink_at(fields, 15)?,
                         transfer,
                     }),
                     bbox: read_path(fields, 12, 13)?,
@@ -3893,7 +3912,7 @@ mod tests {
                     },
                     luminosity: true,
                     backdrop: Some(Rgb { r: 1, g: 2, b: 3 }),
-                    backdrop_ink: None,
+                    backdrop_ink: Some([0, 1, 254, 255]),
                     transfer: Some(transfer),
                 }),
                 bbox: every_path(),
@@ -3991,6 +4010,16 @@ mod tests {
         let read = decode_events(&bytes, &Budgets::DEFAULT).expect("the stream reads");
         events_alike(&events, &read).unwrap_or_else(|why| panic!("{why}"));
         assert_eq!(encode_events(&read), bytes, "written back, the same bytes");
+        // Events are alike by their records, which cannot tell what a record
+        // leaves out.
+        let ink = |events: &[Event]| -> Vec<Option<[u8; 4]>> {
+            let inks = events.iter().filter_map(|event| match event {
+                Event::BeginSoftMask { mask, .. } => Some(mask.backdrop_ink),
+                _ => None,
+            });
+            inks.collect()
+        };
+        assert_eq!(ink(&read), [Some([0, 1, 254, 255]), None]);
 
         // Every variant is in the recording, so a variant the codec dropped
         // would fail here and not pass by absence.

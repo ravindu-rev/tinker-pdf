@@ -6566,70 +6566,70 @@ fn a_command_stream_replays_every_fingerprinted_page_byte_for_byte() {
 const COMMAND_STREAMS: &[(&str, &str)] = &[
     (
         "text",
-        "b96b81a8de333568f84253d1b75bf25ffbf1d5077ad12823e08996db6c39d237",
+        "7cdfc752b8b5e3e16e68dbf8b8a8a547639c6fe1d4fd672ce024f02f23d1d3b2",
     ),
     (
         "gs_text",
-        "f121334230566258dc59e15c999669984a04291399ce4f302b47a42ef448ffcb",
+        "fae2b9e9d986b8d9687513cc003de9ea748b8ed310910e20e6b92fc65fb4955f",
     ),
     (
         "curves",
-        "b3e34fb82f4d9b68ba77bfe5e95b0f0c59842afc4426a61b1cdd4e3488bd412e",
+        "888ce6e42ef782da4440468c7569a391c7e4daedb252b5f75b977ed45ad85c28",
     ),
     (
         "shading",
-        "c275cac36072fa4993446156c834ea83a332c6feb328c2199004dbcc686fa3b0",
+        "c0eb0d5b70c184d51b6aaa41ef7d202c0bf985914352c6dbac8dfb78f71b9387",
     ),
     (
         "blend",
-        "fadfc2f6292608908114c4f9dda55b0ff32d06dabf5e335dea1f2d9a8f780b7a",
+        "f56bbafbd74f6f264a86ae326e1cec592f3cca9a97c795b823f5dc156c000519",
     ),
     (
         "pattern",
-        "d592155ec9cac94c108a6eec5417c6581bf8118d90de2bc0de0140173f69c33b",
+        "4147d62dde65be6ac777471bb7de7138463c3e264b930328497a732b34b2ad30",
     ),
     (
         "optional",
-        "9e22d5853ab9d09106538d34f196fcacd059b36c6d0b2fb4493f5c7f7edc47a9",
+        "e0fd3539fa1fc45cb5eaaae30fe7edc34468c53a1cdb4b0214b40fefb8c23e1c",
     ),
     (
         "image",
-        "03fcb81df79a98e8561da980aa564c0b5f953b6551c4f43e4545369277464690",
+        "704fc0dd830668b17c9c779b2899425c3aa8438cbd019b48510f6c0763fe9f0b",
     ),
     (
         "transparency",
-        "b0115610c368232b626bebb3a1dd018e1333de9439cccde5b107db60e8b767f9",
+        "5415cdac2a69de7743e884b5355b530eae50c56b487fb822a6818eca654265dc",
     ),
     (
         "tiling",
-        "004b43b4b6203cf6334e8f91565daedb1a6c30a0773969aa9a1480a607c3293c",
+        "a8f29da939b1c6f7cb95cf5f6a568407cc197b3800959593b7b1f3c692e17330",
     ),
     (
         "jbig2",
-        "8ac41659487a1f8a4d5ed9a3b6e8cfda2c37b567b4af194dce103a958f2fae1b",
+        "d5ba87fc632697ea4d61679067b0f765dc05d57e133306357bedd876c066b111",
     ),
     (
         "mesh",
-        "890617ccf8720e526bb2f5acc66ab90b874e721fe467ec525b27a36cdf3cc236",
+        "575e2d99ba68a6fa39484fb01175b4abf31a3dab8b746ddd41b774e35c8044a1",
     ),
     (
         "jpx",
-        "591e9332938633d0ce5a33908f117ddde787e9307040df9fea0538fc77120bca",
+        "1067f7a7830952a90221954361e3c003934124c4c953ab5e82693f576d714b74",
     ),
     #[cfg(feature = "comics")]
     (
         "cbz",
-        "8835def924a47751519319946eb85a52d270ed00d065cae56ee44ef958f2f29b",
+        "86416231c78a5c04380e2db5efe337783c669d078a9b480b6b2f1d65aa6ec75e",
     ),
     #[cfg(feature = "xps")]
     (
         "xps",
-        "1b815a5566e2dc604dcb36a581408dc3c338df6d5a909d47721d4341cb88953f",
+        "68c729d06aca71da6a69268427dc225b16a112f794969d59d64a10d3eace4d2e",
     ),
     #[cfg(all(feature = "epub", not(feature = "fallback-scripts")))]
     (
         "epub",
-        "4efdb98706d93fe090f7ed1b6c5226403e539ca16e78764cc09eeb790f02e0c0",
+        "af4277cb07359e8b61054dc58bb96f676876e56940731cbd15a775f70173ca6d",
     ),
     // Where the build carries the `fallback-scripts` faces, Noto Sans draws
     // the page's NON-BREAKING HYPHEN (FT-02.5), under a resource named for
@@ -6642,110 +6642,110 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     ))]
     (
         "epub",
-        "f372458f81d77f91499e5a71e3059af29d47d2802e0fd5fdf9a1090bc6c3b109",
+        "08f204cea526185886cc0dd299ee44cd6a1b235a8772775d55e82caee665665c",
     ),
     #[cfg(all(feature = "epub", feature = "fallback-scripts", feature = "cjk-fonts"))]
     (
         "epub",
-        "e1c467b3d2538fc155e56cefb69d2409fed7faa9b27087e042ba38cdebbe0f72",
+        "5b040f7c38e1098e08f3ab5533f149aa6eef28aa3e448381aae787379bd352c4",
     ),
     (
         "analytic_axial",
-        "1e02ace0f4369d115b8607298cf165e3031001a226d6e6ab95084c7103e66ffe",
+        "bbe80def825f81baa80e20efe585b90c73f2d573995e05a0ad84b346d3880e44",
     ),
     (
         "analytic_radial",
-        "84a9429687345fb2cb4673e5b18551e83fa5477b562573737136919ee4230f04",
+        "5b40fae34cd396946d20bd8ee15bc39b6e604f433c446ace06f360a2353ce732",
     ),
     (
         "analytic_blend",
-        "5473c1e13b34b36b685ab66be541e48b53032d2a12e38e5bb62bf19668789e9d",
+        "2db80680446eb8681b04032feee425ba14ef0f6e807ecc9243a68b2e1c79dfbb",
     ),
     (
         "analytic_image",
-        "899c5bb046cb473b673edf2b8360319a3a55ce9f845c2da917640dee2672de1a",
+        "d4934be4c7ff93f8586d894dc6867f417a065ac2abe4d556290412684669acad",
     ),
     (
         "default_spaces",
-        "727cfba668cd30e78e4aba0ef38a7c95ebb0450db53b061b7caaf941ccc7e32c",
+        "5df1222b756acad60b1e9936610f9fa28950f3a3448d637be32b69a4c7821744",
     ),
     (
         "strokes",
-        "67c1342431fa804eab47afa61409548c954a0e3840678ce7d85dcad5db997706",
+        "5c9eafd80cb56116ad5e6fa67bab5ff95654f52b814d3c742908141c9b5c0a07",
     ),
     (
         "bilevel",
-        "3b727feb6b5cfa2b41077adbb52463a5fb631a539ee2acba98edcd4a2fe44781",
+        "dc0acc6fb85eb73bea1c5ccfef0f0dbd2314b207b0bface41e5ff50ce3934c6e",
     ),
     (
         "icc",
-        "d9e44214dd636d4d86a6effa7a40c29a1112b9af37e4b117a2f8b8a032b4bfa7",
+        "08b5524eb7e7f48df1318de1262368ace30cf162ed2bcadf85ac8638c193abc4",
     ),
     (
         "jpeg_minified",
-        "f7841aaec2f043d9234a8bb17935eb55581050f465d95c9bfc01051e54a0eb51",
+        "823a609e12868c150122edc2012d16aa8fb76eb72b4ceecda0277a1f59074548",
     ),
     (
         "jpx_minified",
-        "df4f55601e9e0a44141eba799fa6f48d9ba7825f156f2da49fb695d018031eab",
+        "c09833f6089a0ba76c3b36034dadf142da290990d9ce4ac9f91b019cda66036a",
     ),
     (
         "intents",
-        "5df422ff162c0c376a62a162b3c49642eebd4c6617f2b698f08d4310c42bbe54",
+        "02ff4b2da2c0a6965a95c2eb5ba8063681ad1eb36d2133b3fcecaaabda1851aa",
     ),
     #[cfg(feature = "cmap-predefined")]
     (
         "substituted_cjk",
-        "2bc85c5f4d8249bc3868ae126e63149a2916c1251deb6dbc9846d04794a2bc38",
+        "14e4a13aed8435e759e532e6a9917495ac71be3ca964145c743fa4e6581816dd",
     ),
     (
         "substituted_symbols",
-        "8f93334c45320ce816bc581b3886f09205a1c5153745f9e7d058f6232bbbf292",
+        "0208d158127e93a9038ba9b6ab0081500ff169964168984e42f76161435b14dc",
     ),
     (
         "multiple_master",
-        "58e27c173855e9ad8dbff5c0d636cd9b720833d3a182a9be000cede57cbc8ac0",
+        "2543af5d62329e1678b078fd85e6aad9dffee276d3d947b07ad39ac452e155cf",
     ),
     #[cfg(all(feature = "epub", feature = "hyphenation"))]
     (
         "hyphenation",
-        "b86e3bbecb5a14ad3e37c156179769bcd7eda51dafd789c3c94177670fe74885",
+        "62e8662b8b07310240ed931f06e7b0d732be15b180f1fd812e8b7b210ca04e03",
     ),
     (
         "colour_glyphs",
-        "9e3d0a482237819788a18686443fa544cd2d8343673626bd009ff2175d5d096e",
+        "3aa52a237bf3c892286d58b0fa4a0f315efe50adced96e870c86f51989ed08e6",
     ),
     (
         "overprint",
-        "01150732ce2dc4e8583082dc9d51e7fcc974055b4cb76a3abdcd6efc2ff8b573",
+        "9103265fdbbe23c1ffaf7e2642d3ed869c520fc0206d041ec436925687e91cad",
     ),
     (
         "darkened_text",
-        "b96b81a8de333568f84253d1b75bf25ffbf1d5077ad12823e08996db6c39d237",
+        "7cdfc752b8b5e3e16e68dbf8b8a8a547639c6fe1d4fd672ce024f02f23d1d3b2",
     ),
     (
         "hinted_text",
-        "e4be26673e7f88edad5231af670e543e072f8c8abe475c04f7bf1c210594d43a",
+        "b8139e0d882c0a00f2c95c3f10a4e6ce5cccbcf2974bdf73051ec62b0ddd1b6a",
     ),
     (
         "variable_instances",
-        "10785937a0471a577a642a04f39549e003b87315c8fa8d7a9b291fbb6c9ff1bd",
+        "d289a092b25a3ee906ddc16a95df56874c3aafcb2e48cf0dcb87885e0f5892fb",
     ),
     (
         "variable_cff2",
-        "c0dea09cb7d3b808241d554904ba1099143717a30f3906be87d9859b8795a9cb",
+        "44f83064de1f096cce4c0c9211e24a812f1a877010fdb2b65b0721c98250407a",
     ),
     (
         "type42",
-        "9f6c2d098d3aed8b679708ae197ed53456e8d2917bd273b747af8bca75982d6f",
+        "4a8b18f51f1b445b734c5a66d3c2a0cad0ca2aa38def6a3100fbce581869191c",
     ),
     (
         "metric_matched",
-        "2866d544fa3645a07c664faf1b562996d1fe4758e2d38594b4f008d09cb1b24d",
+        "6d71338f5762684f5b73b7edfc2b494212e6c7a0f8edc25751a286313cb98d18",
     ),
     (
         "edited",
-        "7c7b7a08c872d9feedcee66628891a65e11e591366a34ece25b916ee6fbe43cd",
+        "ed20698d8937ca63ca3aca21c8eecb1be65893b31f347b2d1438234369163eb7",
     ),
     // With `bundled-fonts` as well, the page's standard-14 spaces are drawn through their
     // Liberation substitute and not through the reading path: the pixels are the same, the
@@ -6753,12 +6753,12 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     #[cfg(all(feature = "fallback-fonts", not(feature = "bundled-fonts")))]
     (
         "fallback_produced",
-        "cbcf63aeeb30bdbe797d566d9bb159307ad7ac7e29df7f2e11968cffa5379969",
+        "7ebe3234901e549d2a89e75f29a2423e845f330387bbc8dcaa4edd10c74ea758",
     ),
     #[cfg(all(feature = "fallback-fonts", feature = "bundled-fonts"))]
     (
         "fallback_produced",
-        "ff3cfa55da4b34453d643b2df9367e90692a8f09b5c685f2438359addd5c7d5f",
+        "49eb042b0ea4f896a1868a2cf1c596229d51273279d86960085fee005e16c161",
     ),
     // With `bundled-fonts` as well, the page's font's Liberation substitute draws the
     // summation, which it has, and the lookup the four letters it lacks
@@ -6766,12 +6766,12 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     #[cfg(all(feature = "fallback-fonts", not(feature = "bundled-fonts")))]
     (
         "fallback_read",
-        "c829885bf926a6e61017bb717c2a7f89428452baed68cfecb39ba4090aba7005",
+        "213e982b86b57b820dfeab6d4b56407e5c94214e0ed532b3b079a800b878ebbd",
     ),
     #[cfg(all(feature = "fallback-fonts", feature = "bundled-fonts"))]
     (
         "fallback_read",
-        "18f403075bc1ecfe38b4d75769a64b4fe65639fdea5abec382ddb56fcc44e287",
+        "6787bcab9423179fd9043b82af9858f38cdd9fe708b1d375a6b4adb988dcdabf",
     ),
 ];
 
