@@ -47,9 +47,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::doc::{CosDocument, LadderLevel};
+use crate::headers::{Headers, Placed};
+use crate::lexer::is_whitespace;
 use crate::limits;
 use crate::name::Name;
-use crate::object::{Dict, ObjRef, Object};
+use crate::object::{Dict, ObjRef, Object, StreamObj};
 use crate::parse::{parse_indirect_at, parse_object_at};
 use crate::resolve::{array_at, integer_at, Resolve};
 use crate::warn::{WarningKind, WarningSink};
@@ -1253,6 +1255,23 @@ struct Validator<'a> {
     /// The resources of forms and patterns that stood too deep within others to
     /// be gone into there, each with the object that a defect in them names.
     waiting: Vec<(Option<ObjRef>, Dict)>,
+    /// What is remembered of where the entries lead.
+    headers: Headers,
+    /// What was read of the objects that entries for others lead to, by where the
+    /// generation of each stands ([`Validator::body`]).
+    led_to: BTreeMap<u64, Body>,
+    /// Where each `endstream` of the file is, once one was looked for.
+    ends: Option<Vec<usize>>,
+}
+
+/// What an entry is told of the object it leads to, which is the same for every
+/// one that leads there.
+#[derive(Clone, Copy)]
+struct Body {
+    /// The first reference in it to an object that is at another generation.
+    astray: Option<(ObjRef, u16)>,
+    /// Of a stream, where its data begins and what is wrong of its length.
+    data: Option<(u64, Option<DefectKind>)>,
 }
 
 impl Validator<'_> {
@@ -1269,6 +1288,9 @@ impl Validator<'_> {
             room: most,
             is_cut: false,
             waiting: Vec::new(),
+            headers: Headers::default(),
+            led_to: BTreeMap::new(),
+            ends: None,
         }
     }
 
@@ -2016,7 +2038,8 @@ impl Validator<'_> {
     /// everybody's reader searches. Whether it is there.
     fn entry_header(&mut self, num: u32, gen: u16, offset: u64) -> bool {
         let r = ObjRef::new(num, gen);
-        let kind = match header_at(self.buf, offset) {
+        let placed = self.placed(offset);
+        let kind = match exact_header(self.buf, offset, placed) {
             Some(found) if found == r => return true,
             Some(found) => DefectKind::ObjectHeaderMismatch { found },
             None => DefectKind::ObjectHeaderAbsent,
@@ -2036,29 +2059,80 @@ impl Validator<'_> {
     /// the walk reached the object itself there — its stream, which
     /// [`Validator::stream`] decodes as the reader has it, or a body that is
     /// not a stream under the object's own header.
+    ///
+    /// Any number of entries may lead to an object that is another's, from the
+    /// white space before it or from its first byte. It is read once for them.
     fn body(&mut self, num: u32, gen: u16, offset: u64, held: &BTreeMap<u32, u16>) -> bool {
         let r = ObjRef::new(num, gen);
-        let mut sink = WarningSink::new();
-        let Some(parsed) = parse_indirect_at(self.buf, offset, self.doc.names_table(), &mut sink)
-        else {
+        let Some(placed) = self.placed(offset).filter(|placed| placed.is_whole) else {
             return false;
         };
-        self.repairs(Some(r), sink);
-        self.references(Some(r), Some(offset), astray(&parsed.object, held, 0));
-        if parsed.object.as_stream().is_some() {
-            self.stream(r, &parsed.object);
-            return true;
-        }
-        header_at(self.buf, offset) == Some(r)
+        let is_its_own = exact_header(self.buf, offset, Some(placed)) == Some(r);
+        let known = self.led_to.get(&placed.gen_at).filter(|_| !is_its_own);
+        let body = match known.copied() {
+            Some(body) => body,
+            None => {
+                let Some(body) = self.read(r, offset, held) else {
+                    return false;
+                };
+                if !is_its_own {
+                    self.led_to.insert(placed.gen_at, body);
+                }
+                body
+            }
+        };
+        self.references(Some(r), Some(offset), body.astray);
+        let Some((data_start, extent)) = body.data else {
+            return is_its_own;
+        };
+        self.stream(r, data_start, extent);
+        true
     }
 
-    /// 7.3.8: the declared length reaches `endstream` exactly, and the chain
-    /// decodes.
-    fn stream(&mut self, r: ObjRef, object: &Object) {
-        let Some(stream) = object.as_stream() else {
-            return;
-        };
+    /// The header behind `offset`, wherever it stands. However many entries lead
+    /// into one, what is before it and in it is gone over once.
+    fn placed(&mut self, offset: u64) -> Option<Placed> {
+        let mut buf = self.buf;
+        let Ok(placed) = self.headers.placed(&mut buf, offset);
+        placed
+    }
 
+    /// The object that the entry for `r` leads to at `offset`, if one is there,
+    /// with the repairs that the reading of it took told.
+    fn read(&mut self, r: ObjRef, offset: u64, held: &BTreeMap<u32, u16>) -> Option<Body> {
+        let mut sink = WarningSink::new();
+        let parsed = parse_indirect_at(self.buf, offset, self.doc.names_table(), &mut sink)?;
+        count::body();
+        self.repairs(Some(r), sink);
+        let stream = parsed.object.as_stream();
+        Some(Body {
+            astray: astray(&parsed.object, held, 0),
+            data: stream.map(|stream| (stream.data_start, self.extent(stream))),
+        })
+    }
+
+    /// The stream `r`, whose data begins at `data_start`: what is wrong of its
+    /// length, and whether its chain decodes.
+    fn stream(&mut self, r: ObjRef, data_start: u64, extent: Option<DefectKind>) {
+        if let Some(kind) = extent {
+            self.report(Some(r), Some(data_start), kind);
+        }
+        if extent == Some(DefectKind::StreamLengthUnresolved) {
+            return;
+        }
+
+        // 7.4: the bytes are what the filter chain says they are. An image codec
+        // handing its data back still encoded is not a failure — 7.4.9 leaves a
+        // JPEG a JPEG until something wants pixels — so this asks the decoder for
+        // an error rather than for a size.
+        if self.doc.stream_decoded(r).is_err() {
+            self.report(Some(r), Some(data_start), DefectKind::StreamDoesNotDecode);
+        }
+    }
+
+    /// What is wrong of the length of `stream`: 7.3.8 has it reach `endstream`
+    /// exactly.
+    fn extent(&mut self, stream: &StreamObj) -> Option<DefectKind> {
         // 7.3.8.2: an indirect /Length is legal, so it is resolved here — but
         // through the store's plain lookup, never through a recovery.
         let declared = match stream.len_hint {
@@ -2071,12 +2145,7 @@ impl Validator<'_> {
                 .and_then(|value| u64::try_from(value).ok()),
         };
         let Some(declared) = declared else {
-            self.report(
-                Some(r),
-                Some(stream.data_start),
-                DefectKind::StreamLengthUnresolved,
-            );
-            return;
+            return Some(DefectKind::StreamLengthUnresolved);
         };
 
         // Where `endstream` must be: immediately after the data, give or take
@@ -2094,34 +2163,24 @@ impl Validator<'_> {
             at += 1;
             skipped += 1;
         }
-        if !self
-            .buf
-            .get(at..)
-            .is_some_and(|rest| rest.starts_with(b"endstream"))
-        {
-            let actual = self
-                .buf
-                .get(start..)
-                .and_then(|rest| find(rest, b"endstream"))
-                .map(|found| found as u64);
-            self.report(
-                Some(r),
-                Some(stream.data_start),
-                DefectKind::StreamLengthNotExact { declared, actual },
-            );
-        }
+        let behind = self.buf.get(at..).unwrap_or_default();
+        (!behind.starts_with(b"endstream")).then(|| DefectKind::StreamLengthNotExact {
+            declared,
+            actual: self.endstream(start).map(|end| (end - start) as u64),
+        })
+    }
 
-        // 7.4: and the bytes are what the filter chain says they are. An
-        // image codec handing its data back still encoded is not a failure —
-        // 7.4.9 leaves a JPEG a JPEG until something wants pixels — so this
-        // asks the decoder for an error rather than for a size.
-        if self.doc.stream_decoded(r).is_err() {
-            self.report(
-                Some(r),
-                Some(stream.data_start),
-                DefectKind::StreamDoesNotDecode,
-            );
-        }
+    /// Where the first `endstream` is from `from` on. They are all looked for at
+    /// once: any number of streams may have none of their own.
+    fn endstream(&mut self, from: usize) -> Option<usize> {
+        const WORD: &[u8] = b"endstream";
+        let buf = self.buf;
+        let ends = self.ends.get_or_insert_with(|| {
+            let words = buf.windows(WORD.len()).enumerate();
+            let ends = words.filter(|(_, word)| *word == WORD);
+            ends.map(|(at, _)| at).collect()
+        });
+        ends.get(ends.partition_point(|at| *at < from)).copied()
     }
 
     /// The type-2 entries that name `container`, each an object's number and
@@ -2207,12 +2266,15 @@ impl Validator<'_> {
     }
 }
 
-/// How many containers a validation read the numbers of, which the unit tests
-/// hold.
+/// How many containers a validation read the numbers of, and how many objects
+/// it read where an entry leads, which the unit tests hold.
 #[cfg(test)]
 pub(crate) mod count {
+    use core::cell::Cell;
+
     std::thread_local! {
-        static CONTAINERS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+        static CONTAINERS: Cell<u64> = const { Cell::new(0) };
+        static BODIES: Cell<u64> = const { Cell::new(0) };
     }
 
     /// One container's numbers read.
@@ -2220,15 +2282,26 @@ pub(crate) mod count {
         CONTAINERS.with(|containers| containers.set(containers.get() + 1));
     }
 
+    /// One object read.
+    pub(crate) fn body() {
+        BODIES.with(|bodies| bodies.set(bodies.get() + 1));
+    }
+
     /// The containers read on this thread since the last call.
     pub(crate) fn take() -> u64 {
-        CONTAINERS.with(core::cell::Cell::take)
+        CONTAINERS.with(Cell::take)
+    }
+
+    /// The objects read on this thread since the last call.
+    pub(crate) fn take_bodies() -> u64 {
+        BODIES.with(Cell::take)
     }
 }
 
 #[cfg(not(test))]
 mod count {
     pub(super) fn container() {}
+    pub(super) fn body() {}
 }
 
 /// The names the semantic rules need beyond the pre-interned set.
@@ -4057,12 +4130,36 @@ fn first_entry_of(buf: &[u8], section: u64) -> u64 {
     cursor as u64
 }
 
+/// How many digits a number of a header may have: a megabyte of zeroes is no
+/// object number.
+const MAX_HEADER_DIGITS: usize = 20;
+
+/// What [`header_at`] says of `offset`, by the header that was found behind it,
+/// which the reader may take to be one where this module does not: it goes over
+/// white space and comments first, and its numbers may have a sign, or any number
+/// of digits, or letters behind them.
+pub(crate) fn exact_header(buf: &[u8], offset: u64, placed: Option<Placed>) -> Option<ObjRef> {
+    let is_plain = |at: u64| {
+        let rest = usize::try_from(at).ok().and_then(|at| buf.get(at..));
+        let rest = rest.unwrap_or_default();
+        let digits = rest.iter().take(MAX_HEADER_DIGITS + 1);
+        let digits = digits.take_while(|byte| byte.is_ascii_digit()).count();
+        let behind = rest.get(digits);
+        (1..=MAX_HEADER_DIGITS).contains(&digits)
+            && behind.is_some_and(|byte| is_whitespace(*byte) || *byte == b'%')
+    };
+    let placed = placed.filter(|placed| {
+        placed.num_at == offset && is_plain(placed.num_at) && is_plain(placed.gen_at)
+    });
+    placed.map(|placed| placed.header)
+}
+
 /// The `N G obj` header beginning **exactly** at `offset` (7.5.4).
 ///
 /// The reader's own header lookup lexes from that offset, so it finds a header
 /// that starts a little later. That is the right leniency for reading the
 /// world and the wrong one for judging an offset. Digit runs are
-/// length-limited so a megabyte of zeroes cannot be read as an object number.
+/// length-limited ([`MAX_HEADER_DIGITS`]).
 pub(crate) fn header_at(buf: &[u8], offset: u64) -> Option<ObjRef> {
     let at = usize::try_from(offset).ok()?;
     let rest = buf.get(at..)?;
@@ -4071,7 +4168,7 @@ pub(crate) fn header_at(buf: &[u8], offset: u64) -> Option<ObjRef> {
         let mut value = 0u64;
         let mut len = 0usize;
         while let Some(byte) = rest.get(from + len).filter(|b| b.is_ascii_digit()) {
-            if len == 20 {
+            if len == MAX_HEADER_DIGITS {
                 return None;
             }
             value = value
@@ -4362,6 +4459,96 @@ mod tests {
         let boundaries: Vec<u64> = offsets.values().copied().collect();
         let of = gaps(&offsets, &boundaries, u64::from(count) * 9);
         assert!(of.values().all(|(_, long)| *long == 9));
+    }
+
+    /// A document of a catalog, a page tree and `object`, the third, into which
+    /// `lying` more entries lead, each `step` bytes from the one before it and the
+    /// first to `at` in it.
+    fn led_astray(object: &str, (at, step): (usize, usize), lying: usize) -> CosDocument {
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for object in [
+            "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+            "2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n",
+        ] {
+            offsets.push(out.len());
+            out.extend_from_slice(object.as_bytes());
+        }
+        let begins = out.len();
+        out.extend_from_slice(object.as_bytes());
+        offsets.extend((0..lying).map(|nth| begins + at + nth * step));
+        // As many that are right, so that the table is believed.
+        for num in 3 + lying..3 + 2 * lying {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{num} 0 obj null endobj\n").as_bytes());
+        }
+        let table = out.len();
+        let size = offsets.len() + 1;
+        let entries = offsets.iter().map(|at| format!("{at:010} 00000 n \n"));
+        let entries = entries.collect::<String>();
+        let end = format!(
+            "xref\n0 {size}\n0000000000 65535 f \n{entries}trailer\n\
+             << /Size {size} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n"
+        );
+        out.extend_from_slice(end.as_bytes());
+        CosDocument::open(out).expect("it opens")
+    }
+
+    /// **What entries lead to is read once for all that do**, and each is told what
+    /// is wrong of it: five hundred lead into the white space before one stream,
+    /// each to a byte of its own, or all to its first byte, or each to a number in
+    /// the comment that stands between its own, behind which its generation comes
+    /// next. By itself each would go over what is left of that, read the stream and
+    /// look for the end of it.
+    #[test]
+    fn what_entries_lead_to_is_read_once_for_all_of_them() {
+        const LYING: usize = 500;
+        let blanks = " ".repeat(50_000);
+        let comment = "%9998 ".repeat(10_000);
+        let stream = "obj << /Length 5 /Next 1 7 R >> stream\nabcdefgh\nendstream endobj\n";
+        let absent = DefectKind::ObjectHeaderAbsent;
+        let of = |num| DefectKind::ObjectHeaderMismatch {
+            found: ObjRef::new(num, 0),
+        };
+        for (object, leads, header) in [
+            (format!("{blanks}9999 0 {stream}"), (0, 100), absent),
+            (format!("9999 {blanks} 0 {stream}"), (0, 0), of(9999)),
+            (format!("9999 {comment}\n0 {stream}"), (6, 6), of(9998)),
+        ] {
+            let doc = led_astray(&object, leads, LYING);
+            assert_eq!(doc.ladder_level(), LadderLevel::Patch);
+            let mut validator = Validator::of(&doc, usize::MAX);
+            let sections = validator.sections();
+            let _ = count::take_bodies();
+            validator.entries(&sections);
+            // The catalog, the page tree, those that are right, and the one.
+            assert_eq!(count::take_bodies(), 3 + LYING as u64);
+            let gone = validator.headers.gone();
+            assert!(gone < 32 * doc.bytes().len() as u64, "{gone}");
+            let each = [
+                header,
+                DefectKind::ReferenceGenerationWrong {
+                    to: ObjRef::new(1, 7),
+                    held: 0,
+                },
+                DefectKind::StreamLengthNotExact {
+                    declared: 5,
+                    actual: Some(9),
+                },
+                DefectKind::StreamDoesNotDecode,
+            ];
+            let mut told: BTreeMap<u32, Vec<DefectKind>> = BTreeMap::new();
+            for defect in validator.out {
+                if !matches!(defect.kind, DefectKind::ObjectRepaired(_)) {
+                    let num = defect.object.map_or(0, |object| object.num);
+                    told.entry(num).or_default().push(defect.kind);
+                }
+            }
+            assert_eq!(told.len(), LYING, "{:?}", told.keys());
+            for (num, kinds) in told {
+                assert_eq!(kinds, each, "{num}");
+            }
+        }
     }
 
     /// A container's numbers are read once, however many objects it holds,

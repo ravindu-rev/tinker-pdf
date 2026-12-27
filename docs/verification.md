@@ -936,14 +936,14 @@ what it is *not* allowed to read:
   a generation the table invented, opens at `Trust` with no warning at all. So
   the validator walks the cross-reference **sections** out of the bytes, one
   `/Prev` link at a time, in both spellings, and holds every entry to the byte
-  it names, or to its place in the container it names, whose numbers are read
-  once for all the entries that do. It holds every reference in the trailer and
-  in an object that is in use to the generation its object is at (7.3.10),
-  where the reader goes by the number alone. A stream that walk does not reach
-  — in a file the reader opened by scanning, or under an entry that names a
-  byte that is not its object — is still decoded, through the reader's own
-  table, so damage in a stream's data is reported whatever state the tables are
-  in.
+  it names, or to its place in the container it names. An object that is
+  another's is read once for all the entries that lead to it, and so are a
+  container's numbers. It holds every reference in the trailer and in an object
+  that is in use to the generation its object is at (7.3.10), where the reader
+  goes by the number alone. A stream that walk does not reach — in a file the
+  reader opened by scanning, or under an entry that names a byte that is not
+  its object — is still decoded, through the reader's own table, so damage in a
+  stream's data is reported whatever state the tables are in.
 - not as deep as is convenient. It goes through every node of the page tree,
   every item of the outline, and every form, pattern and function that the
   resources of a page lead to, each once and however deep within others it

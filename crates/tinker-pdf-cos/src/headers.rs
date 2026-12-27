@@ -97,15 +97,31 @@ struct Stand {
     within: In,
 }
 
+/// A header, and where it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Placed {
+    pub(crate) header: ObjRef,
+    /// Where its object number begins, behind the white space and the comments before it.
+    pub(crate) num_at: u64,
+    /// Where its generation does.
+    pub(crate) gen_at: u64,
+    /// Whether the word behind them is `obj`, and not a longer one that begins so, which is
+    /// none to the lexer.
+    pub(crate) is_whole: bool,
+}
+
 impl Stand {
-    /// The header of a look that has read `num` and `gen` where it stands here, `rest` being
-    /// the one of another look that stood here too. Theirs is what both read from here on.
-    fn joined(self, num: u32, gen: u16, rest: ObjRef) -> ObjRef {
+    /// What a look finds that has read `own` where it stands here, `rest` being what another
+    /// look that stood here too found. Theirs is what both read from here on.
+    fn joined(self, own: Placed, rest: Placed) -> Placed {
+        let begun = self.token + u8::from(!matches!(self.within, In::Space | In::Comment));
         let read = self.token + u8::from(self.within == In::Rest);
-        match read {
-            0 => rest,
-            1 => ObjRef::new(num, rest.gen),
-            _ => ObjRef::new(num, gen),
+        let of = |is_own| if is_own { own } else { rest };
+        Placed {
+            header: ObjRef::new(of(read > 0).header.num, of(read > 1).header.gen),
+            num_at: of(begun > 0).num_at,
+            gen_at: of(begun > 1).gen_at,
+            is_whole: rest.is_whole,
         }
     }
 }
@@ -114,7 +130,7 @@ impl Stand {
 #[derive(Debug)]
 pub(crate) struct Headers {
     /// What was found by a look that came to a byte, by the byte and by what it was in there.
-    known: BTreeMap<(u64, Stand), Option<ObjRef>>,
+    known: BTreeMap<(u64, Stand), Option<Placed>>,
     /// How many bytes were gone over by the looks that went further than `plain`.
     gone: u64,
     plain: u64,
@@ -166,11 +182,31 @@ impl Headers {
         bytes: &mut B,
         offset: u64,
     ) -> Result<Option<ObjRef>, B::Missing> {
+        let found = self.placed(bytes, offset)?;
+        let found = found.filter(|found| found.is_whole);
+        Ok(found.map(|found| found.header))
+    }
+
+    /// The same, with where it stands, and with one whose word only begins as it should.
+    ///
+    /// # Errors
+    ///
+    /// As [`Headers::at`].
+    pub(crate) fn placed<B: ByteAt>(
+        &mut self,
+        bytes: &mut B,
+        offset: u64,
+    ) -> Result<Option<Placed>, B::Missing> {
         let mut stand = Stand {
             token: 0,
             within: In::Space,
         };
-        let (mut num, mut gen) = (0u32, 0u16);
+        let mut own = Placed {
+            header: ObjRef::new(0, 0),
+            num_at: offset,
+            gen_at: offset,
+            is_whole: false,
+        };
         let mut at = offset;
         let mut mark = self.mark_from(offset.saturating_add(self.plain));
         let mut passed: Vec<(u64, Stand)> = Vec::new();
@@ -178,7 +214,7 @@ impl Headers {
             if at >= mark {
                 if at == mark {
                     if let Some(rest) = self.known.get(&(at, stand)) {
-                        break rest.map(|rest| stand.joined(num, gen, rest));
+                        break rest.map(|rest| stand.joined(own, rest));
                     }
                     passed.push((at, stand));
                 }
@@ -199,10 +235,17 @@ impl Headers {
                     continue;
                 }
                 In::Space if stand.token == 2 => {
-                    let is_there = is_the_word(bytes, at)?;
-                    break is_there.then(|| ObjRef::new(num, gen));
+                    let word = the_word(bytes, at)?;
+                    break word.map(|is_whole| Placed { is_whole, ..own });
                 }
-                In::Space => false,
+                In::Space => {
+                    if stand.token == 0 {
+                        own.num_at = at;
+                    } else {
+                        own.gen_at = at;
+                    }
+                    false
+                }
                 In::Comment => {
                     // The end of its line is white space behind it.
                     if matches!(byte, b'\r' | b'\n') {
@@ -250,12 +293,12 @@ impl Headers {
                 break None;
             }
             if stand.token == 0 {
-                num = value;
+                own.header.num = value;
             } else {
                 let Ok(value) = u16::try_from(value) else {
                     break None;
                 };
-                gen = value;
+                own.header.gen = value;
             }
             stand.within = In::Rest;
         };
@@ -322,21 +365,22 @@ fn is_a_real<B: ByteAt>(bytes: &mut B, at: u64) -> Result<bool, B::Missing> {
     Ok(bytes.byte(at)?.is_some_and(|byte| byte.is_ascii_digit()))
 }
 
-/// Whether the word at `at` is `obj`, and no more than that.
-fn is_the_word<B: ByteAt>(bytes: &mut B, at: u64) -> Result<bool, B::Missing> {
+/// Whether the word at `at` is `obj` and no more than that, if it begins so.
+fn the_word<B: ByteAt>(bytes: &mut B, at: u64) -> Result<Option<bool>, B::Missing> {
     let mut at = at;
     for letter in b"obj" {
         if bytes.byte(at)? != Some(*letter) {
-            return Ok(false);
+            return Ok(None);
         }
         at += 1;
     }
-    Ok(!bytes.byte(at)?.is_some_and(is_regular))
+    Ok(Some(!bytes.byte(at)?.is_some_and(is_regular)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::validate::{exact_header, header_at};
     use crate::xref::object_header_at;
 
     /// The next of a row of numbers that is the same in every run (xorshift64*).
@@ -430,11 +474,12 @@ mod tests {
 
     /// **What is found is what the lexer's tokens say**, at every offset of generated bytes and
     /// past their end, however few bytes apart something is remembered, in whatever order the
-    /// offsets are looked at, and with everything remembered already.
+    /// offsets are looked at, and with everything remembered already. So is where it stands, and
+    /// what the strict validator makes of it is what its own reading of the bytes says.
     #[test]
     fn a_header_is_what_the_lexer_reads_at_every_offset() {
         let mut state = 0x9e37_79b9_7f4a_7c15;
-        let (mut looks, mut found) = (0u64, 0u64);
+        let (mut looks, mut found, mut exact) = (0u64, 0u64, 0u64);
         for round in 0..6_000u64 {
             let count = 4 + next(&mut state) as usize % 40;
             let bytes = made(&mut state, count);
@@ -456,11 +501,25 @@ mod tests {
             }
             for _again in 0..2 {
                 for at in &order {
-                    let Ok(header) = headers.at(&mut &bytes[..], *at);
+                    let Ok(placed) = headers.placed(&mut &bytes[..], *at);
                     let told = || String::from_utf8_lossy(&bytes).into_owned();
+                    let header = placed.filter(|placed| placed.is_whole);
+                    let header = header.map(|placed| placed.header);
                     assert_eq!(header, whole[*at as usize], "at {at} of {:?}", told());
+                    if let Some(placed) = placed {
+                        // Each number is where the lexer comes to it, over nothing it passes.
+                        let mut lexer = crate::lexer::Lexer::at(&bytes, *at);
+                        for number in [placed.num_at, placed.gen_at] {
+                            let token = lexer.next_token(&mut crate::warn::WarningSink::new());
+                            assert_eq!(token.start, number, "at {at} of {:?}", told());
+                        }
+                    }
+                    let strict = exact_header(&bytes, *at, placed);
+                    let its_own = header_at(&bytes, *at);
+                    assert_eq!(strict, its_own, "strictly, at {at} of {:?}", told());
                     looks += 1;
                     found += u64::from(header.is_some());
+                    exact += u64::from(strict.is_some());
                 }
             }
             for (at, whole) in whole.iter().enumerate() {
@@ -475,6 +534,7 @@ mod tests {
             }
         }
         assert!(looks > 500_000 && found > 20_000, "{found} of {looks}");
+        assert!(exact > 2_000, "{exact} of {looks}");
     }
 
     /// **The looks at one file go over it a bounded number of times between them**: a few
