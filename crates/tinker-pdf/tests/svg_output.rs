@@ -10,12 +10,11 @@
 //! samples, a gradient's two colours — never with a second rendering of the
 //! same output.
 //!
-//! The reader reports its scene in user units at SVG 1.1 §7.10's ninety to the
-//! inch, and the writer's root is sized in points so the picture keeps the
-//! page's physical size, so every coordinate comes back multiplied by the
-//! reader's `pt` factor, 90/72. That
-//! factor is read off the scene (`size` against the written width) and
-//! checked to be exactly that, once, rather than assumed.
+//! The reader reports its scene in user units, ninety-six to the inch, and the
+//! writer's root is sized in points so the picture keeps the page's physical
+//! size, so every coordinate comes back multiplied by the reader's `pt` factor,
+//! 96/72. That factor is read off the scene (`size` against the written width)
+//! and checked to be exactly that, once, rather than assumed.
 
 mod written_support;
 
@@ -72,8 +71,8 @@ fn read_back(svg: &Svg) -> (Scene, f64) {
         .expect("the writer's output reads back");
     let k = scene.size.0 / svg.width;
     assert!(
-        (k - 90.0 / 72.0).abs() < 1e-9,
-        "SVG 1.1 §7.10: 1in = 90px, so a pt is 90/72 of a user unit: {k}"
+        (k - 96.0 / 72.0).abs() < 1e-9,
+        "SVG 1.1 §7.10, with a page's px: 1in = 96px, so a pt is 96/72 of a user unit: {k}"
     );
     assert!(
         (scene.size.1 / svg.height - k).abs() < 1e-9,

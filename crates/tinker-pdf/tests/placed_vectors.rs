@@ -131,6 +131,8 @@ fn an_svg_is_as_large_as_its_root_says() {
             (72.0, 36.0),
         ),
         (r#"height="192px" viewBox="3 4 10 20""#, (72.0, 144.0)),
+        (r#"width="2in" height="6pc""#, (144.0, 72.0)),
+        (r#"height="72pt" viewBox="0 0 8 4""#, (144.0, 72.0)),
         (r#"viewBox="0 0 64 32""#, (48.0, 24.0)),
         (
             r#"width="100%" height="100%" viewBox="0 0 64 32""#,

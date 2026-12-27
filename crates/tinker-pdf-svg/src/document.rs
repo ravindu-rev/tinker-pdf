@@ -303,14 +303,15 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Tree, Refusal> {
 
 // ---- §4.2's lengths ---------------------------------------------------------
 
-/// CSS pixels per inch, SVG 1.1 §7.10's number rather than CSS's.
+/// CSS pixels per inch.
 ///
-/// **Ninety, not ninety-six.** §7.10 fixes `1in = 90px` and derives every other
-/// absolute unit from it, and a file authored against that table has its
-/// millimetres measured wrong by four per cent under CSS 2.1's ninety-six. The
-/// difference is one part in twenty-four — invisible on a screen and a whole
-/// millimetre across an A4 page.
-const PX_PER_INCH: f64 = 90.0;
+/// SVG 1.1 §7.10 makes each absolute unit *"an appropriate multiple of one px
+/// unit"* by the size a px has where the picture is shown, *"possibly passed from
+/// the parent processor"*; its table for 90 to the inch is the example of a user
+/// agent that finds that size in its environment. Here the parent is a page whose
+/// px is CSS 2.1 §4.3.2's 96th of an inch, so a picture stated in millimetres is
+/// those millimetres on the page.
+const PX_PER_INCH: f64 = 96.0;
 
 /// The `font-size` an `em` resolves against when nothing has set one.
 ///

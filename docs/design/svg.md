@@ -14,8 +14,10 @@ them.
   cubic or a close.
 - **§7's coordinate systems**: the `transform` list, `viewBox`,
   `preserveAspectRatio`, nested viewports, and §4.2's `<length>` grammar with
-  §7.10's absolute units — **ninety user units to the inch**, which is SVG's
-  number and not CSS's ninety-six.
+  §7.10's absolute units, each a multiple of the px of what the picture is shown
+  in: **ninety-six user units to the inch**, a page's px being CSS's, so an SVG
+  of 210 mm by 297 mm is a page of A4. §7.10's ninety is an example of a user
+  agent that finds another px in its environment.
 - **§5's document structure**: `<svg>`, `<g>`, `<defs>`, `<use>`, `<title>`,
   `<desc>`, `<a>` as a container, and `display`/`visibility`.
 - **§9's basic shapes**: `<path>`, `<rect>` with `rx`/`ry`, `<circle>`,

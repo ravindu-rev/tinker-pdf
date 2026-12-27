@@ -263,24 +263,26 @@ fn a_truncated_document_keeps_the_elements_it_read() {
 
 // ---- §4.2's lengths ---------------------------------------------------------
 
-/// §7.10 fixes one inch at **ninety** user units, not CSS 2.1's ninety-six.
+/// §7.10 has an absolute unit be a multiple of the px of the page round the
+/// picture, which is CSS 2.1's 96th of an inch.
 ///
-/// Two inches by seventy-two points is a hundred and eighty by ninety, and a
-/// build on the wrong table produces a hundred and ninety-two by ninety-six —
-/// which is the same shape and the wrong size, so only a number catches it.
+/// Two inches by seventy-two points is a hundred and ninety-two by ninety-six, and
+/// a build that takes the table of §7.10's example, which is for 90 to the inch,
+/// produces a hundred and eighty by ninety — which is the same shape and the wrong
+/// size, so only a number catches it.
 #[test]
-fn absolute_units_are_ninety_to_the_inch() {
+fn absolute_units_are_ninety_six_to_the_inch() {
     let scene = scene(UNITS, Some((640.0, 480.0)));
-    assert_eq!(scene.size, (180.0, 90.0));
+    assert_eq!(scene.size, (192.0, 96.0));
     for (text, expected) in [
-        ("1in", 90.0),
-        ("72pt", 90.0),
-        ("6pc", 90.0),
-        ("2.54cm", 90.0),
-        ("25.4mm", 90.0),
-        ("90", 90.0),
-        ("90px", 90.0),
-        ("-.5in", -45.0),
+        ("1in", 96.0),
+        ("72pt", 96.0),
+        ("6pc", 96.0),
+        ("2.54cm", 96.0),
+        ("25.4mm", 96.0),
+        ("96", 96.0),
+        ("96px", 96.0),
+        ("-.5in", -48.0),
         ("1e1", 10.0),
     ] {
         let got = document::length(text, None).unwrap_or_else(|| panic!("{text} is a length"));

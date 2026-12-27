@@ -331,6 +331,24 @@ fn an_svg_is_one_page_at_the_size_its_root_states() {
     );
 }
 
+/// **An SVG stated in absolute units is that size on paper**: a millimetre of its
+/// root is a millimetre of the page (SVG 1.1 §7.10, a page's px being CSS's), so a
+/// drawing of 210 mm by 297 mm is a page of A4, whatever its view box counts in.
+#[test]
+fn an_svg_in_millimetres_is_that_size_on_paper() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm"
+                       viewBox="0 0 210 297"><path d="M0 0H105V297H0Z" fill="#ff0000"/></svg>"##;
+    let document = open(svg.as_bytes());
+    let (width, height) = document.page(0).expect("a page").size();
+    // To the six decimals a page's box is written with.
+    let points = |millimetres: f64| millimetres / 25.4 * 72.0;
+    assert!((width - points(210.0)).abs() < 1e-6, "{width}");
+    assert!((height - points(297.0)).abs() < 1e-6, "{height}");
+    let bitmap = render(&document, 0);
+    assert_eq!(pixel(&bitmap, 290, 420), (255, 0, 0), "the left half");
+    assert_eq!(pixel(&bitmap, 305, 420), (255, 255, 255), "and no more");
+}
+
 /// **An SVG with no size of its own fills the caller's page box**, which is
 /// what `width="100%"` asks for and what its absence defaults to (SVG 2
 /// §8.2).
