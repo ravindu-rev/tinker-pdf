@@ -3905,10 +3905,9 @@ impl TaggedKid {
 ///
 /// **One less than the reader's cap, because `finish` adds a level**: every
 /// page's elements are written under one `/Document`, so a page nesting
-/// `MAX_NEST_DEPTH` elements put its innermost at the depth whose kids the
-/// reader refuses, and its text was orphaned with a `DepthCapped` warning. This
-/// constant used to be the reader's cap itself; the depth-cap test written
-/// with `open_tag` found it.
+/// `MAX_NEST_DEPTH` elements would put its innermost at the depth whose kids
+/// the reader refuses, and its text would be orphaned with a `DepthCapped`
+/// warning.
 const MAX_TAG_DEPTH: usize = crate::limits::MAX_NEST_DEPTH as usize - 1;
 
 /// The standard structure types of ISO 32000-1 (14.8.4).
@@ -3916,8 +3915,7 @@ const MAX_TAG_DEPTH: usize = crate::limits::MAX_NEST_DEPTH as usize - 1;
 /// **One list for the writer's role map and the PDF/A validator's level A
 /// rule**, which is why it lives here rather than in either: a type the writer
 /// refuses to remap and a type the validator accepts as standard are one
-/// question, and two lists would be two answers the day one was edited. It
-/// used to be the validator's alone.
+/// question, and two lists would be two answers the day one was edited.
 ///
 /// `H1` to `H6` and no further. The open-ended `Hn`, and the types PDF 2.0
 /// added (`Strong` among them, ISO 32000-2 Table 368), belong to 2.0's own
@@ -13107,9 +13105,9 @@ impl DocumentBuilder {
     /// The value is a text string (14.3.3 Table 349), written by
     /// [`crate::text_string::encode_text_string`] for the version this
     /// document declares, so it reads back through
-    /// [`crate::outline::metadata`] as the text it was given. It used to be
-    /// written as its UTF-8 bytes with no byte-order mark, which every reader
-    /// decodes as PDFDocEncoding: "Ä" came back as "Ã—".
+    /// [`crate::outline::metadata`] as the text it was given. Its UTF-8 bytes
+    /// with no byte-order mark would not: every reader decodes those as
+    /// PDFDocEncoding, which has "Ä" come back as "Ã—".
     ///
     /// **Under a part 4 [`ArchivalProfile`]** ISO 19005-4 6.1.3 admits a
     /// document information dictionary only where a `/PieceInfo` justifies it,

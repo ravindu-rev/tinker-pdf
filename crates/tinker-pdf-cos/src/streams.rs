@@ -681,10 +681,10 @@ impl CosDocument {
     /// filter *before* the codec, and no further.
     ///
     /// `[/FlateDecode /DCTDecode]` is an ordinary shape — a producer
-    /// compressing the JPEG bytes again — and the image path used to take
-    /// [`CosDocument::stream_raw`] for these, which is undecoded bytes. The
-    /// JPEG decoder was handed deflate output and refused it; the CCITT
-    /// decoder has no refusal path and rendered noise.
+    /// compressing the JPEG bytes again. [`CosDocument::stream_raw`] is not
+    /// what such an image is read by, because its bytes are still compressed:
+    /// a JPEG decoder refuses deflate output, and the CCITT decoder, which
+    /// refuses nothing, makes noise of it.
     ///
     /// Distinct from [`CosDocument::stream_decoded`] only in not warning
     /// `ImageCodecNotDecoded`: that warning is for a caller who wanted pixels

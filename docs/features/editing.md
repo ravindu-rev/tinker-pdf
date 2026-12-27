@@ -3919,11 +3919,12 @@ names one. What that font does not draw is in the next that does, as a free text
 annotation's is.
 
 **Faces of the caller's.** `DocumentEditor::set_stand_ins(faces)` gives an editor
-faces for the text of the appearances it draws: a `StandIns` is asked for the
-characters nothing of the document's and no standard text face draws, with the text
-they are in, its language, and how the font asked for is cut (`StandInAsked`), and
-answers with a program and its name (`StandIn`), whose drawn glyphs are embedded
-with the appearance. A function of that signature is a `StandIns`
+faces for the text of the annotations it draws, and of a field's rich text: a
+`StandIns` is asked for the characters nothing of the document's and no standard text
+face draws, with the text they are in, its language, and how the font asked for is cut
+(`StandInAsked`), and answers with a program and its name (`StandIn`), whose drawn
+glyphs are embedded with the appearance. A field's plain value asks for none
+([forms](forms.md)). A function of that signature is a `StandIns`
 (`a_function_lends_as_a_type_does`). An editor from `Document::editor()` has the faces the build
 carries — in a `bundled-fonts` build the three text families and the regions', and
 with `fallback-*` the scripts' and the symbols' — and one made without them, or

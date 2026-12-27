@@ -278,16 +278,13 @@ impl DocumentEditor {
     /// The tree is walked through the editor itself ([`crate::Resolve`]), so
     /// every object on the way is read overlay first: a field this editor has
     /// put and listed in `/Fields` is found, and a value it has written is
-    /// the value read. A calculation reads the values it computes from, and
-    /// one that read them from under its own writes would compute a total
-    /// from inputs the file no longer has. An absent `/V` is read as absent,
-    /// or as the parent's where there is one (12.7.3.1), which is what a
-    /// reader of the saved file sees — 12.7.5.3's reset removes `/V` rather
-    /// than blanking it, and "absent" is an answer.
-    ///
-    /// This used to walk the *file* and then patch in the `/V` of any field
-    /// whose own object the overlay held, which found no field the editor had
-    /// added and no value inherited from a parent it had changed.
+    /// the value read, by the fields that inherit it from a parent as well. A
+    /// calculation reads the values it computes from, and one that read them
+    /// from under its own writes would compute a total from inputs the file no
+    /// longer has. An absent `/V` is read as absent, or as the parent's where
+    /// there is one (12.7.3.1), which is what a reader of the saved file sees —
+    /// 12.7.5.3's reset removes `/V` rather than blanking it, and "absent" is an
+    /// answer.
     ///
     /// ```
     /// # use std::sync::Arc;
@@ -409,11 +406,10 @@ impl DocumentEditor {
     ///
     /// It also returns false — **having changed nothing** — when the value
     /// could be written but one of the field's widgets could not be drawn.
-    /// A `bool` cannot say "partly", and the answer it used to give was
-    /// `true`: a field on two pages came out with one appearance regenerated
-    /// and one stale, reported as success. Use [`DocumentEditor::fill_field`]
-    /// where the difference matters; it applies what can be applied and names
-    /// what could not.
+    /// A `bool` cannot say "partly", and `true` for a field on two pages, with
+    /// one appearance regenerated and one stale, would report a success that is
+    /// none. Use [`DocumentEditor::fill_field`] where the difference matters;
+    /// it applies what can be applied and names what could not.
     ///
     /// ```
     /// # use std::sync::Arc;

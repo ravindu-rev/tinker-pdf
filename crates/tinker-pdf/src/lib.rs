@@ -703,10 +703,12 @@ pub use tinker_pdf_cos::appearance::Turned as TurnedBox;
 pub use tinker_pdf_cos::appearance::{
     ButtonFace, CaptionPlace, FieldBorder, FieldBorderStyle, FieldLook,
 };
-/// Faces for the text of the appearances an editor draws, for the characters no font
-/// of the document's and no standard one has: what [`DocumentEditor::set_stand_ins`]
-/// takes, what it is asked and what it answers with. [`Document::editor`]'s editors
-/// have the build's own.
+/// Faces for the text of the annotations an editor draws, and of a field's rich text, for
+/// the characters no font of the document's and no standard one has: what
+/// [`DocumentEditor::set_stand_ins`] takes, what it is asked and what it answers with. A
+/// field's plain value asks for none: it is drawn in the font the field names, and each
+/// character that font does not draw is a [`WarningKind::FieldCharacterUnrepresentable`].
+/// [`Document::editor`]'s editors have the build's own.
 pub use tinker_pdf_cos::appearance::{StandIn, StandInAsked, StandIns};
 /// The flags a form's fields are of, by their names: what [`NewField`]'s flags are made
 /// of, and [`Field`]'s say.

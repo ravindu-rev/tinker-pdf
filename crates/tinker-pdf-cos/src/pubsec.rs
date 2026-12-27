@@ -17,27 +17,22 @@
 //!
 //! # What has no evidence behind it, stated first rather than last
 //!
-//! **Not one of the 5 605 files in the fetched corpora uses this handler**
-//! — re-measured 15 September 2026 over every PDF under `corpus/files`,
-//! `/Adobe.PubSec` and `/Recipients` both zero. Ruling 3 schedules capabilities by corpus hit-rate and this one
-//! measures zero; it is built because it was asked for, not because the
-//! evidence said so, and the consequence is that its verification is circular
-//! in a way the rest of this crate's is not.
+//! **No fixture is a public-key-encrypted document that another PDF
+//! implementation made**, so the verification of this handler is circular in a
+//! way the rest of this crate's is not.
 //!
 //! The layers are worth separating, because they are not equally weak:
 //!
 //! - **The envelope** is parsed by `tinker-pdf-pki` and is checked against
 //!   `EnvelopedData` structures **OpenSSL produced** — real evidence that the
 //!   parser reads what another implementation writes.
-//! - **The content ciphers** — AES-CBC, RC4 and, since this commit,
-//!   `des-ede3-cbc` — are each held to published vectors: FIPS 197, RFC 6229,
-//!   and 500 NIST CAVP known answers for Triple DES. That evidence is as
-//!   strong as anything in this crate and owes nothing to the corpus.
+//! - **The content ciphers** — AES-CBC, RC4 and `des-ede3-cbc` — are each held
+//!   to published vectors: FIPS 197, RFC 6229 and NIST CAVP's known answers for
+//!   Triple DES. That evidence is as strong as anything in this crate.
 //! - **The key derivation below** is checked against a second implementation
 //!   written from the same clause by the same author. That catches a
 //!   transcription slip and cannot catch a misreading, and there is no third
-//!   party available to catch one: no tool on the machine this was written on
-//!   produces a public-key-encrypted PDF, and the corpus has none.
+//!   party to catch one.
 //!
 //! So a document this code opens is a document this code agrees with itself
 //! about. `docs/features/encryption.md` says so where a caller will see it.

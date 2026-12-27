@@ -2165,17 +2165,12 @@ impl CosDocument {
     /// incremental update chains to through `/Prev`. Zero when there is none
     /// to chain to — a document the repair scanner rebuilt.
     ///
-    /// This returned `byte_range.end` — the byte just past the last `%%EOF` —
-    /// which is not a cross-reference section and is never at the same offset
-    /// as one. Every incremental update this engine wrote therefore published
-    /// a `/Prev` that no reader could follow, so **every object the update did
-    /// not itself carry became unreachable**: a filled form reopened with its
-    /// widgets missing, a rotated page with no content. Nothing caught it
-    /// because the reader recovers — it falls to the repair scanner and finds
-    /// the objects by scanning — and only when the damage is bad enough to
-    /// trigger the fall. A file whose catalog and pages happened to be in the
-    /// update stayed at [`LadderLevel::Trust`] and quietly read the rest as
-    /// null.
+    /// It is where that section begins, and not where its revision ends
+    /// ([`Revision::byte_range`]): the byte just past the last `%%EOF` is no
+    /// cross-reference section, and a `/Prev` that leads there is one no
+    /// reader can follow. **Every object the update does not itself carry is
+    /// then out of reach**, but for a reader that finds it by scanning the
+    /// file.
     ///
     /// ```
     /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder};

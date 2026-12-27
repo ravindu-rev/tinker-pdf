@@ -751,8 +751,8 @@ pub enum SigningTarget {
     /// Invisible because its `/Rect` is zero, for a caller that wants the
     /// signature and not a seal on the page. Its `/F 132` is Print and
     /// Locked (12.5.3 Table 165, bits 3 and 8) — the convention invisible
-    /// signatures carry — and not the hidden or no-view bit, which is what
-    /// this comment used to say.
+    /// signatures carry — and neither the hidden nor the no-view bit: the
+    /// empty rectangle alone is what hides it.
     NewInvisibleField {
         /// The field's `/T`.
         name: String,
