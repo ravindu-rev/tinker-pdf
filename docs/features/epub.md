@@ -1155,7 +1155,8 @@ multi-column container it goes on in the next column, and the columns are as hig
 many as the two of them take. So does a float in a flex item or an `inline-block` that is
 lower than the float. A box round it that clips cuts it off where it cuts off the rest of
 what it holds, and then no page is there for it. A table and a cell are never lower than
-what they hold (§17.5.3).
+what they hold, a float in the cell included, and a clip on one cuts nothing off below
+(§17.5.3, `a_cell_is_as_high_as_what_it_holds_whatever_height_it_states`).
 
 **What no page has room for is on each page that has some of it** (`css-break-3` §4.4).
 A page ends before a line, a picture, an inline block or a table in a cell that another

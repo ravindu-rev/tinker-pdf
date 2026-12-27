@@ -12235,6 +12235,35 @@ fn a_last_childs_margin_is_no_part_of_a_stated_height() {
     }
 }
 
+/// **A cell's `height` is the least that it has** (CSS 2.2 §17.5.3: *"the height of a cell box
+/// is the minimum height required by the content"*): it is as high as its text and as the
+/// float in it, and a clip cuts nothing off below, whose edge is the cell's own.
+#[test]
+fn a_cell_is_as_high_as_what_it_holds_whatever_height_it_states() {
+    for (overflow, float) in [
+        (Overflow::Visible, true),
+        (Overflow::Hidden, true),
+        (Overflow::Hidden, false),
+    ] {
+        let mut style = tinted(styled(Display::TableCell));
+        style.height = basis(10.0);
+        style.overflow_x = overflow;
+        style.overflow_y = overflow;
+        let held = match float {
+            true => vec![float_box(Float::Left, 10.0, "a b c"), text("t")],
+            false => vec![text("aaaa bbbb cccc")],
+        };
+        let cell = BoxNode::element(style, held).with_anchor(3);
+        let mut table = table_of(vec![row_of(vec![cell]), row_of(vec![cell_of("z")])]);
+        table.style.width = basis(40.0);
+        let laid = laid_on_a_page(vec![table]);
+        assert_eq!(painted_grounds(&laid, 0)[0].3, 36.0, "{overflow:?}");
+        assert_eq!(placed(&laid, "z").1, 36.0, "{overflow:?}");
+        assert_eq!(laid.pages[0].clips, [], "{overflow:?}");
+        assert!(laid.pages[0].runs.iter().all(|run| run.painted));
+    }
+}
+
 /// **A hidden tail in the column is drawn on the page of the line it
 /// follows**, and not on the page its height falls on — the two disagree
 /// once a negative margin takes the column's `y` back up.

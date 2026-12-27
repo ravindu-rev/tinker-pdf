@@ -289,9 +289,12 @@ impl Past {
     /// puts beside the container and this build under the others, where a page shows
     /// it: the container is as high as all of them.
     fn of(style: &Consumed, clip: Clip, is_cell: bool) -> Past {
+        if is_cell || style.is_table() {
+            return Past::Kept;
+        }
         match clip.y {
             true => Past::Hidden(clip),
-            false if is_cell || style.is_table() || style.is_multicol() => Past::Kept,
+            false if style.is_multicol() => Past::Kept,
             false => Past::Seen,
         }
     }
@@ -2370,7 +2373,7 @@ impl<M: Metrics> Builder<'_, M> {
         self.undecorate(round);
         self.content_top = outer_top;
         if contained {
-            self.leave_context(&style);
+            self.leave_context(&style, is_cell);
         }
         let begins = match is_opened {
             true => before,
@@ -2814,16 +2817,18 @@ impl<M: Metrics> Builder<'_, M> {
     ///    content edge, then the height is increased to include those
     ///    edges"* — which is what `overflow: hidden` round a floated picture is
     ///    written for, and the reason a book writes it.
+    ///    The `height` of a table's cell is the least that it has (§17.5.3), so it is
+    ///    as high as they reach whatever that says.
     /// 3. The float context the box interrupted is put back, so the floats it
     ///    placed are nobody else's to flow round.
     #[inline(never)]
-    fn leave_context(&mut self, style: &Consumed) {
+    fn leave_context(&mut self, style: &Consumed, is_cell: bool) {
         self.commit_last();
         let inner = std::mem::replace(
             &mut self.floats,
             self.outer_floats.pop().unwrap_or_default(),
         );
-        if definite_height(style).is_some() {
+        if definite_height(style).is_some() && !is_cell {
             return;
         }
         if let Some(bottom) = inner.clearance_bottom(Clear::Both) {
