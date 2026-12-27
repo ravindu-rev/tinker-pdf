@@ -19,9 +19,11 @@ test computes byte for byte, and places every one of them in
   test, each an answer about the whole bitmap.
 - **Scale and subsample**: a bitmap resized to any width and height, and
   sampled by whole factors.
-- **Conversion** between the eight pixel formats a `Bitmap` can hold
-  (`Gray8`, `GrayA8`, `Rgb8`, `Rgba8`, `CmykA8`, `LabA8`, `Bgr8`, `Bgra8`),
-  every ordered pair of them.
+- **Conversion** between the eight pixel formats of a byte a component that a
+  `Bitmap` can hold (`Gray8`, `GrayA8`, `Rgb8`, `Rgba8`, `CmykA8`, `LabA8`,
+  `Bgr8`, `Bgra8`), every ordered pair of them.
+- **The same at sixteen bits a component**: each of those formats has a 16-bit
+  one, and each form its form over the whole of a sample.
 - **Forced colours**, with and without fill-to-stroke: a render option under
   which a page is drawn in two colours by the coverage of what it paints.
 - What every one of them does with **alpha**, with **premultiplied** colour,
@@ -38,8 +40,6 @@ test computes byte for byte, and places every one of them in
   only — and RC-17 is the row that says what "grey enough" is.
 - **Colour management.** Every map is defined on the sRGB the canvas already
   decodes each format to; an ICC destination is RC-06.5's.
-- **Sixteen-bit samples.** Every format here is a byte a channel (H-140 keeps
-  the 8-bit arithmetic the top byte of any wider one).
 - **Filters past the sampler's.** Scale is the rasterizer's own image sampler,
   never a second resampler with kernels of its own.
 - **A map applied to a document.** The toolbox works on pixels; a recoloured
@@ -80,15 +80,15 @@ the facade as `tinker_pdf::Color`.
 ### The pixels a map touches, and a bitmap that is not a picture
 
 A bitmap is **a picture** when its width and height are not zero, its stride
-holds a row (`stride >= width * components`), and its bytes hold every row
-the other fields promise (`(height - 1) * stride + width * components`). That
+holds a row (`stride >= width * pixel_bytes`), and its bytes hold every row
+the other fields promise (`(height - 1) * stride + width * pixel_bytes`). That
 is the condition `Bitmap::to_png` answers `None` for, and it is the one
 condition here: a map on a bitmap that is not a picture changes nothing, and a
 reduction answers `None`. The fields are public, so nothing may be assumed of
 them (ruling 1).
 
 On a picture, each operation walks the rows over `stride` and reads and writes
-the `width * components` bytes of each and **nothing else**: a padded row's
+the `width * pixel_bytes` bytes of each and **nothing else**: a padded row's
 padding is neither read nor written, so a padding byte can change no answer
 and no map can change one.
 
@@ -257,6 +257,38 @@ cannot be allocated is `None`. The arithmetic is `toolbox::convert`, and it is
 the facade's one copy of the relation: `Bitmap::to_png`'s straightened copy of
 a premultiplied bitmap, its red-first copy of a blue-first one and its RGBA
 copy of an ink or Lab one are each this conversion.
+
+### At sixteen bits
+
+A bitmap of a 16-bit format goes through every form above over the whole of each
+sample, by the twin arithmetic of `docs/design/sixteen-bit.md`: the form answers
+for the top bytes as it does for a bitmap of bytes, by the same functions; the
+same formula answers over `0..=65 535`; and the second is held into the interval
+of the first, `256 v ..= 256 v + 255`. Each stage holds its own: a pixel that is
+straightened, its light, its lightness, what the form makes of them, the colour
+written back, and the premultiplied one. So the top byte of every sample of a
+result is the byte of the 8-bit bitmap's result, and doing a thing to a page
+rendered at sixteen bits is doing it to the page.
+
+- **The maps** are their formulas with 65 535 for 255 and 32 767 for 127: gamma
+  `floor(65 535 * pow(S / 65 535, g) + 0.5)` through a table of 65 536 entries
+  made once a call; invert `65 535 - S`; invert by luminance
+  `clamp(C + 65 535 - 2Y, 0, 65 535)`; tint's ramp between its two ends widened,
+  `257 v`; and Lab's encoded zero 32 896, which is 128 widened. Lightness is the
+  same weights over the 16-bit light, and ink and Lab go to light and back by
+  the 16-bit relations of a canvas (`canvas::wide`).
+- **The reductions** compare every byte, as they do at eight bits, so that two
+  pixels a bit apart are two colours, and black and white are opaque 0 and
+  opaque 65 535 to the last bit.
+- **Scale** sums 16-bit samples by the same weights in 128 bits, and
+  **subsample** keeps every byte.
+- **Conversion** between two 16-bit formats is the relation over the whole of
+  each sample. Out of a format of bytes each byte is widened first; into one it
+  is the conversion of the top bytes, which are the top bytes of the conversion.
+
+Plates are no picture at either depth. A question that has no answer past a
+byte, `Bitmap::greyness`, is asked of the top bytes, which are what `to_png`
+writes.
 
 ### Forced colours, and how they reach the renderer (RC-09.5)
 

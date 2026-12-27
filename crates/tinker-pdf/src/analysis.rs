@@ -1629,7 +1629,9 @@ impl Bitmap {
     /// alpha is zero holds nothing and is not coloured.
     ///
     /// `None` exactly when the bitmap is not a picture, `to_png`'s
-    /// condition. Rows are read over `stride`, and no row's padding is.
+    /// condition. Rows are read over `stride`, and no row's padding is. A
+    /// bitmap of sixteen bits is read by its top bytes, which is what `to_png`
+    /// writes of it, so its answer is that of the same page at eight.
     ///
     /// A page kept in grey where it is in none but greys, and in its colours where it is not:
     ///
@@ -1651,6 +1653,9 @@ impl Bitmap {
     pub fn greyness(&self, thresholds: &GreyThresholds) -> Option<Greyness> {
         if !self.layout().is_picture(self.data.len()) {
             return None;
+        }
+        if self.format.is_wide() {
+            return self.top_bytes()?.greyness(thresholds);
         }
         let format = self.format;
         let components = format.components();

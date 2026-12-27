@@ -1452,6 +1452,41 @@ pub fn resample(
     height: u32,
     mut emit: impl FnMut(u32, u32, (u8, u8, u8, u8)),
 ) -> bool {
+    each_covered(image, width, height, |x, y, across, down| {
+        if let Some(sample) = area_taps(image, across, down) {
+            emit(x, y, sample);
+        }
+    })
+}
+
+/// [`resample`] of an image that has samples of sixteen bits
+/// ([`ImageSource::wide`]): the same filter over the whole of each, every
+/// channel held to the byte that [`resample`] hands over in its place
+/// (`docs/design/sixteen-bit.md`, "Images and image runs").
+pub fn resample_wide(
+    image: &ImageSource<'_>,
+    width: u32,
+    height: u32,
+    mut emit: impl FnMut(u32, u32, [u32; 4]),
+) -> bool {
+    each_covered(image, width, height, |x, y, across, down| {
+        let today = area_taps(image, across, down);
+        let sample = today.and_then(|today| wide::area_taps16(image, across, down, today));
+        if let Some(sample) = sample {
+            emit(x, y, sample);
+        }
+    })
+}
+
+/// Hands `taps` each pixel of a grid that `image` covers exactly, by its column
+/// and its row, with the samples that it covers across and down; `false`, with
+/// nothing handed over, as [`resample`] says.
+fn each_covered(
+    image: &ImageSource<'_>,
+    width: u32,
+    height: u32,
+    mut taps: impl FnMut(u32, u32, &[Tap], &[Tap]),
+) -> bool {
     if image.width == 0 || image.height == 0 || width == 0 || height == 0 {
         return false;
     }
@@ -1469,9 +1504,7 @@ pub fn resample(
     for y in 0..height {
         let down = rows.line(y as usize);
         for x in 0..width {
-            if let Some(sample) = area_taps(image, columns.line(x as usize), down) {
-                emit(x, y, sample);
-            }
+            taps(x, y, columns.line(x as usize), down);
         }
     }
     true

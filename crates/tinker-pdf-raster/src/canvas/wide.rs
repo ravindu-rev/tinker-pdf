@@ -141,7 +141,7 @@ fn pixel_levels(alpha: f64) -> (u32, u32) {
 }
 
 /// Sample `i` of a 16-bit pixel's bytes, big-endian; zero past them.
-pub(super) fn sample(pixel: &[u8], i: usize) -> u32 {
+pub(crate) fn sample(pixel: &[u8], i: usize) -> u32 {
     match (pixel.get(2 * i), pixel.get(2 * i + 1)) {
         (Some(&high), Some(&low)) => u32::from(u16::from_be_bytes([high, low])),
         _ => 0,
@@ -149,7 +149,7 @@ pub(super) fn sample(pixel: &[u8], i: usize) -> u32 {
 }
 
 /// Writes `value`, held to `0..=65 535`, as sample `i` of a 16-bit pixel.
-pub(super) fn set_sample(pixel: &mut [u8], i: usize, value: u32) {
+pub(crate) fn set_sample(pixel: &mut [u8], i: usize, value: u32) {
     let bytes = (value.min(65_535) as u16).to_be_bytes();
     if let Some(slot) = pixel.get_mut(2 * i..2 * i + 2) {
         slot.copy_from_slice(&bytes);
@@ -242,7 +242,7 @@ fn rgb_to_cmyk16(light: [u32; 3]) -> [u32; 4] {
 
 /// The grey a 16-bit colour reads as, by [`Color::luma`]'s weights, held to
 /// `luma` of its top bytes.
-fn luma16(color: Color16, today: u8) -> u32 {
+pub(crate) fn luma16(color: Color16, today: u8) -> u32 {
     let value =
         (u64::from(color.r) * 299 + u64::from(color.g) * 587 + u64::from(color.b) * 114 + 500)
             / 1000;
@@ -392,7 +392,7 @@ pub fn rgb_to_cmyk_wide(light: [u16; 3]) -> [u16; 4] {
 /// A pixel of `format`, a format of 8-bit storage, read as a colour at
 /// sixteen bits from its samples `wide`, its top bytes `narrow`: as
 /// [`pixel_of`] reads `narrow`, each channel held to that colour.
-fn pixel16_of(format: PixelFormat, wide: &[u32], narrow: &[u8]) -> Option<Color16> {
+pub(crate) fn pixel16_of(format: PixelFormat, wide: &[u32], narrow: &[u8]) -> Option<Color16> {
     let today = pixel_of(format, narrow)?;
     let at = |i: usize| wide.get(i).copied().unwrap_or(0);
     let (light, alpha) = match format {
@@ -423,7 +423,7 @@ fn pixel16_of(format: PixelFormat, wide: &[u32], narrow: &[u8]) -> Option<Color1
 /// 8-bit storage: as [`encode_in`] encodes `today` — its top bytes — each
 /// component held to that word. Light becomes ink by maximum undercolour
 /// removal at sixteen bits, and by `tables`, which are bytes, widened.
-fn encode16_in(
+pub(crate) fn encode16_in(
     format: PixelFormat,
     color: Color16,
     today: Color,

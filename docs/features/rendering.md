@@ -4137,7 +4137,13 @@ answer about the whole bitmap, reading the bytes as stored:
 by the canvas's reading of its format. Each walks the rows over `stride` and
 touches none of a row's padding, and on a bitmap that is not a picture — `to_png`'s
 condition, a `Plates` bitmap's among it — a map changes nothing and a
-reduction answers `None`.
+reduction answers `None`. A bitmap of sixteen bits is worked on over the whole
+of each sample, by the same formulas with 65 535 for 255, and the top byte of
+what comes of each sample is the byte that the 8-bit bitmap has there
+([bitmap toolbox](../design/bitmap-toolbox.md), "At sixteen bits";
+`bitmap_toolbox.rs`: `each_map_at_sixteen_bits_refines_its_eight_bit_twin`,
+`a_page_rendered_at_sixteen_bits_is_worked_on_as_at_eight`); so it is with
+the scale, the subsample and the conversions below.
 `scaled(width, height)` resizes a bitmap through the image sampler's area
 filter, its spans planned in integers: every pixel the average of the
 rectangle of the source it covers, each sample weighted by the area of it
@@ -4153,7 +4159,8 @@ one are copies of it, stride and all, and each answers `None` for a bitmap
 that is not a picture, a size or factor of zero, or a result whose bytes
 cannot be allocated.
 `converted(format, premultiplied)` re-expresses a bitmap in any of the eight
-formats by the canvas's own per-pixel relation (`Canvas::extract`): each
+formats, at eight bits or at sixteen, by the canvas's own per-pixel relation
+(`Canvas::extract`): each
 pixel straightened where the bitmap is premultiplied, read as sRGB and alpha
 as a canvas of its format reads it, and written as a canvas of `format` is
 filled — grey by `Color::luma`, ink by 8.6.4.4's maximum-undercolour-removal
@@ -4779,7 +4786,14 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   holds the copies, packed and padded, and an ink bitmap premultiplied and
   straightened in place; `light_through_ink_and_back_is_exact` and
   `to_png_writes_what_conversion_gives` hold the round trip through ink and
-  the PNG writer's conversions to the toolbox's;
+  the PNG writer's conversions to the toolbox's. At sixteen bits it computes the
+  same forms over the whole of each sample for every map, scale, subsample and
+  conversion, from bitmaps whose low bytes run through all their values, and holds
+  the top bytes to what the 8-bit bitmap comes to
+  (`each_map_at_sixteen_bits_refines_its_eight_bit_twin`,
+  `each_count_and_test_at_sixteen_bits_reads_every_bit`,
+  `a_scale_and_a_subsample_at_sixteen_bits_refine_their_eight_bit_twins`,
+  `every_conversion_at_sixteen_bits_refines_its_eight_bit_twin`);
   `the_toolbox_is_stable_across_targets` pins every operation's output over
   one golden on every target ([determinism](determinism.md)).
   `tinker-pdf-raster`'s `toolbox` tests hold gamma's table to its formula at

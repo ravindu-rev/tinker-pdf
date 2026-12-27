@@ -700,8 +700,8 @@ byte and widens it; an 8-bit canvas's wide mask is `to_mask` widened. A composit
 proof's display are today's read of the top bytes, widened where the result
 is 16-bit. `Canvas::narrowed` and
 `Canvas::widened` give a canvas's 8-bit twin and its 16-bit widening, and
-`Canvas::pixel16` a pixel at sixteen bits. The bitmap toolbox is a byte a
-channel and takes no 16-bit layout.
+`Canvas::pixel16` a pixel at sixteen bits. The bitmap toolbox takes both depths
+(below).
 
 **Coverage at sixteen bits** (RC-07.5). `fill_wide`, `fill_wide_with` and
 `fill_outline_wide` sweep exactly as `fill`, `fill_with` and `fill_outline`
@@ -1100,7 +1100,11 @@ straightened first where it is premultiplied and premultiplied after where
 asked, a same-format copy never through a colour. `tint_grey` writes a `Gray8`
 picture into any format but plates, opaque, each grey on `tint`'s ramp between two
 colours — what a forced-colour render's black-on-white coverage becomes in the
-facade. `gamma_table` is gamma's 256 bytes,
+facade. A layout of a 16-bit format goes through all of these at sixteen bits, by
+twin arithmetic over the functions of the 8-bit form (`toolbox/wide.rs`): the top
+byte of every sample of a result is that form's, and a scale takes its samples
+through `image::resample_wide`, which sums them by `resample`'s own taps.
+`gamma_table` is gamma's 256 bytes,
 built through `tinker_pdf_math::pow`, and `decode` and `encode` are a pixel's
 sRGB and a colour's bytes exactly as a `Canvas` of the format reads and fills
 them; `canvas::lab_bytes` is public beside `lab_to_rgb`, its inverse, so the

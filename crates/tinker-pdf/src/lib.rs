@@ -2519,7 +2519,9 @@ impl Bitmap {
     // premultiplied bitmap is straightened a pixel at a time and premultiplied
     // again — never writes an alpha byte or a row's padding, and changes
     // nothing on a bitmap that is not a picture, `to_png`'s condition; every
-    // reduction answers `None` for one.
+    // reduction answers `None` for one. A bitmap of sixteen bits goes through
+    // all of it at sixteen bits, the top byte of each sample of what comes out
+    // the one that the bitmap of bytes has there.
 
     /// Every tone component through gamma's table, `floor(255 * pow(v / 255,
     /// gamma) + 0.5)`: a grey or an RGB component `v` becomes `T[v]`, an ink
@@ -2527,6 +2529,12 @@ impl Bitmap {
     /// `L*` byte `T[v]` with `a*` and `b*` kept. One is the identity, below one
     /// lightens and above darkens; a `gamma` that is not finite and greater
     /// than zero changes nothing.
+    ///
+    /// A sample `S` of sixteen bits goes through the same curve over all of its
+    /// bits, `floor(65 535 * pow(S / 65 535, gamma) + 0.5)`, and its top byte is
+    /// the one that a bitmap of bytes has there. So it is with everything that
+    /// is done to a bitmap here (`docs/design/bitmap-toolbox.md`, "At sixteen
+    /// bits").
     ///
     /// Grey writing that is to be darker, on paper that stays white:
     ///
@@ -2549,7 +2557,8 @@ impl Bitmap {
 
     /// Every colour byte `v` becomes `255 - v`, in every format: light
     /// complemented, ink the ink of the complementary light, Lab's `L*` turned
-    /// over and `a*` and `b*` reflected.
+    /// over and `a*` and `b*` reflected. A sample of sixteen bits becomes
+    /// `65 535 - S`.
     pub fn invert(&mut self) {
         let layout = self.layout();
         tinker_pdf_raster::toolbox::invert(&layout, &mut self.data);
@@ -2637,7 +2646,8 @@ impl Bitmap {
     /// Whether every pixel is opaque black or opaque white: its sRGB `(0, 0,
     /// 0)` or `(255, 255, 255)`, read as a canvas reads its format, and its
     /// alpha, where the format has one, 255. An ink pixel of all four inks is
-    /// black, as one of black ink alone is.
+    /// black, as one of black ink alone is. At sixteen bits a white is 65 535 in
+    /// each, and one a bit short of that is none.
     ///
     /// How little a page can be kept in:
     ///
@@ -2673,7 +2683,7 @@ impl Bitmap {
     /// area filter: every pixel the average of the rectangle of this bitmap it
     /// covers — `[x · W / width, (x + 1) · W / width)` across, and likewise
     /// down — each pixel under it weighted by how much of it the rectangle
-    /// covers and each byte rounded half up. That is one rule down and up, at
+    /// covers and each component rounded half up. That is one rule down and up, at
     /// any ratio: shrunk, a pixel is an exact average; grown, a pixel inside
     /// one of this bitmap's is that pixel, and one across a boundary the two
     /// weighted by their share.
@@ -2745,6 +2755,11 @@ impl Bitmap {
     /// premultiplied as it already is, is a copy of this bitmap, stride and
     /// all. Otherwise the result's rows are packed; it carries this bitmap's
     /// warnings, and its `stats` is `None`.
+    ///
+    /// Between two formats of sixteen bits it is the same relation over the
+    /// whole of each sample. A byte becomes the sample `257 * v`, which is as
+    /// much of 65 535 as it is of 255; and into a format of bytes it is the top
+    /// bytes that are converted.
     ///
     /// `None` on a bitmap that is not a picture, `to_png`'s condition, for a
     /// `format` of [`PixelFormat::Plates`] — tints of colorants a colour does
@@ -8948,8 +8963,8 @@ pub(crate) fn end_sheet<S: Drawn>(
                 stride: canvas.stride,
                 premultiplied: false,
             };
-            // The toolbox tints a byte a channel: a 16-bit format is handed
-            // the tint widened, as a flat colour is.
+            // Tinted into bytes, whatever is asked for: a 16-bit format is
+            // handed the tint widened, as a flat colour is.
             match tinker_pdf_raster::toolbox::tint_grey(
                 &grey,
                 &canvas.data,

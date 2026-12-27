@@ -130,6 +130,7 @@ mod knockout;
 mod wide;
 
 pub use knockout::{Backdrop, ElementScope, Knockout};
+pub(crate) use wide::{encode16_in, hold, luma16, mul16, pixel16_of, sample, set_sample};
 pub use wide::{rgb_to_cmyk_wide, widen, Color16, WideSpotColour};
 
 /// The most spot channels a [`PixelFormat::Plates`] canvas carries beside its

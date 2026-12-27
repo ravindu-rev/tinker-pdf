@@ -19,6 +19,12 @@
 //! computed from its definition with rationals in `u128`: each pixel's
 //! rectangle of the source, measured in fractions of a sample, against each
 //! sample's.
+//!
+//! At sixteen bits the bitmaps are those with low bytes that this file gives
+//! them, and what comes out is held twice: its top bytes to what comes of the
+//! 8-bit bitmap, and the whole of each sample to the same forms over
+//! `0..=65 535`, worked out here at both depths beside each other
+//! (`docs/design/sixteen-bit.md`).
 
 mod golden_support;
 
@@ -92,8 +98,7 @@ fn colours(format: PixelFormat) -> usize {
         | PixelFormat::LabA8 => 3,
         PixelFormat::CmykA8 => 4,
         PixelFormat::Plates { spots } => 4 + spots.count(),
-        // The toolbox is a byte a channel; a 16-bit format counts as its
-        // 8-bit one.
+        // A 16-bit format has the components of its 8-bit one.
         PixelFormat::Gray16
         | PixelFormat::GrayA16
         | PixelFormat::Rgb16
@@ -158,7 +163,7 @@ fn variant(golden: &Bitmap, format: PixelFormat, premultiplied: bool) -> Bitmap 
                 | PixelFormat::Bgr16
                 | PixelFormat::Bgra16
                 | PixelFormat::Plates16 { .. } => {
-                    panic!("the toolbox is a byte a channel")
+                    panic!("a closed form of bytes")
                 }
             };
             if premultiplied && format.has_alpha() {
@@ -214,7 +219,7 @@ fn srgb(format: PixelFormat, px: &[u8]) -> (u8, u8, u8) {
         | PixelFormat::LabA16
         | PixelFormat::Bgr16
         | PixelFormat::Bgra16
-        | PixelFormat::Plates16 { .. } => panic!("the toolbox is a byte a channel"),
+        | PixelFormat::Plates16 { .. } => panic!("a closed form of bytes"),
     }
 }
 
@@ -240,7 +245,7 @@ fn write(format: PixelFormat, px: &mut [u8], (r, g, b): (u8, u8, u8)) {
         | PixelFormat::LabA16
         | PixelFormat::Bgr16
         | PixelFormat::Bgra16
-        | PixelFormat::Plates16 { .. } => panic!("the toolbox is a byte a channel"),
+        | PixelFormat::Plates16 { .. } => panic!("a closed form of bytes"),
     }
 }
 
@@ -329,7 +334,7 @@ fn gamma_pixel(table: &[u8; 256], format: PixelFormat, px: &mut [u8]) {
         | PixelFormat::LabA16
         | PixelFormat::Bgr16
         | PixelFormat::Bgra16
-        | PixelFormat::Plates16 { .. } => panic!("the toolbox is a byte a channel"),
+        | PixelFormat::Plates16 { .. } => panic!("a closed form of bytes"),
     }
 }
 
@@ -364,7 +369,7 @@ fn invert_luminance_pixel(format: PixelFormat, px: &mut [u8]) {
         | PixelFormat::LabA16
         | PixelFormat::Bgr16
         | PixelFormat::Bgra16
-        | PixelFormat::Plates16 { .. } => panic!("the toolbox is a byte a channel"),
+        | PixelFormat::Plates16 { .. } => panic!("a closed form of bytes"),
     }
 }
 
@@ -417,7 +422,7 @@ fn grayscale_pixel(format: PixelFormat, px: &mut [u8]) {
         | PixelFormat::LabA16
         | PixelFormat::Bgr16
         | PixelFormat::Bgra16
-        | PixelFormat::Plates16 { .. } => panic!("the toolbox is a byte a channel"),
+        | PixelFormat::Plates16 { .. } => panic!("a closed form of bytes"),
     }
 }
 
@@ -616,7 +621,7 @@ fn bilevel(golden: &Bitmap, format: PixelFormat) -> Bitmap {
                 | PixelFormat::Bgra16
                 | PixelFormat::Plates16 { .. },
                 _,
-            ) => panic!("the toolbox is a byte a channel"),
+            ) => panic!("a closed form of bytes"),
         };
         pixel.copy_from_slice(&bytes);
     }
@@ -851,10 +856,24 @@ fn a_plates_bitmap_is_refused_whole() {
             }
             assert!(bitmap.converted(format, premultiplied).is_none());
             assert!(bitmap.to_png().is_none());
+            // Nor are they at sixteen bits.
+            let deep = deepened(&bitmap);
+            for (map, apply, _) in &maps {
+                let mut got = deep.clone();
+                apply(&mut got);
+                assert_eq!(got.data, deep.data, "{map} wrote plates of {count} spots");
+            }
+            assert_eq!((deep.colour_count(9), deep.is_monochrome()), (None, None));
+            assert!(deep.scaled(1, 1).is_none() && deep.subsampled(2, 2).is_none());
+            assert!(deep.converted(PixelFormat::Rgb16, false).is_none());
+            assert!(deep.converted(PixelFormat::Rgb8, false).is_none());
         }
         // Nor is anything converted into plates.
         for bitmap in variants(&golden) {
             assert!(bitmap.converted(format, false).is_none(), "{count} spots");
+            let (deep, plates) = (deepened(&bitmap), format.wide());
+            assert!(bitmap.converted(plates, false).is_none(), "{count} spots");
+            assert!(deep.converted(plates, false).is_none(), "{count} spots");
         }
     }
 }
@@ -1454,6 +1473,637 @@ fn to_png_writes_what_conversion_gives() {
     }
 }
 
+// ---- at sixteen bits ----------------------------------------------------------------
+
+/// The 16-bit formats, each in the place that its 8-bit one has in [`FORMATS`].
+const WIDE: [PixelFormat; 8] = [
+    PixelFormat::Gray16,
+    PixelFormat::GrayA16,
+    PixelFormat::Rgb16,
+    PixelFormat::Rgba16,
+    PixelFormat::CmykA16,
+    PixelFormat::LabA16,
+    PixelFormat::Bgr16,
+    PixelFormat::Bgra16,
+];
+
+/// A 16-bit bitmap whose top bytes are `bitmap`, and whose low bytes run
+/// through every value in an order that nothing in a picture follows.
+fn deepened(bitmap: &Bitmap) -> Bitmap {
+    let low = |at: usize| ((at * 151 + at / 256 * 7 + 90) % 256) as u8;
+    let samples = bitmap.data.iter().enumerate();
+    Bitmap {
+        format: bitmap.format.wide(),
+        stride: bitmap.stride * 2,
+        data: samples.flat_map(|(at, byte)| [*byte, low(at)]).collect(),
+        ..bitmap.clone()
+    }
+}
+
+/// The 8-bit bitmap that a 16-bit one's top bytes are.
+fn topped(bitmap: &Bitmap) -> Bitmap {
+    Bitmap {
+        format: bitmap.format.narrow(),
+        stride: bitmap.stride / 2,
+        data: bitmap.data.iter().step_by(2).copied().collect(),
+        ..bitmap.clone()
+    }
+}
+
+/// `value` held into the interval of `byte` (`docs/design/sixteen-bit.md`).
+fn held(value: u64, byte: u8) -> u16 {
+    let low = 256 * u64::from(byte);
+    value.clamp(low, low + 255) as u16
+}
+
+/// `a / b` to the nearest whole number, a half up.
+fn nearest(a: u64, b: u64) -> u64 {
+    (2 * a + b) / (2 * b)
+}
+
+/// A pixel at both depths: its samples, and the 8-bit pixel that they refine.
+#[derive(Clone, Copy, Debug, Default)]
+struct Deep {
+    samples: [u16; 5],
+    bytes: [u8; 5],
+}
+
+impl Deep {
+    fn of(pixel: &[u8]) -> Deep {
+        let mut deep = Deep::default();
+        for (at, sample) in pixel.chunks_exact(2).enumerate() {
+            deep.samples[at] = u16::from_be_bytes([sample[0], sample[1]]);
+            deep.bytes[at] = sample[0];
+        }
+        deep
+    }
+
+    fn at(&self, at: usize) -> (u64, u8) {
+        (u64::from(self.samples[at]), self.bytes[at])
+    }
+
+    /// Component `at` made `byte` at eight bits, and at sixteen `value` held to it.
+    fn set(&mut self, at: usize, value: u64, byte: u8) {
+        self.samples[at] = held(value, byte);
+        self.bytes[at] = byte;
+    }
+
+    fn straighten(&mut self, colours: usize) {
+        let (a, alpha) = self.at(colours);
+        for at in 0..colours {
+            let (value, byte) = self.at(at);
+            let value = match a {
+                0 => 0,
+                a => nearest(value * 65_535, a).min(65_535),
+            };
+            self.set(at, value, straighten(byte, alpha));
+        }
+    }
+
+    fn premultiply(&mut self, colours: usize) {
+        let (a, alpha) = self.at(colours);
+        for at in 0..colours {
+            let (value, byte) = self.at(at);
+            self.set(at, nearest(value * a, 65_535), premultiply(byte, alpha));
+        }
+    }
+
+    fn put(&self, count: usize, out: &mut Vec<u8>) {
+        let samples = self.samples.iter().take(count);
+        out.extend(samples.flat_map(|sample| sample.to_be_bytes()));
+    }
+}
+
+/// A pixel's light at both depths, as the canvas reads `format`, an 8-bit
+/// one: 8.6.4.4's relation of ink over the whole of each sample, and Lab's
+/// through the colour crate.
+fn deep_light(format: PixelFormat, pixel: &Deep) -> Deep {
+    let (r, g, b) = srgb(format, &pixel.bytes);
+    let s = pixel.samples.map(u64::from);
+    let light = match format {
+        PixelFormat::Gray8 | PixelFormat::GrayA8 => [s[0]; 3],
+        PixelFormat::Rgb8 | PixelFormat::Rgba8 => [s[0], s[1], s[2]],
+        PixelFormat::Bgr8 | PixelFormat::Bgra8 => [s[2], s[1], s[0]],
+        PixelFormat::CmykA8 => {
+            [0, 1, 2].map(|at| nearest((65_535 - s[at]) * (65_535 - s[3]), 65_535))
+        }
+        _ => {
+            let unit = |at: usize| s[at] as f64 / 65_535.0;
+            let (l, a, b) = (unit(0) * 100.0, unit(1) * 255.0, unit(2) * 255.0);
+            tinker_pdf_color::lab_to_srgb16(l, a - 128.0, b - 128.0).map(u64::from)
+        }
+    };
+    let mut deep = Deep::default();
+    for (at, (value, byte)) in light.into_iter().zip([r, g, b]).enumerate() {
+        deep.set(at, value, byte);
+    }
+    deep
+}
+
+/// A light's lightness at both depths.
+fn deep_luma(light: &Deep) -> (u64, u8) {
+    let byte = luma(light.bytes[0], light.bytes[1], light.bytes[2]);
+    let [r, g, b, ..] = light.samples.map(u64::from);
+    let value = (299 * r + 587 * g + 114 * b + 500) / 1000;
+    (u64::from(held(value, byte)), byte)
+}
+
+/// `light` written over a pixel's colour as the canvas encodes `format`, an
+/// 8-bit one, at both depths.
+fn deep_write(format: PixelFormat, pixel: &mut Deep, light: &Deep) {
+    let mut bytes = [0u8; 5];
+    let (r, g, b) = (light.bytes[0], light.bytes[1], light.bytes[2]);
+    write(format, &mut bytes, (r, g, b));
+    let [r, g, b, ..] = light.samples.map(u64::from);
+    let samples = match format {
+        PixelFormat::Gray8 | PixelFormat::GrayA8 => vec![deep_luma(light).0],
+        PixelFormat::Rgb8 | PixelFormat::Rgba8 => vec![r, g, b],
+        PixelFormat::Bgr8 | PixelFormat::Bgra8 => vec![b, g, r],
+        PixelFormat::CmykA8 => {
+            let white = r.max(g).max(b);
+            let ink = |v: u64| match white {
+                0 => 0,
+                white => 65_535 - nearest(v * 65_535, white),
+            };
+            vec![ink(r), ink(g), ink(b), 65_535 - white]
+        }
+        _ => {
+            let [r, g, b, ..] = light.samples;
+            let (l, a, b) = tinker_pdf_color::srgb_to_lab16(r, g, b);
+            let parts = [l / 100.0, (a + 128.0) / 255.0, (b + 128.0) / 255.0];
+            let sample = |v: f64| (v.clamp(0.0, 1.0) * 65_535.0).round() as u64;
+            parts.map(sample).to_vec()
+        }
+    };
+    for (at, value) in samples.into_iter().enumerate() {
+        pixel.set(at, value, bytes[at]);
+    }
+}
+
+/// A map at sixteen bits: its name, what it does to a bitmap through the
+/// facade, and its closed form on a pixel of an 8-bit format at both depths.
+type DeepMap = (
+    &'static str,
+    fn(&mut Bitmap),
+    Box<dyn Fn(PixelFormat, &mut Deep)>,
+);
+
+/// `floor(65 535 * pow(S / 65 535, gamma) + 0.5)` at an exponent this file
+/// computes exactly: no value of any lies within a rounding of `pow` of a tie.
+fn deep_tone(gamma: f64, s: u64) -> u64 {
+    if gamma == 1.0 {
+        s
+    } else if gamma == 2.0 {
+        nearest(s * s, 65_535)
+    } else {
+        // One half, as [`gamma_table`] has it.
+        let n = 65_535 * s;
+        let t = n.isqrt();
+        t + u64::from(4 * n >= (2 * t + 1) * (2 * t + 1))
+    }
+}
+
+fn deep_maps() -> Vec<DeepMap> {
+    let is_one_tone = |format: PixelFormat| {
+        matches!(
+            format,
+            PixelFormat::Gray8 | PixelFormat::GrayA8 | PixelFormat::LabA8
+        )
+    };
+    let turned_over = |pixel: &mut Deep, count: usize| {
+        for at in 0..count {
+            let (value, byte) = pixel.at(at);
+            pixel.set(at, 65_535 - value, 255 - byte);
+        }
+    };
+    let mut maps: Vec<DeepMap> = vec![
+        (
+            "invert",
+            |b| b.invert(),
+            Box::new(move |format, pixel| turned_over(pixel, colours(format))),
+        ),
+        (
+            "invert by luminance",
+            |b| b.invert_luminance(),
+            Box::new(move |format, pixel| {
+                if is_one_tone(format) {
+                    return turned_over(pixel, 1);
+                }
+                let mut light = deep_light(format, pixel);
+                let (y, luma) = deep_luma(&light);
+                for at in 0..3 {
+                    let (value, byte) = light.at(at);
+                    let value = (value as i64 + 65_535 - 2 * y as i64).clamp(0, 65_535);
+                    let byte = (i32::from(byte) + 255 - 2 * i32::from(luma)).clamp(0, 255);
+                    light.set(at, value as u64, byte as u8);
+                }
+                deep_write(format, pixel, &light);
+            }),
+        ),
+        (
+            "tint",
+            |b| b.tint(DARK, LIGHT),
+            Box::new(|format, pixel| {
+                let (y, luma) = deep_luma(&deep_light(format, pixel));
+                let ends = [(DARK.r, LIGHT.r), (DARK.g, LIGHT.g), (DARK.b, LIGHT.b)];
+                let mut light = Deep::default();
+                for (at, (dark, bright)) in ends.into_iter().enumerate() {
+                    let (dark, bright) = (u64::from(dark), u64::from(bright));
+                    let value = 257 * dark * (65_535 - y) + 257 * bright * y;
+                    let luma = u64::from(luma);
+                    let byte = nearest(dark * (255 - luma) + bright * luma, 255);
+                    light.set(at, nearest(value, 65_535), byte as u8);
+                }
+                deep_write(format, pixel, &light);
+            }),
+        ),
+        (
+            "grayscale",
+            |b| b.grayscale(),
+            Box::new(|format, pixel| match format {
+                PixelFormat::Gray8 | PixelFormat::GrayA8 => {}
+                PixelFormat::LabA8 => {
+                    // Neither one way nor the other: 128 of 255.
+                    pixel.set(1, 32_896, 128);
+                    pixel.set(2, 32_896, 128);
+                }
+                _ => {
+                    let (y, luma) = deep_luma(&deep_light(format, pixel));
+                    let mut light = Deep::default();
+                    for at in 0..3 {
+                        light.set(at, y, luma);
+                    }
+                    deep_write(format, pixel, &light);
+                }
+            }),
+        ),
+    ];
+    type Gamma = (&'static str, fn(&mut Bitmap), f64);
+    let gammas: [Gamma; 3] = [
+        ("gamma 1/2", |b| b.gamma(0.5), 0.5),
+        ("gamma 1", |b| b.gamma(1.0), 1.0),
+        ("gamma 2", |b| b.gamma(2.0), 2.0),
+    ];
+    for (name, apply, gamma) in gammas {
+        let table = gamma_table(gamma);
+        let form = move |format: PixelFormat, pixel: &mut Deep| {
+            let tone = |s: u64, v: u8| {
+                let byte = table[usize::from(v)];
+                (u64::from(held(deep_tone(gamma, s), byte)), byte)
+            };
+            let count = if is_one_tone(format) {
+                1
+            } else {
+                colours(format)
+            };
+            for at in 0..count {
+                let (value, byte) = pixel.at(at);
+                // An ink is the light it takes away.
+                let (value, byte) = match format {
+                    PixelFormat::CmykA8 => {
+                        let (value, byte) = tone(65_535 - value, 255 - byte);
+                        (65_535 - value, 255 - byte)
+                    }
+                    _ => tone(value, byte),
+                };
+                pixel.set(at, value, byte);
+            }
+        };
+        maps.push((name, apply, Box::new(form)));
+    }
+    maps
+}
+
+/// What a map should make of a packed 16-bit bitmap: [`expected`] at both
+/// depths.
+fn deep_expected(bitmap: &Bitmap, map: &dyn Fn(PixelFormat, &mut Deep)) -> Vec<u8> {
+    let format = bitmap.format.narrow();
+    let (count, colours) = (format.components(), colours(format));
+    let mut out = Vec::with_capacity(bitmap.data.len());
+    for pixel in bitmap.data.chunks_exact(2 * count) {
+        let own = Deep::of(pixel);
+        let mut deep = own;
+        if bitmap.premultiplied {
+            deep.straighten(colours);
+        }
+        map(format, &mut deep);
+        if format.has_alpha() {
+            (deep.samples[colours], deep.bytes[colours]) =
+                (own.samples[colours], own.bytes[colours]);
+        }
+        if bitmap.premultiplied {
+            deep.premultiply(colours);
+        }
+        deep.put(count, &mut out);
+    }
+    out
+}
+
+/// Holds the samples of `got` to `want`, by the first that differs.
+#[track_caller]
+fn same_samples(got: &[u8], want: &[u8], what: &str) {
+    if got == want {
+        return;
+    }
+    assert_eq!(got.len(), want.len(), "{what}: another size");
+    let at = got.iter().zip(want).position(|(a, b)| a != b);
+    let at = at.unwrap_or(0) / 2 * 2;
+    panic!(
+        "{what}: the sample at {at} is {:?} where the closed form is {:?}",
+        &got[at..at + 2],
+        &want[at..at + 2]
+    );
+}
+
+/// **Each map works at sixteen bits as it does at eight**: in every 16-bit
+/// format, straight and premultiplied, the top byte of every sample is what
+/// the 8-bit map makes of the top bytes, and the sample is the same closed form
+/// over the whole of each, held to that byte (`docs/design/sixteen-bit.md`). A
+/// row's padding is neither read nor written.
+#[test]
+fn each_map_at_sixteen_bits_refines_its_eight_bit_twin() {
+    let eight = maps();
+    let mut checked = 0usize;
+    for golden in [fingerprinted_golden(), goldens().remove(0).1] {
+        for narrow in variants(&golden) {
+            let bitmap = deepened(&narrow);
+            for ((map, apply, form), (name, _, narrow_form)) in deep_maps().iter().zip(&eight) {
+                assert_eq!(map, name, "the two lists are of the same maps");
+                let what = format!("{map}, {:?}, {}", bitmap.format, bitmap.premultiplied);
+                let mut got = bitmap.clone();
+                apply(&mut got);
+                let twin = expected(&narrow, narrow_form.as_ref());
+                assert!(topped(&got).data == twin, "{what}: the top bytes");
+                same_samples(&got.data, &deep_expected(&bitmap, form.as_ref()), &what);
+                let mut wide = padded(&bitmap, 7);
+                apply(&mut wide);
+                assert_eq!(unpadded(&wide), got.data, "{what}: a padded one");
+                checked += 1;
+            }
+        }
+    }
+    println!("bitmap-toolbox maps at sixteen bits: RAN, {checked} bitmaps held to their forms");
+}
+
+/// Two pixels that differ in a low byte alone are two colours, and one whose
+/// last bit is not white is not: the counts and the tests read the whole of
+/// each sample, as they are stored.
+#[test]
+fn each_count_and_test_at_sixteen_bits_reads_every_bit() {
+    let white = |format: PixelFormat| -> Vec<u8> {
+        let mut pixel = match format.narrow() {
+            PixelFormat::CmykA8 => vec![0; 10],
+            PixelFormat::LabA8 => vec![255, 255, 128, 128, 128, 128, 255, 255],
+            _ => vec![255; format.pixel_bytes()],
+        };
+        if format.has_alpha() {
+            let at = pixel.len() - 2;
+            pixel[at..].copy_from_slice(&[255, 255]);
+        }
+        pixel
+    };
+    for format in WIDE {
+        let count = format.pixel_bytes();
+        let one = white(format);
+        let row = |last: &[u8]| Bitmap {
+            width: 3,
+            height: 1,
+            format,
+            stride: 3 * count,
+            data: [&one, &one, last].concat(),
+            warnings: Vec::new(),
+            premultiplied: false,
+            stats: None,
+            space: tinker_pdf::BitmapSpace::Srgb,
+        };
+        let plain = row(&one);
+        let counted = |bitmap: &Bitmap| (bitmap.colour_count(9), bitmap.is_unicolour());
+        assert_eq!(counted(&plain), (Some(1), Some(true)), "{format:?}");
+        assert_eq!(plain.is_monochrome(), Some(true), "{format:?}");
+        // The last bit of its first component is turned over.
+        let mut other = one.clone();
+        other[1] ^= 1;
+        let mixed = row(&other);
+        assert_eq!(counted(&mixed), (Some(2), Some(false)), "{format:?}");
+        assert_eq!(mixed.colour_count(1), Some(1), "{format:?}: to a limit");
+        assert_eq!(mixed.is_monochrome(), Some(false), "{format:?}");
+    }
+    let (_, golden) = goldens().remove(0);
+    for bitmap in variants(&golden) {
+        let deep = deepened(&bitmap);
+        let pixels: BTreeSet<&[u8]> = deep.data.chunks_exact(deep.components()).collect();
+        assert_eq!(deep.colour_count(usize::MAX), Some(pixels.len()));
+    }
+}
+
+/// What a scale should make of a packed 16-bit `bitmap`: [`scaled_expected`]
+/// over the whole of each sample, held to what it makes of the top bytes.
+fn deep_scaled(bitmap: &Bitmap, width: u32, height: u32) -> Vec<u8> {
+    let format = bitmap.format.narrow();
+    let (count, colours) = (format.components(), colours(format));
+    let is_straight = format.has_alpha() && !bitmap.premultiplied;
+    let (sw, sh) = (bitmap.width, bitmap.height);
+    let columns: Vec<_> = (0..width).map(|x| overlaps(x, width, sw)).collect();
+    let rows: Vec<_> = (0..height).map(|y| overlaps(y, height, sh)).collect();
+    let sources = bitmap.data.chunks_exact(2 * count).map(|pixel| {
+        let mut deep = Deep::of(pixel);
+        if is_straight {
+            deep.premultiply(colours);
+        }
+        deep
+    });
+    let sources: Vec<Deep> = sources.collect();
+    let mut out = Vec::new();
+    for down in &rows {
+        for across in &columns {
+            let (mut samples, mut bytes, mut weight) = ([0u128; 5], [0u128; 5], 0u128);
+            for &(ty, oy) in down {
+                for &(tx, ox) in across {
+                    let source = &sources[ty * sw as usize + tx];
+                    let w = ox * oy;
+                    weight += w;
+                    for at in 0..count {
+                        samples[at] += w * u128::from(source.samples[at]);
+                        bytes[at] += w * u128::from(source.bytes[at]);
+                    }
+                }
+            }
+            let mean = |sum: u128| (2 * sum + weight) / (2 * weight);
+            let mut pixel = Deep::default();
+            for at in 0..count {
+                pixel.set(at, mean(samples[at]) as u64, mean(bytes[at]) as u8);
+            }
+            if is_straight {
+                pixel.straighten(colours);
+            }
+            pixel.put(count, &mut out);
+        }
+    }
+    out
+}
+
+/// **A 16-bit bitmap is scaled and subsampled as its 8-bit twin is**: the top
+/// bytes of what comes out are what the top bytes come to, the average is
+/// taken over the whole of each sample, and a subsample keeps every byte.
+#[test]
+fn a_scale_and_a_subsample_at_sixteen_bits_refine_their_eight_bit_twins() {
+    let golden = fingerprinted_golden();
+    for narrow in variants(&golden).into_iter().map(warned) {
+        let bitmap = deepened(&narrow);
+        let (w, h) = (bitmap.width, bitmap.height);
+        for (width, height) in [(w / 3, h * 2 / 3), (w * 3 / 2, h - 1), (1, 1), (w, h)] {
+            let what = format!(
+                "{:?}, {}, {width}x{height}",
+                bitmap.format, bitmap.premultiplied
+            );
+            let got = bitmap.scaled(width, height).expect("a picture scales");
+            assert_carried(&got, &bitmap, width, height, &what);
+            let twin = narrow.scaled(width, height).expect("a picture scales");
+            assert!(topped(&got).data == twin.data, "{what}: the top bytes");
+            let want = match (width, height) == (w, h) {
+                true => bitmap.data.clone(),
+                false => deep_scaled(&bitmap, width, height),
+            };
+            same_samples(&got.data, &want, &what);
+            let from = padded(&bitmap, 5).scaled(width + 1, height).expect("one");
+            let packed = bitmap.scaled(width + 1, height).expect("a picture");
+            assert_eq!(from.data, packed.data, "{what}: a padded one");
+        }
+        for (x, y) in [(2, 3), (w + 1, 1), (1, 1)] {
+            let got = bitmap.subsampled(x, y).expect("a picture");
+            assert_eq!(got.data, subsampled_expected(&bitmap, x, y));
+            let twin = narrow.subsampled(x, y).expect("a picture");
+            assert_eq!(topped(&got).data, twin.data);
+        }
+    }
+}
+
+/// What a conversion into `format`, a 16-bit one, should make of a packed
+/// `bitmap`: [`converted_expected`] at both depths, a bitmap of bytes having
+/// each of its bytes widened, and one that is of the format already, and as
+/// premultiplied, no more done to it than that.
+fn deep_converted(bitmap: &Bitmap, format: PixelFormat, premultiplied: bool) -> Vec<u8> {
+    let (source, made) = (bitmap.format.narrow(), format.narrow());
+    let widened: Vec<u8> = match bitmap.format == source {
+        true => bitmap.data.iter().flat_map(|byte| [*byte; 2]).collect(),
+        false => bitmap.data.clone(),
+    };
+    if source == made && bitmap.premultiplied == (premultiplied && made.has_alpha()) {
+        return widened;
+    }
+    let mut out = Vec::new();
+    for pixel in widened.chunks_exact(2 * source.components()) {
+        let own = Deep::of(pixel);
+        let mut deep = own;
+        if bitmap.premultiplied {
+            deep.straighten(colours(source));
+        }
+        let (alpha, opacity) = match source.has_alpha() {
+            true => own.at(colours(source)),
+            false => (65_535, 255),
+        };
+        if source != made {
+            let light = deep_light(source, &deep);
+            deep = Deep::default();
+            deep_write(made, &mut deep, &light);
+        }
+        if made.has_alpha() {
+            deep.set(colours(made), alpha, opacity);
+        }
+        if premultiplied && made.has_alpha() {
+            deep.premultiply(colours(made));
+        }
+        deep.put(made.components(), &mut out);
+    }
+    out
+}
+
+/// **Every conversion between the two depths and within the deeper one**: into
+/// a 16-bit format, the relation over the whole of each sample, its top bytes
+/// the conversion of the top bytes; and into an 8-bit one that conversion
+/// itself.
+#[test]
+fn every_conversion_at_sixteen_bits_refines_its_eight_bit_twin() {
+    let golden = fingerprinted_golden();
+    let mut pairs = BTreeSet::new();
+    for narrow in variants(&golden).into_iter().map(warned) {
+        let deep = deepened(&narrow);
+        for (bitmap, formats) in [(&deep, &WIDE), (&deep, &FORMATS), (&narrow, &WIDE)] {
+            for &format in formats {
+                for premultiplied in [false, true] {
+                    let what = format!(
+                        "{:?}, {}, to {format:?}, {premultiplied}",
+                        bitmap.format, bitmap.premultiplied
+                    );
+                    let got = bitmap.converted(format, premultiplied);
+                    let got = got.unwrap_or_else(|| panic!("{what}: a picture converts"));
+                    let to = premultiplied && format.has_alpha();
+                    assert_eq!((got.format, got.premultiplied), (format, to), "{what}");
+                    assert_eq!(got.stride, golden.width as usize * format.pixel_bytes());
+                    assert_eq!(got.warnings, bitmap.warnings, "{what}: the warnings travel");
+                    let twin = narrow.converted(format.narrow(), premultiplied);
+                    let twin = twin.expect("a picture converts").data;
+                    if format.is_wide() {
+                        assert!(topped(&got).data == twin, "{what}: the top bytes");
+                        let want = deep_converted(bitmap, format, premultiplied);
+                        same_samples(&got.data, &want, &what);
+                    } else {
+                        assert!(got.data == twin, "{what}: the top bytes converted");
+                    }
+                    pairs.insert((format!("{:?}", bitmap.format), format!("{format:?}")));
+                }
+            }
+        }
+    }
+    assert_eq!(
+        pairs.len(),
+        3 * 64,
+        "each of the sixteen formats to each other"
+    );
+    // Of its own format, premultiplied as it is, it is the same, padding and all.
+    let own = padded(&deepened(&variant(&golden, PixelFormat::CmykA8, true)), 6);
+    let same = own
+        .converted(PixelFormat::CmykA16, true)
+        .expect("a picture");
+    assert_eq!((same.stride, &same.data), (own.stride, &own.data));
+}
+
+/// **What is done to a page rendered at sixteen bits is done to the page**: the
+/// same calls on its render at eight have the same top bytes, and what a page
+/// needs of colours is asked of both alike.
+#[test]
+fn a_page_rendered_at_sixteen_bits_is_worked_on_as_at_eight() {
+    let mut builder = tinker_pdf::DocumentBuilder::new();
+    builder.add_page(90.0, 60.0, |page| {
+        page.raw(
+            b"0.8 0.1 0.3 rg 10 10 40 30 re f 0.35 g 30.5 20.25 40 30 re f 0.2 w 5 5 m 85 55 l S",
+        );
+    });
+    let document = tinker_pdf::Document::open(builder.finish()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    for format in [PixelFormat::Gray8, PixelFormat::Rgb8, PixelFormat::Bgra8] {
+        let rendered = |format: PixelFormat| {
+            page.render(&tinker_pdf::RenderOptions {
+                format,
+                ..tinker_pdf::RenderOptions::default()
+            })
+        };
+        let (eight, sixteen) = (rendered(format), rendered(format.wide()));
+        assert!(topped(&sixteen).data == eight.data, "{format:?}");
+        for (map, apply, _) in &maps() {
+            let (mut narrow, mut wide) = (eight.clone(), sixteen.clone());
+            apply(&mut narrow);
+            apply(&mut wide);
+            assert!(topped(&wide).data == narrow.data, "{map}, {format:?}");
+        }
+        let thresholds = tinker_pdf::GreyThresholds::default();
+        assert_eq!(sixteen.greyness(&thresholds), eight.greyness(&thresholds));
+        assert!(sixteen.greyness(&thresholds).is_some());
+        let small = |bitmap: &Bitmap| bitmap.scaled(31, 17).expect("a picture");
+        assert!(topped(&small(&sixteen)).data == small(&eight).data);
+    }
+}
+
 // ---- the fingerprints -------------------------------------------------------------
 
 /// The golden the toolbox's fingerprints are taken over: the shading
@@ -1493,7 +2143,7 @@ fn hex(bytes: &[u8]) -> String {
 /// disagree on is a determinism bug, never an edit of this table. Gamma's
 /// table, built through `tinker_pdf_math::pow`, and Lab's conversions, through
 /// `tinker-pdf-color`, are where a platform's transcendental would show first.
-const TOOLBOX_FINGERPRINTS: [(&str, &str); 19] = [
+const TOOLBOX_FINGERPRINTS: [(&str, &str); 27] = [
     (
         "gamma 2.2",
         "add09af95298788ed01b829d2cda67735b3d0e531d6451866c8273ff47d4c5a7",
@@ -1570,6 +2220,38 @@ const TOOLBOX_FINGERPRINTS: [(&str, &str); 19] = [
         "converted from ink to grey and alpha",
         "19e6a6caf5177889533ae924f2deb853a0a2d079fcffeec776f4e2088c0dfdf2",
     ),
+    (
+        "gamma 2.2, sixteen bits",
+        "5675d999c62f3eda2ab8df6c0b2764571691818c3af584b54826fcef2a993205",
+    ),
+    (
+        "gamma 2.4, Lab, sixteen bits",
+        "bd461387e0e1f2285a3736d3dd6eeaa1c2abdd78ebeabbf65af1fdd3e4ee9f61",
+    ),
+    (
+        "invert by luminance, ink, sixteen bits",
+        "9f73bdd71696471c586f0992450bfaa73cc93d40c7ce88973a67174db85fe7c3",
+    ),
+    (
+        "tint, premultiplied, sixteen bits",
+        "febff4009c762aac865eea96e5acb0e864240f068aa8f61b80bb087e056c3fab",
+    ),
+    (
+        "scaled to two thirds, sixteen bits",
+        "43ed95130faed90e4ecfd14cb8ab47d2e6f157dfcf026177804e693a32efcffb",
+    ),
+    (
+        "converted to Lab, sixteen bits",
+        "df92dcb6d91bb75738949ce466ac65e733484e49f05e66ffb1a71cb58b790973",
+    ),
+    (
+        "converted from Lab, sixteen bits",
+        "18bcc06d35f08c6d9b106b78fa4225f563d7567e147e22b8ebf7d4152a247404",
+    ),
+    (
+        "converted to ink, premultiplied, sixteen bits",
+        "94645ae976a0803b598ba2a861f3c325caaf5c360ef9e0704a3a7454b7f582d0",
+    ),
 ];
 
 /// Each toolbox operation over [`fingerprinted_golden`], by the name
@@ -1577,13 +2259,15 @@ const TOOLBOX_FINGERPRINTS: [(&str, &str); 19] = [
 /// `Rgba8` with the alpha plane, and in ink and Lab where a row says so —
 /// every map, the three reductions' answers, scales down and up, a
 /// subsample, and conversions into and out of the two formats whose
-/// arithmetic is not the bytes'. Each map is checked to change the bitmap,
-/// so that no row pins its input.
+/// arithmetic is not the bytes', and at sixteen bits those of them that work
+/// anything out past a byte. Each map is checked to change the bitmap, so that
+/// no row pins its input.
 fn toolbox_outputs(golden: &Bitmap) -> Vec<(&'static str, String)> {
     let rgba = variant(golden, PixelFormat::Rgba8, false);
     let premultiplied = variant(golden, PixelFormat::Rgba8, true);
     let ink = variant(golden, PixelFormat::CmykA8, false);
     let lab = variant(golden, PixelFormat::LabA8, false);
+    let (deep_rgba, deep_lab) = (deepened(&rgba), deepened(&lab));
     let mapped = |name: &'static str, source: &Bitmap, map: &dyn Fn(&mut Bitmap)| {
         let mut out = source.clone();
         map(&mut out);
@@ -1647,6 +2331,34 @@ fn toolbox_outputs(golden: &Bitmap) -> Vec<(&'static str, String)> {
         made(
             "converted from ink to grey and alpha",
             ink.converted(PixelFormat::GrayA8, false),
+        ),
+        mapped("gamma 2.2, sixteen bits", &deep_rgba, &|b| b.gamma(2.2)),
+        mapped("gamma 2.4, Lab, sixteen bits", &deep_lab, &|b| b.gamma(2.4)),
+        mapped(
+            "invert by luminance, ink, sixteen bits",
+            &deepened(&ink),
+            &|b| b.invert_luminance(),
+        ),
+        mapped(
+            "tint, premultiplied, sixteen bits",
+            &deepened(&premultiplied),
+            &|b| b.tint(DARK, LIGHT),
+        ),
+        made(
+            "scaled to two thirds, sixteen bits",
+            deep_rgba.scaled(w * 2 / 3, h * 2 / 3),
+        ),
+        made(
+            "converted to Lab, sixteen bits",
+            deep_rgba.converted(PixelFormat::LabA16, false),
+        ),
+        made(
+            "converted from Lab, sixteen bits",
+            deep_lab.converted(PixelFormat::Rgba16, false),
+        ),
+        made(
+            "converted to ink, premultiplied, sixteen bits",
+            deep_rgba.converted(PixelFormat::CmykA16, true),
         ),
     ]
 }

@@ -282,7 +282,8 @@ render rather than a page: `crates/tinker-pdf/tests/bitmap_toolbox.rs`'s
 with an alpha plane, and in ink and Lab, and hashes each operation's output
 as a render is hashed — gamma at four exponents, the two inversions, the
 tint, grayscale, the three reductions' answers, scales down and up, a
-subsample, and conversions into and out of ink and Lab — to its own table
+subsample, and conversions into and out of ink and Lab, and of them at sixteen
+bits the ones whose arithmetic is not the bytes' over again — to its own table
 (`TOOLBOX_FINGERPRINTS`), each map checked to change its input. Gamma's
 table, built through `tinker_pdf_math::pow`, and Lab's arithmetic, through
 `tinker-pdf-color`, are where a platform transcendental would show first, and

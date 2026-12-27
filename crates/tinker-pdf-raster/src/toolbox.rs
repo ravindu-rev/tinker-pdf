@@ -9,6 +9,9 @@
 //! `tinker_pdf::Bitmap`'s methods are one call each into here with the
 //! bitmap's own fields, and add nothing.
 //!
+//! What follows is a byte a component. A picture of sixteen bits goes through
+//! the same forms in `toolbox/wide.rs`, which calls these for the top bytes.
+//!
 //! **Each form is the design's, as its test computes it.** A pixel is decoded
 //! to sRGB as [`crate::Canvas::pixel`] decodes one and a colour encoded as a
 //! canvas is filled with one; `the_decoding_and_encoding_are_the_canvass` holds
@@ -18,6 +21,8 @@ use std::collections::BTreeSet;
 
 use crate::canvas::{cmyk_to_rgb, lab_bytes, lab_to_rgb, rgb_to_cmyk, Color, PixelFormat};
 use crate::image::{resample, ImageSource};
+
+mod wide;
 
 /// What a buffer of pixels is: its format, its size, how far apart its rows
 /// start, and whether its colour is premultiplied by its alpha — the fields
@@ -38,23 +43,22 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// The bytes one row's pixels take, `width * components`.
+    /// The bytes one row's pixels take, `width * pixel_bytes`.
     fn row_bytes(&self) -> Option<usize> {
-        (self.width as usize).checked_mul(self.format.components())
+        (self.width as usize).checked_mul(self.format.pixel_bytes())
     }
 
     /// Whether `len` bytes laid out so are a picture: a width and a height
     /// that are not zero, a stride that holds a row, and every row the other
     /// fields promise inside the bytes — `Bitmap::to_png`'s condition — in a
-    /// format of light or of process ink. A map on anything else changes
-    /// nothing and a reduction answers `None`, and plates are anything else:
-    /// their spot channels are tints of colorants whose colours the bytes do
-    /// not carry, so they have no tone to map, as they have no light to write.
-    /// A 16-bit format is not one either: every format here is a byte a
-    /// channel (`docs/design/bitmap-toolbox.md`).
+    /// format of light or of process ink, at either depth. A map on anything
+    /// else changes nothing and a reduction answers `None`, and plates are
+    /// anything else: their spot channels are tints of colorants whose colours
+    /// the bytes do not carry, so they have no tone to map, as they have no
+    /// light to write (`docs/design/bitmap-toolbox.md`).
     #[must_use]
     pub fn is_picture(&self, len: usize) -> bool {
-        if matches!(self.format, PixelFormat::Plates { .. }) || self.format.is_wide() {
+        if matches!(self.format.narrow(), PixelFormat::Plates { .. }) {
             return false;
         }
         let Some(row) = self.row_bytes() else {
@@ -76,7 +80,8 @@ impl Layout {
     }
 }
 
-/// How many of a pixel's bytes are colour: all of them, or all but the alpha.
+/// How many of a pixel's components are colour: all of them, or all but the
+/// alpha.
 fn colours(format: PixelFormat) -> usize {
     match format {
         PixelFormat::Gray8 | PixelFormat::GrayA8 => 1,
@@ -87,7 +92,6 @@ fn colours(format: PixelFormat) -> usize {
         | PixelFormat::LabA8 => 3,
         PixelFormat::CmykA8 => 4,
         PixelFormat::Plates { spots } => 4 + spots.count(),
-        // Not a picture: the 8-bit format's count.
         PixelFormat::Gray16
         | PixelFormat::GrayA16
         | PixelFormat::Rgb16
@@ -100,19 +104,19 @@ fn colours(format: PixelFormat) -> usize {
     }
 }
 
-/// Every pixel of a picture, each the `components` bytes of it and nothing
-/// of a row's padding. `false`, with nothing done, for a buffer that is not a
+/// Every pixel of a picture, each the `pixel_bytes` of it and nothing of a
+/// row's padding. `false`, with nothing done, for a buffer that is not a
 /// picture.
 fn each_pixel_mut(layout: &Layout, data: &mut [u8], mut f: impl FnMut(&mut [u8])) -> bool {
     if !layout.is_picture(data.len()) {
         return false;
     }
-    let components = layout.format.components();
-    let row = layout.width as usize * components;
+    let pixel_bytes = layout.format.pixel_bytes();
+    let row = layout.width as usize * pixel_bytes;
     for y in 0..layout.height as usize {
         let start = y * layout.stride;
         if let Some(pixels) = data.get_mut(start..start + row) {
-            for pixel in pixels.chunks_exact_mut(components) {
+            for pixel in pixels.chunks_exact_mut(pixel_bytes) {
                 f(pixel);
             }
         }
@@ -126,12 +130,12 @@ fn each_pixel(layout: &Layout, data: &[u8], mut f: impl FnMut(&[u8]) -> bool) ->
     if !layout.is_picture(data.len()) {
         return false;
     }
-    let components = layout.format.components();
-    let row = layout.width as usize * components;
+    let pixel_bytes = layout.format.pixel_bytes();
+    let row = layout.width as usize * pixel_bytes;
     for y in 0..layout.height as usize {
         let start = y * layout.stride;
         if let Some(pixels) = data.get(start..start + row) {
-            for pixel in pixels.chunks_exact(components) {
+            for pixel in pixels.chunks_exact(pixel_bytes) {
                 if !f(pixel) {
                     return true;
                 }
@@ -336,12 +340,20 @@ pub fn gamma_table(gamma: f64) -> Option<[u8; 256]> {
 /// `a*` and `b*` kept. Changes nothing, and answers `false`, for a buffer
 /// that is not a picture or a `gamma` that is not finite and positive.
 pub fn gamma(layout: &Layout, data: &mut [u8], gamma: f64) -> bool {
+    if layout.format.is_wide() {
+        return wide::gamma(layout, data, gamma);
+    }
     let Some(table) = gamma_table(gamma) else {
         return false;
     };
     let format = layout.format;
+    map_straight(layout, data, |pixel| gamma_pixel(format, pixel, &table))
+}
+
+/// One straight pixel's tone components through gamma's table.
+fn gamma_pixel(format: PixelFormat, pixel: &mut [u8], table: &[u8; 256]) {
     let tone = |v: u8| table[usize::from(v)];
-    map_straight(layout, data, |pixel| match format {
+    match format {
         PixelFormat::Gray8 | PixelFormat::GrayA8 => {
             if let Some(v) = pixel.first_mut() {
                 *v = tone(*v);
@@ -362,7 +374,7 @@ pub fn gamma(layout: &Layout, data: &mut [u8], gamma: f64) -> bool {
                 *l = tone(*l);
             }
         }
-        // Not a picture (`Layout::is_picture`), so never reached.
+        // Plates are no picture, and sixteen bits go another way ([`wide`]).
         PixelFormat::Plates { .. }
         | PixelFormat::Gray16
         | PixelFormat::GrayA16
@@ -373,12 +385,15 @@ pub fn gamma(layout: &Layout, data: &mut [u8], gamma: f64) -> bool {
         | PixelFormat::Bgr16
         | PixelFormat::Bgra16
         | PixelFormat::Plates16 { .. } => {}
-    })
+    }
 }
 
 /// Every colour byte `v` becomes `255 - v`, in every format; the alpha is
 /// kept. `false`, with nothing done, for a buffer that is not a picture.
 pub fn invert(layout: &Layout, data: &mut [u8]) -> bool {
+    if layout.format.is_wide() {
+        return wide::invert(layout, data);
+    }
     let colours = colours(layout.format);
     map_straight(layout, data, |pixel| {
         for v in pixel.iter_mut().take(colours) {
@@ -393,6 +408,9 @@ pub fn invert(layout: &Layout, data: &mut [u8]) -> bool {
 /// is decoded to sRGB, mapped, and encoded back. `false`, with nothing done,
 /// for a buffer that is not a picture.
 pub fn invert_luminance(layout: &Layout, data: &mut [u8]) -> bool {
+    if layout.format.is_wide() {
+        return wide::invert_luminance(layout, data);
+    }
     let format = layout.format;
     map_straight(layout, data, |pixel| match format {
         PixelFormat::Gray8 | PixelFormat::GrayA8 | PixelFormat::LabA8 => {
@@ -405,18 +423,11 @@ pub fn invert_luminance(layout: &Layout, data: &mut [u8]) -> bool {
         | PixelFormat::Bgr8
         | PixelFormat::Bgra8
         | PixelFormat::CmykA8 => {
-            let Some(color) = decode(format, pixel) else {
-                return;
-            };
-            let shift = 255 - 2 * i32::from(color.luma());
-            let turn = |c: u8| (i32::from(c) + shift).clamp(0, 255) as u8;
-            write_colour(
-                format,
-                pixel,
-                Color::rgb(turn(color.r), turn(color.g), turn(color.b)),
-            );
+            if let Some(color) = decode(format, pixel) {
+                write_colour(format, pixel, turned(color));
+            }
         }
-        // Not a picture (`Layout::is_picture`), so never reached.
+        // Plates are no picture, and sixteen bits go another way ([`wide`]).
         PixelFormat::Plates { .. }
         | PixelFormat::Gray16
         | PixelFormat::GrayA16
@@ -430,6 +441,14 @@ pub fn invert_luminance(layout: &Layout, data: &mut [u8]) -> bool {
     })
 }
 
+/// A colour with its lightness turned over and its chroma kept: each component
+/// `c` becomes `clamp(c + 255 - 2Y, 0, 255)`.
+fn turned(color: Color) -> Color {
+    let shift = 255 - 2 * i32::from(color.luma());
+    let turn = |c: u8| (i32::from(c) + shift).clamp(0, 255) as u8;
+    Color::rgb(turn(color.r), turn(color.g), turn(color.b))
+}
+
 /// One channel of the ramp from `dark` to `light` at lightness `y`:
 /// `(dark * (255 - y) + light * y + 127) / 255`.
 fn ramp(dark: u8, light: u8, y: u8) -> u8 {
@@ -437,20 +456,27 @@ fn ramp(dark: u8, light: u8, y: u8) -> u8 {
     ((u32::from(dark) * (255 - y) + u32::from(light) * y + 127) / 255) as u8
 }
 
+/// The colour of the ramp from `dark` to `light` at lightness `y`, opaque.
+fn on_ramp(dark: Color, light: Color, y: u8) -> Color {
+    Color::rgb(
+        ramp(dark.r, light.r, y),
+        ramp(dark.g, light.g, y),
+        ramp(dark.b, light.b, y),
+    )
+}
+
 /// Every pixel's lightness on the ramp from `dark` to `light`, each sRGB
 /// channel [`ramp`]'s, the ramp's colour encoded into the format; the
 /// alphas of `dark` and `light` are not read. `false`, with nothing done, for
 /// a buffer that is not a picture.
 pub fn tint(layout: &Layout, data: &mut [u8], dark: Color, light: Color) -> bool {
+    if layout.format.is_wide() {
+        return wide::tint(layout, data, dark, light);
+    }
     let format = layout.format;
     map_straight(layout, data, |pixel| {
         let y = lightness(format, pixel);
-        let colour = Color::rgb(
-            ramp(dark.r, light.r, y),
-            ramp(dark.g, light.g, y),
-            ramp(dark.b, light.b, y),
-        );
-        write_colour(format, pixel, colour);
+        write_colour(format, pixel, on_ramp(dark, light, y));
     })
 }
 
@@ -458,7 +484,8 @@ pub fn tint(layout: &Layout, data: &mut [u8], dark: Color, light: Color) -> bool
 /// lightness — placed on the ramp from `dark` to `light` exactly as [`tint`]
 /// places a pixel, each sRGB channel [`ramp`]'s, and the ramp's colour
 /// written as a canvas of `format` is filled, with an alpha of 255 where the
-/// format has one. What a forced-colour render's black-on-white coverage
+/// format has one; into a format of sixteen bits by the ramp at sixteen bits,
+/// the grey widened. What a forced-colour render's black-on-white coverage
 /// becomes (`docs/design/bitmap-toolbox.md`): black goes to `dark`, white to
 /// `light`, and every pixel between by its coverage.
 ///
@@ -475,24 +502,24 @@ pub fn tint_grey(
     light: Color,
     format: PixelFormat,
 ) -> Option<(Layout, Vec<u8>)> {
-    if layout.format != PixelFormat::Gray8 || matches!(format, PixelFormat::Plates { .. }) {
+    let is_plates = matches!(format.narrow(), PixelFormat::Plates { .. });
+    if layout.format != PixelFormat::Gray8 || is_plates {
         return None;
     }
-    let components = format.components();
-    let stride = (layout.width as usize).checked_mul(components)?;
+    let pixel_bytes = format.pixel_bytes();
+    let stride = (layout.width as usize).checked_mul(pixel_bytes)?;
     let mut out = Vec::new();
     out.try_reserve_exact(stride.checked_mul(layout.height as usize)?)
         .ok()?;
     // The 256 pixels a grey can become, worked out once.
-    let mut table = [[0u8; 5]; 256];
+    let mut table = [[0u8; 2 * wide::MOST]; 256];
     for (v, pixel) in table.iter_mut().enumerate() {
         let v = v as u8;
-        let colour = Color::rgb(
-            ramp(dark.r, light.r, v),
-            ramp(dark.g, light.g, v),
-            ramp(dark.b, light.b, v),
-        );
-        let (bytes, count) = encode(format, colour);
+        if format.is_wide() {
+            *pixel = wide::tinted_grey(format, dark, light, v);
+            continue;
+        }
+        let (bytes, count) = encode(format, on_ramp(dark, light, v));
         pixel[..count].copy_from_slice(&bytes[..count]);
         if format.has_alpha() {
             pixel[count] = 255;
@@ -500,7 +527,7 @@ pub fn tint_grey(
     }
     let picture = each_pixel(layout, data, |grey| {
         if let Some(pixel) = grey.first().and_then(|&v| table.get(usize::from(v))) {
-            out.extend_from_slice(&pixel[..components]);
+            out.extend_from_slice(&pixel[..pixel_bytes]);
         }
         true
     });
@@ -521,6 +548,9 @@ pub fn tint_grey(
 /// at the encoded zero, 128. `false`, with nothing done, for a buffer that is
 /// not a picture.
 pub fn grayscale(layout: &Layout, data: &mut [u8]) -> bool {
+    if layout.format.is_wide() {
+        return wide::grayscale(layout, data);
+    }
     let format = layout.format;
     map_straight(layout, data, |pixel| match format {
         PixelFormat::Gray8 | PixelFormat::GrayA8 => {}
@@ -537,7 +567,7 @@ pub fn grayscale(layout: &Layout, data: &mut [u8]) -> bool {
                 *v = 128;
             }
         }
-        // Not a picture (`Layout::is_picture`), so never reached.
+        // Plates are no picture, and sixteen bits go another way ([`wide`]).
         PixelFormat::Plates { .. }
         | PixelFormat::Gray16
         | PixelFormat::GrayA16
@@ -554,11 +584,23 @@ pub fn grayscale(layout: &Layout, data: &mut [u8]) -> bool {
 // ---- the reductions -------------------------------------------------------------
 
 /// A pixel's bytes as one number, so two pixels of one format are one number
-/// exactly when every byte of them is equal.
+/// exactly when every byte of them is equal. For a pixel of at most
+/// [`WORD`] bytes.
 fn packed(pixel: &[u8]) -> u64 {
     pixel
         .iter()
         .fold(0u64, |word, &byte| (word << 8) | u64::from(byte))
+}
+
+/// The bytes that [`packed`] has room for: those of every pixel but one of ink
+/// at sixteen bits, which [`packed_wide`] is for.
+const WORD: usize = 8;
+
+/// [`packed`], for a pixel of any picture.
+fn packed_wide(pixel: &[u8]) -> u128 {
+    pixel
+        .iter()
+        .fold(0u128, |word, &byte| (word << 8) | u128::from(byte))
 }
 
 /// The number of distinct pixels, every byte compared as stored, or `limit`
@@ -572,25 +614,51 @@ pub fn colour_count(layout: &Layout, data: &[u8], limit: usize) -> Option<usize>
     if limit == 0 {
         return Some(0);
     }
+    Some(match layout.format.pixel_bytes() <= WORD {
+        true => distinct(layout, data, limit, packed),
+        false => distinct(layout, data, limit, packed_wide),
+    })
+}
+
+/// How many pixels of a picture `word` tells apart, up to `limit`.
+fn distinct<W: Ord>(
+    layout: &Layout,
+    data: &[u8],
+    limit: usize,
+    word: impl Fn(&[u8]) -> W,
+) -> usize {
     let mut seen = BTreeSet::new();
     each_pixel(layout, data, |pixel| {
-        seen.insert(packed(pixel));
+        seen.insert(word(pixel));
         seen.len() < limit
     });
-    Some(seen.len().min(limit))
+    seen.len().min(limit)
 }
 
 /// Whether every pixel is the first, every byte compared as stored. `None`
 /// for a buffer that is not a picture.
 #[must_use]
 pub fn is_unicolour(layout: &Layout, data: &[u8]) -> Option<bool> {
-    let mut first: Option<u64> = None;
+    match layout.format.pixel_bytes() <= WORD {
+        true => all_alike(layout, data, packed),
+        false => all_alike(layout, data, packed_wide),
+    }
+}
+
+/// Whether `word` tells no pixel of a picture from the first; `None` for a
+/// buffer that is not a picture.
+fn all_alike<W: PartialEq>(
+    layout: &Layout,
+    data: &[u8],
+    word: impl Fn(&[u8]) -> W,
+) -> Option<bool> {
+    let mut first: Option<W> = None;
     let mut same = true;
     let picture = each_pixel(layout, data, |pixel| {
-        let this = packed(pixel);
-        match first {
+        let this = word(pixel);
+        match &first {
             None => first = Some(this),
-            Some(first) if first != this => same = false,
+            Some(first) if *first != this => same = false,
             Some(_) => {}
         }
         same
@@ -599,15 +667,20 @@ pub fn is_unicolour(layout: &Layout, data: &[u8]) -> Option<bool> {
 }
 
 /// Whether every pixel is opaque black or opaque white: its sRGB `(0, 0, 0)`
-/// or `(255, 255, 255)` and its alpha, where the format has one, 255. `None`
-/// for a buffer that is not a picture.
+/// or `(255, 255, 255)` and its alpha, where the format has one, 255; at
+/// sixteen bits 65 535 for each, no bit of it less. `None` for a buffer that is
+/// not a picture.
 #[must_use]
 pub fn is_monochrome(layout: &Layout, data: &[u8]) -> Option<bool> {
     let format = layout.format;
     let mut monochrome = true;
     let picture = each_pixel(layout, data, |pixel| {
-        monochrome = decode(format, pixel)
-            .is_some_and(|c| c.a == 255 && matches!((c.r, c.g, c.b), (0, 0, 0) | (255, 255, 255)));
+        monochrome = match format.is_wide() {
+            true => wide::is_black_or_white(format, pixel),
+            false => decode(format, pixel).is_some_and(|c| {
+                c.a == 255 && matches!((c.r, c.g, c.b), (0, 0, 0) | (255, 255, 255))
+            }),
+        };
         monochrome
     });
     picture.then_some(monochrome)
@@ -615,12 +688,12 @@ pub fn is_monochrome(layout: &Layout, data: &[u8]) -> Option<bool> {
 
 // ---- scale and subsample ----------------------------------------------------------
 
-/// `len` zeroed bytes, or `None` where so many cannot be had: a result's size
-/// is the caller's to ask for, so it is reserved fallibly rather than assumed.
-fn zeroed(len: usize) -> Option<Vec<u8>> {
+/// `len` zeroes, or `None` where so many cannot be had: a result's size is the
+/// caller's to ask for, so it is reserved fallibly rather than assumed.
+fn zeroed<T: Clone + Default>(len: usize) -> Option<Vec<T>> {
     let mut data = Vec::new();
     data.try_reserve_exact(len).ok()?;
-    data.resize(len, 0);
+    data.resize(len, T::default());
     Some(data)
 }
 
@@ -651,6 +724,9 @@ pub fn scale(layout: &Layout, data: &[u8], width: u32, height: u32) -> Option<(L
     }
     if (width, height) == (layout.width, layout.height) {
         return Some((*layout, data.to_vec()));
+    }
+    if layout.format.is_wide() {
+        return wide::scale(layout, data, width, height);
     }
     let format = layout.format;
     let components = format.components();
@@ -760,21 +836,21 @@ pub fn subsample(layout: &Layout, data: &[u8], x: u32, y: u32) -> Option<(Layout
     if (x, y) == (1, 1) {
         return Some((*layout, data.to_vec()));
     }
-    let components = layout.format.components();
+    let pixel_bytes = layout.format.pixel_bytes();
     let width = layout.width.div_ceil(x);
     let height = layout.height.div_ceil(y);
-    let stride = (width as usize).checked_mul(components)?;
+    let stride = (width as usize).checked_mul(pixel_bytes)?;
     let mut out = zeroed(stride.checked_mul(height as usize)?)?;
     for row in 0..height as usize {
         // `row · y` is a row of the source, and `col · x` a column of it:
         // both below the extents `ceil` divided, so inside the picture.
         let start = row * y as usize * layout.stride;
         for col in 0..width as usize {
-            let from = start + col * x as usize * components;
-            let to = row * stride + col * components;
+            let from = start + col * x as usize * pixel_bytes;
+            let to = row * stride + col * pixel_bytes;
             if let (Some(source), Some(target)) = (
-                data.get(from..from + components),
-                out.get_mut(to..to + components),
+                data.get(from..from + pixel_bytes),
+                out.get_mut(to..to + pixel_bytes),
             ) {
                 target.copy_from_slice(source);
             }
@@ -811,6 +887,10 @@ pub fn subsample(layout: &Layout, data: &[u8], x: u32, y: u32) -> Option<(Layout
 /// itself premultiplied as it already is is its bytes, stride and padding
 /// included.
 ///
+/// Between two formats of sixteen bits the relation is taken at sixteen bits;
+/// out of bytes into sixteen bits each byte is widened first, `257 * v`; and
+/// into bytes it is the relation of the top bytes.
+///
 /// `None` for a buffer that is not a picture ([`Layout::is_picture`]), for a
 /// `format` of plates — not a picture either: their spots are tints of
 /// colorants a colour does not name — and for a result whose bytes cannot be
@@ -822,8 +902,12 @@ pub fn convert(
     format: PixelFormat,
     premultiplied: bool,
 ) -> Option<(Layout, Vec<u8>)> {
-    if !layout.is_picture(data.len()) || matches!(format, PixelFormat::Plates { .. }) {
+    let is_plates = matches!(format.narrow(), PixelFormat::Plates { .. });
+    if !layout.is_picture(data.len()) || is_plates {
         return None;
+    }
+    if layout.format.is_wide() || format.is_wide() {
+        return wide::convert(layout, data, format, premultiplied);
     }
     let source = layout.format;
     let from = layout.premultiplied();
