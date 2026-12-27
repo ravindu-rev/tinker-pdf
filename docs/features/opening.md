@@ -619,8 +619,8 @@ that its bytes in a buffer open as, but for this:
   anew, the glyphs and paths of a fixed document, is known when they have been read. Such a
   container opens, each page that can be had by itself is there, of a book those of its
   first chapter, and the report has `ArchiveWarning::PagesApart` with the total that they
-  pass (`a_comic_that_passes_a_total_has_its_pages_one_at_a_time`). There is no document of
-  them all: `Document::cos` is one that never comes.
+  pass (`a_comic_that_passes_a_total_has_its_pages_one_at_a_time`), and nothing of what one
+  of them lacks. There is no document of them all: `Document::cos` is one that never comes.
 - **A page by itself has its container's bounds to itself**, until all of its pages are in
   one document. What the pages before it leave no room for, a page of a fixed document has;
   in a comic it is what it is after those before it, by the lengths that the directory

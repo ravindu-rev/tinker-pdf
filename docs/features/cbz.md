@@ -292,7 +292,10 @@ each carrying the entry's own name, and each counted against `MAX_CBZ_PAGES`
 and `MAX_SYNTHESISED_PDF` exactly like an entry of its own — **charged as it is
 built, before the next directory is decoded**, which is what makes that
 sentence true of the work and the memory and not only of the answer.
-`tiff.rs`'s 64-directory bound and cycle guard stand in front of the walk.
+`tiff.rs`'s 64-directory bound and cycle guard stand in front of the walk. A file
+with more is read as far as that, and `ArchiveWarning::DirectoriesLeftOut` has how
+many directories are on no page and of which entry
+(`the_directories_of_a_tiff_that_are_on_no_page_are_told_of`).
 
 **A page is of its picture as it is shown.** Where a photograph's Exif, or a
 TIFF directory's `Orientation`, says that the first row of the samples is not
@@ -560,6 +563,7 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
 | AVIF entries | `PageDefect::UnsupportedFormat(ImageFormat)` | recognised and named; a placeholder page rather than a dropped one | — |
 | A JPEG, PNG, TIFF, JPEG 2000, BMP, GIF or WebP file that will not decode | `PageDefect::Undecodable` | an unreadable header, a colour type outside the table, a `Compression` or `PhotometricInterpretation` refused by name, a JPEG 2000 header the decoder refuses or a channel count other than 1, 3 or 4, a `biCompression` or `biBitCount` refused by name, a raster past the ceiling | [filters](filters.md) |
 | The frames of an animated GIF or WebP, opened by itself, past a bound on a document's pages, on its size, or on the samples of an animation or of its canvas | `ArchiveWarning::FramesLeftOut { frames }` | the pages before the bound are all there, so the document is one that stops short, where a comic past the same bounds is refused: its first page is what it would be without the rest | — |
+| The directories of a TIFF past the first 64 | `ArchiveWarning::DirectoriesLeftOut { item, directories }` | the pages before them are all there, and so are those of the entries after the file | — |
 | A `ComicInfo.xml` that will not read | `ArchiveWarning::ComicInfo(ComicInfoDefect)` | past 64 KiB, an entry the archive refused, markup that is not well formed, or a root that is not `ComicInfo`; the pages are unaffected | — |
 
 ## Verified

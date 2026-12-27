@@ -907,6 +907,43 @@ fn a_comic_that_passes_a_total_has_its_pages_one_at_a_time() {
     assert!((0..count).eq(pages.iter().map(Page::index)));
 }
 
+/// **What a TIFF has past the directories that are read of one is told of**: how many they
+/// are, and of which entry, in a comic that comes at once and in one that comes by ranges, and
+/// of a TIFF that is opened by itself. The pages before them are there, and so are those of
+/// what comes after the file.
+#[test]
+fn the_directories_of_a_tiff_that_are_on_no_page_are_told_of() {
+    let left_out = |item: &str, directories: usize| ArchiveWarning::DirectoriesLeftOut {
+        item: item.to_owned(),
+        directories,
+    };
+    let (long, longer) = (tiff_of(65), tiff_of(200));
+    let comic = zip(
+        &[
+            ZipFile::deflated("1.tif", &tiff_of(64)),
+            ZipFile::deflated("2.tif", &long),
+            ZipFile::stored("3.tif", &longer),
+            ZipFile::stored("4.tif", &tiff_of(3)),
+        ],
+        Damage::None,
+    );
+    let both = [left_out("2.tif", 1), left_out("3.tif", 136)];
+    let own = [left_out("", 136)];
+    for (what, bytes, pages, told) in [
+        ("a comic", &comic, 3 * 64 + 3, &both[..]),
+        ("a TIFF", &longer, 64, &own),
+        ("a TIFF that is read whole", &tiff_of(64), 64, &[]),
+    ] {
+        let whole = Document::open(bytes.clone()).expect("it opens");
+        let streamed = Document::open_streaming(counted(bytes)).expect("it opens");
+        for document in [whole, streamed] {
+            assert_eq!(document.page_count(), pages, "{what}");
+            let report = document.archive().expect("a report");
+            assert_eq!(report.warnings(), told, "{what}");
+        }
+    }
+}
+
 /// The first chapter is drawn by itself where nothing else has a say in it, and by all of the
 /// book where a face that its own sheets do not declare may be another chapter's.
 #[cfg(feature = "epub")]

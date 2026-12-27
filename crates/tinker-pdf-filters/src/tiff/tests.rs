@@ -1076,6 +1076,66 @@ fn a_directory_chain_that_cycles_is_cut_and_reported() {
     assert_eq!(scan.decode(&CAP).expect("decodes").data, vec![1, 2]);
 }
 
+/// A file of so many directories, each of the same dot of one byte, whose last
+/// goes on at the directory `then`, or nowhere.
+fn directories(count: usize, then: Option<usize>) -> Vec<u8> {
+    const FIELDS: [(u16, u32); 7] = [
+        (TAG_IMAGE_WIDTH, 1),
+        (TAG_IMAGE_LENGTH, 1),
+        (TAG_COMPRESSION, 1),
+        (TAG_PHOTOMETRIC, 1),
+        (TAG_STRIP_OFFSETS, 8),
+        (TAG_ROWS_PER_STRIP, 1),
+        (TAG_STRIP_BYTE_COUNTS, 1),
+    ];
+    let place = |directory: usize| (12 + directory * (2 + 12 * FIELDS.len() + 4)) as u32;
+    let mut file = [&b"II*\0"[..], &place(0).to_le_bytes(), &[0xFF, 0, 0, 0]].concat();
+    for directory in 0..count {
+        file.extend((FIELDS.len() as u16).to_le_bytes());
+        for (tag, value) in FIELDS {
+            file.extend(tag.to_le_bytes());
+            // One LONG.
+            file.extend([4, 0, 1, 0, 0, 0]);
+            file.extend(value.to_le_bytes());
+        }
+        let next = match directory + 1 == count {
+            true => then.map_or(0, place),
+            false => place(directory + 1),
+        };
+        file.extend(next.to_le_bytes());
+    }
+    file
+}
+
+/// What a file has past the directories that are read of it is counted, and no
+/// more is said of a file that is read to its end: neither that it has more, nor
+/// that its chain leads back.
+#[test]
+fn the_directories_past_the_bound_are_counted() {
+    let read = |file: &[u8]| {
+        let last = tiff_scan_directory(file, MAX_TIFF_IFDS - 1).expect("the last that is read");
+        let past = tiff_scan_directory(file, MAX_TIFF_IFDS);
+        assert_eq!(past.err(), Some(TiffError::UnreadableDirectory));
+        assert_eq!(last.pages as usize, MAX_TIFF_IFDS);
+        let cycles = last.warnings.contains(&Warning::TiffDirectoryCycle);
+        (tiff_directories_left(file), cycles)
+    };
+    let most = MAX_TIFF_IFDS;
+    assert_eq!(read(&directories(most, None)), (0, false));
+    assert_eq!(read(&directories(most + 1, None)), (1, false));
+    assert_eq!(read(&directories(most + 136, None)), (136, false));
+    // A chain that leads back has no more than the directories that are in it.
+    assert_eq!(read(&directories(most, Some(0))), (0, true));
+    assert_eq!(read(&directories(most + 6, Some(3))), (6, false));
+    assert_eq!(read(&directories(most + 6, Some(most + 2))), (6, false));
+    // No more of them are counted than is said, however many there are.
+    let many = directories(most + MOST_COUNTED + 9, None);
+    assert_eq!(read(&many), (MOST_COUNTED, false));
+
+    assert_eq!(tiff_directories_left(&directories(3, None)), 0);
+    assert_eq!(tiff_directories_left(b"no TIFF"), 0);
+}
+
 #[test]
 fn a_field_whose_type_is_unknown_is_skipped_rather_than_fatal() {
     let mut file = TiffFile::new(true)

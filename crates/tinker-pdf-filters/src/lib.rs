@@ -156,10 +156,11 @@ pub use png::{
 pub use predictors::PredictorParams;
 pub use raster::ImagePixels;
 pub use tiff::{
-    tiff_decode, tiff_decode_counted, tiff_fax, tiff_scan, tiff_scan_directory,
-    tiff_scan_directory_within, tiff_scan_within, TiffCcitt, TiffColour, TiffCompression,
-    TiffError, TiffFax, TiffFaxError, TiffImage, TiffLayout, TiffPhotometric, TiffPlanar,
-    TiffResolution, TiffSampleFormat, TiffSampleRange, TiffScan, TiffYcbcr, MAX_TIFF_SAMPLES,
+    tiff_decode, tiff_decode_counted, tiff_directories_left, tiff_fax, tiff_scan,
+    tiff_scan_directory, tiff_scan_directory_within, tiff_scan_within, TiffCcitt, TiffColour,
+    TiffCompression, TiffError, TiffFax, TiffFaxError, TiffImage, TiffLayout, TiffPhotometric,
+    TiffPlanar, TiffResolution, TiffSampleFormat, TiffSampleRange, TiffScan, TiffYcbcr,
+    MAX_TIFF_SAMPLES,
 };
 pub use webp::{
     webp_decode, webp_decode_counted, webp_frame_count, webp_frames, WebpError, WebpFrames,
@@ -578,8 +579,8 @@ pub enum Warning {
     /// TIFF: a strip or tile would not decode at all, so the rows it covers
     /// are missing from the raster.
     TiffSegmentUndecodable,
-    /// TIFF: the `NextIFD` chain pointed back at a directory already read, or
-    /// ran past the depth bound. The chain was cut there.
+    /// TIFF: the `NextIFD` chain pointed back at a directory already read. The
+    /// chain was cut there.
     ///
     /// Remedy: none is needed for the pictures that were read. To be rid of it,
     /// have the program that made the file write it again.
@@ -837,7 +838,7 @@ impl fmt::Display for Warning {
             Self::PackBitsRunOverruns => "PackBits run past the expected byte count",
             Self::TiffOldStyleLzw => "TIFF LZW strip in the pre-1993 bit order, repacked",
             Self::TiffSegmentUndecodable => "TIFF strip or tile could not be decoded",
-            Self::TiffDirectoryCycle => "TIFF directory chain cycled or ran past its bound",
+            Self::TiffDirectoryCycle => "TIFF directory chain leads back into itself",
             Self::TiffSamplesPerPixelWrong => "TIFF SamplesPerPixel below the photometric's need",
             Self::TiffFillOrderIgnored => "TIFF FillOrder 2 on a byte-oriented coding, ignored",
             Self::TiffColorMapIsEightBit => "TIFF ColorMap written at 8 bits rather than 16",

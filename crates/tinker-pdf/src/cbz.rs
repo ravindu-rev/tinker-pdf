@@ -238,8 +238,8 @@ use tinker_pdf_cos::{
 };
 #[cfg(feature = "images")]
 use tinker_pdf_filters::{
-    gif_frame_count, picture_shown, webp_frame_count, JpxHeader, Limits as FilterLimits,
-    PictureShown,
+    gif_frame_count, picture_shown, tiff_directories_left, webp_frame_count, JpxHeader,
+    Limits as FilterLimits, PictureShown,
 };
 use tinker_pdf_filters::{ImageOrientation, ImageResolution};
 #[cfg(any(feature = "comics", feature = "epub", feature = "xps"))]
@@ -1631,6 +1631,19 @@ pub enum ArchiveWarning {
         /// type.
         names: usize,
     },
+    /// A TIFF, opened by itself or an entry of a comic, has more directories
+    /// than are read of one file. Each is a page as a rule, and those past the
+    /// first sixty-four are on none. The pages before them are all there, and
+    /// so is what comes after the file in a comic.
+    ///
+    /// Remedy: split the file into files of sixty-four pages or fewer.
+    DirectoriesLeftOut {
+        /// The name of the archive's entry, and empty for a file that was
+        /// opened by itself, as [`PageOrigin::name`] has it.
+        item: String,
+        /// How many directories are not read. No more than 65,536 are counted.
+        directories: usize,
+    },
 }
 
 /// Where one page came from.
@@ -2823,21 +2836,21 @@ fn pages_from_reader(
     let about = read_comic_info(&mut archive, &listing, limits);
     #[cfg(not(feature = "comics"))]
     let about = About;
-    let mut left_out = 0;
+    let mut left_out = Vec::new();
 
     for position in order {
         let Some(entry) = listing.get(position).cloned() else {
             continue;
         };
         if entry.may_be_a_page() {
-            left_out += charged_entry(
+            left_out.extend(charged_entry(
                 &mut archive,
                 position,
                 &entry.name,
                 limits,
                 &mut plans,
                 &mut spent,
-            )?;
+            )?);
         }
     }
 
@@ -2864,8 +2877,8 @@ fn pages_from_reader(
     Ok(write_pages(&plans, fallback, about, left_out, met))
 }
 
-/// Plans the pages of one entry ([`plan_entry`]) after the `plans` there are, and says how
-/// many frames of it are on none.
+/// Plans the pages of one entry ([`plan_entry`]) after the `plans` there are, and says what
+/// of its pictures is on none.
 ///
 /// Usually one plan, none for an entry that is not an image, and one
 /// per directory for a multi-page TIFF — each of which is a page, and
@@ -2882,7 +2895,7 @@ fn charged_entry<'a>(
     limits: &Limits,
     plans: &mut Vec<Plan<'a>>,
     spent: &mut usize,
-) -> Result<usize, Refused> {
+) -> Result<Option<ArchiveWarning>, Refused> {
     plan_entry(archive, index, name, limits, &mut |plan| {
         if plans.len() >= limits.max_pages {
             return Err(Refused::Past(ArchiveTotal::Pages));
@@ -2897,14 +2910,14 @@ fn charged_entry<'a>(
 }
 
 /// Writes the pages that are planned, those that have no size of their own at `fallback`,
-/// with what the archive says of the comic, how many frames are on no page of it, and what
-/// reading it met.
+/// with what the archive says of the comic, what of its pictures is on no page of it, and
+/// what reading it met.
 #[cfg(feature = "images")]
 fn write_pages(
     plans: &[Plan<'_>],
     fallback: (f64, f64),
     about: About,
-    left_out: usize,
+    left_out: Vec<ArchiveWarning>,
     met: Vec<ArchiveWarning>,
 ) -> (Vec<u8>, ArchiveReport) {
     let mut builder = DocumentBuilder::new();
@@ -2981,9 +2994,7 @@ fn write_pages(
         });
     }
 
-    if left_out > 0 {
-        warnings.push(ArchiveWarning::FramesLeftOut { frames: left_out });
-    }
+    warnings.extend(left_out);
     warnings.extend(met);
 
     let pdf = builder.finish();
@@ -3209,7 +3220,8 @@ impl ComicEntries {
             }
         }
         let fallback = fallback.unwrap_or(FALLBACK_PAGE);
-        Ok(write_pages(&plans, fallback, (None, None), 0, Vec::new()))
+        let (about, nothing) = ((None, None), Vec::new);
+        Ok(write_pages(&plans, fallback, about, nothing(), nothing()))
     }
 
     /// What the entry at `nth` becomes, by itself.
@@ -3314,7 +3326,7 @@ type Admit<'p, 'a, E = Refused> = dyn FnMut(Plan<'a>) -> Result<(), E> + 'p;
 /// Decides what one entry becomes — no page (it is not an image), one page, or
 /// for a TIFF of several directories one page per directory that is one, and for
 /// an animated picture that is the whole of the document one per frame — and
-/// hands each to `admit` as it is made. How many frames are on no page.
+/// hands each to `admit` as it is made. What is on no page of its pictures.
 ///
 /// # Errors
 /// Whatever `admit` refuses, at the first page it refuses; but not of a frame
@@ -3326,7 +3338,7 @@ fn plan_entry<'a>(
     name: &str,
     limits: &Limits,
     admit: &mut Admit<'_, 'a>,
-) -> Result<usize, Refused> {
+) -> Result<Option<ArchiveWarning>, Refused> {
     let data = match archive.read(index) {
         Ok(data) => data,
         Err(defect) => {
@@ -3335,16 +3347,23 @@ fn plan_entry<'a>(
             if extension_claims_image(name) {
                 admit(placeholder_plan(name, defect))?;
             }
-            return Ok(0);
+            return Ok(None);
         }
     };
     match image_format(&data) {
         None => {}
-        Some(ImageFormat::Tiff) => tiff_plans(
-            &data,
-            |directory| tiff_page(name, &data, directory, limits),
-            admit,
-        )?,
+        Some(ImageFormat::Tiff) => {
+            let page = |directory| tiff_page(name, &data, directory, limits);
+            tiff_plans(&data, page, admit)?;
+            let directories = tiff_directories_left(&data);
+            if directories > 0 {
+                let item = name.to_owned();
+                return Ok(Some(ArchiveWarning::DirectoriesLeftOut {
+                    item,
+                    directories,
+                }));
+            }
+        }
         Some(format) => {
             let shown = picture_shown(&data);
             if let Some(plan) = plan_image(format, data, name, limits) {
@@ -3356,11 +3375,12 @@ fn plan_entry<'a>(
             )]
             if let Reader::Picture(bytes) = archive {
                 let mut page = |frame| admit(raster_plan(name, frame).shown_as(shown));
-                return Ok(later_frames(format, bytes, limits, &mut page));
+                let frames = later_frames(format, bytes, limits, &mut page);
+                return Ok((frames > 0).then_some(ArchiveWarning::FramesLeftOut { frames }));
             }
         }
     }
-    Ok(0)
+    Ok(None)
 }
 
 /// Hands `page` the frames of an animated picture after its first, which is
@@ -3539,7 +3559,8 @@ fn plan_image<'a>(
 /// page would renumber the book.
 ///
 /// The chain is walked under `tiff.rs`'s cycle guard and its 64-directory
-/// bound, and each directory is built by `page` and handed to `admit` —
+/// bound, past which [`ArchiveWarning::DirectoriesLeftOut`] has how many there
+/// are, and each directory is built by `page` and handed to `admit` —
 /// which charges it against [`MAX_CBZ_PAGES`] and [`MAX_SYNTHESISED_PDF`] —
 /// **before the next is decoded**. That is what makes a directory cost what
 /// an entry of its own costs: an entry is charged before the next entry is

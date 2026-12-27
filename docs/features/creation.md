@@ -455,7 +455,8 @@ name up in `/Resources` (8.6.3).
 bytes: a JPEG, a JPEG 2000 file or bare codestream, a JBIG2 file, a PNG, a TIFF,
 a JPEG XR, a GIF, a WebP or a BMP (`PictureFormat`). It has `pictures()`, one for
 each directory of a TIFF that is a page and for each page of a JBIG2 file, and
-one of every other; `picture(n)` is a `Picture`, whose `image()` is what
+one of every other; a TIFF's are among its first sixty-four directories, and
+`left_out()` says how many it has past them. `picture(n)` is a `Picture`, whose `image()` is what
 `add_image` takes, of the builder and of an editor, whose `size()` is its samples
 across and down, and whose `shown()` says what the file does of the way up and
 the resolution. Nothing of a picture is decoded before it is asked for, and it is

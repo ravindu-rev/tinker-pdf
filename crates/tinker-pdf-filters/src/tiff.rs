@@ -141,6 +141,8 @@
 //!   each row's samples split into byte planes most significant first, then
 //!   differenced byte by byte with a stride of one pixel.
 
+use std::collections::BTreeSet;
+
 use crate::exif::{ImageOrientation, ImageResolution, LengthUnit, PictureShown};
 use crate::jpeg::JpegTransform;
 use crate::jpx;
@@ -202,7 +204,13 @@ pub const MAX_TIFF_SAMPLES: u64 = 1 << 26;
 /// most a TIFF entry holds is what those caps admit plus the one directory in
 /// hand. It is not a `bounds_ledger.rs` row for that reason: a page count
 /// those two caps already bound, under a second name.
+///
+/// [`tiff_directories_left`] says how many a file has past them, for a caller
+/// that pages to tell of.
 const MAX_TIFF_IFDS: usize = 64;
+
+/// How many directories past [`MAX_TIFF_IFDS`] are counted, and not read.
+const MOST_COUNTED: usize = 1 << 16;
 
 /// Strips or tiles in one image.
 ///
@@ -771,7 +779,8 @@ pub struct TiffScan<'a> {
     pub little_endian: bool,
     /// Directories on the `NextIFD` chain, bounded by [`MAX_TIFF_IFDS`] and by
     /// the cycle guard. [`tiff_scan`] reads the first; [`tiff_scan_directory`]
-    /// reads any of them.
+    /// reads any of them, and [`tiff_directories_left`] says how many are past
+    /// them.
     pub pages: u32,
     /// `NewSubfileType` (254): bit 0 a reduced-resolution copy of another
     /// image, bit 1 one page of several, bit 2 a transparency mask. The old
@@ -881,6 +890,33 @@ pub fn tiff_scan_directory_within<'a>(
     let at = *chain.get(index).ok_or(TiffError::UnreadableDirectory)?;
     let fields = read_directory(&file, at).ok_or(TiffError::UnreadableDirectory)?;
     build_scan(&file, &fields, chain.len() as u32, limits, w)
+}
+
+/// How many directories a TIFF has past those that are read of one file, which
+/// [`tiff_scan_directory`] has no index for: none of a file that is read to its
+/// end, and none of one whose chain leads back to a directory that is read.
+///
+/// They are counted as far as 65,536.
+#[must_use]
+pub fn tiff_directories_left(bytes: &[u8]) -> usize {
+    let Ok((file, first)) = open(bytes) else {
+        return 0;
+    };
+    let chain = directory_chain(&file, first, &mut Warnings::default());
+    if chain.len() < MAX_TIFF_IFDS {
+        return 0;
+    }
+    let mut seen: BTreeSet<usize> = chain.iter().copied().collect();
+    let mut last = chain.last().copied();
+    let mut left = 0;
+    while let Some(next) = last.and_then(|at| directory_after(&file, at)) {
+        if left == MOST_COUNTED || !seen.insert(next) {
+            break;
+        }
+        left += 1;
+        last = Some(next);
+    }
+    left
 }
 
 /// The header: byte order, magic, and where the first directory is.
@@ -2289,42 +2325,37 @@ fn read_directory(file: &Cursor<'_>, at: usize) -> Option<Vec<Field>> {
     Some(fields)
 }
 
+/// Where the directory after the one at `at` is, by its `NextIFD`: `None` where
+/// it is the last, or where there is none at the place that it names.
+fn directory_after(file: &Cursor<'_>, at: usize) -> Option<usize> {
+    let (head, entry_len, _) = directory_shape(file.big);
+    let entries = entry_count(file, at)?.checked_mul(entry_len)?;
+    let next = file.word_at(at.checked_add(head)?.checked_add(entries)?)?;
+    let next = usize::try_from(next).ok().filter(|next| *next != 0)?;
+    entry_count(file, next).map(|_| next)
+}
+
 /// Follows the `NextIFD` chain and returns every directory's offset on it,
-/// first first — and is the reason this file has a cycle guard.
+/// first first, as far as [`MAX_TIFF_IFDS`] — and is the reason this file has a
+/// cycle guard.
 ///
 /// A directory whose next pointer is its own offset is one twelve-byte edit
 /// away from any real file, and the chain is walked before any of it is
 /// trusted.
 fn directory_chain(file: &Cursor<'_>, first: usize, w: &mut Warnings) -> Vec<usize> {
-    let (head, entry_len, _) = directory_shape(file.big);
     let mut seen: Vec<usize> = Vec::with_capacity(8);
-    let mut at = first;
-    while seen.len() < MAX_TIFF_IFDS {
+    let mut next = entry_count(file, first).map(|_| first);
+    while let Some(at) = next {
         if seen.contains(&at) {
             w.push(Warning::TiffDirectoryCycle);
             break;
         }
-        let Some(count) = entry_count(file, at) else {
+        // What is past this is for `tiff_directories_left` to say.
+        if seen.len() == MAX_TIFF_IFDS {
             break;
-        };
-        seen.push(at);
-        let next_at = match count
-            .checked_mul(entry_len)
-            .and_then(|n| at.checked_add(head)?.checked_add(n))
-        {
-            Some(v) => v,
-            None => break,
-        };
-        match file.word_at(next_at) {
-            Some(0) | None => break,
-            Some(next) => match usize::try_from(next) {
-                Ok(next) => at = next,
-                Err(_) => break,
-            },
         }
-    }
-    if seen.len() >= MAX_TIFF_IFDS {
-        w.push(Warning::TiffDirectoryCycle);
+        seen.push(at);
+        next = directory_after(file, at);
     }
     seen
 }

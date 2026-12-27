@@ -15,7 +15,7 @@
 use core::fmt;
 use std::borrow::Cow;
 
-use tinker_pdf_filters::{picture_shown, JpegError, Limits, PictureShown};
+use tinker_pdf_filters::{picture_shown, tiff_directories_left, JpegError, Limits, PictureShown};
 
 use crate::bmp_embed::bmp_image;
 use crate::build::ImageData;
@@ -252,6 +252,44 @@ impl<'a> PictureFile<'a> {
             Pictures::One => 1,
             Pictures::Directories(directories) => directories.len(),
             Pictures::Pages(file) => file.pages(),
+        }
+    }
+
+    /// How many directories a TIFF has past the first sixty-four, which are the
+    /// most that are read of one file: what they show is none of its
+    /// [`pictures`](PictureFile::pictures). No more than 65,536 are counted, and
+    /// a file of every other format has none.
+    ///
+    /// ```
+    /// # // A TIFF of 70 pages, each a dot.
+    /// # let mut scans = [&b"II*\0"[..], &12u32.to_le_bytes(), &[0xFF, 0, 0, 0]].concat();
+    /// # for page in 1..=70 {
+    /// #     scans.extend(7u16.to_le_bytes());
+    /// #     for (tag, value) in
+    /// #         [(256, 1), (257, 1), (259, 1), (262, 1), (273, 8), (278, 1), (279, 1u32)]
+    /// #     {
+    /// #         scans.extend(u16::to_le_bytes(tag));
+    /// #         scans.extend([4, 0, 1, 0, 0, 0]);
+    /// #         scans.extend(value.to_le_bytes());
+    /// #     }
+    /// #     let next = if page == 70 { 0 } else { scans.len() as u32 + 4 };
+    /// #     scans.extend(next.to_le_bytes());
+    /// # }
+    /// use tinker_pdf_cos::{DocumentBuilder, ImagePages, PictureFile};
+    ///
+    /// // A file of 70 scanned pages.
+    /// let file = PictureFile::read(&scans)?;
+    /// # let own = ImagePages { dpi: 1.0, ..ImagePages::default() };
+    /// let made = DocumentBuilder::new().add_image_pages(&file, &own)?;
+    /// // Six of them are in no document that is made of it, and the caller can say so.
+    /// assert_eq!((made, file.left_out()), (64, 6));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn left_out(&self) -> usize {
+        match self.format {
+            PictureFormat::Tiff => tiff_directories_left(&self.bytes),
+            _ => 0,
         }
     }
 
@@ -556,6 +594,7 @@ mod tests {
         ] {
             let read = PictureFile::read(file).expect("it opens");
             assert_eq!((read.format(), read.pictures()), (format, 1));
+            assert_eq!(read.left_out(), 0, "{format:?}");
             let picture = read.picture(0).expect("it reads");
             assert_eq!(picture.passed_through(), passed, "{format:?}");
             let past = read.picture(1).err();
@@ -566,6 +605,50 @@ mod tests {
         for page in 0..3 {
             let picture = pages.picture(page).expect("it reads");
             assert_eq!(picture.size(), (13, 7), "page {page}");
+        }
+    }
+
+    /// A TIFF of so many directories, each a dot, every second of which is a small
+    /// copy of the one before it where there are such.
+    fn scans(directories: u32, has_copies: bool) -> Vec<u8> {
+        let mut file = [&b"II*\0"[..], &12u32.to_le_bytes(), &[0xFF, 0, 0, 0]].concat();
+        for at in 1..=directories {
+            let copy = u32::from(has_copies && at % 2 == 0);
+            file.extend(8u16.to_le_bytes());
+            for (tag, value) in [
+                (254, copy),
+                (256, 1),
+                (257, 1),
+                (259, 1),
+                (262, 1),
+                (273, 8),
+                (278, 1),
+                (279, 1u32),
+            ] {
+                file.extend(u16::to_le_bytes(tag));
+                file.extend([4, 0, 1, 0, 0, 0]);
+                file.extend(value.to_le_bytes());
+            }
+            let next = match at == directories {
+                true => 0,
+                false => file.len() as u32 + 4,
+            };
+            file.extend(next.to_le_bytes());
+        }
+        file
+    }
+
+    /// **What is past the directories that are read is counted**, be it pages or
+    /// the small copies of them.
+    #[test]
+    fn a_tiff_says_how_many_directories_are_none_of_its_pictures() {
+        for (file, expected) in [
+            (scans(64, false), (64, 0)),
+            (scans(65, false), (64, 1)),
+            (scans(200, true), (32, 136)),
+        ] {
+            let read = PictureFile::read(&file).expect("it opens");
+            assert_eq!((read.pictures(), read.left_out()), expected);
         }
     }
 

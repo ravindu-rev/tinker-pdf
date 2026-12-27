@@ -1175,9 +1175,10 @@ same walk as the classic layout, with eight-byte counts and offsets and
 twenty-byte entries chosen once at the header. **`Compression` 34712** is a JPEG
 2000 codestream per strip or tile, decoded by `jpx` — and placed as
 `/JPXDecode` by `tiff_image`, in the JP2 file that filter reads, when it is one
-strip whose header agrees with the directory. **`tiff_scan_directory`** scans any directory on the chain and
-carries its `NewSubfileType`, so a caller that pages can tell a page from a
-thumbnail or a mask. **`SampleFormat` 2 and 3 and `Predictor` 3** needed a
+strip whose header agrees with the directory. **`tiff_scan_directory`** scans any
+of the first sixty-four directories on the chain and carries its
+`NewSubfileType`, so a caller that pages can tell a page from a thumbnail or a
+mask, and `tiff_directories_left` counts those past them. **`SampleFormat` 2 and 3 and `Predictor` 3** needed a
 mapping from a number to an intensity, and it is stated rather than inferred:
 §19 (p.80) makes the default `SMinSampleValue`/`SMaxSampleValue` "the full
 range of the data type", so a signed integer is mapped linearly from its type's
