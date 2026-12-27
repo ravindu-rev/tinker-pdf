@@ -26,11 +26,6 @@ tinker_pdf::mdp
 tinker_pdf::measure
 tinker_pdf::measure::dimension
 tinker_pdf::measure::scale
-tinker_pdf::media
-tinker_pdf::media::movie
-tinker_pdf::media::rendition
-tinker_pdf::media::rich
-tinker_pdf::media::sound
 tinker_pdf::ocr::import
 tinker_pdf::ocr::layer
 tinker_pdf::page_objects

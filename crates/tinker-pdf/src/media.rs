@@ -75,6 +75,359 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! A film in two sizes, of which a host plays the one that its screen and its line have room for:
+//!
+//! ```
+//! # use tinker_pdf::media::{Criteria, MinimumDepth, MinimumSize};
+//! # use tinker_pdf::{Document, ObjRef, Object};
+//! # let file: &[u8] = b"%PDF-1.7
+//! # 1 0 obj
+//! # << /Type /Catalog /Pages 2 0 R >>
+//! # endobj
+//! # 2 0 obj
+//! # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+//! # endobj
+//! # 3 0 obj
+//! # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+//! # endobj
+//! # 5 0 obj
+//! # << /S /SR /R [
+//! # << /S /MR /C << /S /MCD /N (large) /CT (video/mp4) /D 6 0 R >>
+//! # /MH << /C << /R 8000000 /D << /V 24 >> /Z << /V [1280 720] >> /L [(en)] >> >> >>
+//! # << /S /MR /C << /S /MCD /N (small) /CT (video/mp4) /D 6 0 R >> >>
+//! # ] >>
+//! # endobj
+//! # 6 0 obj
+//! # << /Type /Filespec /F (film.mp4) /EF << /F 7 0 R >> >>
+//! # endobj
+//! # 7 0 obj
+//! # << /Type /EmbeddedFile /Length 5 >>
+//! # stream
+//! # movie
+//! # endstream
+//! # endobj
+//! # trailer
+//! # << /Size 8 /Root 1 0 R >>
+//! # %%EOF";
+//! # let document = Document::open(file)?;
+//! # let rendition = document.rendition(&Object::Ref(ObjRef::new(5, 0))).ok_or("no rendition")?;
+//! // What this host has, held to what a rendition asks for.
+//! let (line, screen, colours) = (2_000_000, [1920, 1080], 24);
+//! let is_met = |asked: &Criteria| {
+//!     let fits = |size: MinimumSize| size.pixels[0] <= screen[0] && size.pixels[1] <= screen[1];
+//!     let shows = |depth: MinimumDepth| depth.bits <= colours;
+//!     asked.is_empty()
+//!         || asked.admits_language("en-GB")
+//!             && asked.bandwidth.is_none_or(|bits| bits <= line)
+//!             && asked.size.is_none_or(fits)
+//!             && asked.depth.is_none_or(shows)
+//! };
+//! let medium = rendition.choose(&mut |one| is_met(&one.criteria)).ok_or("neither")?;
+//! let clip = medium.clip.as_ref().and_then(|clip| clip.data.as_ref()).ok_or("no clip")?;
+//! assert_eq!(clip.name.as_deref(), Some("small"), "the line is too slow for the large one");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Where a film is to be played: in a window of its own, at the lower right of the main monitor,
+//! which has to be so, and with room to make it larger, which need not be:
+//!
+//! ```
+//! # use tinker_pdf::media::{Asked, FloatingWindow, Monitor, Offscreen, PlayWindow, RenditionKind};
+//! # use tinker_pdf::media::{Resizing, ScreenParameters, WindowAnchor, WindowPosition};
+//! # use tinker_pdf::{Document, ObjRef, Object};
+//! # let file: &[u8] = b"%PDF-1.7
+//! # 1 0 obj
+//! # << /Type /Catalog /Pages 2 0 R >>
+//! # endobj
+//! # 2 0 obj
+//! # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+//! # endobj
+//! # 3 0 obj
+//! # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+//! # endobj
+//! # 5 0 obj
+//! # << /S /MR /C << /S /MCD /CT (video/mp4) /D 6 0 R >> /SP <<
+//! # /MH << /W 0 /M 2 /F << /D [320 240] /RT 3 /P 8 /O 1 >> >> /BE << /F << /R 1 >> >>
+//! # >> >>
+//! # endobj
+//! # 6 0 obj
+//! # << /Type /Filespec /F (film.mp4) /EF << /F 7 0 R >> >>
+//! # endobj
+//! # 7 0 obj
+//! # << /Type /EmbeddedFile /Length 5 >>
+//! # stream
+//! # movie
+//! # endstream
+//! # endobj
+//! # trailer
+//! # << /Size 8 /Root 1 0 R >>
+//! # %%EOF";
+//! # let document = Document::open(file)?;
+//! # let rendition = document.rendition(&Object::Ref(ObjRef::new(5, 0))).ok_or("no rendition")?;
+//! # let RenditionKind::Media(medium) = rendition.kind else { return Err("a choice".into()) };
+//! let ScreenParameters { window, monitor, floating, .. } = &medium.screen;
+//! assert_eq!(*window, Asked { value: PlayWindow::Floating, must: true });
+//! let floating: &FloatingWindow = floating.as_ref().ok_or("in no window of its own")?;
+//! let size = floating.size.ok_or("of no size")?.value;
+//! let corner = match (floating.against.value, floating.position.value) {
+//!     (WindowAnchor::Monitor, WindowPosition::LowerRight) => [1920 - size[0], 1080 - size[1]],
+//!     _ => [0, 0],
+//! };
+//! assert_eq!((monitor.value, corner), (Monitor::Primary, [1600, 840]));
+//! assert_eq!(floating.offscreen.value, Offscreen::Moved);
+//! assert_eq!(floating.resizing, Asked { value: Resizing::KeepingShape, must: false });
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! How it is to be played, and by whom:
+//!
+//! ```
+//! # use tinker_pdf::media::{Fit, PlayDuration, PlayParameters, Players, RenditionKind, Software};
+//! # use tinker_pdf::media::SoftwareIdentifier;
+//! # use tinker_pdf::{Document, ObjRef, Object};
+//! # let file: &[u8] = b"%PDF-1.7
+//! # 1 0 obj
+//! # << /Type /Catalog /Pages 2 0 R >>
+//! # endobj
+//! # 2 0 obj
+//! # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+//! # endobj
+//! # 3 0 obj
+//! # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+//! # endobj
+//! # 5 0 obj
+//! # << /S /MR /C << /S /MCD /CT (video/mp4) /D 6 0 R >> /P <<
+//! # /PL << /MU [<< /PID << /U (vnd.adobe.swname:EXMP_Player) /L [6] >> >>] >>
+//! # /MH << /F 1 /D << /S /T /T << /S /S /V 30 >> >> >> /BE << /RC 2 >>
+//! # >> >>
+//! # endobj
+//! # 6 0 obj
+//! # << /Type /Filespec /F (film.mp4) /EF << /F 7 0 R >> >>
+//! # endobj
+//! # 7 0 obj
+//! # << /Type /EmbeddedFile /Length 5 >>
+//! # stream
+//! # movie
+//! # endstream
+//! # endobj
+//! # trailer
+//! # << /Size 8 /Root 1 0 R >>
+//! # %%EOF";
+//! # let document = Document::open(file)?;
+//! # let rendition = document.rendition(&Object::Ref(ObjRef::new(5, 0))).ok_or("no rendition")?;
+//! # let RenditionKind::Media(medium) = rendition.kind else { return Err("a choice".into()) };
+//! let play: &PlayParameters = &medium.play;
+//! assert_eq!((play.fit.value, play.duration.value), (Fit::Slice, PlayDuration::Seconds(30.0)));
+//! assert_eq!(play.repeat.value, Some(2.0));
+//! // Whether the player that is at hand will do, from its version 6 on.
+//! let ours = Software { name: "EXMP_Player", version: &[7, 1], system: "linux" };
+//! assert!(medium.admits(&ours, Some(true)));
+//! let Players { required, .. } = &play.players;
+//! let asked: &SoftwareIdentifier = &required[0];
+//! assert_eq!(asked.name().as_deref(), Some("EXMP_Player"));
+//! assert!(!asked.matches(&Software { version: &[5], ..ours }));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A part of a film, and whether it may be written to a disk on its way to the player:
+//!
+//! ```
+//! # use tinker_pdf::media::{Asked, ClipSection, MediaOffset, RenditionKind, TemporaryFiles};
+//! # use tinker_pdf::{Document, ObjRef, Object};
+//! # let file: &[u8] = b"%PDF-1.7
+//! # 1 0 obj
+//! # << /Type /Catalog /Pages 2 0 R >>
+//! # endobj
+//! # 2 0 obj
+//! # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+//! # endobj
+//! # 3 0 obj
+//! # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+//! # endobj
+//! # 5 0 obj
+//! # << /S /MR /C << /S /MCS /MH << /B << /S /T /T << /S /S /V 12 >> >>
+//! # /E << /S /T /T << /S /S /V 42.5 >> >> >>
+//! # /D << /S /MCD /CT (video/mp4) /D 6 0 R /P << /TF (TEMPACCESS) >> >> >> >>
+//! # endobj
+//! # 6 0 obj
+//! # << /Type /Filespec /F (film.mp4) /EF << /F 7 0 R >> >>
+//! # endobj
+//! # 7 0 obj
+//! # << /Type /EmbeddedFile /Length 5 >>
+//! # stream
+//! # movie
+//! # endstream
+//! # endobj
+//! # trailer
+//! # << /Size 8 /Root 1 0 R >>
+//! # %%EOF";
+//! # let document = Document::open(file)?;
+//! # let rendition = document.rendition(&Object::Ref(ObjRef::new(5, 0))).ok_or("no rendition")?;
+//! # let RenditionKind::Media(medium) = rendition.kind else { return Err("a choice".into()) };
+//! let clip = medium.clip.ok_or("no clip")?;
+//! let ClipSection { begin, end, .. } = &clip.sections[0];
+//! let seconds = |at: &Option<Asked<MediaOffset>>| match at {
+//!     Some(Asked { value: MediaOffset::Seconds(at), .. }) => Some(*at),
+//!     _ => None,
+//! };
+//! assert_eq!((seconds(begin), seconds(end)), (Some(12.0), Some(42.5)));
+//! let files: TemporaryFiles = clip.data.ok_or("no data")?.temporary_files;
+//! assert!(files.allowed(document.permissions()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What of rich media is played when their annotation is, and out of which of their files:
+//!
+//! ```
+//! # use tinker_pdf::media::{
+//! #     Chosen, InstanceState, RichMedia, RichMediaActivation, RichMediaAsset,
+//! # };
+//! # use tinker_pdf::media::{
+//! #     RichMediaConfiguration, RichMediaInstance, RichMediaKind, RichMediaView,
+//! # };
+//! # use tinker_pdf::media::TextOrStream;
+//! # use tinker_pdf::{Document, ObjRef};
+//! # let file: &[u8] = b"%PDF-1.7
+//! # 1 0 obj
+//! # << /Type /Catalog /Pages 2 0 R >>
+//! # endobj
+//! # 2 0 obj
+//! # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+//! # endobj
+//! # 3 0 obj
+//! # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+//! # endobj
+//! # 4 0 obj
+//! # << /Type /Annot /Subtype /RichMedia /Rect [20 20 180 140] /RichMediaContent 5 0 R
+//! # /RichMediaSettings << /Activation << /Condition /PV /Configuration 8 0 R /View 9 0 R >> >> >>
+//! # endobj
+//! # 5 0 obj
+//! # << /Type /RichMediaContent /Assets << /Names [(harbour.mp4) 6 0 R] >>
+//! # /Configurations [<< /Subtype /3D /Instances [10 0 R] >> 8 0 R] /Views [9 0 R] >>
+//! # endobj
+//! # 6 0 obj
+//! # << /Type /Filespec /F (harbour.mp4) /EF << /F 7 0 R >> >>
+//! # endobj
+//! # 7 0 obj
+//! # << /Type /EmbeddedFile /Length 5 >>
+//! # stream
+//! # movie
+//! # endstream
+//! # endobj
+//! # 8 0 obj
+//! # << /Subtype /Video /Name (Film) /Instances [<< /Subtype /Video /Asset 6 0 R >>] >>
+//! # endobj
+//! # 9 0 obj
+//! # << /Type /3DView /XN (Stern) /Params [<< /Instance 10 0 R /Data (lamp=on) >>] >>
+//! # endobj
+//! # 10 0 obj
+//! # << /Subtype /3D /Asset 6 0 R >>
+//! # endobj
+//! # trailer
+//! # << /Size 11 /Root 1 0 R >>
+//! # %%EOF";
+//! # let document = Document::open(file)?;
+//! # let annotation = ObjRef::new(4, 0);
+//! let rich: RichMedia = document.rich_media(annotation).ok_or("no rich media")?;
+//! let film: &RichMediaConfiguration = rich.configuration().ok_or("nothing is")?;
+//! let instance: &RichMediaInstance = &film.instances[0];
+//! assert_eq!(instance.kind, Some(RichMediaKind::Video));
+//! let is_it = |asset: &&RichMediaAsset| Some(&asset.file) == instance.asset.as_ref();
+//! let asset = rich.assets.iter().find(is_it).ok_or("none of them")?;
+//! assert_eq!(asset.name, "harbour.mp4");
+//!
+//! // It is the second of two, and how the first would stand in the view that is begun with.
+//! let RichMediaActivation { configuration, .. } = &rich.activation;
+//! assert!(matches!(configuration, Some(Chosen::Listed(1))));
+//! let view: &RichMediaView = rich.view().ok_or("no view")?;
+//! let InstanceState { data, .. } = &view.states[0];
+//! assert_eq!(*data, Some(TextOrStream::Text("lamp=on".to_string())));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What the player of a film is given that is one of the files itself, as documents before PDF 2.0
+//! have it:
+//!
+//! ```
+//! # use tinker_pdf::media::{CuePoint, RichMediaBinding, RichMediaParameters, TextOrStream};
+//! # use tinker_pdf::{Document, ObjRef};
+//! # let file: &[u8] = b"%PDF-1.7
+//! # 1 0 obj
+//! # << /Type /Catalog /Pages 2 0 R >>
+//! # endobj
+//! # 2 0 obj
+//! # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+//! # endobj
+//! # 3 0 obj
+//! # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+//! # endobj
+//! # 4 0 obj
+//! # << /Type /Annot /Subtype /RichMedia /Rect [20 20 180 140]
+//! # /RichMediaContent << /Configurations [
+//! # << /Subtype /Flash /Instances [<< /Subtype /Flash /Asset 6 0 R /Params <<
+//! # /FlashVars (source=harbour.mp4) /Binding /Foreground
+//! # /CuePoints [
+//! # << /Subtype /Navigation /Name (Ships) /Time 1200 >> << /Subtype /Event /Time 1500 >>
+//! # ]
+//! # >> >>] >>] >> >>
+//! # endobj
+//! # 6 0 obj
+//! # << /Type /Filespec /F (player.swf) /EF << /F 7 0 R >> >>
+//! # endobj
+//! # 7 0 obj
+//! # << /Type /EmbeddedFile /Length 5 >>
+//! # stream
+//! # movie
+//! # endstream
+//! # endobj
+//! # trailer
+//! # << /Size 8 /Root 1 0 R >>
+//! # %%EOF";
+//! # let document = Document::open(file)?;
+//! # let rich = document.rich_media(ObjRef::new(4, 0)).ok_or("no rich media")?;
+//! let player = &rich.configuration().ok_or("nothing is played")?.instances[0];
+//! let given: &RichMediaParameters = player.parameters.as_ref().ok_or("it is given nothing")?;
+//! assert_eq!(given.variables, Some(TextOrStream::Text("source=harbour.mp4".to_string())));
+//! assert_eq!(given.binding, RichMediaBinding::Foreground);
+//! let is_chapter = |cue: &&CuePoint| cue.navigation == Some(true);
+//! let chapters = given.cue_points.iter().filter(is_chapter).map(|cue| cue.name.as_deref());
+//! assert_eq!(chapters.collect::<Vec<_>>(), [Some("Ships")]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A movie of the older kind, and how large it is on the page as it stands:
+//!
+//! ```
+//! # use tinker_pdf::media::{MediaContent, Movie, MovieAnnotation, MoviePoster};
+//! # use tinker_pdf::Document;
+//! # let file: &[u8] = b"%PDF-1.7
+//! # 1 0 obj
+//! # << /Type /Catalog /Pages 2 0 R >>
+//! # endobj
+//! # 2 0 obj
+//! # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+//! # endobj
+//! # 3 0 obj
+//! # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+//! # endobj
+//! # 4 0 obj
+//! # << /Type /Annot /Subtype /Movie /Rect [20 20 180 140] /T (Harbour)
+//! # /Movie << /F (harbour.mov) /Aspect [320 240] /Rotate 90 /Poster true >> >>
+//! # endobj
+//! # trailer
+//! # << /Size 5 /Root 1 0 R >>
+//! # %%EOF";
+//! # let document = Document::open(file)?;
+//! let media = document.page(0).ok_or("no page")?.media();
+//! let MediaContent::Movie(annotation) = &media[0].content else { return Err("no movie".into()) };
+//! let MovieAnnotation { title, movie, .. } = &**annotation;
+//! let movie: &Movie = movie.as_ref().ok_or("no movie")?;
+//! assert_eq!((title.as_deref(), movie.size), (Some("Harbour"), Some((320.0, 240.0))));
+//! assert_eq!(movie.rotation, 90, "so that it is 240 wide and 320 high");
+//! assert_eq!(movie.poster, MoviePoster::Movie, "a picture that its file has");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # What is asked for and what has to be
 //!
 //! Most of how a medium is to be played is said in one of two dictionaries: what is in
@@ -190,6 +543,39 @@ pub struct EventActions {
 }
 
 /// What happens at an annotation (12.6.3 Table 194).
+///
+/// ```
+/// # use tinker_pdf::media::{AnnotationEvent, MediaContent};
+/// # use tinker_pdf::Document;
+/// # let file: &[u8] = b"%PDF-1.7
+/// # 1 0 obj
+/// # << /Type /Catalog /Pages 2 0 R >>
+/// # endobj
+/// # 2 0 obj
+/// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+/// # endobj
+/// # 3 0 obj
+/// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+/// # endobj
+/// # 4 0 obj
+/// # << /Type /Annot /Subtype /Screen /Rect [20 20 80 40] /A 5 0 R /AA << /E 5 0 R /PC 5 0 R >> >>
+/// # endobj
+/// # 5 0 obj
+/// # << /S /Rendition /OP 0 /R << /S /MR /C << /S /MCD /D (tune.wav) >> >> >>
+/// # endobj
+/// # trailer
+/// # << /Size 6 /Root 1 0 R >>
+/// # %%EOF";
+/// # let document = Document::open(file)?;
+/// // What a program for a screen that is touched leaves out: there is no cursor on it.
+/// let media = document.page(0).ok_or("no page")?.media();
+/// let MediaContent::Screen(screen) = &media[0].content else { return Err("no screen".into()) };
+/// let of_a_cursor = [AnnotationEvent::CursorEntered, AnnotationEvent::CursorLeft];
+/// let events = screen.actions.iter().map(|one| one.event);
+/// let left: Vec<_> = events.filter(|event| !of_a_cursor.contains(event)).collect();
+/// assert_eq!(left, [AnnotationEvent::Activated, AnnotationEvent::PageClosed]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum AnnotationEvent {
@@ -230,6 +616,43 @@ pub struct Asked<T> {
 }
 
 /// A rendition by the name a document has for it (7.7.4 Table 31's `/Renditions`).
+///
+/// ```
+/// # use tinker_pdf::media::{NamedRendition, RenditionKind};
+/// # use tinker_pdf::Document;
+/// # let file: &[u8] = b"%PDF-1.7
+/// # 1 0 obj
+/// # << /Type /Catalog /Pages 2 0 R /Names << /Renditions
+/// # << /Names [(Harbour) 5 0 R (Tune) << /S /SR /R [5 0 R] >>] >> >> >>
+/// # endobj
+/// # 2 0 obj
+/// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+/// # endobj
+/// # 3 0 obj
+/// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+/// # endobj
+/// # 5 0 obj
+/// # << /S /MR /N (Harbour) /C << /S /MCD /CT (video/mp4) /D 6 0 R >> >>
+/// # endobj
+/// # 6 0 obj
+/// # << /Type /Filespec /F (film.mp4) /EF << /F 7 0 R >> >>
+/// # endobj
+/// # 7 0 obj
+/// # << /Type /EmbeddedFile /Length 5 >>
+/// # stream
+/// # movie
+/// # endstream
+/// # endobj
+/// # trailer
+/// # << /Size 8 /Root 1 0 R >>
+/// # %%EOF";
+/// # let document = Document::open(file)?;
+/// // The names of those that leave a choice to the host.
+/// let is_choice = |one: &NamedRendition| matches!(one.rendition.kind, RenditionKind::Selector(_));
+/// let choices = document.renditions().into_iter().filter(is_choice);
+/// assert_eq!(choices.map(|one| one.name).collect::<Vec<_>>(), ["Tune"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct NamedRendition {
@@ -329,6 +752,38 @@ impl Page {
     ///
     /// Where they have more than a listing may copy, the first of which nothing can be paid
     /// for is the last there is: nothing is said of what it has, and it is `incomplete`.
+    ///
+    /// Whether a page has anything to be played, and what sets it off:
+    ///
+    /// ```
+    /// # use tinker_pdf::media::{AnnotationEvent, MediaContent};
+    /// # use tinker_pdf::Document;
+    /// # let file: &[u8] = b"%PDF-1.7
+    /// # 1 0 obj
+    /// # << /Type /Catalog /Pages 2 0 R >>
+    /// # endobj
+    /// # 2 0 obj
+    /// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+    /// # endobj
+    /// # 3 0 obj
+    /// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+    /// # endobj
+    /// # 4 0 obj
+    /// # << /Type /Annot /Subtype /Link /Rect [20 20 80 40]
+    /// # /AA << /PO << /S /Rendition /OP 0 /R << /S /MR /C << /S /MCD /D (tune.wav) >> >> >> >> >>
+    /// # endobj
+    /// # trailer
+    /// # << /Size 5 /Root 1 0 R >>
+    /// # %%EOF";
+    /// # let document = Document::open(file)?;
+    /// let media = document.page(0).ok_or("no page")?.media();
+    /// let MediaContent::Trigger(events) = &media[0].content else {
+    ///     return Err("of its own".into());
+    /// };
+    /// let begins_by_itself = events.iter().any(|one| one.event == AnnotationEvent::PageOpened);
+    /// assert!(begins_by_itself, "as soon as the page is opened");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn media(&self) -> Vec<MediaAnnotation> {
         let doc = &*self.doc;
@@ -362,6 +817,35 @@ impl Page {
 impl Document {
     /// What an annotation has for its host to play, or `None` where the reference names no
     /// annotation that media play on or that has any played.
+    ///
+    /// ```
+    /// # use tinker_pdf::media::MediaContent;
+    /// # use tinker_pdf::{Document, ObjRef};
+    /// # let file: &[u8] = b"%PDF-1.7
+    /// # 1 0 obj
+    /// # << /Type /Catalog /Pages 2 0 R >>
+    /// # endobj
+    /// # 2 0 obj
+    /// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+    /// # endobj
+    /// # 3 0 obj
+    /// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+    /// # endobj
+    /// # 4 0 obj
+    /// # << /Type /Annot /Subtype /Movie /Rect [20 20 180 140] /T (Harbour)
+    /// # /Movie << /F (harbour.mov) /Aspect [320 240] /Rotate 90 /Poster true >> >>
+    /// # endobj
+    /// # trailer
+    /// # << /Size 5 /Root 1 0 R >>
+    /// # %%EOF";
+    /// # let document = Document::open(file)?;
+    /// // The annotation that an action names, which may be on any page.
+    /// let named = ObjRef::new(4, 0);
+    /// let shown = document.media(named).ok_or("nothing is played on it")?;
+    /// assert!(matches!(shown.content, MediaContent::Movie(_)));
+    /// assert_eq!((shown.annotation, shown.place), (Some(named), None));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn media(&self, annotation: ObjRef) -> Option<MediaAnnotation> {
         let doc = &*self.inner;
@@ -371,6 +855,56 @@ impl Document {
 
     /// What the rich media annotation that `annotation` is has, of all that
     /// [`Document::media`] says of it, or `None` where the reference names none.
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, ObjRef};
+    /// # let file: &[u8] = b"%PDF-1.7
+    /// # 1 0 obj
+    /// # << /Type /Catalog /Pages 2 0 R >>
+    /// # endobj
+    /// # 2 0 obj
+    /// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+    /// # endobj
+    /// # 3 0 obj
+    /// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+    /// # endobj
+    /// # 4 0 obj
+    /// # << /Type /Annot /Subtype /RichMedia /Rect [20 20 180 140] /RichMediaContent 5 0 R
+    /// # /RichMediaSettings << /Activation
+    /// # << /Condition /PV /Configuration 8 0 R /View 9 0 R >> >> >>
+    /// # endobj
+    /// # 5 0 obj
+    /// # << /Type /RichMediaContent /Assets << /Names [(harbour.mp4) 6 0 R] >>
+    /// # /Configurations [<< /Subtype /3D /Instances [10 0 R] >> 8 0 R] /Views [9 0 R] >>
+    /// # endobj
+    /// # 6 0 obj
+    /// # << /Type /Filespec /F (harbour.mp4) /EF << /F 7 0 R >> >>
+    /// # endobj
+    /// # 7 0 obj
+    /// # << /Type /EmbeddedFile /Length 5 >>
+    /// # stream
+    /// # movie
+    /// # endstream
+    /// # endobj
+    /// # 8 0 obj
+    /// # << /Subtype /Video /Name (Film) /Instances [<< /Subtype /Video /Asset 6 0 R >>] >>
+    /// # endobj
+    /// # 9 0 obj
+    /// # << /Type /3DView /XN (Stern) /Params [<< /Instance 10 0 R /Data (lamp=on) >>] >>
+    /// # endobj
+    /// # 10 0 obj
+    /// # << /Subtype /3D /Asset 6 0 R >>
+    /// # endobj
+    /// # trailer
+    /// # << /Size 11 /Root 1 0 R >>
+    /// # %%EOF";
+    /// # let document = Document::open(file)?;
+    /// let rich = document.rich_media(ObjRef::new(4, 0)).ok_or("no rich media")?;
+    /// let names = rich.configurations.iter().map(|one| one.name.as_deref());
+    /// assert_eq!(names.collect::<Vec<_>>(), [None, Some("Film")]);
+    /// assert!(document.rich_media(ObjRef::new(3, 0)).is_none(), "a page is none");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn rich_media(&self, annotation: ObjRef) -> Option<RichMedia> {
         match self.media(annotation)?.content {
@@ -382,6 +916,43 @@ impl Document {
     /// The rendition that `rendition` is, the dictionary itself or a reference to it, as a
     /// [`RenditionAction`](crate::form_actions::RenditionAction) names one; `None` where it
     /// is neither.
+    ///
+    /// ```
+    /// # use tinker_pdf::media::RenditionKind;
+    /// # use tinker_pdf::{Document, ObjRef, Object};
+    /// # let file: &[u8] = b"%PDF-1.7
+    /// # 1 0 obj
+    /// # << /Type /Catalog /Pages 2 0 R >>
+    /// # endobj
+    /// # 2 0 obj
+    /// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+    /// # endobj
+    /// # 3 0 obj
+    /// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+    /// # endobj
+    /// # 5 0 obj
+    /// # << /S /MR /N (Harbour) /C << /S /MCD /CT (video/mp4) /D 6 0 R >> >>
+    /// # endobj
+    /// # 6 0 obj
+    /// # << /Type /Filespec /F (film.mp4) /EF << /F 7 0 R >> >>
+    /// # endobj
+    /// # 7 0 obj
+    /// # << /Type /EmbeddedFile /Length 5 >>
+    /// # stream
+    /// # movie
+    /// # endstream
+    /// # endobj
+    /// # trailer
+    /// # << /Size 8 /Root 1 0 R >>
+    /// # %%EOF";
+    /// # let document = Document::open(file)?;
+    /// let named = Object::Ref(ObjRef::new(5, 0));
+    /// let rendition = document.rendition(&named).ok_or("no rendition")?;
+    /// assert_eq!(rendition.name.as_deref(), Some("Harbour"));
+    /// assert!(matches!(rendition.kind, RenditionKind::Media(_)));
+    /// assert_eq!(rendition.non_viable, None, "it is the host's to say whether it plays");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn rendition(&self, rendition: &Object) -> Option<Rendition> {
         Reader::new(&self.inner).rendition(rendition)
@@ -390,6 +961,43 @@ impl Document {
     /// The renditions that the document has by name, for its scripts to find, in the order
     /// of their names (7.7.4 Table 31, 13.2.3.1). They end as those of [`Page::media`] do
     /// where there is more than a listing may copy.
+    ///
+    /// ```
+    /// # use tinker_pdf::media::NamedRendition;
+    /// # use tinker_pdf::Document;
+    /// # let file: &[u8] = b"%PDF-1.7
+    /// # 1 0 obj
+    /// # << /Type /Catalog /Pages 2 0 R /Names << /Renditions << /Names [(Harbour) 5 0 R] >> >> >>
+    /// # endobj
+    /// # 2 0 obj
+    /// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+    /// # endobj
+    /// # 3 0 obj
+    /// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+    /// # endobj
+    /// # 5 0 obj
+    /// # << /S /MR /N (Harbour) /C << /S /MCD /CT (video/mp4) /D 6 0 R >> >>
+    /// # endobj
+    /// # 6 0 obj
+    /// # << /Type /Filespec /F (film.mp4) /EF << /F 7 0 R >> >>
+    /// # endobj
+    /// # 7 0 obj
+    /// # << /Type /EmbeddedFile /Length 5 >>
+    /// # stream
+    /// # movie
+    /// # endstream
+    /// # endobj
+    /// # trailer
+    /// # << /Size 8 /Root 1 0 R >>
+    /// # %%EOF";
+    /// # let document = Document::open(file)?;
+    /// // What a script of the document finds by its name.
+    /// let find = |name: &str| document.renditions().into_iter().find(|one| one.name == name);
+    /// let NamedRendition { rendition, .. } = find("Harbour").ok_or("it has none of that name")?;
+    /// assert_eq!(rendition.name.as_deref(), Some("Harbour"));
+    /// assert!(find("Lighthouse").is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn renditions(&self) -> Vec<NamedRendition> {
         let doc = self.inner.as_ref();

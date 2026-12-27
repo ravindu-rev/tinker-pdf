@@ -31,6 +31,26 @@ pub struct Rendition {
 
 impl Rendition {
     /// One that is `kind`, with no object, no name and nothing asked of its host.
+    ///
+    /// A host tries what it would play on renditions of its own making:
+    ///
+    /// ```
+    /// # use tinker_pdf::media::{MediaRendition, MinimumDepth, MinimumSize, Monitor, Rendition};
+    /// # use tinker_pdf::media::RenditionKind;
+    /// let small = Rendition::new(RenditionKind::Media(Box::new(MediaRendition::default())));
+    /// let mut large = small.clone();
+    /// large.criteria.size = Some(MinimumSize::new([1280, 720], Monitor::Document));
+    /// large.criteria.depth = Some(MinimumDepth::new(24, Monitor::Document));
+    /// let either = Rendition::new(RenditionKind::Selector(vec![large, small]));
+    ///
+    /// let mut asked = 0;
+    /// let played = either.choose(&mut |one| {
+    ///     asked += 1;
+    ///     one.criteria.is_empty()
+    /// });
+    /// assert!(played.is_some());
+    /// assert_eq!(asked, 3, "of the choice, and of each of the two in it");
+    /// ```
     #[must_use]
     pub fn new(kind: RenditionKind) -> Rendition {
         Rendition {
@@ -45,6 +65,39 @@ impl Rendition {
 }
 
 /// What a rendition is (Table 266's `/S`).
+///
+/// ```
+/// # use tinker_pdf::media::{Rendition, RenditionKind};
+/// # use tinker_pdf::{Document, ObjRef, Object};
+/// # let file: &[u8] = b"%PDF-1.7
+/// # 1 0 obj
+/// # << /Type /Catalog /Pages 2 0 R >>
+/// # endobj
+/// # 2 0 obj
+/// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+/// # endobj
+/// # 3 0 obj
+/// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+/// # endobj
+/// # 5 0 obj
+/// # << /S /SR /R [<< /S /MR /C << /S /MCD /D (a.mp4) >> >> << /S /SR /R [<< /S /MR >>] >>] >>
+/// # endobj
+/// # trailer
+/// # << /Size 6 /Root 1 0 R >>
+/// # %%EOF";
+/// # let document = Document::open(file)?;
+/// # let rendition = document.rendition(&Object::Ref(ObjRef::new(5, 0))).ok_or("no rendition")?;
+/// /// How many media there are to choose from, however deep a choice is in another.
+/// fn media(rendition: &Rendition) -> usize {
+///     match &rendition.kind {
+///         RenditionKind::Media(_) => 1,
+///         RenditionKind::Selector(several) => several.iter().map(media).sum(),
+///         _ => 0,
+///     }
+/// }
+/// assert_eq!(media(&rendition), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum RenditionKind {
@@ -70,6 +123,47 @@ pub struct MediaRendition {
 }
 
 /// Why a rendition is not to be played, whatever its host has (13.2.2).
+///
+/// What somebody is told of a film that no host plays:
+///
+/// ```
+/// # use tinker_pdf::media::NonViable;
+/// # use tinker_pdf::{Document, ObjRef, Object};
+/// # let file: &[u8] = b"%PDF-1.7
+/// # 1 0 obj
+/// # << /Type /Catalog /Pages 2 0 R >>
+/// # endobj
+/// # 2 0 obj
+/// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+/// # endobj
+/// # 3 0 obj
+/// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>
+/// # endobj
+/// # 5 0 obj
+/// # << /S /MR /C << /S /MCD /CT (video/mp4) /D 6 0 R >> /MH << /Smell /Tar >> >>
+/// # endobj
+/// # 6 0 obj
+/// # << /Type /Filespec /F (film.mp4) /EF << /F 7 0 R >> >>
+/// # endobj
+/// # 7 0 obj
+/// # << /Type /EmbeddedFile /Length 5 >>
+/// # stream
+/// # movie
+/// # endstream
+/// # endobj
+/// # trailer
+/// # << /Size 8 /Root 1 0 R >>
+/// # %%EOF";
+/// # let document = Document::open(file)?;
+/// # let rendition = document.rendition(&Object::Ref(ObjRef::new(5, 0))).ok_or("no rendition")?;
+/// let told = match rendition.non_viable {
+///     Some(NonViable::Requirement(entry)) => format!("it asks for /{entry}, whatever that is"),
+///     Some(other) => other.to_string(),
+///     None => "it can be played".to_string(),
+/// };
+/// assert_eq!(told, "it asks for /Smell, whatever that is");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NonViable {
@@ -166,6 +260,14 @@ pub struct Criteria {
 
 impl Criteria {
     /// Whether nothing is asked.
+    ///
+    /// ```
+    /// # use tinker_pdf::media::Criteria;
+    /// let mut asked = Criteria::default();
+    /// assert!(asked.is_empty(), "any host will do");
+    /// asked.captions = Some(true);
+    /// assert!(!asked.is_empty());
+    /// ```
     #[must_use]
     pub fn is_empty(&self) -> bool {
         *self == Criteria::default()
@@ -174,6 +276,16 @@ impl Criteria {
     /// Whether a host that runs in `language`, an identifier as `fr` or `en-US` is, is one that
     /// [`Criteria::languages`] asks for: where one of them is its own, or where it states no more
     /// than what the language is and one of them is of that. Any is, where there are none.
+    ///
+    /// ```
+    /// # use tinker_pdf::media::Criteria;
+    /// let mut asked = Criteria::default();
+    /// assert!(asked.admits_language("fi"), "nothing is said of one");
+    /// asked.languages = vec!["en-US".to_string(), "fr".to_string()];
+    /// assert!(asked.admits_language("fr"));
+    /// assert!(asked.admits_language("en"), "which does not say whose English");
+    /// assert!(!asked.admits_language("en-GB"));
+    /// ```
     #[must_use]
     pub fn admits_language(&self, language: &str) -> bool {
         let primary = |of: &str| of.split('-').next().map(str::to_ascii_lowercase);
@@ -198,6 +310,15 @@ pub struct MinimumDepth {
 
 impl MinimumDepth {
     /// `bits` on `monitor`.
+    ///
+    /// ```
+    /// # use tinker_pdf::media::{MinimumDepth, Monitor};
+    /// let asked = MinimumDepth::new(24, Monitor::Deepest);
+    /// // Of a host with two monitors it is the one with the most colours that has to show them.
+    /// let monitors = [8, 30];
+    /// assert!(monitors.iter().max().is_some_and(|bits| *bits >= asked.bits));
+    /// assert_eq!(asked.monitor, Monitor::Deepest);
+    /// ```
     #[must_use]
     pub const fn new(bits: i64, monitor: Monitor) -> MinimumDepth {
         MinimumDepth { bits, monitor }
@@ -216,6 +337,14 @@ pub struct MinimumSize {
 
 impl MinimumSize {
     /// `pixels`, a width and a height, on `monitor`.
+    ///
+    /// ```
+    /// # use tinker_pdf::media::{MinimumSize, Monitor};
+    /// let asked = MinimumSize::new([1280, 720], Monitor::Primary);
+    /// let [width, height] = asked.pixels;
+    /// let has_room = |monitor: [i64; 2]| monitor[0] >= width && monitor[1] >= height;
+    /// assert!(has_room([1920, 1080]) && !has_room([1024, 768]));
+    /// ```
     #[must_use]
     pub const fn new(pixels: [i64; 2], monitor: Monitor) -> MinimumSize {
         MinimumSize { pixels, monitor }
@@ -334,6 +463,18 @@ pub enum TemporaryFiles {
 impl TemporaryFiles {
     /// Whether a host may, in a document of these permissions
     /// ([`Document::permissions`](crate::Document::permissions)).
+    ///
+    /// ```
+    /// # use tinker_pdf::media::TemporaryFiles;
+    /// # use tinker_pdf::Document;
+    /// # let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata");
+    /// # let document = Document::open(std::fs::read(format!("{folder}/simple-text.pdf"))?)?;
+    /// // A document that forbids nothing, and a film of it that forbids it by itself.
+    /// let permissions = document.permissions();
+    /// assert!(TemporaryFiles::Extraction.allowed(permissions));
+    /// assert!(!TemporaryFiles::Never.allowed(permissions));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn allowed(self, permissions: Permissions) -> bool {
         match self {
@@ -410,6 +551,14 @@ const SOFTWARE_NAME: &str = "vnd.adobe.swname:";
 impl SoftwareIdentifier {
     /// The software's name, out of [`SoftwareIdentifier::uri`]; `None` where that is in no scheme
     /// that is known, or no URI.
+    ///
+    /// ```
+    /// # use tinker_pdf::media::{Software, SoftwareIdentifier};
+    /// let mut player = SoftwareIdentifier::default();
+    /// assert_eq!(player.name(), None);
+    /// player.uri = Some("vnd.adobe.swname:EXMP_Player".to_string());
+    /// assert_eq!(player.name().as_deref(), Some("EXMP_Player"));
+    /// ```
     #[must_use]
     pub fn name(&self) -> Option<String> {
         let uri = self.uri.as_deref()?;
@@ -421,6 +570,19 @@ impl SoftwareIdentifier {
     }
 
     /// Whether this names `software` (13.2.7.4.1).
+    ///
+    /// ```
+    /// # use tinker_pdf::media::{Software, SoftwareIdentifier};
+    /// // From version 6 on, and before version 9.
+    /// let mut player = SoftwareIdentifier::default();
+    /// player.uri = Some("vnd.adobe.swname:EXMP_Player".to_string());
+    /// (player.first, player.last, player.with_last) = (vec![6], vec![9], false);
+    /// let is_it = |version: &[u32]| {
+    ///     player.matches(&Software { name: "EXMP_Player", version, system: "linux" })
+    /// };
+    /// assert!(is_it(&[6]) && is_it(&[8, 2]));
+    /// assert!(!is_it(&[5, 9]) && !is_it(&[9]));
+    /// ```
     #[must_use]
     pub fn matches(&self, software: &Software<'_>) -> bool {
         let is_version = |version: &[i64]| version.iter().all(|part| *part >= 0);
@@ -459,6 +621,18 @@ impl MediaRendition {
     /// Whether `player` may be used to play this (13.2.7.2), going by what its clip and
     /// [`MediaRendition::play`] say of players. `plays` is whether it plays what the clip's
     /// [`content_type`](ClipData::content_type) is, and `None` where that is not known.
+    ///
+    /// ```
+    /// # use tinker_pdf::media::{MediaRendition, Software, SoftwareIdentifier};
+    /// // A film that one player is not to be used for, whatever it plays.
+    /// let mut barred = SoftwareIdentifier::default();
+    /// barred.uri = Some("vnd.adobe.swname:EXMP_Player".to_string());
+    /// let mut medium = MediaRendition::default();
+    /// medium.play.players.barred.push(barred);
+    /// let named = |name| Software { name, version: &[1], system: "linux" };
+    /// assert!(!medium.admits(&named("EXMP_Player"), Some(true)));
+    /// assert!(medium.admits(&named("EXMP_Other"), Some(true)));
+    /// ```
     #[must_use]
     pub fn admits(&self, player: &Software<'_>, plays: Option<bool>) -> bool {
         let data = self.clip.as_ref().and_then(|clip| clip.data.as_ref());

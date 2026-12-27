@@ -80,6 +80,28 @@ pub struct Sound {
 impl Sound {
     /// The sound that the stream `stream` is, with what Table 294 has it be that states
     /// nothing: one channel of eight bits, as numbers from nought up.
+    ///
+    /// A tune that a program puts into a document, and makes a file of for its player:
+    ///
+    /// ```
+    /// # use tinker_pdf::media::{Sound, SoundEncoding};
+    /// # use tinker_pdf::{Dict, Document, DocumentBuilder, StreamData};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 200.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let stream = editor.allocate();
+    /// let data: Vec<u8> = (0..200u8).flat_map(|at| [at, 255 - at]).collect();
+    /// editor.put_stream(stream, StreamData { dict: Dict::new(), data });
+    /// let document = Document::open(editor.save(&Default::default()))?;
+    ///
+    /// // What the stream does not say of itself: two channels, eight thousand times a second.
+    /// let mut tune = Sound::new(stream);
+    /// (tune.rate, tune.channels) = (Some(8000.0), 2);
+    /// assert_eq!((tune.bits, &tune.encoding), (8, &SoundEncoding::Raw));
+    /// assert_eq!(tune.samples(&document)?.len(), 400);
+    /// assert!(tune.wave(&document)?.starts_with(b"RIFF"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn new(stream: ObjRef) -> Sound {
         Sound {
@@ -95,6 +117,39 @@ impl Sound {
 }
 
 /// How the samples of a sound are written (Table 294's `/E`).
+///
+/// ```
+/// # use tinker_pdf::media::SoundEncoding;
+/// # use tinker_pdf::{Document, ObjRef};
+/// # let file: &[u8] = b"%PDF-1.7
+/// # 1 0 obj
+/// # << /Type /Catalog /Pages 2 0 R >>
+/// # endobj
+/// # 2 0 obj
+/// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+/// # endobj
+/// # 3 0 obj
+/// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+/// # endobj
+/// # 4 0 obj
+/// # << /Type /Annot /Subtype /Sound /Rect [20 20 40 40] /Sound 5 0 R >>
+/// # endobj
+/// # 5 0 obj
+/// # << /Type /Sound /R 11025 /E /muLaw /Filter /ASCIIHexDecode /Length 5 >>
+/// # stream
+/// # FF80>
+/// # endstream
+/// # endobj
+/// # trailer
+/// # << /Size 6 /Root 1 0 R >>
+/// # %%EOF";
+/// # let document = Document::open(file)?;
+/// let sound = document.sound(ObjRef::new(5, 0)).ok_or("no sound")?;
+/// assert_eq!(sound.encoding, SoundEncoding::MuLaw);
+/// // Eight bits in the file, which stand for fourteen, at the top of sixteen.
+/// assert_eq!(sound.samples(&document)?.bits(), 16);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SoundEncoding {
@@ -125,6 +180,38 @@ impl core::fmt::Display for SoundEncoding {
 }
 
 /// Why the samples of a sound, or the file of one, are not to be had.
+///
+/// ```
+/// # use tinker_pdf::media::SoundError;
+/// # use tinker_pdf::{Document, ObjRef};
+/// # let file: &[u8] = b"%PDF-1.7
+/// # 1 0 obj
+/// # << /Type /Catalog /Pages 2 0 R >>
+/// # endobj
+/// # 2 0 obj
+/// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+/// # endobj
+/// # 3 0 obj
+/// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+/// # endobj
+/// # 4 0 obj
+/// # << /Type /Annot /Subtype /Sound /Rect [20 20 40 40] /Sound 5 0 R >>
+/// # endobj
+/// # 5 0 obj
+/// # << /Type /Sound /R 11025 /B 8 /CO /Squeezed /Filter /ASCIIHexDecode /Length 9 >>
+/// # stream
+/// # 007F0080>
+/// # endstream
+/// # endobj
+/// # trailer
+/// # << /Size 6 /Root 1 0 R >>
+/// # %%EOF";
+/// # let document = Document::open(file)?;
+/// let sound = document.sound(ObjRef::new(5, 0)).ok_or("no sound")?;
+/// let refused = sound.samples(&document).err();
+/// assert_eq!(refused, Some(SoundError::Compressed("Squeezed".to_string())));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SoundError {
@@ -210,6 +297,43 @@ enum Coding {
 /// [`Samples::bits`] says; they are decoded as they are asked for.
 ///
 /// What is left at the end, and is not a sample of every channel, is not among them.
+///
+/// How loud a sound is at its loudest, sample by sample:
+///
+/// ```
+/// # use tinker_pdf::media::Samples;
+/// # use tinker_pdf::{Document, ObjRef};
+/// # let file: &[u8] = b"%PDF-1.7
+/// # 1 0 obj
+/// # << /Type /Catalog /Pages 2 0 R >>
+/// # endobj
+/// # 2 0 obj
+/// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+/// # endobj
+/// # 3 0 obj
+/// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+/// # endobj
+/// # 4 0 obj
+/// # << /Type /Annot /Subtype /Sound /Rect [20 20 40 40] /Sound 5 0 R >>
+/// # endobj
+/// # 5 0 obj
+/// # << /Type /Sound /R 11025 /B 8 /E /Signed /Filter /ASCIIHexDecode /Length 9 >>
+/// # stream
+/// # 007F0080>
+/// # endstream
+/// # endobj
+/// # trailer
+/// # << /Size 6 /Root 1 0 R >>
+/// # %%EOF";
+/// # let document = Document::open(file)?;
+/// # let sound = document.sound(ObjRef::new(5, 0)).ok_or("no sound")?;
+/// let mut samples: Samples = sound.samples(&document)?;
+/// let most = 1 << (samples.bits() - 1);
+/// assert_eq!((samples.len(), samples.next()), (4, Some(0)));
+/// let loudest = samples.map(|sample| sample.abs()).max().unwrap_or(0);
+/// assert_eq!((loudest, most), (128, 128));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct Samples {
     data: Vec<u8>,
@@ -402,6 +526,46 @@ impl Sound {
     /// as the document has it where its file specification embeds it: a file that says itself what
     /// it holds, as AIFF, WAVE and AU do. What its `/FFilter` says of it is undone.
     ///
+    /// A sound that is in a file of its own, which the program that shows the document has:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf::media::SoundError;
+    /// # use tinker_pdf::write::ExternalFiles;
+    /// # use tinker_pdf::{Document, ObjRef, ResourceName};
+    /// # let file: &[u8] = b"%PDF-1.7
+    /// # 1 0 obj
+    /// # << /Type /Catalog /Pages 2 0 R >>
+    /// # endobj
+    /// # 2 0 obj
+    /// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+    /// # endobj
+    /// # 3 0 obj
+    /// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+    /// # endobj
+    /// # 4 0 obj
+    /// # << /Type /Annot /Subtype /Sound /Rect [20 20 40 40] /Sound 5 0 R >>
+    /// # endobj
+    /// # 5 0 obj
+    /// # << /Type /Sound /R 11025 /F (bell.wav) /Length 0 >>
+    /// # stream
+    /// #
+    /// # endstream
+    /// # endobj
+    /// # trailer
+    /// # << /Size 6 /Root 1 0 R >>
+    /// # %%EOF";
+    /// # let document = Document::open(file)?;
+    /// let sound = document.sound(ObjRef::new(5, 0)).ok_or("no sound")?;
+    /// assert_eq!(sound.samples(&document).err(), Some(SoundError::External));
+    /// let ours = |name: &ResourceName| {
+    ///     name.as_str().ends_with("bell.wav").then(|| b"RIFF".to_vec())
+    /// };
+    /// let files = ExternalFiles::new(Arc::new(ours));
+    /// assert_eq!(sound.file_data(&document, &files)?, b"RIFF");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`SoundError::Internal`], where the sound is in the document; [`SoundError::File`], where
@@ -423,6 +587,42 @@ impl Sound {
 impl Document {
     /// The sound that a stream is, as the action of a sound names one
     /// ([`Action::Sound`](crate::Action::Sound)); `None` where the reference names no stream.
+    ///
+    /// The sound that a link plays:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Action, Document, ObjRef};
+    /// # let file: &[u8] = b"%PDF-1.7
+    /// # 1 0 obj
+    /// # << /Type /Catalog /Pages 2 0 R >>
+    /// # endobj
+    /// # 2 0 obj
+    /// # << /Type /Pages /Kids [3 0 R] /Count 1 >>
+    /// # endobj
+    /// # 3 0 obj
+    /// # << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>
+    /// # endobj
+    /// # 4 0 obj
+    /// # << /Type /Annot /Subtype /Link /Rect [20 20 40 40] /A << /S /Sound /Sound 5 0 R >> >>
+    /// # endobj
+    /// # 5 0 obj
+    /// # << /Type /Sound /R 8000 /Length 3 >>
+    /// # stream
+    /// # abc
+    /// # endstream
+    /// # endobj
+    /// # trailer
+    /// # << /Size 6 /Root 1 0 R >>
+    /// # %%EOF";
+    /// # let document = Document::open(file)?;
+    /// let actions = document.actions_of(ObjRef::new(4, 0));
+    /// let Some(Action::Sound { sound: Some(sound), .. }) = actions.first() else {
+    ///     return Err("no sound".into());
+    /// };
+    /// let sound = document.sound(*sound).ok_or("no stream")?;
+    /// assert_eq!((sound.rate, sound.samples(&document)?.len()), (Some(8000.0), 3));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn sound(&self, sound: ObjRef) -> Option<Sound> {
         Reader::new(&self.inner).sound(&Object::Ref(sound))
