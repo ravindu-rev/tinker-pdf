@@ -227,8 +227,8 @@ impl CssElement for Node {
     /// being numbered upwards with nothing to say so.
     ///
     /// The bidirectional half is [`bidi_hints`]'s, the margins are
-    /// [`page_margins`]', and an `<object>` is as large as it states
-    /// ([`dimensions`]).
+    /// [`page_margins`]', and an `<img>` and an `<object>` are as large as they
+    /// state ([`dimensions`]).
     fn presentational_hints(&self) -> Option<String> {
         if self.is_mathml() {
             return super::mathml::hints(self);
@@ -246,7 +246,7 @@ impl CssElement for Node {
                 .and_then(html_integer)
                 .map(|value| format!("counter-set: list-item {value}")),
             "body" if self.is_html() => page_margins(self),
-            "object" if self.is_html() => dimensions(self),
+            "img" | "object" if self.is_html() => dimensions(self),
             _ => None,
         };
         match (own, bidi_hints(self)) {
@@ -392,7 +392,8 @@ fn page_margins(body: &Node) -> Option<String> {
 }
 
 /// HTML §15.4.3's `width` and `height` of an element that shows something else: what it
-/// states for each, in pixels or as a percentage.
+/// states for each, in pixels or as a percentage. Where it states one of them the other is
+/// left to what is shown, whose ratio it has (CSS 2.2 §10.3.2, §10.6.2).
 fn dimensions(node: &Node) -> Option<String> {
     let hint = |name: &str| Some(format!("{name}: {}", dimension(node.attr(name)?)?));
     let hints: Vec<String> = ["width", "height"].into_iter().filter_map(hint).collect();

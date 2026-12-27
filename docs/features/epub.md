@@ -1381,7 +1381,11 @@ declarations are the ones CSS 2.1 §5.12.2's fictional tag sequence shows; an
 outer one's border or background round it is not drawn);
 every internal link and every navigation entry becomes a link annotation or
 outline item. **An XHTML `<img>` is a replaced box** at the picture's own
-dimensions, drawn inside its content box as an `/XObject` registered before the
+dimensions, or as large as its `width` and `height` state (HTML §15.4.3), in
+pixels or as a percentage, under every rule of a style sheet; where it states
+one of the two, the other has the picture's ratio
+(`an_img_is_as_large_as_its_attributes_state`). It is
+drawn inside its content box as an `/XObject` registered before the
 first page begins — JPEG and PNG through the same pass-through path `cbz.rs`
 takes, so such a plate is neither decoded nor re-encoded, and GIF and WebP
 decoded, each classified by magic bytes and never by name or by the manifest's

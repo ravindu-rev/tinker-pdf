@@ -897,11 +897,12 @@ impl Pictures {
 ///
 /// # Why the bytes are read here and not at the painter
 ///
-/// A replaced box's size is the picture's size, CSS 2.2 §10.3.2, and the box
-/// tree is built before anything is laid out — so the dimensions have to exist
-/// before the flow does. Reading the entry is the only way to have them:
-/// `<img width>` and `<img height>` are HTML §15.4.2 presentational hints this
-/// build does not map (see `docs/features/epub.md`), and the manifest's
+/// A replaced box's size is the picture's size where nothing states another, and
+/// its ratio is the picture's where one dimension is stated and not both (CSS 2.2
+/// §10.3.2, §10.6.2), and the box tree is built before anything is laid out — so
+/// the dimensions have to exist before the flow does. Reading the entry is the
+/// only way to have them: `<img width>` and `<img height>` say how large it is to
+/// be shown (HTML §15.4.3) and not how large it is, and the manifest's
 /// `media-type` is a claim where the first bytes of an entry are a fact.
 ///
 /// # What is **not** here

@@ -324,6 +324,83 @@ fn a_stated_width_scales_the_height_by_the_pictures_own_ratio() {
     assert_eq!((matrix[0], matrix[3]), (width / 2.0, height / 2.0));
 }
 
+/// **An `<img>` is as large as its `width` and `height` state** (HTML §15.4.3), in
+/// pixels or as a part of what it is in, and a style sheet says otherwise over them.
+/// One of the two alone leaves the other to the picture's own ratio, and what begins
+/// with no digit states nothing (§2.3.4.4).
+#[test]
+fn an_img_is_as_large_as_its_attributes_state() {
+    let png = plate(64, 24);
+    let column = DEFAULT_PAGE.0 - 2.0 * PAGE_MARGIN;
+    let px = |width: f64, height: f64| (width * PX_TO_PT, height * PX_TO_PT);
+    let own = px(64.0, 24.0);
+    for (attributes, expected) in [
+        ("", own),
+        // One alone, and the other by the ratio of eight to three.
+        (r#"width="32""#, px(32.0, 12.0)),
+        (r#"height="12""#, px(32.0, 12.0)),
+        (r#"width="200""#, px(200.0, 75.0)),
+        // Both, whatever ratio they have.
+        (r#"width="40" height="40""#, px(40.0, 40.0)),
+        // A percentage is of the block that it is in; of a height that nothing states,
+        // it is none (CSS 2.2 §10.5).
+        (r#"width="50%""#, (column / 2.0, column * 3.0 / 16.0)),
+        (
+            r#"width="50%" height="12""#,
+            (column / 2.0, 12.0 * PX_TO_PT),
+        ),
+        (r#"height="50%""#, own),
+        (r#"width="32" height="50%""#, px(32.0, 12.0)),
+        // What is after a number is not looked at, and what is before it is white space.
+        (r#"width=" 32px" height="12.5em""#, px(32.0, 12.5)),
+        (r#"width="32.""#, px(32.0, 12.0)),
+        // No number, or none that a length can be.
+        (r#"width="wide" height="""#, own),
+        (r#"width="-32" height="+12""#, own),
+        (r#"width=".5" height="%""#, own),
+        (r#"width="wide" height="12""#, px(32.0, 12.0)),
+        // A sheet's rule and an element's own are over an attribute, each for what it says.
+        (r#"width="32" class="narrow""#, px(16.0, 6.0)),
+        (r#"width="32" height="40" class="narrow""#, px(16.0, 40.0)),
+        (
+            r#"width="32" height="40" style="height: auto""#,
+            px(32.0, 12.0),
+        ),
+        (
+            r#"width="32" height="40" style="width: auto; height: auto""#,
+            own,
+        ),
+        (r#"width="4000" class="held""#, (column, column * 3.0 / 8.0)),
+    ] {
+        for display in ["inline", "block"] {
+            let body = format!(
+                concat!(
+                    r#"<style>body {{ margin: 0 }} img {{ display: {} }}"#,
+                    r#" .narrow {{ width: 16px }} .held {{ max-width: 100% }}</style>"#,
+                    r#"<div><img src="pic.png" {}/></div>"#
+                ),
+                display, attributes
+            );
+            let doc = open(&body, &[("pic.png", png.clone())]);
+            let (matrix, _) = only_placement(&doc, 0);
+            let (width, height) = expected;
+            let apart = (matrix[0] - width).abs().max((matrix[3] - height).abs());
+            assert!(
+                apart < 1e-6,
+                "{attributes}, {display}: {matrix:?} for {expected:?}"
+            );
+            assert_eq!(warnings(&doc), [], "{attributes}");
+        }
+    }
+    // Nothing is a length as well, and a picture of that size is not to be seen.
+    for attributes in [r#"width="0""#, r#"height="0""#, r#"width="0" height="9""#] {
+        let body = format!(r#"<p>a<img src="pic.png" {attributes}/></p>"#);
+        let doc = open(&body, &[("pic.png", png.clone())]);
+        assert_eq!(placements(&page_content(&doc, 0)), [], "{attributes}");
+        assert_eq!(warnings(&doc), [], "{attributes}");
+    }
+}
+
 /// **A picture is classified by its bytes and never by its name.**
 ///
 /// A `.jpg` that is a PNG is routine — every producer that renamed a file has
