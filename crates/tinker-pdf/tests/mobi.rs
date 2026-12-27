@@ -259,14 +259,17 @@ fn a_palmdoc_is_its_text() {
             b"a bookmark".to_vec(),
         ];
         let read = MobiBook::read(database("A Text", kind, &records)).expect("a book");
-        assert_eq!(read.text.text_length as usize, one.len() + two.len());
-        assert_eq!((read.text.text_records, read.text.record_size), (2, 4096));
+        assert_eq!(read.header.text_length as usize, one.len() + two.len());
+        assert_eq!(
+            (read.header.text_records, read.header.record_size),
+            (2, 4096)
+        );
         let expected = if compression == 1 {
             TextCompression::Stored
         } else {
             TextCompression::PalmDoc
         };
-        assert_eq!(read.text.compression, expected);
+        assert_eq!(read.header.compression, expected);
         assert_eq!(read.text(), Ok([one.clone(), two.clone()].concat()));
         assert_eq!(read.text_record(1), Ok(two.clone()));
         assert_eq!(read.text_record(2), Err(MobiError::NoSuchRecord(2)));
@@ -484,7 +487,7 @@ fn what_cannot_be_read_says_why() {
         book(&[first_record(header, 232, &with(fields), behind), one()])
     };
     let huffman = of(text_header(17_480, 4, 1, 0), &[(112, 5), (116, 3)], b"");
-    assert_eq!(huffman.text.compression, TextCompression::Huffman);
+    assert_eq!(huffman.header.compression, TextCompression::Huffman);
     let mobi = huffman.mobi.as_ref().expect("a header");
     assert_eq!(
         (mobi.first_huffman, mobi.huffman_records),
@@ -565,7 +568,7 @@ fn a_book_with_a_byte_changed_is_read_or_refused() {
             };
             opened += 1;
             let _ = (book.title(), book.metadata(), book.encoding());
-            for number in 0..usize::from(book.text.text_records).min(9) {
+            for number in 0..usize::from(book.header.text_records).min(9) {
                 let stored = book
                     .database
                     .record(number + 1)

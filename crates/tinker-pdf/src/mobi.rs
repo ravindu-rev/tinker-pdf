@@ -404,7 +404,7 @@ pub struct MobiBook {
     /// The database it is.
     pub database: PalmDatabase,
     /// What its first record begins with.
-    pub text: TextHeader,
+    pub header: TextHeader,
     /// What it has besides, which a PalmDOC has not.
     pub mobi: Option<MobiHeader>,
 }
@@ -427,7 +427,7 @@ impl MobiBook {
         let first = database.bytes_of(0).ok_or(MobiError::NoSuchRecord(0))?;
         let cut = MobiError::HeaderCut;
         let at = |at| half(first, at).ok_or(cut);
-        let text = TextHeader {
+        let header = TextHeader {
             compression: match at(0)? {
                 1 => TextCompression::Stored,
                 2 => TextCompression::PalmDoc,
@@ -440,13 +440,13 @@ impl MobiBook {
             encryption: at(12)?,
         };
         half(first, TEXT_HEADER - 2).ok_or(cut)?;
-        if usize::from(text.text_records) >= database.records.len() {
+        if usize::from(header.text_records) >= database.records.len() {
             return Err(MobiError::TooFewRecords);
         }
         let is_mobi = &database.kind == b"BOOK" && four(first, TEXT_HEADER) == Some(*b"MOBI");
-        let mobi = is_mobi.then(|| header(first)).transpose()?;
+        let mobi = is_mobi.then(|| mobi_header(first)).transpose()?;
         Ok(MobiBook {
-            text,
+            header,
             mobi,
             database,
         })
@@ -519,12 +519,12 @@ impl MobiBook {
     /// [`MobiError::HuffmanCompressed`], [`MobiError::TrailerMalformed`] and
     /// [`MobiError::TextMalformed`].
     pub fn text_record(&self, number: usize) -> Result<Vec<u8>, MobiError> {
-        let is_there = number < usize::from(self.text.text_records);
+        let is_there = number < usize::from(self.header.text_records);
         let record = self.database.bytes_of(number + 1).filter(|_| is_there);
         let record = record.ok_or(MobiError::NoSuchRecord(number))?;
         if let Some(mobi) = &self.mobi {
-            if self.text.encryption != 0 {
-                return Err(MobiError::Encrypted(self.text.encryption));
+            if self.header.encryption != 0 {
+                return Err(MobiError::Encrypted(self.header.encryption));
             }
             let text = without_trailers(record, mobi.trailers);
             let text = text.ok_or(MobiError::TrailerMalformed(number))?;
@@ -534,7 +534,7 @@ impl MobiBook {
     }
 
     fn decompressed(&self, record: &[u8], number: usize) -> Result<Vec<u8>, MobiError> {
-        match self.text.compression {
+        match self.header.compression {
             TextCompression::Stored => Ok(record.to_vec()),
             TextCompression::PalmDoc => {
                 decompressed(record).ok_or(MobiError::TextMalformed(number))
@@ -549,7 +549,7 @@ impl MobiBook {
     /// Those of [`MobiBook::text_record`], for the first record that has one.
     pub fn text(&self) -> Result<Vec<u8>, MobiError> {
         let mut text = Vec::new();
-        for number in 0..usize::from(self.text.text_records) {
+        for number in 0..usize::from(self.header.text_records) {
             text.append(&mut self.text_record(number)?);
         }
         Ok(text)
@@ -557,7 +557,7 @@ impl MobiBook {
 }
 
 /// The header that begins with `MOBI` in a book's first record.
-fn header(first: &[u8]) -> Result<MobiHeader, MobiError> {
+fn mobi_header(first: &[u8]) -> Result<MobiHeader, MobiError> {
     let cut = MobiError::HeaderCut;
     // Its length has the eight bytes that it is said in.
     let length = word(first, TEXT_HEADER + 4).and_then(|length| usize::try_from(length).ok());

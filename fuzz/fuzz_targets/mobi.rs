@@ -80,7 +80,7 @@ fuzz_target!(|data: &[u8]| {
         );
     }
     let mut whole = Ok(Vec::new());
-    for number in 0..usize::from(book.text.text_records) {
+    for number in 0..usize::from(book.header.text_records) {
         let text = book.text_record(number);
         if let Ok(text) = &text {
             let stored = book
