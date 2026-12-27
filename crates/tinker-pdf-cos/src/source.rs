@@ -749,6 +749,16 @@ impl Backing {
         Backing::Segments(Segments::new(parts))
     }
 
+    /// The same bytes for the document opened over them again: those in hand
+    /// shared, and those of a source asked of it.
+    pub(crate) fn again(&self) -> Backing {
+        match self {
+            Backing::Whole(bytes) => Backing::whole_buffer(Arc::clone(bytes)),
+            Backing::Chunked(cache) => Backing::chunked(Arc::clone(&cache.source)),
+            Backing::Segments(_) => Backing::segments(self.parts().unwrap_or_default()),
+        }
+    }
+
     /// The bytes as segments, for a document over these bytes and an update
     /// appended to them: the buffer, or each segment, shared; `None` for a
     /// chunk cache, whose bytes are not all in hand.

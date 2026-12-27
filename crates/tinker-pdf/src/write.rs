@@ -1319,7 +1319,7 @@ pub fn append(
     editor: &DocumentEditor,
     options: &AppendOptions,
 ) -> Result<Appended, AppendError> {
-    if !std::ptr::eq(editor.document(), document.cos()) {
+    if !document.cos().is_edited_as(editor.document()) {
         return Err(AppendError::NotThisDocument);
     }
     // The editor's tally when it is counting, as `save` takes it, and the

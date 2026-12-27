@@ -431,9 +431,12 @@ impl core::fmt::Debug for EditCheckpoint {
 }
 
 impl DocumentEditor {
-    /// Begins editing.
+    /// Begins editing. A document that was opened under less than the engine's own
+    /// caps is read by those here ([`DocumentEditor::document`]), so that an edit
+    /// misses nothing of it that another reader is shown.
     #[must_use]
     pub fn new(doc: Arc<CosDocument>) -> DocumentEditor {
+        let doc = doc.as_edited();
         // New objects start past everything the document already uses.
         let next = doc.unused_number();
         DocumentEditor {

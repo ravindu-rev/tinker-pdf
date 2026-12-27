@@ -303,6 +303,9 @@ pub struct CosDocument {
     pub(crate) buffer: Backing,
     /// What it is held to ([`CosDocument::limits`]).
     limits: Held,
+    /// This document as its editors read it ([`CosDocument::as_edited`]), once one
+    /// has, where that is another.
+    edited: Mutex<Option<Arc<CosDocument>>>,
     pub(crate) names: DocNames,
     xref: XrefTable,
     /// Annex F's head-only open, when it engaged. `None` for every document
@@ -861,6 +864,7 @@ impl CosDocument {
         let mut doc = CosDocument {
             buffer: backing,
             limits: base.limits.clone(),
+            edited: Mutex::default(),
             names: base.names.clone(),
             xref: table,
             trailer,
@@ -1035,6 +1039,43 @@ impl CosDocument {
             sink.steps().tally(work);
         }
         opened
+    }
+
+    /// This document as an editor reads it: itself, or, where it is held to less than
+    /// the engine's own caps, its bytes opened again under those
+    /// ([`Held::with_edited`]), with the names and the security that it has.
+    ///
+    /// What an editor is not shown it leaves as it is, and that is a text left under a
+    /// redaction, or a glyph taken out of a font that a page still draws. So it is shown
+    /// what a reader is whom nobody held to less. Every editor of this document has the
+    /// same one.
+    pub(crate) fn as_edited(self: &Arc<CosDocument>) -> Arc<CosDocument> {
+        let Some(limits) = self.limits.edited() else {
+            return Arc::clone(self);
+        };
+        let mut edited = self.edited.lock_safe();
+        if let Some(edited) = &*edited {
+            return Arc::clone(edited);
+        }
+        let (names, limits) = (self.names.clone(), limits.clone());
+        let Ok(again) = CosDocument::open_naming(self.buffer.again(), names, None, limits) else {
+            return Arc::clone(self);
+        };
+        again.inherit_security(self);
+        Arc::clone(edited.insert(Arc::new(again)))
+    }
+
+    /// Whether `document` is what an editor of this one reads
+    /// ([`DocumentEditor::document`](crate::DocumentEditor::document)): this document,
+    /// or its bytes under other limits.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn is_edited_as(&self, document: &CosDocument) -> bool {
+        let edited = self.edited.lock_safe();
+        core::ptr::eq(self, document)
+            || edited
+                .as_deref()
+                .is_some_and(|edited| core::ptr::eq(edited, document))
     }
 
     /// This document's bytes opened on the ladder's last rung whatever their tables
@@ -1233,6 +1274,7 @@ impl CosDocument {
         let mut doc = CosDocument {
             buffer: backing,
             limits,
+            edited: Mutex::default(),
             names,
             xref: table,
             trailer,
@@ -1850,10 +1892,27 @@ impl CosDocument {
         if !installed {
             return;
         }
+        self.secure(decryptor, key, level, opened_by);
+    }
+
+    /// Installs a security with how far it got and what opened it, here and in what
+    /// the editors of this document read ([`CosDocument::as_edited`]).
+    fn secure(
+        &self,
+        decryptor: Arc<dyn Decryptor>,
+        key: Option<FileKey>,
+        level: AuthLevel,
+        opened_by: Option<OpenedBy>,
+    ) {
         self.install_security(decryptor, key);
-        let mut security = self.security.write_lock();
-        security.auth_level = level;
-        security.opened_by = opened_by;
+        {
+            let mut security = self.security.write_lock();
+            security.auth_level = level;
+            security.opened_by = opened_by;
+        }
+        if let Some(edited) = &*self.edited.lock_safe() {
+            edited.inherit_security(self);
+        }
     }
 
     fn install_security(&self, decryptor: Arc<dyn Decryptor>, key: Option<FileKey>) {
@@ -2252,11 +2311,9 @@ impl CosDocument {
                 sink.warn(0, WarningKind::SecurityHandler(note));
             }
         }
-        self.set_decryptor_with_key(auth.decryptor, auth.key);
-        let mut security = self.security.write_lock();
-        security.auth_level = auth.level;
-        security.opened_by = Some(auth.opened_by);
-        auth.level
+        let (level, opened_by) = (auth.level, Some(auth.opened_by));
+        self.secure(auth.decryptor, Some(auth.key), level, opened_by);
+        level
     }
 
     /// Opens the document with its file key, the key that every password and
@@ -2340,10 +2397,8 @@ impl CosDocument {
         let Some(found) = host_security::unlock(self, params, handler)? else {
             return Ok(None);
         };
-        self.install_security(found.decryptor, found.key);
-        let mut security = self.security.write_lock();
-        security.auth_level = found.level;
-        security.opened_by = Some(OpenedBy::SecurityHandler);
+        let opened_by = Some(OpenedBy::SecurityHandler);
+        self.secure(found.decryptor, found.key, found.level, opened_by);
         Ok(Some(found.level))
     }
 

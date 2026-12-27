@@ -357,6 +357,48 @@ impl Default for DrawingLimits {
     }
 }
 
+/// Hands the macro `$use` every limit there is, by its group and its name.
+macro_rules! every_limit {
+    ($use:ident) => {
+        $use! {
+            objects {
+                max_nest_depth, max_name_len, max_array_len, max_dict_entries, max_warnings,
+                max_xref_chain, max_xref_decoded, max_resolve_depth, max_load_depth,
+                max_decoded_stream, max_filters, max_objstm_entries, max_hinted_page_objects,
+            }
+            model {
+                max_pages, max_kids_followed_again, max_page_content, max_tree_entries,
+                max_label_bytes, max_outline_bytes, max_attachment_text, max_link_areas,
+                max_field_bytes, max_action_bytes, max_dash_elements, max_object_differences,
+                max_moved_compared,
+            }
+            scripts {
+                max_script_len, max_script_total, max_script_depth, max_script_tokens,
+                max_script_steps, max_calc_steps, max_script_string, max_script_array,
+                max_script_vars, max_calc_fields, max_script_functions,
+            }
+            images {
+                max_jbig2_symbols, max_jbig2_symbol_pixels, max_jbig2_symbol_page_multiple,
+                max_jbig2_text_instances, max_jbig2_table_lines, max_jbig2_work_multiple,
+            }
+            colours {
+                max_icc_tags, max_icc_bytes, max_named_colours, max_clut_entries,
+                max_mpe_elements, max_calc_operations, max_calc_stack, max_calc_depth,
+                max_calc_temporaries, max_calc_work, max_spectral_steps, max_ps_tokens,
+                max_ps_depth,
+            }
+            content {
+                max_form_depth, max_group_runs, max_path_segments, max_operands,
+                max_object_bytes,
+            }
+            drawing {
+                max_page_pixels, max_plate_bytes, max_display_list_bytes, max_pattern_depth,
+                max_mesh_vertices, max_mesh_patches, max_mesh_triangles, max_mesh_work,
+            }
+        }
+    };
+}
+
 impl DocumentLimits {
     /// The engine's own caps, which is what [`Default`] hands back.
     pub const DEFAULT: DocumentLimits = DocumentLimits {
@@ -468,7 +510,7 @@ impl DocumentLimits {
     pub(crate) fn checked(&self) -> Result<(), LimitRefusal> {
         let most = DocumentLimits::ceilings();
         /// Each limit by its name, with what is asked and the most that may be.
-        macro_rules! each {
+        macro_rules! asked {
             ($($group:ident { $($field:ident),+ $(,)? })+) => {
                 [$($((
                     concat!(stringify!($group), ".", stringify!($field)),
@@ -477,42 +519,7 @@ impl DocumentLimits {
                 )),+),+]
             };
         }
-        let each: &[(&'static str, u64, u64)] = &each! {
-            objects {
-                max_nest_depth, max_name_len, max_array_len, max_dict_entries, max_warnings,
-                max_xref_chain, max_xref_decoded, max_resolve_depth, max_load_depth,
-                max_decoded_stream, max_filters, max_objstm_entries, max_hinted_page_objects,
-            }
-            model {
-                max_pages, max_kids_followed_again, max_page_content, max_tree_entries,
-                max_label_bytes, max_outline_bytes, max_attachment_text, max_link_areas,
-                max_field_bytes, max_action_bytes, max_dash_elements, max_object_differences,
-                max_moved_compared,
-            }
-            scripts {
-                max_script_len, max_script_total, max_script_depth, max_script_tokens,
-                max_script_steps, max_calc_steps, max_script_string, max_script_array,
-                max_script_vars, max_calc_fields, max_script_functions,
-            }
-            images {
-                max_jbig2_symbols, max_jbig2_symbol_pixels, max_jbig2_symbol_page_multiple,
-                max_jbig2_text_instances, max_jbig2_table_lines, max_jbig2_work_multiple,
-            }
-            colours {
-                max_icc_tags, max_icc_bytes, max_named_colours, max_clut_entries,
-                max_mpe_elements, max_calc_operations, max_calc_stack, max_calc_depth,
-                max_calc_temporaries, max_calc_work, max_spectral_steps, max_ps_tokens,
-                max_ps_depth,
-            }
-            content {
-                max_form_depth, max_group_runs, max_path_segments, max_operands,
-                max_object_bytes,
-            }
-            drawing {
-                max_page_pixels, max_plate_bytes, max_display_list_bytes, max_pattern_depth,
-                max_mesh_vertices, max_mesh_patches, max_mesh_triangles, max_mesh_work,
-            }
-        };
+        let each: &[(&'static str, u64, u64)] = &every_limit!(asked);
         match each.iter().find(|(_, asked, ceiling)| asked > ceiling) {
             Some((limit, asked, ceiling)) => Err(LimitRefusal {
                 limit,
@@ -523,9 +530,37 @@ impl DocumentLimits {
         }
     }
 
-    /// The same as a document carries it.
+    /// These as an editor of the document reads it by: no less than the engine's own caps,
+    /// since it leaves as it is whatever it is not shown, and that may be a text under a
+    /// redaction.
+    fn of_an_editor(&self) -> DocumentLimits {
+        let (own, mut limits) = (DocumentLimits::DEFAULT, *self);
+        macro_rules! raised {
+            ($($group:ident { $($field:ident),+ $(,)? })+) => {
+                $($(limits.$group.$field = limits.$group.$field.max(own.$group.$field);)+)+
+            };
+        }
+        every_limit!(raised);
+        // But for what is run or drawn for whoever has the editor, and for what an editor
+        // only tells of: what is past one of these is told, and nothing is written for it.
+        limits.scripts = self.scripts;
+        limits.drawing = self.drawing;
+        limits.model.max_link_areas = self.model.max_link_areas;
+        limits.content.max_object_bytes = self.content.max_object_bytes;
+        limits
+    }
+
+    /// The same as a document carries it, and as an editor of the document reads it by.
     pub(crate) fn held(&self) -> Held {
-        Held::new(self.objects, self.model, self.scripts).with_above(Arc::new(*self))
+        let carried = |limits: &DocumentLimits| {
+            let held = Held::new(limits.objects, limits.model, limits.scripts);
+            held.with_above(Arc::new(*limits))
+        };
+        let (held, edited) = (carried(self), self.of_an_editor());
+        match edited == *self {
+            true => held,
+            false => held.with_edited(carried(&edited)),
+        }
     }
 }
 

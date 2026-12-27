@@ -729,10 +729,12 @@ be, before a byte is read
 through of what the limit counts. What passes a limit is told of as what passes
 a cap is, by the same error or warning. The limits stay with the document:
 `Document::limits()` says what they are, and a document reopened with an update,
-an earlier revision of it, a view of an edited one and a document attached to it
-that is searched are held to the same. [Resource
-exhaustion](../design/resource-exhaustion.md), "Limits a caller sets", says
-which caps are limits and why the others are not.
+an earlier revision of it and a document attached to it that is searched are
+held to the same. Its editors read it by no less than the engine's own caps
+(`an_editor_is_shown_what_a_limit_hides`), since what an editor is not shown it
+would leave under a redaction; the scripts that they run stay at what was set.
+[Resource exhaustion](../design/resource-exhaustion.md), "Limits a caller sets",
+says which caps are limits and why the others are not.
 
 **A cache budget is a document-wide choice, stated where the others are.**
 `OpenOptions::cache_limits` (`with_cache_limits(CacheLimits)`) and

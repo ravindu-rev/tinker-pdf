@@ -666,7 +666,7 @@ impl DocumentEditor {
     /// Whether `source` is the very document this editor edits, so that what
     /// is copied from it is a copy of one of its own objects.
     pub(super) fn is_own(&self, source: &CosDocument) -> bool {
-        std::ptr::eq(source, Arc::as_ptr(&self.doc))
+        source.is_edited_as(&self.doc)
     }
 
     /// Whether `from` reads this editor's own document, so that what is copied

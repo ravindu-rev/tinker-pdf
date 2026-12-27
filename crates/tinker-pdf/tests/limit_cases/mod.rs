@@ -5,7 +5,7 @@ use tinker_pdf::{Document, OpenOptions, WarningKind};
 use crate::limits_support::limit;
 
 mod drawing;
-mod files;
+pub mod files;
 mod objects;
 #[allow(dead_code, reason = "the profiles of other suites are among them")]
 #[path = "../icc_support/transforms.rs"]

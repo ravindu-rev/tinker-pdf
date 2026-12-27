@@ -650,8 +650,8 @@ impl Default for ScriptLimits {
 /// beside it what the layers above it hold the document to, which this one keeps
 /// for them and never looks into.
 ///
-/// A document reopened over another, a view of an edited one and an earlier
-/// revision of one are held to what that one is.
+/// A document reopened over another and an earlier revision of one are held to
+/// what that one is, and what an editor reads of one to [`Held::with_edited`].
 #[doc(hidden)]
 #[derive(Clone, Debug, Default)]
 pub struct Held {
@@ -662,6 +662,7 @@ pub struct Held {
     /// Its scripts.
     pub scripts: ScriptLimits,
     above: Option<Arc<dyn Any + Send + Sync>>,
+    edited: Option<Arc<Held>>,
 }
 
 impl Held {
@@ -673,6 +674,7 @@ impl Held {
             model,
             scripts,
             above: None,
+            edited: None,
         }
     }
 
@@ -681,6 +683,19 @@ impl Held {
     pub fn with_above<T: Any + Send + Sync>(mut self, above: Arc<T>) -> Held {
         self.above = Some(above);
         self
+    }
+
+    /// The same, where an editor of the document reads it under `edited`: no less
+    /// than the caps themselves, for a document that is held to less.
+    #[must_use]
+    pub fn with_edited(mut self, edited: Held) -> Held {
+        self.edited = Some(Arc::new(edited));
+        self
+    }
+
+    /// What an editor of the document reads it under, where that is not this.
+    pub(crate) fn edited(&self) -> Option<&Held> {
+        self.edited.as_deref()
     }
 
     /// The `T` that a layer above has the document held to, where it said.

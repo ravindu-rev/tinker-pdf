@@ -232,15 +232,25 @@ is kept at any value.
 nothing reads a global. `CosDocument` has them from its first byte on
 (`tinker_pdf_cos::limits::Held`): the object layer's own as plain fields, which
 its readers read where they read a constant before, and beside them the facade's
-value, which the facade's readers ask the document for and the object layer never
-looks into. The sink that every parse is handed carries the parse's. A document
-that is opened over another has that one's: one reopened with an update, an
-earlier revision, a view of an edited one, and a document attached to it that is
-searched. A leaf crate knows no document, and is handed its part as the plain
-parameters it takes (ruling 8): `Jbig2Limits`, `IccLimits`. The interpreter and
-the renderer ask what they resolve names in, `FontSource::limits` and
-`GlyphSource::limits`, once as a run or a render begins; both have the crate's
-own caps for a source that is of no document.
+value, which the facade's readers ask the document for and the object layer
+never looks into. The sink that every parse is handed carries the parse's. A
+document that is opened over another has that one's: one reopened with an
+update, an earlier revision, and a document attached to it that is searched. A
+leaf crate knows no document, and is handed its part as the plain parameters it
+takes (ruling 8): `Jbig2Limits`, `IccLimits`. The interpreter and the renderer
+ask what they resolve names in, `FontSource::limits` and `GlyphSource::limits`,
+once as a run or a render begins; both have the crate's own caps for a source
+that is of no document.
+
+**An editor is held to no less than the caps.** What an editor is not shown it
+leaves as it is, and that is a text left under a redaction, or a glyph taken out
+of a font that a page still draws. So where a document is held to less than the
+engine's own caps, its editors read its bytes under those (`Held::with_edited`):
+one reading for all of them, with the names and the security of the document.
+What is run or drawn for an editor stays at what the caller set, its scripts
+first of all, and so does what an editor only tells of, since nothing is written
+for it. What is saved is held to whatever its opener sets, and an update that is
+read over the document (`write::append`) to what the document is.
 
 **Which limit stops a document** is said as the cap says it, by its error or its
 warning. `document_limits.rs` has a document for each limit that a lower value
