@@ -342,7 +342,7 @@ impl DocumentEditor {
 
     /// Has the form's order of calculation, `/CO`, list each of `fields` that is calculated,
     /// after those it lists, and none that is not.
-    fn calculate_these(&mut self, fields: &[(ObjRef, bool)]) {
+    pub(super) fn calculate_these(&mut self, fields: &[(ObjRef, bool)]) {
         if fields.is_empty() {
             return;
         }

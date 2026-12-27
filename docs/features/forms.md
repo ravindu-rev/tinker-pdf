@@ -1103,6 +1103,31 @@ onto the C ABI is 1:1 (ruling 11). `form_document_scripts.rs`'s
 so, so that a guard holding nothing is an asserted fact rather than an
 assumption.
 
+**Scripts and actions put into a document.** `DocumentEditor::set_actions(&place,
+&actions)` has an `ActionPlace` (`tinker_pdf::form_actions`) set off one action or several,
+one after the other (12.6.2), instead of what it did, or with none nothing at all. The places
+are those of 12.6.3: the document opened (`/OpenAction`), or closed, saved or printed (the
+catalog's `/AA`, by a `DocumentEvent`); a page opened or closed (its `/AA`, by a
+`PageEvent`); what is done to a field (its `/AA`, by a `FieldEvent`, and for an event of an
+annotation that of each of its widgets); an annotation activated (the `/A` of a link, a
+widget or a screen, a link's `/Dest` going with it, and a link always doing something); and
+what else is done to a widget or a screen (its `/AA`). An action is any `Action` the engine reads, written as the table of its
+type has it, so what is written is read back as it was given. One that says less than its
+type asks for is refused by the entry it has not (`UnwritableAction`), and so is an action
+that is no script where the tables have a script alone: at the catalog's events, and at the
+keystroke, the format, the validation and the calculation of a field. A field that comes to
+be calculated is the last in the form's `/CO`, and one that is calculated no more is out of
+it. A dictionary of actions that several pages or fields have stays as it is for the others,
+and an action that nothing has any more is deleted: a rewrite has none of it, and a save that
+appends leaves it in the revisions before (`what_is_replaced_is_out_of_the_document`).
+
+`set_document_script(name, source)` has the document run a script as it is opened (`/Names
+/JavaScript`, 7.7.4) in the place of the one it has under the name, if there is one,
+`remove_document_script(name)` takes it out, and the editor's `document_scripts()` lists
+them as it has them. They are run in the order of their names, and what functions they
+define is there for every other script. Nothing is run as it is set, and nothing is said of
+a script that the engine's own interpreter has no way to run: that is told when it is run.
+
 **Finding the fields of a flat form** (`tinker_pdf::form_detect`,
 [design/form-detection.md](../design/form-detection.md)). A flat form is a page to be
 filled in by hand, and the file has no field for what it asks. `Page::detected_fields()`
@@ -1168,8 +1193,9 @@ Mutation goes through `Document::editor()`, a `DocumentEditor`:
 `add_field`, `add_fields`, `unique_field_name`, `spawn_page`, which answers a
 `SpawnedPage` or a `SpawnError`, `fill_field`, `fill_rich_text`, `set_field_values`,
 `set_field_value`, `set_checkbox`, `select_radio`, `select_options`, `reset_form`,
-`reset_fields`, `perform`, `transaction`, `recalculate`, and `set_calculated_values` for a
-host that computes values itself.
+`reset_fields`, `perform`, `set_actions`, `set_document_script`, `remove_document_script`,
+`transaction`, `recalculate`, and `set_calculated_values` for a host that computes values
+itself.
 `add_field` takes a `NewField` — a fully qualified name, a `NewFieldKind`
 (`Text`, `Checkbox`, `Radio` with its `RadioButton`s, `Choice`, `ListBox` and
 `ComboBox` with their `ChoiceOption`s, `PushButton` with its `ButtonFace`, `Signature`)
@@ -1670,6 +1696,11 @@ direct and mutual, a helper that outruns the step budget, a statement at
 document scope, a field script that tries to declare a function, a helper
 that tries to take a builtin's name, and the catalog trigger changing no
 answer anywhere are each asserted by name.
+
+`crates/tinker-pdf/tests/script_authoring.rs` puts a script into every place that one can be
+in, reads each off the file after both saves and runs it, a field's by the calls that run
+those; writes an action of every type and reads it back as it was given; and has what
+cannot be set refused by name, with nothing changed.
 
 `crates/tinker-pdf-cos/tests/form_events.rs` covers the two
 actions that need an event: a keystroke accepted, refused and rewritten; the

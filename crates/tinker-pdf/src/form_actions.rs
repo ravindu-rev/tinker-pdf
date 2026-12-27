@@ -64,10 +64,14 @@ pub use tinker_pdf_cos::dest::{
     MovieTarget, MovieTime, RenditionAction, RenditionOperation, SentAnnotations, SentFile,
     SubmitForm, SubmitFormat, SubmitMethod, ThreadTarget,
 };
+/// Where a document has an action and what sets it off, which [`Document::actions_at`] reads and
+/// [`crate::DocumentEditor::set_actions`] writes, and why it may not.
+pub use tinker_pdf_cos::edit::{ActionError, ActionPlace, DocumentEvent, PageEvent};
 pub use tinker_pdf_cos::edit::{Applied, Performed};
 pub use tinker_pdf_cos::filespec::{FilePath, NamedFile};
 /// Which fields a [`FieldSelection`] is of ([`FieldSelection::among`]).
 pub use tinker_pdf_cos::form::Selected;
+pub use tinker_pdf_cos::UnwritableAction;
 
 use tinker_pdf_cos::{Action, ObjRef, Object, Resolver};
 
@@ -89,6 +93,18 @@ impl Document {
         dict.map_or(Vec::new(), |dict| {
             Resolver::new(&self.inner).actions_of(dict)
         })
+    }
+
+    /// What `place` sets off, in the order in which it is performed (12.6.2, 12.6.3): as the
+    /// document is opened, as something is done to it, to a page, a field or an annotation, or as
+    /// an annotation is activated. Nothing, where the document has no such place, or nothing is
+    /// done there. [`crate::DocumentEditor::set_actions`] writes it.
+    ///
+    /// Of a field whose widgets differ in what is done as something is done to each, it is that
+    /// of the first that has something done.
+    #[must_use]
+    pub fn actions_at(&self, place: &ActionPlace) -> Vec<Action> {
+        tinker_pdf_cos::actions_at(&self.inner, place)
     }
 
     /// The actions that the value of an entry sets off, as [`Document::actions_of`] has

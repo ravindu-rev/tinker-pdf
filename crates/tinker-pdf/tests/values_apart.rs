@@ -28,8 +28,8 @@ use arriving_support::without_each_part;
 use render_support::{curvy_font, raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::bookmarks::{self, GenerateOptions};
 use tinker_pdf::form_actions::{
-    import_data, import_file, import_file_with, submission, Sender, SentAnnotations, SentFile,
-    SubmitForm, SubmitFormat, SubmitMethod,
+    import_data, import_file, import_file_with, submission, ActionPlace, DocumentEvent, PageEvent,
+    Sender, SentAnnotations, SentFile, SubmitForm, SubmitFormat, SubmitMethod,
 };
 use tinker_pdf::form_batch::{export, ExportFormat};
 use tinker_pdf::form_data::{
@@ -53,14 +53,14 @@ use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
     annotate, clean, field_flags, impose, inspect, outline_text, redact, structure, trim, write,
-    AnnotationKind, ArchivalLevel, ArchivalPart, ArchivalProfile, BilevelCodec, Bitmap,
+    Action, AnnotationKind, ArchivalLevel, ArchivalPart, ArchivalProfile, BilevelCodec, Bitmap,
     CacheLimits, ContinuousCodec, Date, Dict, Document, DocumentEditor, ExportOptions, Field,
-    FieldKind, FlattenPolicy, HostResources, HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions,
-    LayerBase, LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions, Merge,
-    MergeOptions, Name, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object, OpenOptions,
-    PageArrangement, PageMode, PageTransition, Rect, RenderOptions, ResourceName, ResourceProvider,
-    Sanitise, SaveOptions, StampPlacement, SvgOptions, TableOptions, TableSource, TransitionStyle,
-    VisualOptions, WriteMode, WriteOptions,
+    FieldEvent, FieldKind, FlattenPolicy, HostResources, HtmlBox, ImagePolicy, ImageRecoding,
+    InferenceOptions, LayerBase, LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions,
+    Merge, MergeOptions, Name, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object,
+    OpenOptions, PageArrangement, PageMode, PageTransition, Rect, RenderOptions, ResourceName,
+    ResourceProvider, Sanitise, SaveOptions, Script, StampPlacement, SvgOptions, TableOptions,
+    TableSource, TransitionStyle, VisualOptions, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use tinker_pdf_cos::WarningKind;
@@ -368,6 +368,21 @@ fn readings(document: &Document) -> Readings {
     say("calculation order", told(&document.calculation_order()));
     say("scripts", told(&document.document_scripts()));
     say("catalog scripts", told(&document.catalog_scripts()));
+    say(
+        "opening actions",
+        told(&document.actions_at(&ActionPlace::Open)),
+    );
+    let closing = ActionPlace::Document(DocumentEvent::WillClose);
+    say("closing actions", told(&document.actions_at(&closing)));
+    for field in document.form_fields() {
+        let at = |event| {
+            let name = field.name.clone();
+            document.actions_at(&ActionPlace::Field { name, event })
+        };
+        let events = FieldEvent::ALL.into_iter().map(|event| (event, at(event)));
+        let done = events.filter(|(_, actions)| !actions.is_empty());
+        say("actions of a field", told(&done.collect::<Vec<_>>()));
+    }
     say("script summary", told(&document.script_summary()));
     say("certification", told(&document.certification()));
     for mut signature in document.signatures() {
@@ -399,6 +414,12 @@ fn readings(document: &Document) -> Readings {
         say("boxes", told(&(boxes, page.rotation(), page.user_unit())));
         let shown = (page.transition(), page.display_duration());
         say("presentation", told(&shown));
+        let events = [PageEvent::Opened, PageEvent::Closed];
+        let done = events.map(|event| {
+            let place = ActionPlace::Page { page: index, event };
+            document.actions_at(&place)
+        });
+        say("actions", told(&done));
         say("links", told(&page.links()));
         let annotations = page.annotations();
         say("annotations", told(&annotations));
@@ -1435,6 +1456,55 @@ const EDITS: &[Edit] = &[
         done.join("\n")
     }),
     ("reset the form", |_, editor| told(&editor.reset_form())),
+    ("have things done", |document, editor| {
+        let next = [Action::Named(b"NextPage".to_vec())];
+        let script = [Action::JavaScript(Script::Source("var a;".to_owned()))];
+        let mut done = vec![
+            editor.set_actions(&ActionPlace::Open, &next),
+            editor.set_actions(&ActionPlace::Document(DocumentEvent::DidSave), &script),
+        ];
+        for event in [PageEvent::Opened, PageEvent::Closed] {
+            let place = ActionPlace::Page { page: 0, event };
+            done.push(editor.set_actions(&place, &next));
+        }
+        for field in document.form_fields() {
+            for event in [FieldEvent::Calculate, FieldEvent::Enter] {
+                let name = field.name.clone();
+                done.push(editor.set_actions(&ActionPlace::Field { name, event }, &script));
+            }
+        }
+        let annotations = document
+            .pages()
+            .into_iter()
+            .flat_map(|page| page.annotations());
+        for annotation in annotations {
+            let kinds = [
+                AnnotationKind::Link,
+                AnnotationKind::Widget,
+                AnnotationKind::Screen,
+            ];
+            let has_one = kinds.contains(&annotation.kind);
+            if let Some(annotation) = annotation.reference.filter(|_| has_one) {
+                done.push(editor.set_actions(&ActionPlace::Annotation(annotation), &next));
+            }
+        }
+        done.push(editor.set_document_script("own", "var b;"));
+        told(&done)
+    }),
+    ("have nothing done", |document, editor| {
+        let mut done = vec![editor.set_actions(&ActionPlace::Open, &[])];
+        for field in document.form_fields() {
+            for event in FieldEvent::ALL {
+                let name = field.name.clone();
+                done.push(editor.set_actions(&ActionPlace::Field { name, event }, &[]));
+            }
+        }
+        let scripts = editor.document_scripts().into_iter();
+        let scripts: Vec<_> = scripts
+            .map(|script| editor.remove_document_script(&script.name))
+            .collect();
+        told(&(done, scripts))
+    }),
     ("clear the certification", |_, editor| {
         let refused = signature::clear(editor, "sign");
         let cleared = signature::clear_certification(editor, "sign");

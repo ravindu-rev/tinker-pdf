@@ -435,16 +435,15 @@ FJ-18's coverage check counts it as open work, not as done.
 
 ## FJ-15 — Authoring scripts and actions
 
-**Authoring scripts and actions**: add, remove and list document-level scripts, `/OpenAction`, page and field additional actions, annotation actions; extract every script for review
+**Authoring scripts and actions**: extract every script of a document for review, wherever it has one, beside what `DocumentEditor::set_actions` and `set_document_script` write
 
-**Exit criterion.** each authored script re-read and run; extraction lists every script in a fixture that plants them in each place; `tpdf js` runs it on `testdata/` fixtures
+**Exit criterion.** extraction lists every script in a fixture that plants them in each place; `tpdf js` runs it on `testdata/` fixtures
 
 **Doc:** — · **Depends on:** —
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FJ-15.1 | build | Scripts and actions authored: document-level scripts added, removed and listed, `/OpenAction`, page and field additional actions, and annotation actions. | `crates/tinker-pdf-cos/src/edit/docops.rs`, `crates/tinker-pdf-cos/src/edit/annotations.rs`, `crates/tinker-pdf/tests/script_authoring.rs` (new), `docs/features/forms.md` | `script_authoring.rs` (new) `authored_scripts_re_read_and_run`: each authored script re-reads and runs. | AN-20 |
-| FJ-15.2 | build | Every script extracted for review, wherever a document plants one, and `tpdf js`. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/script_authoring.rs` (new) | `extraction_lists_every_script`: a fixture planting scripts in each place lists every one; `tpdf js` runs over `testdata/` fixtures. | FJ-15.1 |
+| FJ-15.2 | build | Every script extracted for review, wherever a document plants one, and `tpdf js`. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/script_authoring.rs` | `extraction_lists_every_script`: a fixture planting scripts in each place lists every one; `tpdf js` runs over `testdata/` fixtures. | — |
 
 ## FJ-16 — Speed rows for scripts and appearances
 

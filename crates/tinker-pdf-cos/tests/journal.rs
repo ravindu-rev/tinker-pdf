@@ -24,16 +24,16 @@ use tinker_pdf_cos::dest::{ActionTarget, FieldSelection};
 use tinker_pdf_cos::edit::{PageDrawing, Performed};
 use tinker_pdf_cos::form::flags;
 use tinker_pdf_cos::{
-    limits, pages, parse_object_at, Action, ArticleThread, Bead, ChoiceOption, CosDocument, Date,
-    DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor, Dressing, EmbeddedFile,
-    Encryption, Field, FlagChange, FlattenPolicy, FormXObject, Given, GraftMap, ImageData, Journal,
-    JournalEntry, JournalError, LabelStyle, LaidTemplate, LayerMembership, LayerPolicy, LayerUsage,
-    MarkInfo, Metadata, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object,
-    OutlineEntry, PageArrangement, PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode,
-    PageTransition, PayloadEncryption, Rect, Resolve, Sanitise, ScriptPolicy, SignRefused, Signer,
-    SigningRequest, SigningTarget, StampPlacement, StreamData, Target, TemplateSource,
-    TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData, ViewerPreferences,
-    WarningSink, WriteMode, WriteOptions,
+    limits, pages, parse_object_at, Action, ActionPlace, ArticleThread, Bead, ChoiceOption,
+    CosDocument, Date, DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor,
+    Dressing, EmbeddedFile, Encryption, Field, FlagChange, FlattenPolicy, FormXObject, Given,
+    GraftMap, ImageData, Journal, JournalEntry, JournalError, LabelStyle, LaidTemplate,
+    LayerMembership, LayerPolicy, LayerUsage, MarkInfo, Metadata, NewField, NewFieldKind,
+    NewLayerConfiguration, ObjRef, Object, OutlineEntry, PageArrangement, PageBoundary, PageForm,
+    PageLabelRange, PageLayout, PageMode, PageTransition, PayloadEncryption, Rect, Resolve,
+    Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest, SigningTarget, StampPlacement,
+    StreamData, Target, TemplateSource, TimestampRequest, Timestamper, TransitionStyle, Trapped,
+    ValidationData, ViewerPreferences, WarningSink, WriteMode, WriteOptions,
 };
 
 // ---- the document ------------------------------------------------------------
@@ -1082,6 +1082,21 @@ fn on_forms() -> Vec<Row> {
                 Some(vec![field])
             },
             |editor, made| editor.unsign(made[0]),
+        ),
+        row("set_actions", |editor, _| {
+            let next = Action::Named(b"NextPage".to_vec());
+            editor.set_actions(&ActionPlace::Open, &[next]).is_ok()
+        }),
+        row("set_document_script", |editor, _| {
+            editor.set_document_script("new", "var added;").is_ok()
+        }),
+        after(
+            "remove_document_script",
+            |editor| {
+                editor.set_document_script("new", "var added;").ok()?;
+                Some(Vec::new())
+            },
+            |editor, _| editor.remove_document_script("new") == Ok(true),
         ),
         row("perform", |editor, _| {
             let hide = Action::Hide {

@@ -23,6 +23,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 mod actions;
+mod written;
+
+pub use written::UnwritableAction;
+pub(crate) use written::Writer;
 
 pub use actions::{
     ActionTarget, ArtworkView, AttachedBy, AttachedTo, BeadTarget, CommandArgument, EmbeddedStep,

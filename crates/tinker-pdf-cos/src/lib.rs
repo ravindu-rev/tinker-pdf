@@ -151,8 +151,9 @@ pub use calc::{
     DisplayString, EventVerdict, Keystroke, Recalculation,
 };
 pub use decrypt::{CryptFilterParams, Decryptor, EncryptParams, IdentityDecryptor};
-pub use dest::{links, Action, DestKind, Destination, Link, Resolver};
+pub use dest::{links, Action, DestKind, Destination, Link, Resolver, UnwritableAction};
 pub use doc::{CosDocument, CosError, FullOpen, LadderLevel, OpenError, Reopened};
+pub use edit::{actions_at, ActionError, ActionPlace, DocumentEvent, PageEvent};
 pub use edit::{
     annot, AddFieldError, AddFieldRejection, ChoiceOption, DocumentEditor, EditCheckpoint,
     FieldEvent, FillError, FillRejection, FlagChange, NewField, NewFieldKind, RadioButton,

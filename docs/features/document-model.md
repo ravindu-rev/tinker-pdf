@@ -281,7 +281,10 @@ number of annotations may name one action, so what is read of them for one page 
 entry of the outline sets off, in the order in which it is performed (12.6.2): the action
 of its `/A`, and after each those of its `/Next`, one or several, every one with what
 follows it before the one beside it. `Document::action_chain(entry)` does so for the value
-of any other entry that has an action, the catalog's `/OpenAction` or one of an `/AA`. An
+of any other entry that has an action, the catalog's `/OpenAction` or one of an `/AA`, and
+`Document::actions_at(&place)` for a place that sets one off, by what that is: the document
+opened, closed, saved or printed, a page opened or closed, and what is done to a field or an
+annotation. `DocumentEditor::set_actions` writes them there ([forms](forms.md)). An
 action that comes round to itself is not performed again, and `WarningKind::ActionCycle`
 says so of it (`chains_walk_and_cycles_stop`). Actions that follow one another in more ways
 than `MAX_KIDS_FOLLOWED_AGAIN` has room for are listed as far as that, with
@@ -514,7 +517,7 @@ pages before the document's first (`the_ranges_are_the_ones_the_labels_are_of`).
 
 Everything is on the facade `Document` and `Page`: `metadata()`,
 `pdf_version()`, `outline()`, `article_threads()`, `page_labels()`,
-`page_label_ranges()`, `actions_of()`, `action_chain()`, `attachments()`, `embedded_file_info()`, `embedded_file_data()`,
+`page_label_ranges()`, `actions_of()`, `actions_at()`, `action_chain()`, `attachments()`, `embedded_file_info()`, `embedded_file_data()`,
 `portfolio()`, `portfolio_files()`, `xmp_metadata()`, `viewer_preferences()`,
 `language()`, `page_mode()`, `page_layout()`, `mark_info()`, `output_intents()`,
 `associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,

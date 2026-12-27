@@ -71,6 +71,7 @@ mod threads;
 mod to_unicode;
 mod trailer;
 mod trees;
+mod triggers;
 mod unsign;
 mod unstamp;
 mod view;
@@ -109,6 +110,7 @@ pub use stamp::{PageForm, StampPlacement, NEUTRAL as NEUTRAL_OPERATORS};
 pub use templates::{LaidTemplate, MadePage, MadePages, MadeTemplate, TemplateSource, Unlaid};
 pub use templates::{SpawnError, SpawnedPage};
 pub use to_unicode::{ToUnicodeAdded, ToUnicodeError};
+pub use triggers::{actions_at, ActionError, ActionPlace, DocumentEvent, PageEvent};
 
 /// A copy of `dict` with one key gone.
 ///
