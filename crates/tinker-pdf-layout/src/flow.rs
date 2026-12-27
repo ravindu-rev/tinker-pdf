@@ -4282,7 +4282,7 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
     ) -> Result<Atomic, Refusal> {
         let sub = self.apart(node, width, depth, false)?;
-        Ok(one_thing(sub, style.is_flex(), width))
+        Ok(one_thing(sub, style, width))
     }
 
     /// The formula at `node`, laid out: once, however many times the box round
@@ -9088,19 +9088,20 @@ fn in_a_formula(style: &Consumed, atomic: Atomic) -> math::Boxed {
 /// with its margins ([`Builder::set_apart`]). Never inlined, for
 /// [`Builder::place_float`]'s reason.
 #[inline(never)]
-fn one_thing(sub: Sublayout, is_flex: bool, width: f64) -> Atomic {
+fn one_thing(sub: Sublayout, style: &Consumed, width: f64) -> Atomic {
     // §10.8.1: *"the baseline of the last line box in the normal flow"*, and
-    // the bottom margin edge where there is none. The **last** and not the
+    // the bottom margin edge where there is none, or where the box clips, whose
+    // last line may be one that is not seen. The **last** and not the
     // first, which is the difference between a two-line inline-block sitting
     // on the line and hanging from it. An `inline-flex` is the other way
     // round: `css-flexbox-1` §8.5 gives a flex container its items' **first**
-    // baseline set.
-    let baseline = if is_flex {
-        first_baseline(&sub)
-    } else {
-        last_baseline(&sub)
-    }
-    .unwrap_or(sub.height);
+    // baseline set, whatever its `overflow`.
+    let baseline = match (style.is_flex(), style.is_scroll_container()) {
+        (true, _) => first_baseline(&sub),
+        (false, false) => last_baseline(&sub),
+        (false, true) => None,
+    };
+    let baseline = baseline.unwrap_or(sub.height);
     // A float inside an inline-block belongs to the inline-block's own
     // formatting context — §9.4.2 makes it one — so it is folded into the box
     // rather than escaping to the paragraph's.

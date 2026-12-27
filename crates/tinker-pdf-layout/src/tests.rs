@@ -6154,6 +6154,41 @@ fn an_inline_blocks_baseline_is_its_last_line() {
     );
 }
 
+/// **One that clips stands on the line by its bottom margin edge** (§10.8.1: *"or if its
+/// 'overflow' property has a computed value other than 'visible'"*), for its last line may be
+/// one that is not seen. One whose `overflow` is `clip` scrolls nothing and is as any other
+/// (`css-overflow-3` §3.1), and so is a flex container (`css-flexbox-1` §8.5).
+#[test]
+fn an_inline_block_that_clips_stands_on_its_bottom_edge() {
+    let at = |display: Display, overflow: Overflow| {
+        let mut inner = styled(display);
+        inner.margin.bottom = px(3.0);
+        (inner.overflow_x, inner.overflow_y) = (overflow, overflow);
+        let inner = BoxNode::element(inner, vec![para("a"), para("b")]);
+        let tree = BoxNode::element(block(), vec![text("x"), inner]);
+        let laid = run(&tree, 200.0, 400.0);
+        conserved(&tree, &laid);
+        let y = |line: &str| {
+            let run = laid.pages[0].runs.iter().find(|run| run.text == line);
+            run.expect("it is on the page").y
+        };
+        (y("x") - y("a"), y("x") - y("b"))
+    };
+    // Its last baseline is on the line's, or its edge: a line's baseline is so far over its
+    // bottom as the strut's descent is.
+    let (first, last) = at(Display::InlineBlock, Overflow::Visible);
+    assert_eq!((first, last), (12.0, 0.0));
+    let (_, over) = at(Display::InlineBlock, Overflow::Hidden);
+    let descent = over - 3.0;
+    assert!(descent > 0.0 && descent < 12.0, "{over}");
+    for overflow in [Overflow::Scroll, Overflow::Auto] {
+        assert_eq!(at(Display::InlineBlock, overflow), (over + 12.0, over));
+    }
+    assert_eq!(at(Display::InlineBlock, Overflow::Clip), (12.0, 0.0));
+    let flex = at(Display::InlineFlex, Overflow::Visible);
+    assert_eq!(at(Display::InlineFlex, Overflow::Hidden), flex);
+}
+
 /// §9.2.2: it is **atomic** — the whole box moves to the next line rather than
 /// breaking inside itself.
 ///
