@@ -6721,6 +6721,8 @@ impl core::fmt::Display for ArchivalRefusal {
     }
 }
 
+impl std::error::Error for ArchivalRefusal {}
+
 /// Assembles a document.
 pub struct DocumentBuilder {
     names: Arc<NameTable>,

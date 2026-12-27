@@ -181,6 +181,8 @@ impl core::fmt::Display for ScriptError {
     }
 }
 
+impl std::error::Error for ScriptError {}
+
 /// The work one run may do, in steps.
 ///
 /// Shared across a whole recalculation pass so that a document choosing to
@@ -2713,6 +2715,18 @@ mod tests {
         assert_eq!(ScriptPolicy::from_bits(0b100_0000), ScriptPolicy::nothing());
         let one = ScriptPolicy::nothing().allow(Trigger::Catalog);
         assert_eq!(one.bits(), 1 << 5);
+    }
+
+    /// So that `?` takes it where any other error goes.
+    #[test]
+    fn what_a_call_refuses_with_is_a_std_error() {
+        use crate::{ArchivalRefusal, CalcError};
+        let all: [Box<dyn std::error::Error + Send + Sync>; 3] = [
+            ScriptError::Syntax.into(),
+            CalcError::NoSuchField.into(),
+            ArchivalRefusal::LanguageMissing.into(),
+        ];
+        assert!(all.iter().all(|error| !error.to_string().is_empty()));
     }
 
     #[test]

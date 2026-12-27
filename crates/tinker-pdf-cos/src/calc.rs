@@ -154,6 +154,8 @@ impl core::fmt::Display for CalcError {
     }
 }
 
+impl std::error::Error for CalcError {}
+
 /// A keystroke offered to a field's `/AA /K` action (12.6.4.16 table 196).
 ///
 /// The value the event runs against is the field's own and is not here: the
