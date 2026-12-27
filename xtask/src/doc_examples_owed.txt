@@ -95,6 +95,7 @@ tinker_pdf::layout_api::stream
 tinker_pdf::layout_api::style
 tinker_pdf::layout_api::table
 tinker_pdf::layout_text
+tinker_pdf::limits
 tinker_pdf::links
 tinker_pdf::mail::message
 tinker_pdf::markdown

@@ -53,7 +53,7 @@
 
 use crate::animation::{Canvas, Light, Spent};
 use crate::raster::ImagePixels;
-use crate::{Limits, Warning, Warnings, MAX_ANIMATION_SAMPLES};
+use crate::{Limits, Warning, Warnings};
 
 mod vp8;
 pub(crate) mod vp8l;
@@ -100,7 +100,7 @@ pub enum WebpError {
     /// A zero dimension in a VP8 header (the other headers store a
     /// dimension less one, and cannot say zero).
     BadDimensions { width: u32, height: u32 },
-    /// [`MAX_WEBP_SAMPLES`] would be spent, or [`MAX_ANIMATION_SAMPLES`] by the
+    /// [`MAX_WEBP_SAMPLES`] would be spent, or [`crate::MAX_ANIMATION_SAMPLES`] by the
     /// frames so far and one more. Refused before any buffer exists.
     TooManySamples { samples: u64, max: u64 },
     /// The raster would be larger than the caller's own
@@ -186,11 +186,9 @@ fn u24(b: &[u8], at: usize) -> Option<u32> {
 /// The cap and the caller's ceiling, charged on a picture about to be made.
 fn charge(width: u64, height: u64, limits: &Limits) -> Result<(), WebpError> {
     let samples = width.saturating_mul(height).saturating_mul(4);
-    if samples > MAX_WEBP_SAMPLES {
-        return Err(WebpError::TooManySamples {
-            samples,
-            max: MAX_WEBP_SAMPLES,
-        });
+    let most = limits.samples(MAX_WEBP_SAMPLES);
+    if samples > most {
+        return Err(WebpError::TooManySamples { samples, max: most });
     }
     if samples > limits.max_output as u64 {
         return Err(WebpError::ExceedsOutputLimit {
@@ -238,7 +236,7 @@ pub fn webp_decode_counted(bytes: &[u8], limits: &Limits) -> (Result<WebpImage, 
 ///
 /// Of a whole file the first is the picture that [`webp_decode`] gives. A frame
 /// that cannot be decoded is its [`WebpError`], and the ones after it go on
-/// without it; past [`MAX_ANIMATION_SAMPLES`] the error is
+/// without it; past [`crate::MAX_ANIMATION_SAMPLES`] the error is
 /// [`WebpError::TooManySamples`] with that bound, and nothing comes after it.
 ///
 /// # Errors
@@ -293,7 +291,7 @@ impl Iterator for WebpFrames<'_> {
         let chunk = self.frames.next()?;
         let drawn = self.draw(chunk);
         if let Err(WebpError::TooManySamples { max, .. }) = drawn {
-            if max == MAX_ANIMATION_SAMPLES {
+            if max == self.limits.animation_samples() {
                 self.frames = Vec::new().into_iter();
             }
         }
@@ -328,11 +326,9 @@ impl WebpFrames<'_> {
             let (own_width, own_height) = (own_width as u64, own_height as u64);
             charge(own_width, own_height, limits)?;
             let own = own_width.saturating_mul(own_height);
-            let samples = spent.frame((width as u64).saturating_mul(height as u64), own);
-            samples.map_err(|samples| WebpError::TooManySamples {
-                samples,
-                max: MAX_ANIMATION_SAMPLES,
-            })
+            let most = limits.animation_samples();
+            let samples = spent.frame((width as u64).saturating_mul(height as u64), own, most);
+            samples.map_err(|samples| WebpError::TooManySamples { samples, max: most })
         };
         let frame = decode_frame(alpha, bitstream, check, &mut w)?;
 

@@ -256,7 +256,9 @@ pub use source::{Misses, ReadSince};
 pub use stretches::{packed, stretches, Stretch, StretchOf};
 pub use templates::PageTemplate;
 pub use text_string::{decode_text_string, encode_text_string, parse_date, Date};
-pub use tiff_embed::{tiff_image, tiff_image_directory, tiff_pages, TiffImageData, TiffRoute};
+pub use tiff_embed::{
+    tiff_image, tiff_image_directory, tiff_pages, tiff_pages_within, TiffImageData, TiffRoute,
+};
 /// The host's randomness, which a public-key encrypted save draws its seed,
 /// its content key and every recipient's padding from.
 pub use tinker_pdf_crypto::EntropySource;

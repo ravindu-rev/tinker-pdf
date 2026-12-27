@@ -50,6 +50,7 @@ use tinker_pdf_color::{ColorSpace, Function};
 use tinker_pdf_content::Matrix;
 
 use crate::shading::ShadingScratch;
+use crate::RenderLimits;
 
 /// The most vertices one packed stream may yield.
 ///
@@ -222,6 +223,17 @@ impl Mesh {
     /// mesh, which interpolates its vertices as 8.7.4.5.5 defines it.
     #[must_use]
     pub fn tessellate(&self, to_device: &Matrix, smoothness: Option<f64>) -> Option<Tessellation> {
+        self.tessellate_within(to_device, smoothness, MAX_MESH_TRIANGLES)
+    }
+
+    /// [`Mesh::tessellate`], into `most` triangles in place of [`MAX_MESH_TRIANGLES`].
+    #[must_use]
+    pub fn tessellate_within(
+        &self,
+        to_device: &Matrix,
+        smoothness: Option<f64>,
+        most: usize,
+    ) -> Option<Tessellation> {
         if !to_device.is_finite() {
             return None;
         }
@@ -239,7 +251,7 @@ impl Mesh {
                 None => out.values.extend(std::iter::repeat_n(0.0, self.components)),
             }
         }
-        if self.triangles.len() > MAX_MESH_TRIANGLES {
+        if self.triangles.len() > most {
             return None;
         }
         out.triangles.extend_from_slice(&self.triangles);
@@ -250,7 +262,7 @@ impl Mesh {
             Smooth::of(self, smoothness)
         };
         for patch in &self.patches {
-            self.tessellate_patch(patch, to_device, smooth.as_ref(), &mut out)?;
+            self.tessellate_patch(patch, to_device, smooth.as_ref(), most, &mut out)?;
         }
         Some(out)
     }
@@ -263,6 +275,7 @@ impl Mesh {
         patch: &Patch,
         to_device: &Matrix,
         smooth: Option<&Smooth>,
+        most: usize,
         out: &mut Tessellation,
     ) -> Option<()> {
         // The control net in device space: the subdivision is chosen from how
@@ -287,10 +300,10 @@ impl Mesh {
         let triangles = (steps as usize)
             .checked_mul(steps as usize)?
             .checked_mul(2)?;
-        if out.triangles.len().checked_add(triangles)? > MAX_MESH_TRIANGLES {
+        if out.triangles.len().checked_add(triangles)? > most {
             return None;
         }
-        if out.positions.len().checked_add(vertices)? > MAX_MESH_TRIANGLES {
+        if out.positions.len().checked_add(vertices)? > most {
             return None;
         }
 
@@ -710,6 +723,18 @@ pub fn read_mesh(
     space: ColorSpace,
     function: Option<Function>,
 ) -> Option<Mesh> {
+    read_mesh_within(params, data, space, function, &RenderLimits::DEFAULT)
+}
+
+/// [`read_mesh`], held to `limits` in place of the caps above.
+#[must_use]
+pub fn read_mesh_within(
+    params: &MeshParams,
+    data: &[u8],
+    space: ColorSpace,
+    function: Option<Function>,
+    limits: &RenderLimits,
+) -> Option<Mesh> {
     if !params.widths_are_legal() || params.components == 0 {
         return None;
     }
@@ -739,16 +764,16 @@ pub fn read_mesh(
     // is what a hostile `/Length` cannot get past, and the reserve is what
     // stops an honest one from growing a vector a byte at a time.
     let ceiling = ((data.len() as u64).saturating_mul(8) / vertex_bits) as usize;
-    let reserve = ceiling.min(MAX_MESH_VERTICES);
+    let reserve = ceiling.min(limits.max_mesh_vertices);
     mesh.positions.reserve(reserve);
     mesh.values
         .reserve(reserve.saturating_mul(params.components));
 
     let mut reader = BitReader::new(data);
     match params.kind {
-        4 => read_free_form(&mut reader, params, &mut mesh)?,
-        5 => read_lattice(&mut reader, params, &mut mesh)?,
-        6 | 7 => read_patches(&mut reader, params, &mut mesh)?,
+        4 => read_free_form(&mut reader, params, limits, &mut mesh)?,
+        5 => read_lattice(&mut reader, params, limits, &mut mesh)?,
+        6 | 7 => read_patches(&mut reader, params, limits, &mut mesh)?,
         _ => return None,
     }
     Some(mesh)
@@ -793,10 +818,15 @@ fn read_point(reader: &mut BitReader<'_>, params: &MeshParams) -> Option<(f64, f
 }
 
 /// Type 4: free-form triangles, each vertex carrying an edge flag (8.7.4.5.5).
-fn read_free_form(reader: &mut BitReader<'_>, params: &MeshParams, mesh: &mut Mesh) -> Option<()> {
+fn read_free_form(
+    reader: &mut BitReader<'_>,
+    params: &MeshParams,
+    limits: &RenderLimits,
+    mesh: &mut Mesh,
+) -> Option<()> {
     let mut previous: Option<[u32; 3]> = None;
     loop {
-        if mesh.positions.len() >= MAX_MESH_VERTICES {
+        if mesh.positions.len() >= limits.max_mesh_vertices {
             return None;
         }
         let Some((flag, first)) = read_vertex(reader, params, mesh, true) else {
@@ -834,7 +864,7 @@ fn read_free_form(reader: &mut BitReader<'_>, params: &MeshParams, mesh: &mut Me
             _ => return Some(()),
         };
 
-        if mesh.triangles.len() >= MAX_MESH_TRIANGLES {
+        if mesh.triangles.len() >= limits.max_mesh_triangles {
             return None;
         }
         mesh.triangles.push(triangle);
@@ -843,14 +873,19 @@ fn read_free_form(reader: &mut BitReader<'_>, params: &MeshParams, mesh: &mut Me
 }
 
 /// Type 5: a lattice, `/VerticesPerRow` wide, with no flags (8.7.4.5.6).
-fn read_lattice(reader: &mut BitReader<'_>, params: &MeshParams, mesh: &mut Mesh) -> Option<()> {
+fn read_lattice(
+    reader: &mut BitReader<'_>,
+    params: &MeshParams,
+    limits: &RenderLimits,
+    mesh: &mut Mesh,
+) -> Option<()> {
     let per_row = params.vertices_per_row as usize;
     if per_row < 2 {
         return None;
     }
 
     loop {
-        if mesh.positions.len() >= MAX_MESH_VERTICES {
+        if mesh.positions.len() >= limits.max_mesh_vertices {
             return None;
         }
         if read_vertex(reader, params, mesh, false).is_none() {
@@ -863,7 +898,7 @@ fn read_lattice(reader: &mut BitReader<'_>, params: &MeshParams, mesh: &mut Mesh
         return Some(());
     }
     let quads = (rows - 1).checked_mul(per_row - 1)?;
-    if quads.checked_mul(2)? > MAX_MESH_TRIANGLES {
+    if quads.checked_mul(2)? > limits.max_mesh_triangles {
         return None;
     }
     for row in 0..rows - 1 {
@@ -889,7 +924,12 @@ fn read_lattice(reader: &mut BitReader<'_>, params: &MeshParams, mesh: &mut Mesh
 type RawPatch = ([(f64, f64); 16], Vec<f64>);
 
 /// Types 6 and 7: Coons and tensor patches (8.7.4.5.7, 8.7.4.5.8).
-fn read_patches(reader: &mut BitReader<'_>, params: &MeshParams, mesh: &mut Mesh) -> Option<()> {
+fn read_patches(
+    reader: &mut BitReader<'_>,
+    params: &MeshParams,
+    limits: &RenderLimits,
+    mesh: &mut Mesh,
+) -> Option<()> {
     let tensor = params.kind == 7;
     let mut previous: Option<RawPatch> = None;
 
@@ -897,7 +937,7 @@ fn read_patches(reader: &mut BitReader<'_>, params: &MeshParams, mesh: &mut Mesh
         let Some((points, colors)) = read_patch(reader, params, tensor, previous.as_ref()) else {
             return Some(());
         };
-        if mesh.patches.len() >= MAX_MESH_PATCHES {
+        if mesh.patches.len() >= limits.max_mesh_patches {
             return None;
         }
         mesh.patches.push(Patch {

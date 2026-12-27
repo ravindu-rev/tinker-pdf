@@ -9,6 +9,8 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+use tinker_pdf_color::function::parse_postscript_within;
+use tinker_pdf_color::icc::{IccLimits, Transforms};
 use tinker_pdf_color::{icc, ColorSpace, Colorant, Colorants, Function, Process};
 use tinker_pdf_content::{
     ColorantKind, ColorantTints, Device, DeviceDefaults, FontSource, Layer, MarkedProps, Matrix,
@@ -20,10 +22,9 @@ use tinker_pdf_cos::{
     Name, ObjRef, Object, ProgramKey, ReadSince, Rect, Resolve, WarningKind,
 };
 use tinker_pdf_filters::{
-    ccitt_decode, jbig2_decode, jpeg_decode_as, jpeg_decode_strips_sized, jpeg_decode_wide,
-    picture_shown, CcittParams, Jbig2Params, JpegColor, JpegLayout, JpegScale, JpegSink,
-    JpegTransform, PictureShown, Warning as FilterWarning, MAX_JBIG2_SYMBOL_PIXELS,
-    MAX_JBIG2_WORK_MULTIPLE,
+    ccitt_decode, jbig2_decode_within, jpeg_decode_as, jpeg_decode_strips_sized, jpeg_decode_wide,
+    picture_shown, CcittParams, Jbig2Limits, Jbig2Params, JpegColor, JpegLayout, JpegScale,
+    JpegSink, JpegTransform, PictureShown, Warning as FilterWarning,
 };
 use tinker_pdf_font::autohint::{self, FaceAnalysis};
 use tinker_pdf_font::cmap::collection_character;
@@ -3483,7 +3484,7 @@ impl JpegInto<'_, '_> {
 ///
 /// **Not the output ceiling.** The decoder is handed `MAX_DECODED_STREAM` for
 /// every image, which is a bound on any stream rather than a statement about
-/// this one, and [`MAX_JBIG2_WORK_MULTIPLE`] times the 2^30 pixels it holds was
+/// this one, and `MAX_JBIG2_WORK_MULTIPLE` times the 2^30 pixels it holds was
 /// a budget of 17 179 869 184 units: sixteen copies of a 117-byte dictionary
 /// deciding symbols past its marker, 2 078 bytes in all, decoded for 10.2 s in
 /// release and were not refused. The image is what the page asked for, so its
@@ -3499,8 +3500,9 @@ impl JpegInto<'_, '_> {
 /// floor is that cap twice over, in units — 134 217 728, which at sixteen units
 /// a pixel is 8 388 608 pixels, about one 300 dpi A4 page — and a dictionary the
 /// cap admits is never refused by the budget, whatever image names it.
-fn jbig2_work_ceiling(width: u32, height: u32) -> u64 {
-    let globals = 2 * MAX_JBIG2_SYMBOL_PIXELS / MAX_JBIG2_WORK_MULTIPLE;
+fn jbig2_work_ceiling(width: u32, height: u32, limits: &Jbig2Limits) -> u64 {
+    let symbols = limits.max_symbol_pixels.saturating_mul(2);
+    let globals = symbols / limits.max_work_multiple.max(1);
     (u64::from(width) * u64::from(height)).saturating_add(globals)
 }
 
@@ -4041,6 +4043,16 @@ impl PageResources {
         compiled
     }
 
+    /// What the document is held to.
+    pub(crate) fn limits(&self) -> &crate::DocumentLimits {
+        crate::limits::of(&self.doc)
+    }
+
+    /// What its ICC profiles are.
+    fn icc_limits(&self) -> IccLimits {
+        self.limits().colours.icc()
+    }
+
     /// The transforms of `profile`, which `cache` keeps under its bytes.
     fn kept_transforms(
         &self,
@@ -4052,7 +4064,7 @@ impl PageResources {
             // shared rather than copied, so a command stream writes the
             // space by them (`Transforms::source`).
             let compiled =
-                tinker_pdf_color::icc::Transforms::compile_shared(profile.shared()).map(Arc::new);
+                Transforms::compile_within(profile.shared(), &self.icc_limits()).map(Arc::new);
             let bytes = compiled
                 .as_ref()
                 .map_or(0, |transforms| transforms.bytes_bound());
@@ -4078,7 +4090,7 @@ impl PageResources {
             self.kept_transforms(cache, &IccKey::srgb(bytes))
         } else {
             self.count(Counter::IccTransformMisses);
-            tinker_pdf_color::icc::Transforms::compile_shared(bytes).map(Arc::new)
+            Transforms::compile_within(bytes, &self.icc_limits()).map(Arc::new)
         }?;
         Some(ColorSpace::Icc {
             components: transforms.inputs(),
@@ -4094,7 +4106,7 @@ impl PageResources {
     ) -> Option<Arc<tinker_pdf_color::icc::Transforms>> {
         self.decoded(reference)
             .ok()
-            .and_then(tinker_pdf_color::icc::Transforms::compile_shared)
+            .and_then(|bytes| Transforms::compile_within(bytes, &self.icc_limits()))
             .map(Arc::new)
     }
 
@@ -5241,11 +5253,12 @@ impl PageResources {
         let has_function = self.states_function(dict);
         let components = if has_function { 1 } else { space.components() };
         let params = self.mesh_params(dict, kind, components);
-        let mesh = tinker_pdf_render::mesh::read_mesh(
+        let mesh = tinker_pdf_render::mesh::read_mesh_within(
             &params,
             &data,
             space,
             has_function.then_some(function),
+            &self.limits().drawing.render(),
         )?;
         (!mesh.is_empty()).then_some(mesh)
     }
@@ -5843,6 +5856,10 @@ fn embedded_program(
 }
 
 impl FontSource for PageResources {
+    fn limits(&self) -> tinker_pdf_content::ContentLimits {
+        PageResources::limits(self).content.interpreted()
+    }
+
     fn decode(&self, font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
         let Some(found) = self.font(font) else {
             // A name the resource dictionary does not define. Recorded so a
@@ -6034,7 +6051,7 @@ impl FontSource for PageResources {
         self.op.cache().map_or(0, |cache| {
             usize::try_from(cache.limits().bytes)
                 .unwrap_or(usize::MAX)
-                .min(tinker_pdf_render::MAX_DISPLAY_LIST_BYTES)
+                .min(PageResources::limits(self).drawing.max_display_list_bytes)
         })
     }
 
@@ -7011,6 +7028,10 @@ impl PageResources {
 }
 
 impl GlyphSource for PageResources {
+    fn limits(&self) -> tinker_pdf_render::RenderLimits {
+        PageResources::limits(self).drawing.render()
+    }
+
     fn form_scope(&self, name: &[u8]) -> Option<Arc<dyn GlyphSource>> {
         let scope: Arc<dyn GlyphSource> = self.form_resources(name)?;
         Some(scope)
@@ -8414,7 +8435,9 @@ impl PageResources {
                     // read is, and the document says which token (ruling 10).
                     // A refusal is kept with the function's read, so it is
                     // said once.
-                    let program = match tinker_pdf_color::function::parse_postscript(&data) {
+                    let held = &self.limits().colours;
+                    let (tokens, depth) = (held.max_ps_tokens, held.max_ps_depth);
+                    let program = match parse_postscript_within(&data, tokens, depth) {
                         Ok(program) => program,
                         Err(refused) => {
                             let token = calculator_token(refused.refusal);
@@ -10009,12 +10032,13 @@ impl PageResources {
                 // brings is a soft mask too (Table 89, `/SMaskInData`), and
                 // overrides a `/Mask` as one does.
                 let smooth = self.op.smooths() && image.interpolate;
+                let most = self.limits().drawing.max_page_pixels;
                 if let Some(mask) = &soft {
-                    image_mask::lay(&mut image, mask, smooth);
+                    image_mask::lay(&mut image, mask, smooth, most);
                     image.soft_masked = true;
                 } else if let Some(at) = explicit.filter(|_| !image.soft_masked) {
                     if let Some(mask) = self.mask_samples(at, "Mask", name) {
-                        image_mask::lay(&mut image, &mask, smooth);
+                        image_mask::lay(&mut image, &mask, smooth, most);
                     }
                 }
                 // A decode for a 16-bit canvas says so whatever its codec,
@@ -10223,14 +10247,15 @@ impl PageResources {
         let globals = self.jbig2_globals(dict);
 
         let mut warnings = Vec::new();
+        let limits = self.limits().images.jbig2();
         let params = Jbig2Params {
             globals: &globals,
             width,
             height,
-            work_ceiling: Some(jbig2_work_ceiling(width, height)),
+            work_ceiling: Some(jbig2_work_ceiling(width, height, &limits)),
         };
         let largest = self.doc.limits().objects.max_decoded_stream;
-        let decoded = jbig2_decode(coded, &params, largest, &mut warnings);
+        let decoded = jbig2_decode_within(coded, &params, largest, &limits, &mut warnings);
         for warning in &warnings {
             // Ruling 10, and it carries most of the information here: the
             // refusal below is one error with no detail, and "no region,
@@ -12654,7 +12679,7 @@ impl PageResources {
         let dict = without(dict.ok_or(SampleRefusal::NotAnImage)?, stencil);
         let image = self.samples_under(&dict, reference, |image| {
             let pixels = u64::from(image.width) * u64::from(image.height);
-            let is_let = pixels <= tinker_pdf_render::MAX_PAGE_PIXELS;
+            let is_let = pixels <= self.limits().drawing.max_page_pixels;
             is_let.then_some(()).ok_or(SampleRefusal::Geometry)
         })?;
         let n = usize::from(image.components);

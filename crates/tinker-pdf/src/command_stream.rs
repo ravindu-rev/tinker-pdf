@@ -242,7 +242,7 @@ impl CommandStream {
             crop: page.crop,
             rotation: page.rotation,
             unit: page.unit,
-            clamp: crate::Clamp::Area,
+            clamp: crate::Clamp::Area(tinker_pdf_render::MAX_PAGE_PIXELS),
         }
     }
 

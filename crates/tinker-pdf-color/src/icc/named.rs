@@ -22,7 +22,7 @@
 //! held to [`MAX_DEVICE_CHANNELS`], the colour count to [`MAX_NAMED_COLOURS`],
 //! and `n × (38 + 2m)` to the tag's own bytes, before any entry is walked.
 
-use super::{pcs_to_rgb, pcs_to_rgb16, IccError, Reader, MAX_DEVICE_CHANNELS};
+use super::{pcs_to_rgb, pcs_to_rgb16, IccError, IccLimits, Reader, MAX_DEVICE_CHANNELS};
 
 /// The most colours one `ncl2` tag may name.
 ///
@@ -100,6 +100,15 @@ impl NamedColours {
     /// not `ncl2`, entries its bytes cannot hold, or a name field holding a
     /// byte past 7 bits or no NUL.
     pub fn read(data: &[u8], lab: bool) -> Result<NamedColours, IccError> {
+        NamedColours::read_within(data, lab, &IccLimits::DEFAULT)
+    }
+
+    /// [`NamedColours::read`], held to `limits` in place of [`MAX_NAMED_COLOURS`].
+    pub(super) fn read_within(
+        data: &[u8],
+        lab: bool,
+        limits: &IccLimits,
+    ) -> Result<NamedColours, IccError> {
         let reader = Reader { bytes: data };
         if reader.sig(0) != Some(*b"ncl2") {
             return Err(IccError::MalformedTag);
@@ -107,7 +116,7 @@ impl NamedColours {
         let vendor = reader.u32(8).ok_or(IccError::MalformedTag)?;
         let count = reader.u32(12).ok_or(IccError::MalformedTag)? as usize;
         let device_channels = reader.u32(16).ok_or(IccError::MalformedTag)? as usize;
-        if device_channels > MAX_DEVICE_CHANNELS || count > MAX_NAMED_COLOURS {
+        if device_channels > MAX_DEVICE_CHANNELS || count > limits.max_named_colours {
             return Err(IccError::TooLarge);
         }
         // Both counts are bounded, so neither product can overflow.

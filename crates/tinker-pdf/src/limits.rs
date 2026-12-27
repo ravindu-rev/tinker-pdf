@@ -10,9 +10,17 @@
 
 use std::sync::Arc;
 
+use tinker_pdf_color::function::{MAX_PS_DEPTH, MAX_PS_TOKENS};
+use tinker_pdf_color::icc::IccLimits;
+use tinker_pdf_content::{
+    objects::MAX_OBJECT_BYTES, ContentLimits as Interpreted, MAX_FORM_DEPTH, MAX_GROUP_RUNS,
+    MAX_OPERANDS, MAX_PATH_SEGMENTS,
+};
 use tinker_pdf_cos::limits::Held;
 pub use tinker_pdf_cos::limits::{ModelLimits, ObjectLimits, ScriptLimits};
 use tinker_pdf_cos::CosDocument;
+use tinker_pdf_filters::Jbig2Limits;
+use tinker_pdf_render::{RenderLimits, MAX_DISPLAY_LIST_BYTES};
 
 /// What a document is held to while it is opened, read, drawn and searched
 /// ([`crate::OpenOptions::limits`]): the most of each thing that its bytes may ask the engine
@@ -57,6 +65,7 @@ use tinker_pdf_cos::CosDocument;
 ///     panic!("a limit past its ceiling is refused");
 /// };
 /// assert_eq!((limit, asked), ("model.max_pages", ceiling + 1));
+/// assert_eq!(DocumentLimits::default(), DocumentLimits::DEFAULT);
 /// # Ok::<(), OpenError>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +76,285 @@ pub struct DocumentLimits {
     pub model: ModelLimits,
     /// The scripts of its form.
     pub scripts: ScriptLimits,
+    /// Its pictures, as they are decoded.
+    pub images: ImageLimits,
+    /// Its colour profiles, and the functions that its colours go through.
+    pub colours: ColourLimits,
+    /// The content of its pages, as it is run.
+    pub content: ContentLimits,
+    /// Its pages, as they are drawn.
+    pub drawing: DrawingLimits,
+}
+
+/// What the pictures of a document are held to while they are decoded
+/// ([`DocumentLimits::images`]). One past a limit is drawn as far as it was decoded, or as a
+/// picture that does not decode is.
+///
+/// ```
+/// use tinker_pdf::{DocumentLimits, ImageLimits};
+///
+/// let limits = DocumentLimits {
+///     images: ImageLimits { max_jbig2_symbols: 1_000, ..ImageLimits::default() },
+///     ..DocumentLimits::default()
+/// };
+/// assert!(limits.images.max_jbig2_symbols < ImageLimits::DEFAULT.max_jbig2_symbols);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageLimits {
+    /// Symbols that one dictionary of a JBIG2 image takes in, and makes.
+    pub max_jbig2_symbols: u32,
+    /// Pixels that the symbols of one such dictionary decode to.
+    pub max_jbig2_symbol_pixels: u64,
+    /// How many times as wide, or as high, as its page one symbol is.
+    pub max_jbig2_symbol_page_multiple: u32,
+    /// Symbols that one text region of a JBIG2 image places.
+    pub max_jbig2_text_instances: u32,
+    /// Lines of one code table that a JBIG2 image has of its own.
+    pub max_jbig2_table_lines: usize,
+    /// Work of decoding one JBIG2 image, for each of its pixels.
+    pub max_jbig2_work_multiple: u64,
+}
+
+impl ImageLimits {
+    /// The engine's own caps.
+    pub const DEFAULT: ImageLimits = ImageLimits {
+        max_jbig2_symbols: Jbig2Limits::DEFAULT.max_symbols,
+        max_jbig2_symbol_pixels: Jbig2Limits::DEFAULT.max_symbol_pixels,
+        max_jbig2_symbol_page_multiple: Jbig2Limits::DEFAULT.max_symbol_page_multiple,
+        max_jbig2_text_instances: Jbig2Limits::DEFAULT.max_text_instances,
+        max_jbig2_table_lines: Jbig2Limits::DEFAULT.max_table_lines,
+        max_jbig2_work_multiple: Jbig2Limits::DEFAULT.max_work_multiple,
+    };
+
+    /// Those of a JBIG2 image, as its decoder takes them.
+    pub(crate) fn jbig2(&self) -> Jbig2Limits {
+        Jbig2Limits {
+            max_symbols: self.max_jbig2_symbols,
+            max_symbol_pixels: self.max_jbig2_symbol_pixels,
+            max_symbol_page_multiple: self.max_jbig2_symbol_page_multiple,
+            max_text_instances: self.max_jbig2_text_instances,
+            max_table_lines: self.max_jbig2_table_lines,
+            max_work_multiple: self.max_jbig2_work_multiple,
+        }
+    }
+}
+
+impl Default for ImageLimits {
+    fn default() -> ImageLimits {
+        ImageLimits::DEFAULT
+    }
+}
+
+/// What the colour profiles of a document and the functions that its colours go through are
+/// held to ([`DocumentLimits::colours`]). A profile past a limit is not read, and its colours
+/// are those of the space it stands in for; a function past one is not read either.
+///
+/// ```
+/// use tinker_pdf::{ColourLimits, DocumentLimits};
+///
+/// let limits = DocumentLimits {
+///     colours: ColourLimits { max_icc_bytes: 1 << 20, ..ColourLimits::default() },
+///     ..DocumentLimits::default()
+/// };
+/// assert!(limits.colours.max_icc_bytes < ColourLimits::DEFAULT.max_icc_bytes);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColourLimits {
+    /// Tags of one ICC profile.
+    pub max_icc_tags: u32,
+    /// Bytes of one ICC profile.
+    pub max_icc_bytes: usize,
+    /// Colours that one named colour profile lists.
+    pub max_named_colours: usize,
+    /// Entries of the tables that one tag of a profile has.
+    pub max_clut_entries: usize,
+    /// Elements that one multi-process tag of a profile chains.
+    pub max_mpe_elements: usize,
+    /// Operations of one calculator of a profile, and steps of one run of it.
+    pub max_calc_operations: usize,
+    /// Values on such a calculator's stack.
+    pub max_calc_stack: usize,
+    /// Such calculators, and their conditional streams, within one another.
+    pub max_calc_depth: usize,
+    /// Temporary channels of such a calculator.
+    pub max_calc_temporaries: usize,
+    /// Steps that the calculators of one tag take while it is read.
+    pub max_calc_work: usize,
+    /// Wavelengths of one spectrum of a profile.
+    pub max_spectral_steps: usize,
+    /// Tokens of one PostScript calculator function.
+    pub max_ps_tokens: usize,
+    /// Procedures of such a function within one another.
+    pub max_ps_depth: u32,
+}
+
+impl ColourLimits {
+    /// The engine's own caps.
+    pub const DEFAULT: ColourLimits = ColourLimits {
+        max_icc_tags: IccLimits::DEFAULT.max_icc_tags,
+        max_icc_bytes: IccLimits::DEFAULT.max_icc_bytes,
+        max_named_colours: IccLimits::DEFAULT.max_named_colours,
+        max_clut_entries: IccLimits::DEFAULT.max_clut_entries,
+        max_mpe_elements: IccLimits::DEFAULT.max_mpe_elements,
+        max_calc_operations: IccLimits::DEFAULT.max_calc_operations,
+        max_calc_stack: IccLimits::DEFAULT.max_calc_stack,
+        max_calc_depth: IccLimits::DEFAULT.max_calc_depth,
+        max_calc_temporaries: IccLimits::DEFAULT.max_calc_temporaries,
+        max_calc_work: IccLimits::DEFAULT.max_calc_work,
+        max_spectral_steps: IccLimits::DEFAULT.max_spectral_steps,
+        max_ps_tokens: MAX_PS_TOKENS,
+        max_ps_depth: MAX_PS_DEPTH,
+    };
+
+    /// Those of a profile, as its parser takes them.
+    pub(crate) fn icc(&self) -> IccLimits {
+        IccLimits {
+            max_icc_tags: self.max_icc_tags,
+            max_icc_bytes: self.max_icc_bytes,
+            max_named_colours: self.max_named_colours,
+            max_clut_entries: self.max_clut_entries,
+            max_mpe_elements: self.max_mpe_elements,
+            max_calc_operations: self.max_calc_operations,
+            max_calc_stack: self.max_calc_stack,
+            max_calc_depth: self.max_calc_depth,
+            max_calc_temporaries: self.max_calc_temporaries,
+            max_calc_work: self.max_calc_work,
+            max_spectral_steps: self.max_spectral_steps,
+        }
+    }
+}
+
+impl Default for ColourLimits {
+    fn default() -> ColourLimits {
+        ColourLimits::DEFAULT
+    }
+}
+
+/// What the content of a document's pages is held to while it is run
+/// ([`DocumentLimits::content`]).
+///
+/// ```
+/// use tinker_pdf::{ContentLimits, DocumentLimits};
+///
+/// let limits = DocumentLimits {
+///     content: ContentLimits { max_group_runs: 200, ..ContentLimits::default() },
+///     ..DocumentLimits::default()
+/// };
+/// assert!(limits.content.max_group_runs < ContentLimits::DEFAULT.max_group_runs);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContentLimits {
+    /// Forms, masks and glyphs that are content, within one another.
+    pub max_form_depth: u32,
+    /// Transparency groups that one page runs the content of.
+    pub max_group_runs: u32,
+    /// Segments of one path.
+    pub max_path_segments: usize,
+    /// Operands of one operator, its last ones.
+    pub max_operands: usize,
+    /// Bytes of the objects of one page, where they are read as objects.
+    pub max_object_bytes: usize,
+}
+
+impl ContentLimits {
+    /// The engine's own caps.
+    pub const DEFAULT: ContentLimits = ContentLimits {
+        max_form_depth: MAX_FORM_DEPTH,
+        max_group_runs: MAX_GROUP_RUNS,
+        max_path_segments: MAX_PATH_SEGMENTS,
+        max_operands: MAX_OPERANDS,
+        max_object_bytes: MAX_OBJECT_BYTES,
+    };
+
+    /// Those of a run of content, as the interpreter takes them.
+    pub(crate) fn interpreted(&self) -> Interpreted {
+        Interpreted {
+            max_form_depth: self.max_form_depth,
+            max_group_runs: self.max_group_runs,
+            max_path_segments: self.max_path_segments,
+            max_operands: self.max_operands,
+        }
+    }
+}
+
+impl Default for ContentLimits {
+    fn default() -> ContentLimits {
+        ContentLimits::DEFAULT
+    }
+}
+
+/// What the pages of a document are held to while they are drawn
+/// ([`DocumentLimits::drawing`]).
+///
+/// ```
+/// use tinker_pdf::{
+///     Document, DocumentBuilder, DocumentLimits, DrawingLimits, OpenOptions, RenderOptions,
+/// };
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(1_000.0, 1_000.0, |_| {});
+/// let limits = DocumentLimits {
+///     drawing: DrawingLimits { max_page_pixels: 10_000, ..DrawingLimits::default() },
+///     ..DocumentLimits::default()
+/// };
+/// let options = OpenOptions::default().with_limits(limits);
+/// let doc = Document::open_with(builder.finish(), &options)?;
+/// let drawn = doc.page(0).map(|page| page.render(&RenderOptions::default()));
+/// assert_eq!(drawn.map(|drawn| (drawn.width, drawn.height)), Some((100, 100)));
+/// # Ok::<(), tinker_pdf::OpenError>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DrawingLimits {
+    /// Pixels of one page: one that is asked for larger is drawn smaller.
+    pub max_page_pixels: u64,
+    /// Bytes of colour separations that one render holds.
+    pub max_plate_bytes: u64,
+    /// Bytes of what is kept of a page that is drawn more than once: one past it is run again
+    /// for each time.
+    pub max_display_list_bytes: usize,
+    /// Tiling patterns painted within one another.
+    pub max_pattern_depth: u32,
+    /// Vertices of one mesh of a shading.
+    pub max_mesh_vertices: usize,
+    /// Patches of one mesh.
+    pub max_mesh_patches: usize,
+    /// Triangles that one mesh is drawn as.
+    pub max_mesh_triangles: usize,
+    /// Work of drawing one mesh: the pixels that its triangles cover, at 72 to the inch.
+    pub max_mesh_work: u64,
+}
+
+impl DrawingLimits {
+    /// The engine's own caps.
+    pub const DEFAULT: DrawingLimits = DrawingLimits {
+        max_page_pixels: RenderLimits::DEFAULT.max_page_pixels,
+        max_plate_bytes: RenderLimits::DEFAULT.max_plate_bytes,
+        max_display_list_bytes: MAX_DISPLAY_LIST_BYTES,
+        max_pattern_depth: RenderLimits::DEFAULT.max_pattern_depth,
+        max_mesh_vertices: RenderLimits::DEFAULT.max_mesh_vertices,
+        max_mesh_patches: RenderLimits::DEFAULT.max_mesh_patches,
+        max_mesh_triangles: RenderLimits::DEFAULT.max_mesh_triangles,
+        max_mesh_work: RenderLimits::DEFAULT.max_mesh_work,
+    };
+
+    /// Those of one render, as the renderer takes them.
+    pub(crate) fn render(&self) -> RenderLimits {
+        RenderLimits {
+            max_page_pixels: self.max_page_pixels,
+            max_plate_bytes: self.max_plate_bytes,
+            max_pattern_depth: self.max_pattern_depth,
+            max_mesh_vertices: self.max_mesh_vertices,
+            max_mesh_patches: self.max_mesh_patches,
+            max_mesh_triangles: self.max_mesh_triangles,
+            max_mesh_work: self.max_mesh_work,
+        }
+    }
+}
+
+impl Default for DrawingLimits {
+    fn default() -> DrawingLimits {
+        DrawingLimits::DEFAULT
+    }
 }
 
 impl DocumentLimits {
@@ -75,6 +363,10 @@ impl DocumentLimits {
         objects: ObjectLimits::DEFAULT,
         model: ModelLimits::DEFAULT,
         scripts: ScriptLimits::DEFAULT,
+        images: ImageLimits::DEFAULT,
+        colours: ColourLimits::DEFAULT,
+        content: ContentLimits::DEFAULT,
+        drawing: DrawingLimits::DEFAULT,
     };
 
     /// The most that each may be.
@@ -129,6 +421,46 @@ impl DocumentLimits {
                 max_calc_fields: 1 << 16,
                 max_script_functions: 1 << 12,
             },
+            images: ImageLimits {
+                max_jbig2_symbols: 1 << 20,
+                max_jbig2_symbol_pixels: 1 << 30,
+                max_jbig2_symbol_page_multiple: 64,
+                max_jbig2_text_instances: 1 << 26,
+                max_jbig2_table_lines: 1 << 16,
+                max_jbig2_work_multiple: 256,
+            },
+            colours: ColourLimits {
+                max_icc_tags: 1 << 16,
+                max_icc_bytes: 128 << 20,
+                max_named_colours: 1 << 20,
+                max_clut_entries: 1 << 25,
+                max_mpe_elements: 256,
+                max_calc_operations: 1 << 20,
+                max_calc_stack: 65_535,
+                max_calc_depth: 16,
+                max_calc_temporaries: 131_071,
+                max_calc_work: 1 << 29,
+                max_spectral_steps: 65_535,
+                max_ps_tokens: 1 << 20,
+                max_ps_depth: 32,
+            },
+            content: ContentLimits {
+                max_form_depth: 16,
+                max_group_runs: 2_000,
+                max_path_segments: 1 << 20,
+                max_operands: 1 << 16,
+                max_object_bytes: 1 << 30,
+            },
+            drawing: DrawingLimits {
+                max_page_pixels: 1 << 28,
+                max_plate_bytes: 1 << 30,
+                max_display_list_bytes: 1 << 30,
+                max_pattern_depth: 4,
+                max_mesh_vertices: 1 << 22,
+                max_mesh_patches: 1 << 18,
+                max_mesh_triangles: 1 << 22,
+                max_mesh_work: 1 << 30,
+            },
         }
     }
 
@@ -162,6 +494,24 @@ impl DocumentLimits {
                 max_script_steps, max_calc_steps, max_script_string, max_script_array,
                 max_script_vars, max_calc_fields, max_script_functions,
             }
+            images {
+                max_jbig2_symbols, max_jbig2_symbol_pixels, max_jbig2_symbol_page_multiple,
+                max_jbig2_text_instances, max_jbig2_table_lines, max_jbig2_work_multiple,
+            }
+            colours {
+                max_icc_tags, max_icc_bytes, max_named_colours, max_clut_entries,
+                max_mpe_elements, max_calc_operations, max_calc_stack, max_calc_depth,
+                max_calc_temporaries, max_calc_work, max_spectral_steps, max_ps_tokens,
+                max_ps_depth,
+            }
+            content {
+                max_form_depth, max_group_runs, max_path_segments, max_operands,
+                max_object_bytes,
+            }
+            drawing {
+                max_page_pixels, max_plate_bytes, max_display_list_bytes, max_pattern_depth,
+                max_mesh_vertices, max_mesh_patches, max_mesh_triangles, max_mesh_work,
+            }
         };
         match each.iter().find(|(_, asked, ceiling)| asked > ceiling) {
             Some((limit, asked, ceiling)) => Err(LimitRefusal {
@@ -193,6 +543,8 @@ pub(crate) fn of(document: &CosDocument) -> &DocumentLimits {
 }
 
 /// A limit that was asked past the most that it may be ([`crate::OpenError::Limit`]).
+///
+/// Remedy: ask for the ceiling, or for less, by [`DocumentLimits::ceilings`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LimitRefusal {
     /// Which one, by its place in [`DocumentLimits`]: `objects.max_decoded_stream`.

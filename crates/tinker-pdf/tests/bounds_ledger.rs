@@ -7265,7 +7265,8 @@ fn the_derivation_is_the_design_docs_arithmetic() {
 // what an open refuses, so a cap that is added without deciding this fails.
 // ---------------------------------------------------------------------------
 
-/// Every public cap of the object layer is in the table under its own file.
+/// Every public cap of the object layer, of pictures, colours, content and drawing is in
+/// the table under its own file.
 #[test]
 fn every_cap_says_whether_a_caller_may_set_it() {
     let mut said: Vec<(String, String)> = caps()
@@ -7274,7 +7275,15 @@ fn every_cap_says_whether_a_caller_may_set_it() {
         .collect();
     said.sort();
     let mut there = declared();
-    there.retain(|(file, _)| file == "tinker-pdf-cos/src/limits.rs");
+    let decided = [
+        "tinker-pdf-cos/src/limits.rs",
+        "tinker-pdf-filters/src/jbig2.rs",
+        "tinker-pdf-color/",
+        "tinker-pdf-content/",
+        "tinker-pdf-raster/",
+        "tinker-pdf-render/",
+    ];
+    there.retain(|(file, _)| decided.iter().any(|of| file.starts_with(of)));
     assert_eq!(
         said, there,
         "a cap that nobody decided of, or one that is gone"

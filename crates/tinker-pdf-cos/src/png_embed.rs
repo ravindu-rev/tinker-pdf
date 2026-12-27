@@ -83,8 +83,8 @@
 //!   the scan enforces that, so 768 bytes is the format's own ceiling.
 
 use tinker_pdf_filters::{
-    png_encode_samples, png_scan, zlib_compress, Limits, PngColour, PngError, PngFormat, PngImage,
-    PngScan, PngTransparency, Warning as FilterWarning,
+    png_encode_samples, png_scan, png_scan_within, zlib_compress, Limits, PngColour, PngError,
+    PngFormat, PngImage, PngScan, PngTransparency, Warning as FilterWarning,
 };
 
 use crate::build::{
@@ -214,16 +214,17 @@ impl PngImageData {
 
 /// Reads a PNG and prepares it for embedding, taking whichever route it needs.
 ///
-/// `limits` bounds what is decoded: the decoded route, and the soft mask of a
-/// palette whose entries have alphas of their own. The pass-through builds no
-/// raster and so has nothing for a ceiling to stop.
+/// `limits` bounds how many samples a picture has and what is decoded: the
+/// decoded route, and the soft mask of a palette whose entries have alphas of
+/// their own. The pass-through builds no raster and so has no bytes for a
+/// ceiling to stop.
 ///
 /// # Errors
 /// Any [`PngError`]: a bad signature, a CRC failure on a critical chunk, a
 /// colour-type/bit-depth pair outside Table 11.1, and the rest of the refusals
-/// [`png_scan`] and [`PngScan::decode`] already name.
+/// [`png_scan_within`] and [`PngScan::decode`] already name.
 pub fn png_image(bytes: &[u8], limits: &Limits) -> Result<PngImageData, PngError> {
-    let scan = png_scan(bytes)?;
+    let scan = png_scan_within(bytes, limits)?;
     match choose(&scan) {
         Route::Through(mask) if scan.idat_matches_header() => Ok(pass_through(scan, mask)),
         Route::Masked if scan.idat_matches_header() => {

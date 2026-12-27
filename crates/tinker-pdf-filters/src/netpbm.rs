@@ -379,11 +379,9 @@ fn decode_with(
     let samples = (header.width as u64)
         .saturating_mul(header.height as u64)
         .saturating_mul(u64::from(components));
-    if samples > MAX_NETPBM_SAMPLES {
-        return Err(NetpbmError::TooManySamples {
-            samples,
-            max: MAX_NETPBM_SAMPLES,
-        });
+    let most = limits.samples(MAX_NETPBM_SAMPLES);
+    if samples > most {
+        return Err(NetpbmError::TooManySamples { samples, max: most });
     }
     let out_bytes = samples.saturating_mul(if wide { 2 } else { 1 });
     if out_bytes > limits.max_output as u64 {

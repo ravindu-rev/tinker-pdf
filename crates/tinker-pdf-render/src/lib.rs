@@ -1373,6 +1373,13 @@ pub struct ScanControl {
 /// One is shared with whatever cached it, and a [`Renderer`] that has it goes to
 /// whichever thread draws next, so it is what any thread may ask.
 pub trait GlyphSource: Send + Sync {
+    /// What a render over this source is held to: this crate's own caps where the
+    /// document's opener set nothing else, which is the default. Asked once, as a
+    /// renderer is made.
+    fn limits(&self) -> RenderLimits {
+        RenderLimits::DEFAULT
+    }
+
     /// The outline of one glyph, in a space where one unit is one em.
     ///
     /// Returning `None` means the glyph could not be drawn, which the renderer
@@ -1736,6 +1743,45 @@ const MAX_GROUP_BUFFERS: u32 = 2000;
 /// the level below it. Sixteen levels of a four-cell lattice is four billion
 /// cells inside a budget that only ever looks at one level at a time.
 pub const MAX_PATTERN_DEPTH: u32 = 4;
+
+/// What one render is held to: this crate's caps, each as a value that a document's
+/// opener may set ([`GlyphSource::limits`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenderLimits {
+    /// Pixels of one page. See [`MAX_PAGE_PIXELS`].
+    pub max_page_pixels: u64,
+    /// Bytes of plates that one render holds. See [`MAX_PLATE_BYTES`].
+    pub max_plate_bytes: u64,
+    /// Patterns within one another. See [`MAX_PATTERN_DEPTH`].
+    pub max_pattern_depth: u32,
+    /// Vertices of one mesh. See [`mesh::MAX_MESH_VERTICES`].
+    pub max_mesh_vertices: usize,
+    /// Patches of one mesh. See [`mesh::MAX_MESH_PATCHES`].
+    pub max_mesh_patches: usize,
+    /// Triangles that one mesh is drawn as. See [`mesh::MAX_MESH_TRIANGLES`].
+    pub max_mesh_triangles: usize,
+    /// Work of drawing one mesh. See [`tinker_pdf_raster::mesh::MAX_MESH_WORK`].
+    pub max_mesh_work: u64,
+}
+
+impl RenderLimits {
+    /// The caps themselves.
+    pub const DEFAULT: RenderLimits = RenderLimits {
+        max_page_pixels: MAX_PAGE_PIXELS,
+        max_plate_bytes: MAX_PLATE_BYTES,
+        max_pattern_depth: MAX_PATTERN_DEPTH,
+        max_mesh_vertices: mesh::MAX_MESH_VERTICES,
+        max_mesh_patches: mesh::MAX_MESH_PATCHES,
+        max_mesh_triangles: mesh::MAX_MESH_TRIANGLES,
+        max_mesh_work: tinker_pdf_raster::mesh::MAX_MESH_WORK,
+    };
+}
+
+impl Default for RenderLimits {
+    fn default() -> RenderLimits {
+        RenderLimits::DEFAULT
+    }
+}
 
 /// The most lattice positions one tiling-pattern fill will composite
 /// (8.7.3.2).
@@ -2498,6 +2544,8 @@ fn polyline(path: &Path, tolerance: f64) -> Path {
 pub struct Renderer<'g> {
     canvas: Canvas,
     glyphs: Scope<'g>,
+    /// What the render is held to ([`GlyphSource::limits`]).
+    limits: RenderLimits,
     /// The transform from PDF user space to device pixels.
     ///
     /// **Never translated after construction.** A tile, a transparency group's
@@ -3257,6 +3305,7 @@ impl<'g> Renderer<'g> {
         let canvas_is_lab = canvas.format.narrow() == PixelFormat::LabA8;
         Renderer {
             canvas,
+            limits: glyphs.limits(),
             glyphs,
             base,
             frame,
@@ -4240,7 +4289,7 @@ impl<'g> Renderer<'g> {
             return Some(0);
         };
         let bytes = plate_bytes_of(format, pixels);
-        if self.plate_bytes_live().saturating_add(bytes) <= MAX_PLATE_BYTES {
+        if self.plate_bytes_live().saturating_add(bytes) <= self.limits.max_plate_bytes {
             return Some(bytes);
         }
         self.plates_capped(spots);
@@ -6285,7 +6334,8 @@ impl<'g> Renderer<'g> {
             return true;
         }
         let marks = self.sampled_marks(overprint, plates.as_ref().map(SpaceTints::marks));
-        let Some(tessellation) = mesh.tessellate(&to_device, smoothness) else {
+        let most = self.limits.max_mesh_triangles;
+        let Some(tessellation) = mesh.tessellate_within(&to_device, smoothness, most) else {
             return false;
         };
         if tessellation.triangles.is_empty() {
@@ -6401,6 +6451,7 @@ impl<'g> Renderer<'g> {
             color: &convert,
             stop: Some(&stop),
             scale: self.pixels_per_square_unit().sqrt(),
+            most: self.limits.max_mesh_work,
             // The silhouette at its level, the colours spread before it.
             edge_bits: self.level(),
             edge_rule: self.hard_edge,
@@ -6546,7 +6597,7 @@ impl<'g> Renderer<'g> {
         paint: Paint<'_>,
         family: ColorFamily,
     ) -> bool {
-        if self.pattern_depth >= MAX_PATTERN_DEPTH {
+        if self.pattern_depth >= self.limits.max_pattern_depth {
             return false;
         }
         // 8.7.3.3: an uncoloured cell paints the colour its `SCN` gave, by
@@ -6722,7 +6773,7 @@ impl<'g> Renderer<'g> {
         // would pass it is drawn in ink, its spots through their alternates.
         let format = Self::alpha_format(self.canvas.format);
         let held = self.plate_bytes_live();
-        let fits = held.saturating_add(plate_bytes_of(format, area)) <= MAX_PLATE_BYTES;
+        let fits = held.saturating_add(plate_bytes_of(format, area)) <= self.limits.max_plate_bytes;
         let (format, plate_bytes) = match format.narrow() {
             PixelFormat::Plates { .. } if fits => (format, held),
             PixelFormat::Plates { spots } => {
@@ -7930,7 +7981,7 @@ impl<'g> Renderer<'g> {
                 .plate_bytes_live()
                 .saturating_sub(held_run)
                 .saturating_add(run_bytes)
-                > MAX_PLATE_BYTES;
+                > self.limits.max_plate_bytes;
         let direct = self.in_knockout()
             || pixels > MAX_IMAGE_RUN_PIXELS
             || removing
@@ -10746,14 +10797,14 @@ pub const MAX_PLATE_BYTES: u64 = 1 << 30;
 /// inside [`MAX_PAGE_PIXELS`] reaches.
 #[must_use]
 pub fn spots_within_bytes(pixels: u64) -> usize {
-    spots_within_bytes_at(pixels, false)
+    spots_within(pixels, MAX_PLATE_BYTES, false)
 }
 
-/// [`spots_within_bytes`] of plates at sixteen bits a tint where `is_wide` says so, each
-/// pixel of which is twice the bytes.
+/// [`spots_within_bytes`], within `bytes` in place of [`MAX_PLATE_BYTES`], and of plates at
+/// sixteen bits a tint where `is_wide` says so, each pixel of which is twice the bytes.
 #[must_use]
-pub fn spots_within_bytes_at(pixels: u64, is_wide: bool) -> usize {
-    let per_pixel = MAX_PLATE_BYTES / pixels.max(1) / if is_wide { 2 } else { 1 };
+pub fn spots_within(pixels: u64, bytes: u64, is_wide: bool) -> usize {
+    let per_pixel = bytes / pixels.max(1) / if is_wide { 2 } else { 1 };
     let spots = per_pixel.saturating_sub(5);
     usize::try_from(spots)
         .unwrap_or(usize::MAX)
@@ -10808,6 +10859,14 @@ fn ink_format(is_wide: bool) -> PixelFormat {
 /// Both the canvas and the transform take this, so they cannot disagree.
 #[must_use]
 pub fn page_scale(width_pt: f64, height_pt: f64, scale: f64) -> f64 {
+    page_scale_within(width_pt, height_pt, scale, MAX_PAGE_PIXELS)
+}
+
+/// [`page_scale`], within `most` pixels in place of [`MAX_PAGE_PIXELS`]: one at least,
+/// since a page of none has no scale.
+#[must_use]
+pub fn page_scale_within(width_pt: f64, height_pt: f64, scale: f64, most: u64) -> f64 {
+    let most = most.max(1) as f64;
     if !scale.is_finite() || scale <= 0.0 {
         return 1.0;
     }
@@ -10819,17 +10878,24 @@ pub fn page_scale(width_pt: f64, height_pt: f64, scale: f64) -> f64 {
         }
     };
     let area = side(width_pt) * side(height_pt);
-    if area <= MAX_PAGE_PIXELS as f64 {
+    if area <= most {
         return scale;
     }
     // `sqrt` is correctly rounded by IEEE 754, so this stays target-stable
     // (ruling 4).
-    scale * (MAX_PAGE_PIXELS as f64 / area).sqrt()
+    scale * (most / area).sqrt()
 }
 
 /// The pixel size of a page at a given scale, rounded outward.
 #[must_use]
 pub fn page_pixels(width_pt: f64, height_pt: f64, scale: f64) -> (u32, u32) {
+    page_pixels_within(width_pt, height_pt, scale, MAX_PAGE_PIXELS)
+}
+
+/// [`page_pixels`], within `most` pixels in place of [`MAX_PAGE_PIXELS`]: one at least.
+#[must_use]
+pub fn page_pixels_within(width_pt: f64, height_pt: f64, scale: f64, most: u64) -> (u32, u32) {
+    let most = most.max(1);
     let round_out = |v: f64| {
         if !v.is_finite() || v <= 0.0 {
             return 1u32;
@@ -10839,13 +10905,13 @@ pub fn page_pixels(width_pt: f64, height_pt: f64, scale: f64) -> (u32, u32) {
     let (w, h) = (round_out(width_pt), round_out(height_pt));
 
     let area = u64::from(w) * u64::from(h);
-    if area <= MAX_PAGE_PIXELS {
+    if area <= most {
         return (w, h);
     }
 
     // Both dimensions shrink by the same factor, so the page keeps its shape
     // and stays recognisable rather than becoming a stripe of itself.
-    let shrink = (MAX_PAGE_PIXELS as f64 / area as f64).sqrt();
+    let shrink = (most as f64 / area as f64).sqrt();
     let clamp = |v: u32| (f64::from(v) * shrink).floor().max(1.0) as u32;
     let (w, h) = (clamp(w), clamp(h));
 
@@ -10864,11 +10930,10 @@ pub fn page_pixels(width_pt: f64, height_pt: f64, scale: f64) -> (u32, u32) {
     // aspect ratio is already gone at this point — a side is at the floor —
     // so there is nothing left to keep, and the cap is what must hold.
     let area = u64::from(w) * u64::from(h);
-    if area <= MAX_PAGE_PIXELS {
+    if area <= most {
         return (w, h);
     }
-    let fit =
-        |keep: u32| (MAX_PAGE_PIXELS / u64::from(keep).max(1)).clamp(1, u64::from(u32::MAX)) as u32;
+    let fit = |keep: u32| (most / u64::from(keep).max(1)).clamp(1, u64::from(u32::MAX)) as u32;
     if w >= h {
         (fit(h), h)
     } else {
@@ -17482,7 +17547,7 @@ mod plate_tests {
         assert_eq!(spots_within_bytes(MAX_PLATE_BYTES / 5), 0);
         assert_eq!(spots_within_bytes(u64::MAX), 0);
         // At sixteen bits a pixel holds half as many samples of the same bytes.
-        assert_eq!(spots_within_bytes_at(MAX_PAGE_PIXELS, true), 3);
+        assert_eq!(spots_within(MAX_PAGE_PIXELS, MAX_PLATE_BYTES, true), 3);
         assert_eq!(
             plate_bytes_of(
                 PixelFormat::Plates16 {

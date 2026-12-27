@@ -118,6 +118,9 @@ pub struct MeshDraw<'a> {
     /// each axis: the render's scale. [`MAX_MESH_WORK`] is counted in that
     /// space, so the same mesh is drawn or refused alike at every scale.
     pub scale: f64,
+    /// The most work it is drawn for, in [`MAX_MESH_WORK`]'s units, which is what it is
+    /// where nobody set another: past it nothing is drawn.
+    pub most: u64,
     /// The bits of coverage the silhouette keeps
     /// (`docs/design/anti-aliasing.md`), as an image's edge keeps
     /// [`crate::ImageDraw::edge_bits`]: 8 anti-aliased, 1 to 7 quantised
@@ -507,7 +510,7 @@ fn silhouette(
         let rows = (box_.y1 - box_.y0) as f64 / scale;
         let columns = (box_.x1 - box_.x0) as f64 / scale;
         work += rows * columns + rows * SLIVER_COST as f64;
-        if work > MAX_MESH_WORK as f64 {
+        if work > draw.most as f64 {
             return None;
         }
     }
@@ -1337,6 +1340,7 @@ mod tests {
             color: &color,
             stop: None,
             scale: 1.0,
+            most: MAX_MESH_WORK,
             edge_bits: 8,
             edge_rule: HardEdge::Half,
         };
@@ -1376,6 +1380,7 @@ mod tests {
             color: &color,
             stop: None,
             scale: 1.0,
+            most: MAX_MESH_WORK,
             edge_bits: 8,
             edge_rule: HardEdge::Half,
         };
@@ -1691,6 +1696,7 @@ mod tests {
             color: &color,
             stop: None,
             scale: 1.0,
+            most: MAX_MESH_WORK,
             edge_bits: 8,
             edge_rule: HardEdge::Half,
         };
@@ -1736,6 +1742,7 @@ mod tests {
                     color: &color,
                     stop: None,
                     scale,
+                    most: MAX_MESH_WORK,
                     edge_bits: 8,
                     edge_rule: HardEdge::Half,
                 };
@@ -1922,6 +1929,7 @@ mod tests {
             color: &color,
             stop: None,
             scale: 1.0,
+            most: MAX_MESH_WORK,
             edge_bits: 8,
             edge_rule: HardEdge::Half,
         };
@@ -2095,6 +2103,7 @@ mod tests {
                 color: &color,
                 stop: None,
                 scale: 1.0,
+                most: MAX_MESH_WORK,
                 edge_bits: 8,
                 edge_rule: HardEdge::Half,
             };
@@ -2180,6 +2189,7 @@ mod tests {
                 color: &color,
                 stop: None,
                 scale: 1.0,
+                most: MAX_MESH_WORK,
                 edge_bits: 8,
                 edge_rule: HardEdge::Half,
             };
@@ -2235,6 +2245,7 @@ mod tests {
             color: &color,
             stop: None,
             scale: 1.0,
+            most: MAX_MESH_WORK,
             edge_bits: 8,
             edge_rule: HardEdge::Half,
         };
@@ -2293,6 +2304,7 @@ mod tests {
             color: &color,
             stop: None,
             scale: 1.0,
+            most: MAX_MESH_WORK,
             edge_bits: 8,
             edge_rule: HardEdge::Half,
         };
@@ -2331,6 +2343,7 @@ mod tests {
                 color: &color,
                 stop: None,
                 scale: 1.0,
+                most: MAX_MESH_WORK,
                 edge_bits,
                 edge_rule,
             };
@@ -2439,6 +2452,7 @@ mod tests {
             color,
             stop: None,
             scale: 1.0,
+            most: MAX_MESH_WORK,
             edge_bits: bits,
             edge_rule: rule,
         }

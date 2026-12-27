@@ -153,7 +153,10 @@ impl crate::Page {
             &self.spot_colorants(),
             &options.plates,
             u64::from(width) * u64::from(height),
-            false,
+            Within {
+                bytes: crate::limits::of(&self.doc).drawing.max_plate_bytes,
+                is_wide: false,
+            },
         );
         let op = self.render_operation(render, render.usage);
         let content = if render.content {
@@ -271,8 +274,12 @@ impl crate::Page {
         let is_wide = format.is_wide();
         let defined = defined_on_page(&self.doc, &self.inner);
         let inventory: Vec<SpotColorant> = defined.iter().map(|(spot, _)| spot.clone()).collect();
+        let within = Within {
+            bytes: crate::limits::of(&self.doc).drawing.max_plate_bytes,
+            is_wide,
+        };
         let pixels = u64::from(width) * u64::from(height);
-        let planned = plan(&inventory, &[], pixels, is_wide);
+        let planned = plan(&inventory, &[], pixels, within);
         let definitions: BTreeMap<&[u8], &SpotDefinition> = crate::sort::map(
             defined
                 .iter()
@@ -308,7 +315,7 @@ impl crate::Page {
 /// plates and no spot (`docs/design/icc.md`, "Where each leg runs", item 1),
 /// a colour naming another colorant reverting through its alternate.
 pub(crate) fn process_plan() -> Arc<PlatePlan> {
-    plan(&[], &[], 0, false).plan
+    plan(&[], &[], 0, Within::OURS).plan
 }
 
 /// How [`Page::separations`](crate::Page::separations) draws a page's
@@ -417,17 +424,33 @@ struct Planned {
     kept: usize,
 }
 
+/// What the plates of a page are held to.
+#[derive(Clone, Copy)]
+struct Within {
+    /// How many bytes they have together.
+    bytes: u64,
+    /// Whether each tint is of sixteen bits.
+    is_wide: bool,
+}
+
+impl Within {
+    /// The engine's own cap, at eight bits a tint.
+    const OURS: Within = Within {
+        bytes: crate::MAX_PLATE_BYTES,
+        is_wide: false,
+    };
+}
+
 /// The plan for a page of `inventory` and `pixels` pixels, each colorant's
 /// use `asked`'s first entry for its name or [`PlateUse::Spot`]: the four
 /// process plates, then each spot of the inventory, in its order, that asks
 /// for a plate — Spot or Disabled — while fewer than
-/// [`tinker_pdf_render::spots_within_bytes_at`] allows have one, at sixteen bits a tint
-/// where `is_wide`, the rest drawn as composites.
+/// [`tinker_pdf_render::spots_within`] allows have one, the rest drawn as composites.
 fn plan(
     inventory: &[SpotColorant],
     asked: &[(Vec<u8>, PlateUse)],
     pixels: u64,
-    is_wide: bool,
+    within: Within,
 ) -> Planned {
     let behaviour = |name: &[u8]| {
         asked
@@ -435,7 +458,7 @@ fn plan(
             .find(|(named, _)| named.as_slice() == name)
             .map_or(PlateUse::Spot, |(_, behaviour)| *behaviour)
     };
-    let cap = tinker_pdf_render::spots_within_bytes_at(pixels, is_wide);
+    let cap = tinker_pdf_render::spots_within(pixels, within.bytes, within.is_wide);
     let mut colorants: Vec<(Vec<u8>, PlateUse)> = PROCESS_COLORANTS
         .iter()
         .map(|name| (name.to_vec(), behaviour(name)))
@@ -1033,7 +1056,7 @@ trailer\n<< /Size 60 /Root 1 0 R >>\n%%EOF\n"
             (b"Black".to_vec(), PlateUse::Disabled),
             (b"Elsewhere".to_vec(), PlateUse::Spot),
         ];
-        let planned = plan(&inventory(4), &asked, 100, false);
+        let planned = plan(&inventory(4), &asked, 100, Within::OURS);
         assert_eq!((planned.named, planned.kept), (3, 3));
         assert_eq!(
             channels(&planned),
@@ -1063,7 +1086,7 @@ trailer\n<< /Size 60 /Root 1 0 R >>\n%%EOF\n"
     #[test]
     fn the_caps_keep_the_spots_that_fit() {
         let many = inventory(tinker_pdf_raster::MAX_SPOT_PLATES + 6);
-        let planned = plan(&many, &[], 100, false);
+        let planned = plan(&many, &[], 100, Within::OURS);
         assert_eq!(
             (planned.named, planned.kept),
             (
@@ -1082,24 +1105,28 @@ trailer\n<< /Size 60 /Root 1 0 R >>\n%%EOF\n"
 
         // A page at the pixel cap keeps sixteen bytes a pixel: eleven spots.
         let largest = tinker_pdf_render::MAX_PAGE_PIXELS;
-        let planned = plan(&inventory(20), &[], largest, false);
+        let planned = plan(&inventory(20), &[], largest, Within::OURS);
         assert_eq!((planned.named, planned.kept), (20, 11));
         assert!(planned.plan.channel(b"Spot10").is_some());
         assert_eq!(planned.plan.channel(b"Spot11"), None);
 
         // At sixteen bits a tint they are half the samples: eight, three of them spots.
-        let planned = plan(&inventory(20), &[], largest, true);
+        let is_wide = Within {
+            is_wide: true,
+            ..Within::OURS
+        };
+        let planned = plan(&inventory(20), &[], largest, is_wide);
         assert_eq!((planned.named, planned.kept), (20, 3));
 
         // A composite spot asks for nothing, so the cap reaches past it.
         let asked = vec![(b"Spot0".to_vec(), PlateUse::Composite)];
-        let planned = plan(&inventory(20), &asked, largest, false);
+        let planned = plan(&inventory(20), &asked, largest, Within::OURS);
         assert_eq!((planned.named, planned.kept), (19, 11));
         assert!(planned.plan.channel(b"Spot11").is_some());
         assert_eq!(planned.plan.channel(b"Spot12"), None);
 
         // Within both caps, nothing is left.
-        let planned = plan(&inventory(5), &[], 2480 * 3508, false);
+        let planned = plan(&inventory(5), &[], 2480 * 3508, Within::OURS);
         assert_eq!((planned.named, planned.kept), (5, 5));
     }
 

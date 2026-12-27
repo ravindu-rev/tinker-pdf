@@ -399,6 +399,13 @@ type Resolved = (
 );
 
 pub trait FontSource {
+    /// What an interpretation over this source is held to: the interpreter's own caps
+    /// where the document's opener set nothing else, which is the default. Asked once, as
+    /// an interpretation begins.
+    fn limits(&self) -> ContentLimits {
+        ContentLimits::DEFAULT
+    }
+
     /// Splits a string into `(code, text, advance in 1/1000 em)`.
     fn decode(&self, font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)>;
 
@@ -1652,6 +1659,39 @@ pub const MAX_PATH_SEGMENTS: usize = 1 << 20;
 /// keeps each operation inside it for all of it to be read here.
 pub const MAX_OPERANDS: usize = 1 << 16;
 
+/// What one interpretation is held to: the caps above, each as a value that a document's
+/// opener may set ([`FontSource::limits`]).
+///
+/// Whatever rewrites a page's content keeps to the caps themselves, so what it writes is
+/// read whole where nobody set one, and no limit is above its cap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContentLimits {
+    /// Streams within one another. See [`MAX_FORM_DEPTH`].
+    pub max_form_depth: u32,
+    /// Groups whose content is run. See [`MAX_GROUP_RUNS`].
+    pub max_group_runs: u32,
+    /// Segments of one path. See [`MAX_PATH_SEGMENTS`].
+    pub max_path_segments: usize,
+    /// Operands of one operator. See [`MAX_OPERANDS`].
+    pub max_operands: usize,
+}
+
+impl ContentLimits {
+    /// The caps themselves.
+    pub const DEFAULT: ContentLimits = ContentLimits {
+        max_form_depth: MAX_FORM_DEPTH,
+        max_group_runs: MAX_GROUP_RUNS,
+        max_path_segments: MAX_PATH_SEGMENTS,
+        max_operands: MAX_OPERANDS,
+    };
+}
+
+impl Default for ContentLimits {
+    fn default() -> ContentLimits {
+        ContentLimits::DEFAULT
+    }
+}
+
 /// How many tokens of one flattened inline property list are examined
 /// (14.6.2, 7.8.2).
 ///
@@ -2370,6 +2410,8 @@ struct Interpreter<'d, F: FontSource> {
     /// Whether what runs gives the shape of a glyph and no colour, which is its
     /// text's: a procedure since its `d1`, and all it draws (9.6.5).
     shape_only: bool,
+    /// What it is held to ([`FontSource::limits`]).
+    limits: ContentLimits,
 }
 
 impl<'d, F: FontSource> Interpreter<'d, F> {
@@ -2419,6 +2461,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             shows: 0,
             describes_at: 0,
             shape_only: false,
+            limits: fonts.limits(),
         }
     }
 
@@ -2459,8 +2502,9 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 // A runaway operand list means a stream with no operators;
                 // bound it rather than accumulate forever. Cut back only once
                 // twice the bound is there, so that each token moves once.
-                if self.stack.len() >= 2 * MAX_OPERANDS {
-                    self.stack.drain(..self.stack.len() - MAX_OPERANDS);
+                let most = self.limits.max_operands;
+                if self.stack.len() >= most.saturating_mul(2) {
+                    self.stack.drain(..self.stack.len().saturating_sub(most));
                     dropped = true;
                 }
                 continue;
@@ -3600,7 +3644,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
     /// Whether the page's group budget has a run left ([`MAX_GROUP_RUNS`]),
     /// telling the device, the first time it has none.
     fn group_run_left(&mut self) -> bool {
-        if self.group_runs < MAX_GROUP_RUNS {
+        if self.group_runs < self.limits.max_group_runs {
             self.device.tape.spend(Spent::GroupCheck);
             return true;
         }
@@ -3896,7 +3940,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
     }
 
     fn push_segment(&mut self, segment: PathSegment) {
-        if self.path.len() < MAX_PATH_SEGMENTS {
+        if self.path.len() < self.limits.max_path_segments {
             self.path.push(segment);
         }
     }
@@ -3943,7 +3987,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             return;
         };
 
-        if self.depth >= MAX_FORM_DEPTH {
+        if self.depth >= self.limits.max_form_depth {
             self.too_deep();
             return;
         }
@@ -4220,7 +4264,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         for spent in &kept.spent {
             match *spent {
                 Spent::GroupCheck => {
-                    if group_runs >= MAX_GROUP_RUNS {
+                    if group_runs >= self.limits.max_group_runs {
                         return false;
                     }
                 }
@@ -4398,7 +4442,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
     /// where it belongs, which looks like a slightly misplaced shadow rather
     /// than like a bug.
     fn run_soft_mask(&mut self, mask: &MaskGroup) {
-        if self.depth >= MAX_FORM_DEPTH {
+        if self.depth >= self.limits.max_form_depth {
             self.too_deep();
             return;
         }
@@ -4660,7 +4704,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 // A procedure that shows its own glyph while it runs, directly
                 // or through other glyphs and forms, draws once; and every run
                 // spends from the nested-content budget.
-                let deep = self.depth >= MAX_FORM_DEPTH;
+                let deep = self.depth >= self.limits.max_form_depth;
                 if deep {
                     self.too_deep();
                 }

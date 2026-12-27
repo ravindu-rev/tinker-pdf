@@ -41,6 +41,26 @@ fn the_scripts_of_a_document_are_held_to_their_limits() {
     check("scripts");
 }
 
+#[test]
+fn the_pictures_of_a_document_are_held_to_their_limits() {
+    check("images");
+}
+
+#[test]
+fn the_colours_of_a_document_are_held_to_their_limits() {
+    check("colours");
+}
+
+#[test]
+fn the_content_of_a_page_is_held_to_its_limits() {
+    check("content");
+}
+
+#[test]
+fn the_drawing_of_a_page_is_held_to_its_limits() {
+    check("drawing");
+}
+
 /// Every limit has a document that a lower value stops; and one that may be more than it is
 /// by default has one that the default stops and a higher value does not, or says why that
 /// would be too large a document for a test.

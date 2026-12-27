@@ -52,10 +52,9 @@
 
 use std::mem::size_of;
 
-use super::calc::{Calculator, CalculatorLimit, MAX_CALC_WORK};
+use super::calc::{Calculator, CalculatorLimit};
 use super::{
-    half_float, IccError, Reader, CURVE_ENTRIES, MAX_CLUT_ENTRIES, MAX_DEVICE_CHANNELS,
-    MAX_LUT_INPUTS,
+    half_float, IccError, IccLimits, Reader, CURVE_ENTRIES, MAX_DEVICE_CHANNELS, MAX_LUT_INPUTS,
 };
 
 /// The most processing elements one `multiProcessElementsType` tag may chain.
@@ -98,18 +97,23 @@ const ONE: i64 = 1 << 16;
 /// take while it is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Budget {
-    /// Entries still to spend, of [`MAX_CLUT_ENTRIES`].
+    /// Entries still to spend, of [`super::MAX_CLUT_ENTRIES`].
     pub(super) entries: usize,
-    /// Calculator steps still to spend, of [`MAX_CALC_WORK`].
+    /// Calculator steps still to spend, of [`super::MAX_CALC_WORK`].
     pub(super) steps: usize,
+    /// What the profile is held to.
+    pub(super) limits: IccLimits,
 }
 
 impl Budget {
     /// A whole tag's.
-    pub(super) const TAG: Budget = Budget {
-        entries: MAX_CLUT_ENTRIES,
-        steps: MAX_CALC_WORK,
-    };
+    pub(super) const fn of(limits: &IccLimits) -> Budget {
+        Budget {
+            entries: limits.max_clut_entries,
+            steps: limits.max_calc_work,
+            limits: *limits,
+        }
+    }
 
     /// `entries` more entries spent: [`IccError::TooLarge`] past what is
     /// left, which is then unchanged.
@@ -378,8 +382,8 @@ impl Values {
 /// not one ICC.1 or ICC.2 allows: a channel count that does not chain, a
 /// break-point that decreases, a number that is not finite, a curve that is
 /// not finite over the inputs it is given.
-pub fn read(data: &[u8], lab: bool) -> Result<Pipeline, IccError> {
-    read_tag(data, lab, Ends::Forward)
+pub fn read(data: &[u8], lab: bool, limits: &IccLimits) -> Result<Pipeline, IccError> {
+    read_tag(data, lab, Ends::Forward, limits)
 }
 
 /// A tag out of the connection space — a `B2D*` tag, or a version 5
@@ -393,8 +397,13 @@ pub fn read(data: &[u8], lab: bool) -> Result<Pipeline, IccError> {
 /// [`MAX_DEVICE_CHANNELS`] channels, before any element is read;
 /// [`IccError::UnsupportedSpace`] for one giving another count than the data
 /// space has; [`IccError::MalformedTag`] for one not taking three.
-pub fn read_output(data: &[u8], lab: bool, channels: usize) -> Result<Pipeline, IccError> {
-    read_tag(data, lab, Ends::Output { channels })
+pub fn read_output(
+    data: &[u8],
+    lab: bool,
+    channels: usize,
+    limits: &IccLimits,
+) -> Result<Pipeline, IccError> {
+    read_tag(data, lab, Ends::Output { channels }, limits)
 }
 
 /// A device link's `D2B0` (ICC.1 8.6, 8.10.3 a)), read from `data`: the
@@ -408,8 +417,13 @@ pub fn read_output(data: &[u8], lab: bool, channels: usize) -> Result<Pipeline, 
 /// [`MAX_DEVICE_CHANNELS`] channels, before any element is read, and
 /// [`IccError::UnsupportedSpace`] for one whose counts are not the two
 /// spaces'.
-pub fn read_link(data: &[u8], inputs: usize, outputs: usize) -> Result<Pipeline, IccError> {
-    read_tag(data, false, Ends::Link { inputs, outputs })
+pub fn read_link(
+    data: &[u8],
+    inputs: usize,
+    outputs: usize,
+    limits: &IccLimits,
+) -> Result<Pipeline, IccError> {
+    read_tag(data, false, Ends::Link { inputs, outputs }, limits)
 }
 
 /// A version 5 `D2B*` tag over a spectral connection space (ICC.2 9.2.77),
@@ -424,9 +438,13 @@ pub fn read_link(data: &[u8], inputs: usize, outputs: usize) -> Result<Pipeline,
 ///
 /// [`read`]'s, and [`IccError::UnsupportedSpace`] for a tag that does not
 /// give the spectrum's channels.
-pub(super) fn read_spectral(data: &[u8], weights: &[f64]) -> Result<Pipeline, IccError> {
+pub(super) fn read_spectral(
+    data: &[u8],
+    weights: &[f64],
+    limits: &IccLimits,
+) -> Result<Pipeline, IccError> {
     let channels = weights.len() / 3;
-    let mut pipeline = read_tag(data, false, Ends::Spectral { channels })?;
+    let mut pipeline = read_tag(data, false, Ends::Spectral { channels }, limits)?;
     pipeline.stages.push(Stage::Matrix {
         inputs: channels,
         outputs: 3,
@@ -445,13 +463,13 @@ pub(super) fn read_spectral(data: &[u8], weights: &[f64]) -> Result<Pipeline, Ic
 ///
 /// [`read`]'s, and [`IccError::MalformedTag`] for a tag that does not take
 /// and give three.
-pub(super) fn read_connection(data: &[u8]) -> Result<Pipeline, IccError> {
-    read_tag(data, false, Ends::Connection)
+pub(super) fn read_connection(data: &[u8], limits: &IccLimits) -> Result<Pipeline, IccError> {
+    read_tag(data, false, Ends::Connection, limits)
 }
 
 /// A `multiProcessElementsType` tag's pipeline, read from `data` between the
 /// two ends `ends` names.
-fn read_tag(data: &[u8], lab: bool, ends: Ends) -> Result<Pipeline, IccError> {
+fn read_tag(data: &[u8], lab: bool, ends: Ends, limits: &IccLimits) -> Result<Pipeline, IccError> {
     let reader = Reader { bytes: data };
     if reader.sig(0) != Some(*b"mpet") {
         return Err(IccError::MalformedTag);
@@ -462,7 +480,7 @@ fn read_tag(data: &[u8], lab: bool, ends: Ends) -> Result<Pipeline, IccError> {
     if inputs == 0 || outputs == 0 || count == 0 {
         return Err(IccError::MalformedTag);
     }
-    if inputs > MAX_LUT_INPUTS || count > MAX_MPE_ELEMENTS {
+    if inputs > MAX_LUT_INPUTS || count > limits.max_mpe_elements {
         return Err(IccError::TooLarge);
     }
     match ends {
@@ -521,7 +539,7 @@ fn read_tag(data: &[u8], lab: bool, ends: Ends) -> Result<Pipeline, IccError> {
         .map(|&(low, high)| (fixed(low), fixed(high)))
         .collect();
     let mut intervals = start;
-    let mut budget = Budget::TAG;
+    let mut budget = Budget::of(limits);
     // A spectrum's channels may pass `MAX_LUT_INPUTS`, so a matrix between
     // them is as large as a grid: its coefficients are spent as entries, and
     // so are the reduction's that `read_spectral` ends the tag in.
@@ -603,14 +621,14 @@ fn read_tag(data: &[u8], lab: bool, ends: Ends) -> Result<Pipeline, IccError> {
 /// leave its pipeline holding ([`Pipeline::held_bytes`]), from the tag's
 /// element headers alone: a curve set's [`CURVE_SAMPLES`] entries a channel,
 /// a matrix's coefficients and offsets, and a grid's counts and values — the
-/// curves' and grids' entries together no more than [`MAX_CLUT_ENTRIES`], as
+/// curves' and grids' entries together no more than `limits` let one tag have, as
 /// the read holds them — beside a stage for each of at most
-/// [`MAX_MPE_ELEMENTS`] elements and an interval for each input. A channel
+/// as many elements as they let it chain and an interval for each input. A channel
 /// count is read as at most `MAX_LUT_INPUTS`, past which the read refuses
 /// the tag, and an element the tag does not hold allocates nothing, since
 /// the read refuses it too.
-pub(super) fn bound(data: &[u8]) -> usize {
-    bound_of(data, None)
+pub(super) fn bound(data: &[u8], limits: &IccLimits) -> usize {
+    bound_of(data, None, limits)
 }
 
 /// [`bound`] for a spectral `D2B*` tag of `channels` wavelengths
@@ -618,22 +636,22 @@ pub(super) fn bound(data: &[u8]) -> usize {
 /// that passes `MAX_LUT_INPUTS`, a matrix's coefficients among the entries,
 /// as the read spends them, and the reduction's stage and coefficients
 /// beside the elements'.
-pub(super) fn spectral_bound(data: &[u8], channels: usize) -> usize {
-    bound_of(data, Some(channels))
+pub(super) fn spectral_bound(data: &[u8], channels: usize, limits: &IccLimits) -> usize {
+    bound_of(data, Some(channels), limits)
 }
 
 /// [`bound`], or [`spectral_bound`] where `spectral` gives the spectrum's
 /// channels.
-fn bound_of(data: &[u8], spectral: Option<usize>) -> usize {
+fn bound_of(data: &[u8], spectral: Option<usize>, limits: &IccLimits) -> usize {
     let reader = Reader { bytes: data };
     let count = reader
         .u32(12)
         .map_or(0, |count| count as usize)
-        .min(MAX_MPE_ELEMENTS);
+        .min(limits.max_mpe_elements);
     let most = spectral.map_or(MAX_LUT_INPUTS, |channels| channels.max(MAX_LUT_INPUTS));
     let mut entries = spectral.map_or(0, |channels| 3 * channels + 3);
     let mut beside = size_of::<Pipeline>()
-        + (MAX_MPE_ELEMENTS + usize::from(spectral.is_some())) * size_of::<Stage>()
+        + (limits.max_mpe_elements + usize::from(spectral.is_some())) * size_of::<Stage>()
         + MAX_LUT_INPUTS * size_of::<(i64, i64)>();
     for index in 0..count {
         let at = 16 + 8 * index;
@@ -688,7 +706,7 @@ fn bound_of(data: &[u8], spectral: Option<usize>) -> usize {
         }
     }
     entries
-        .min(MAX_CLUT_ENTRIES)
+        .min(limits.max_clut_entries)
         .saturating_mul(size_of::<i32>())
         .saturating_add(beside)
 }
@@ -1055,7 +1073,7 @@ fn grid(
     if p > MAX_LUT_INPUTS {
         return Err(IccError::TooLarge);
     }
-    let (grids, read) = grid_layout(element, p, q, layout, budget.entries)?;
+    let (grids, read) = grid_layout(element, p, q, layout, budget)?;
     budget.spend_entries(read.len())?;
     let values: Vec<i32> = read.into_iter().map(fixed32).collect();
     // Interpolation mixes nodes, so each output stays within its nodes.
@@ -1080,13 +1098,13 @@ fn grid(
 /// A grid element's counts and values, in `f64` as its encoding states them
 /// (`layout`: where its sixteen counts start, where its values start, and
 /// their encoding), over `p` inputs to `q` outputs, its entries held to
-/// `budget` and [`MAX_CLUT_ENTRIES`] before any is read.
+/// what `budget` has left before any is read.
 fn grid_layout(
     element: &[u8],
     p: usize,
     q: usize,
     layout: (usize, usize, Values),
-    budget: usize,
+    budget: &Budget,
 ) -> Result<(Vec<usize>, Vec<f64>), IccError> {
     let (counts_at, values_at, encoding) = layout;
     let mut grids = Vec::with_capacity(p);
@@ -1102,13 +1120,13 @@ fn grid_layout(
             return Err(IccError::MalformedTag);
         }
         points = points.checked_mul(count).ok_or(IccError::TooLarge)?;
-        if points > MAX_CLUT_ENTRIES {
+        if points > budget.limits.max_clut_entries {
             return Err(IccError::TooLarge);
         }
         grids.push(count);
     }
     let entries = points.checked_mul(q).ok_or(IccError::TooLarge)?;
-    if entries > MAX_CLUT_ENTRIES || entries > budget {
+    if entries > budget.entries {
         return Err(IccError::TooLarge);
     }
     // The bytes are there before anything is allocated for them.
@@ -1149,7 +1167,7 @@ pub(super) fn grid_values(
         ),
         _ => return Err(IccError::MalformedTag),
     };
-    let (grids, values) = grid_layout(element, p, q, layout, budget.entries)?;
+    let (grids, values) = grid_layout(element, p, q, layout, budget)?;
     budget.spend_entries(values.len())?;
     Ok((grids, values))
 }
@@ -1182,9 +1200,8 @@ fn calculator_points(inputs: usize) -> usize {
 
 /// A calculator element (ICC.2 11.2.1) as a stage: its program read and
 /// validated, then run at every node of a grid over its inputs' intervals —
-/// [`calculator_points`] an axis — the grid's entries held to `budget` and
-/// [`MAX_CLUT_ENTRIES`], and the runs to the steps `budget` has left, before
-/// any node is run. Each output is held to s15.16 as every stage's is, a
+/// [`calculator_points`] an axis — the grid's entries held to `budget`, and the
+/// runs to the steps it has left, before any node is run. Each output is held to s15.16 as every stage's is, a
 /// value that is not a number taken as zero; the interval of each is its
 /// nodes'.
 fn calculated(
@@ -1201,7 +1218,7 @@ fn calculated(
     let points = calculator_points(p);
     let nodes = (0..p).try_fold(1usize, |nodes, _| nodes.checked_mul(points));
     let entries = nodes.and_then(|nodes| nodes.checked_mul(q));
-    if entries.is_none_or(|entries| entries > MAX_CLUT_ENTRIES || entries > budget.entries) {
+    if entries.is_none_or(|entries| entries > budget.entries) {
         return Err(IccError::TooLarge);
     }
     let nodes = nodes.unwrap_or(0);
@@ -1270,7 +1287,7 @@ pub(super) fn read_curve(
     let reader = Reader { bytes: data };
     match reader.sig(0).as_ref() {
         Some(b"curf") => Ok(Curve::Segmented(segmented(data)?)),
-        Some(b"sngf") => Ok(Curve::Single(single_sampled(data)?)),
+        Some(b"sngf") => Ok(Curve::Single(single_sampled(data, &budget.limits)?)),
         Some(b"clcf") => {
             let recommended = reader.u32(8).ok_or(IccError::MalformedTag)? as usize;
             let first = float32(&reader, 12)?;
@@ -1308,7 +1325,7 @@ pub(super) fn read_curve(
 /// inputs of its first and last entries, how it extends past them and how
 /// its entries are encoded, then the entries. Two entries at least, the
 /// first input below the last, and each entry finite.
-fn single_sampled(data: &[u8]) -> Result<SingleSampled, IccError> {
+fn single_sampled(data: &[u8], limits: &IccLimits) -> Result<SingleSampled, IccError> {
     let reader = Reader { bytes: data };
     let count = reader.u32(8).ok_or(IccError::MalformedTag)? as usize;
     let first = float32(&reader, 12)?;
@@ -1321,7 +1338,7 @@ fn single_sampled(data: &[u8]) -> Result<SingleSampled, IccError> {
     if count < 2 || first >= last || extension > 1 {
         return Err(IccError::MalformedTag);
     }
-    if count > MAX_CLUT_ENTRIES {
+    if count > limits.max_clut_entries {
         return Err(IccError::TooLarge);
     }
     // The entries are there before anything is allocated for them.
@@ -1670,20 +1687,24 @@ mod tests {
         for count in [MAX_MPE_ELEMENTS as u32 + 1, u32::MAX] {
             let past = header(count);
             assert_eq!(past.len(), 16);
-            assert_eq!(read(&past, false), Err(IccError::TooLarge), "{count}");
             assert_eq!(
-                read_output(&past, true, 3),
+                read(&past, false, &IccLimits::DEFAULT),
+                Err(IccError::TooLarge),
+                "{count}"
+            );
+            assert_eq!(
+                read_output(&past, true, 3, &IccLimits::DEFAULT),
                 Err(IccError::TooLarge),
                 "{count}, out of the connection space"
             );
             assert_eq!(
-                read_link(&past, 3, 3),
+                read_link(&past, 3, 3, &IccLimits::DEFAULT),
                 Err(IccError::TooLarge),
                 "{count}, in a link"
             );
         }
         assert_eq!(
-            read(&header(MAX_MPE_ELEMENTS as u32), false),
+            read(&header(MAX_MPE_ELEMENTS as u32), false, &IccLimits::DEFAULT),
             Err(IccError::MalformedTag),
             "the cap itself is walked, and its table is not there"
         );
@@ -1839,8 +1860,10 @@ mod tests {
         for value in [0.0, 0.2, 0.6, 1.0] {
             floats.extend_from_slice(&float(value));
         }
-        let clipped = single_sampled(&single(0.25, 1.75, 0, 0, 4, &floats)).expect("float32");
-        let extended = single_sampled(&single(0.25, 1.75, 1, 0, 4, &floats)).expect("float32");
+        let clipped = single_sampled(&single(0.25, 1.75, 0, 0, 4, &floats), &IccLimits::DEFAULT)
+            .expect("float32");
+        let extended = single_sampled(&single(0.25, 1.75, 1, 0, 4, &floats), &IccLimits::DEFAULT)
+            .expect("float32");
         // Entries at 0.25, 0.75, 1.25 and 1.75.
         for (x, inside) in [(0.25, 0.0), (0.5, 0.1), (1.0, 0.4), (1.5, 0.8), (1.75, 1.0)] {
             assert!((clipped.eval(x) - inside).abs() < 1e-6, "{x}");
@@ -1864,12 +1887,23 @@ mod tests {
             "the last two entries' line"
         );
 
-        let half = single_sampled(&single(0.0, 1.0, 0, 1, 2, &[0x34, 0x00, 0x3C, 0x00]))
-            .expect("half floats");
+        let half = single_sampled(
+            &single(0.0, 1.0, 0, 1, 2, &[0x34, 0x00, 0x3C, 0x00]),
+            &IccLimits::DEFAULT,
+        )
+        .expect("half floats");
         assert_eq!(half.eval(0.5), 0.625, "0.25 and 1.0, halfway");
-        let sixteen = single_sampled(&single(0.0, 1.0, 0, 2, 2, &[0, 0, 0xFF, 0xFF])).expect("u16");
+        let sixteen = single_sampled(
+            &single(0.0, 1.0, 0, 2, 2, &[0, 0, 0xFF, 0xFF]),
+            &IccLimits::DEFAULT,
+        )
+        .expect("u16");
         assert_eq!(sixteen.eval(0.5), 0.5);
-        let eight = single_sampled(&single(0.0, 1.0, 0, 3, 3, &[0, 0x80, 0xFF])).expect("u8");
+        let eight = single_sampled(
+            &single(0.0, 1.0, 0, 3, 3, &[0, 0x80, 0xFF]),
+            &IccLimits::DEFAULT,
+        )
+        .expect("u8");
         assert!((eight.eval(0.5) - 128.0 / 255.0).abs() < 1e-12);
 
         for (bytes, what) in [
@@ -1890,7 +1924,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                single_sampled(&bytes).err(),
+                single_sampled(&bytes, &IccLimits::DEFAULT).err(),
                 Some(IccError::MalformedTag),
                 "{what}"
             );
@@ -1980,6 +2014,7 @@ mod tests {
                 &tag(1, 1, &[extended(1, 1, encoding, &values)]),
                 false,
                 link,
+                &IccLimits::DEFAULT,
             )
             .unwrap_or_else(|error| panic!("encoding {encoding}: {error:?}"));
             let midway = pipeline.evaluate_all(&[0.5])[0];
@@ -2001,7 +2036,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                read_tag(&tag(1, 1, &[bytes]), false, link),
+                read_tag(&tag(1, 1, &[bytes]), false, link, &IccLimits::DEFAULT),
                 Err(IccError::MalformedTag),
                 "{what}"
             );
@@ -2010,7 +2045,12 @@ mod tests {
         wide.extend_from_slice(&[255; 16]);
         let identity = curves_of(16, &formula_curve(0, &[1.0, 1.0, 0.0, 0.0]));
         assert_eq!(
-            read_tag(&tag(16, 3, &[identity, wide]), false, Ends::Forward),
+            read_tag(
+                &tag(16, 3, &[identity, wide]),
+                false,
+                Ends::Forward,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::TooLarge),
             "a grid of 255^16 points"
         );
@@ -2028,7 +2068,13 @@ mod tests {
     #[test]
     fn a_tag_out_of_the_connection_space_takes_its_range() {
         let curves = curves_of(3, &formula_curve(0, &[1.0, 1.0, 0.0, 0.0]));
-        let xyz = read_output(&tag(3, 3, std::slice::from_ref(&curves)), false, 3).expect("XYZ in");
+        let xyz = read_output(
+            &tag(3, 3, std::slice::from_ref(&curves)),
+            false,
+            3,
+            &IccLimits::DEFAULT,
+        )
+        .expect("XYZ in");
         assert_eq!(xyz.domain, vec![(0, 131_070); 3]);
         let got = xyz.evaluate_all(&[1.5, -1.0, 9.0]);
         assert!((got[0] - 1.5).abs() < 1e-3, "{got:?}");
@@ -2037,7 +2083,13 @@ mod tests {
             (got[2] - 65535.0 / 32768.0).abs() < 1e-3,
             "held to u1Fixed15's top: {got:?}"
         );
-        let lab = read_output(&tag(3, 3, std::slice::from_ref(&curves)), true, 3).expect("Lab in");
+        let lab = read_output(
+            &tag(3, 3, std::slice::from_ref(&curves)),
+            true,
+            3,
+            &IccLimits::DEFAULT,
+        )
+        .expect("Lab in");
         assert_eq!(
             lab.domain,
             vec![
@@ -2052,20 +2104,35 @@ mod tests {
         }
 
         assert_eq!(
-            read_output(&tag(3, 16, &[element(b"matf", 3, 16, &[])]), false, 15),
+            read_output(
+                &tag(3, 16, &[element(b"matf", 3, 16, &[])]),
+                false,
+                15,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::TooLarge)
         );
         assert_eq!(
-            read_output(&tag(3, 3, std::slice::from_ref(&curves)), false, 4),
+            read_output(
+                &tag(3, 3, std::slice::from_ref(&curves)),
+                false,
+                4,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::UnsupportedSpace)
         );
         assert_eq!(
-            read_output(&tag(4, 4, &[element(b"matf", 4, 4, &[0; 80])]), false, 4),
+            read_output(
+                &tag(4, 4, &[element(b"matf", 4, 4, &[0; 80])]),
+                false,
+                4,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::MalformedTag)
         );
         let calculated = curves_of(3, b"clcf\0\0\0\0");
         assert_eq!(
-            read(&tag(3, 3, &[calculated]), false),
+            read(&tag(3, 3, &[calculated]), false, &IccLimits::DEFAULT),
             Err(IccError::MalformedTag)
         );
     }
@@ -2092,7 +2159,7 @@ mod tests {
             (infinite, "an infinite grid value"),
         ] {
             assert_eq!(
-                read_tag(&tag(1, 1, &[bytes]), false, link),
+                read_tag(&tag(1, 1, &[bytes]), false, link, &IccLimits::DEFAULT),
                 Err(IccError::MalformedTag),
                 "{what}"
             );
@@ -2192,7 +2259,8 @@ mod tests {
                 _ => 0.0,
             })
             .collect();
-        let pipeline = read_spectral(&spectral, &weights).expect("the spectrum reduces");
+        let pipeline =
+            read_spectral(&spectral, &weights, &IccLimits::DEFAULT).expect("the spectrum reduces");
         assert_eq!((pipeline.inputs(), pipeline.outputs()), (3, 3));
         assert!(!pipeline.lab());
         let x = [0.8, 0.5, 0.3];
@@ -2212,7 +2280,7 @@ mod tests {
                 "channel {channel}: {got:?} against {want:?}"
             );
         }
-        assert!(pipeline.held_bytes() <= spectral_bound(&spectral, channels));
+        assert!(pipeline.held_bytes() <= spectral_bound(&spectral, channels, &IccLimits::DEFAULT));
 
         // A colorimetric tag's elements still give no more than fifteen.
         let back = element(
@@ -2222,10 +2290,17 @@ mod tests {
             &vec![0; (3 * channels + 3) * 4],
         );
         assert_eq!(
-            read(&tag(3, 3, &[matrix.clone(), back]), false),
+            read(
+                &tag(3, 3, &[matrix.clone(), back]),
+                false,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::TooLarge)
         );
-        assert_eq!(read(&spectral, false), Err(IccError::UnsupportedSpace));
+        assert_eq!(
+            read(&spectral, false, &IccLimits::DEFAULT),
+            Err(IccError::UnsupportedSpace)
+        );
         let counts = [2u8; 16];
         let grid_after = tag(
             3,
@@ -2236,11 +2311,15 @@ mod tests {
             ],
         );
         assert_eq!(
-            read_spectral(&grid_after, &weights),
+            read_spectral(&grid_after, &weights, &IccLimits::DEFAULT),
             Err(IccError::TooLarge)
         );
         assert_eq!(
-            read_spectral(&tag(3, channels as u16 - 1, &[matrix]), &weights),
+            read_spectral(
+                &tag(3, channels as u16 - 1, &[matrix]),
+                &weights,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::UnsupportedSpace)
         );
     }

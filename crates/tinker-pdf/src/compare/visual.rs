@@ -375,13 +375,16 @@ struct Compared<'a> {
 
 impl<'a> Compared<'a> {
     fn of(old: &'a Page, new: &'a Page, options: &'a VisualOptions) -> Compared<'a> {
+        // Within the pixels that both documents let a page have.
+        let most = [old, new].map(|page| crate::limits::of(&page.doc).drawing.max_page_pixels);
+        let most = most[0].min(most[1]);
         // The scale is that of a page as wide as the wider of the two and as high as the higher.
         let ((width, height), (other_width, other_height)) = (old.size(), new.size());
         let both = Sheet {
             crop: (0.0, 0.0, width.max(other_width), height.max(other_height)),
             rotation: 0,
             unit: 1.0,
-            clamp: Clamp::Area,
+            clamp: Clamp::Area(most),
         };
         let mut render = whole(&options.render, PixelFormat::Rgb8);
         for _ in 0..MOST_SCALED {

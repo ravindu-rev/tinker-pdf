@@ -1027,7 +1027,7 @@ fn string_end(source: &[u8], from: usize) -> usize {
 /// Lexes a type 4 program (PLRM 3.2.2), comments passed over: each token a
 /// brace, a number or a Table 42 operator, and the first that is none of them
 /// refused.
-fn lex(source: &[u8]) -> Result<Vec<Lexed>, CalculatorError> {
+fn lex(source: &[u8], max_tokens: usize) -> Result<Vec<Lexed>, CalculatorError> {
     use CalculatorRefusal as R;
     let mut out = Vec::new();
     let mut at = 0;
@@ -1104,7 +1104,7 @@ fn lex(source: &[u8]) -> Result<Vec<Lexed>, CalculatorError> {
                 }
             }
         }
-        if out.len() > MAX_PS_TOKENS {
+        if out.len() > max_tokens {
             return Err(refused(R::Bound, source, from, at.max(from + 1)));
         }
     }
@@ -1121,14 +1121,27 @@ fn lex(source: &[u8]) -> Result<Vec<Lexed>, CalculatorError> {
 /// none, and a program past [`MAX_PS_DEPTH`] or [`MAX_PS_TOKENS`] refuse the
 /// whole program.
 pub fn parse_postscript(source: &[u8]) -> Result<Vec<PsOp>, CalculatorError> {
-    let tokens = lex(source)?;
+    parse_postscript_within(source, MAX_PS_TOKENS, MAX_PS_DEPTH)
+}
+
+/// [`parse_postscript`], held to `max_tokens` and to `max_depth` procedures in
+/// place of [`MAX_PS_TOKENS`] and [`MAX_PS_DEPTH`].
+///
+/// # Errors
+/// As [`parse_postscript`].
+pub fn parse_postscript_within(
+    source: &[u8],
+    max_tokens: usize,
+    max_depth: u32,
+) -> Result<Vec<PsOp>, CalculatorError> {
+    let tokens = lex(source, max_tokens)?;
     // The procedures open around the token being read, innermost last.
     let mut open: Vec<Vec<PsOp>> = vec![Vec::new()];
     for token in tokens {
         match token {
             Lexed::Open => {
                 // The outer braces are one more than the nesting allows.
-                if open.len() > MAX_PS_DEPTH as usize + 1 {
+                if open.len() > (max_depth as usize).saturating_add(1) {
                     return Err(CalculatorError {
                         refusal: CalculatorRefusal::Bound,
                         token: b"{".to_vec(),

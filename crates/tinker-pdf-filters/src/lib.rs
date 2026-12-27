@@ -109,15 +109,17 @@ pub use inflate::{inflate_raw, RawInflated};
 pub use jbig2::{
     decode as jbig2_decode, decode_attributed as jbig2_decode_attributed,
     decode_coloured as jbig2_decode_coloured, decode_measured as jbig2_decode_measured,
-    embedded as jbig2_pages, generic_encode as jbig2_generic_encode,
-    generic_region_segment as jbig2_generic_region_segment, page as jbig2_page,
-    stand_alone as jbig2_file, symbol_dictionary_segment as jbig2_symbol_dictionary_segment,
+    decode_within as jbig2_decode_within, embedded as jbig2_pages,
+    generic_encode as jbig2_generic_encode, generic_region_segment as jbig2_generic_region_segment,
+    page as jbig2_page, stand_alone as jbig2_file,
+    symbol_dictionary_segment as jbig2_symbol_dictionary_segment,
     text_region_segment as jbig2_text_region_segment, Jbig2Colour, Jbig2ColourSpace, Jbig2Coloured,
     Jbig2Embedded, Jbig2EncodeError, Jbig2FileError, Jbig2FilePage, Jbig2GenericSource,
-    Jbig2Instance, Jbig2Page, Jbig2PageCoding, Jbig2PagesError, Jbig2Params, Jbig2Raster,
-    Jbig2Refusal, Jbig2SymbolDictionarySource, Jbig2SymbolExtent, Jbig2TextRegionSource,
-    JBIG2_ELEMENT_COST, MAX_JBIG2_SYMBOLS, MAX_JBIG2_SYMBOL_PAGE_MULTIPLE, MAX_JBIG2_SYMBOL_PIXELS,
-    MAX_JBIG2_TABLE_LINES, MAX_JBIG2_TEXT_INSTANCES, MAX_JBIG2_WORK_MULTIPLE,
+    Jbig2Instance, Jbig2Limits, Jbig2Page, Jbig2PageCoding, Jbig2PagesError, Jbig2Params,
+    Jbig2Raster, Jbig2Refusal, Jbig2SymbolDictionarySource, Jbig2SymbolExtent,
+    Jbig2TextRegionSource, JBIG2_ELEMENT_COST, MAX_JBIG2_SYMBOLS, MAX_JBIG2_SYMBOL_PAGE_MULTIPLE,
+    MAX_JBIG2_SYMBOL_PIXELS, MAX_JBIG2_TABLE_LINES, MAX_JBIG2_TEXT_INSTANCES,
+    MAX_JBIG2_WORK_MULTIPLE,
 };
 pub use jpeg::{
     decode as jpeg_decode, decode_as as jpeg_decode_as, decode_counted as jpeg_decode_counted,
@@ -146,18 +148,18 @@ pub use netpbm::{
 };
 pub use png::{
     colour_type_depth_is_legal, png_decode, png_decode_counted, png_encode, png_encode_bilevel,
-    png_encode_counted, png_encode_samples, png_scan, png_with_profile, ChunkType, PngColour,
-    PngEncodeError, PngError, PngFormat, PngHeader, PngHeld, PngIccp, PngImage, PngLayout,
-    PngProfile, PngRows, PngScan, PngSource, PngTransparency, PngWriter, MAX_PNG_SAMPLES,
-    PNG_SIGNATURE,
+    png_encode_counted, png_encode_samples, png_scan, png_scan_within, png_with_profile, ChunkType,
+    PngColour, PngEncodeError, PngError, PngFormat, PngHeader, PngHeld, PngIccp, PngImage,
+    PngLayout, PngProfile, PngRows, PngScan, PngSource, PngTransparency, PngWriter,
+    MAX_PNG_SAMPLES, PNG_SIGNATURE,
 };
 pub use predictors::PredictorParams;
 pub use raster::ImagePixels;
 pub use tiff::{
-    tiff_decode, tiff_decode_counted, tiff_fax, tiff_scan, tiff_scan_directory, TiffCcitt,
-    TiffColour, TiffCompression, TiffError, TiffFax, TiffFaxError, TiffImage, TiffLayout,
-    TiffPhotometric, TiffPlanar, TiffResolution, TiffSampleFormat, TiffSampleRange, TiffScan,
-    TiffYcbcr, MAX_TIFF_SAMPLES,
+    tiff_decode, tiff_decode_counted, tiff_fax, tiff_scan, tiff_scan_directory,
+    tiff_scan_directory_within, tiff_scan_within, TiffCcitt, TiffColour, TiffCompression,
+    TiffError, TiffFax, TiffFaxError, TiffImage, TiffLayout, TiffPhotometric, TiffPlanar,
+    TiffResolution, TiffSampleFormat, TiffSampleRange, TiffScan, TiffYcbcr, MAX_TIFF_SAMPLES,
 };
 pub use webp::{
     webp_decode, webp_decode_counted, webp_frame_count, webp_frames, WebpError, WebpFrames,
@@ -176,12 +178,49 @@ pub use xxhash::xxh64;
 pub struct Limits {
     /// Hard ceiling on produced bytes. Hitting it truncates and warns.
     pub max_output: usize,
+    /// The most samples of the picture that a PNG, TIFF, BMP, GIF, WebP or Netpbm
+    /// file holds, charged before a buffer is made; `None` for the format's own
+    /// cap, [`MAX_PNG_SAMPLES`] and its like.
+    pub max_samples: Option<u64>,
+    /// The most samples that the frames of an animation cost together; `None` for
+    /// [`MAX_ANIMATION_SAMPLES`].
+    pub max_animation_samples: Option<u64>,
 }
 
 impl Limits {
     #[must_use]
     pub const fn new(max_output: usize) -> Self {
-        Self { max_output }
+        Self {
+            max_output,
+            max_samples: None,
+            max_animation_samples: None,
+        }
+    }
+
+    /// The same with the most samples that the picture of a file may have, in
+    /// place of its format's own cap.
+    #[must_use]
+    pub const fn with_samples(mut self, most: u64) -> Self {
+        self.max_samples = Some(most);
+        self
+    }
+
+    /// The same with the most that the frames of an animation may cost together.
+    #[must_use]
+    pub const fn with_animation_samples(mut self, most: u64) -> Self {
+        self.max_animation_samples = Some(most);
+        self
+    }
+
+    /// The most samples of a picture whose format has the cap `own`.
+    pub(crate) fn samples(&self, own: u64) -> u64 {
+        self.max_samples.unwrap_or(own)
+    }
+
+    /// The most that the frames of an animation cost together.
+    #[must_use]
+    pub fn animation_samples(&self) -> u64 {
+        self.max_animation_samples.unwrap_or(MAX_ANIMATION_SAMPLES)
     }
 }
 

@@ -185,19 +185,20 @@ impl Canvas {
     }
 }
 
-/// What the frames of one animation have spent of [`MAX_ANIMATION_SAMPLES`].
+/// What the frames of one animation have spent of what they may
+/// ([`crate::Limits::animation_samples`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Spent(u64);
 
 impl Spent {
     /// Charges a frame of `own` pixels on a canvas of `canvas`. The total there
-    /// would be is the error, when it is past the bound.
-    pub(crate) fn frame(&mut self, canvas: u64, own: u64) -> Result<(), u64> {
+    /// would be is the error, when it is past `most`.
+    pub(crate) fn frame(&mut self, canvas: u64, own: u64, most: u64) -> Result<(), u64> {
         let total = canvas
             .saturating_mul(4)
             .saturating_add(own)
             .saturating_add(self.0);
-        if total > MAX_ANIMATION_SAMPLES {
+        if total > most {
             return Err(total);
         }
         self.0 = total;

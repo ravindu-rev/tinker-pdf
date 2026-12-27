@@ -28,7 +28,7 @@
 
 use std::fmt;
 
-use super::{IccError, Reader, SpectralRange, Version5};
+use super::{IccError, IccLimits, Reader, SpectralRange, Version5};
 
 /// The most steps a spectral range may sample: the spectral connection
 /// space's, which is its channel count (7.2.21), an observer's and an
@@ -194,6 +194,14 @@ impl ViewingConditions {
     /// or a start that is not finite and below a finite end — a custom
     /// observer or illuminant with no steps, or a value that is not finite.
     pub fn read(data: &[u8]) -> Result<ViewingConditions, IccError> {
+        ViewingConditions::read_within(data, &IccLimits::DEFAULT)
+    }
+
+    /// [`ViewingConditions::read`], held to `limits` in place of [`MAX_SPECTRAL_STEPS`].
+    pub(super) fn read_within(
+        data: &[u8],
+        limits: &IccLimits,
+    ) -> Result<ViewingConditions, IccError> {
         let reader = Reader { bytes: data };
         if reader.sig(0) != Some(*b"svcn") {
             return Err(IccError::MalformedTag);
@@ -206,7 +214,7 @@ impl ViewingConditions {
                 _ => IccError::Spectral(SpectralRefusal::ObserverWithoutTable),
             });
         }
-        let n = steps(observer_range)?;
+        let n = steps(observer_range, limits)?;
         // The matching functions are there before anything is allocated
         // for them: twelve bytes a step, then the illuminant's 40 bytes of
         // fields before its own values.
@@ -233,7 +241,7 @@ impl ViewingConditions {
                 _ => IccError::Spectral(SpectralRefusal::IlluminantWithoutTable),
             });
         }
-        let m = steps(illuminant_range)?;
+        let m = steps(illuminant_range, limits)?;
         // The illuminant's values, then its and the surround's XYZ.
         if at + 16 + 4 * m + 24 > data.len() {
             return Err(IccError::MalformedTag);
@@ -269,7 +277,17 @@ impl ViewingConditions {
     /// illuminant and observer whose `Σ S(λ) ȳ(λ)` over it is not a positive
     /// finite number, which nothing is reduced against.
     pub fn reduction(&self, range: SpectralRange) -> Result<Vec<f64>, IccError> {
-        let steps = steps(range)?;
+        self.reduction_within(range, &IccLimits::DEFAULT)
+    }
+
+    /// [`ViewingConditions::reduction`], held to `limits` in place of
+    /// [`MAX_SPECTRAL_STEPS`].
+    pub(super) fn reduction_within(
+        &self,
+        range: SpectralRange,
+        limits: &IccLimits,
+    ) -> Result<Vec<f64>, IccError> {
+        let steps = steps(range, limits)?;
         let mut weights = vec![0.0; 3 * steps];
         let mut white = 0.0;
         for step in 0..steps {
@@ -291,16 +309,16 @@ impl ViewingConditions {
     }
 }
 
-/// The steps `range` samples, held to [`MAX_SPECTRAL_STEPS`]: two at the
+/// The steps `range` samples, held to `limits` ([`MAX_SPECTRAL_STEPS`]): two at the
 /// least, from a finite start to a finite end above it.
 ///
 /// # Errors
 ///
 /// [`IccError::TooLarge`] past the cap; [`IccError::MalformedTag`] for a
 /// range that is not one.
-fn steps(range: SpectralRange) -> Result<usize, IccError> {
+fn steps(range: SpectralRange, limits: &IccLimits) -> Result<usize, IccError> {
     let steps = usize::from(range.steps);
-    if steps > MAX_SPECTRAL_STEPS {
+    if steps > limits.max_spectral_steps {
         return Err(IccError::TooLarge);
     }
     if steps < 2 || !range.start.is_finite() || !range.end.is_finite() || range.start >= range.end {
@@ -357,7 +375,7 @@ fn float32(reader: &Reader<'_>, at: usize) -> Result<f64, IccError> {
 /// [`MAX_SPECTRAL_STEPS`]; [`IccError::MalformedTag`] for a signature Table
 /// 21 does not list, a count other than the range's steps, or a range that
 /// is not one.
-pub(super) fn channels(header: &Version5) -> Result<usize, IccError> {
+pub(super) fn channels(header: &Version5, limits: &IccLimits) -> Result<usize, IccError> {
     let [first, second, high, low] = header.spectral_pcs;
     let count = usize::from(u16::from_be_bytes([high, low]));
     match &[first, second] {
@@ -369,13 +387,13 @@ pub(super) fn channels(header: &Version5) -> Result<usize, IccError> {
         }
         _ => return Err(IccError::MalformedTag),
     }
-    if count > MAX_SPECTRAL_STEPS {
+    if count > limits.max_spectral_steps {
         return Err(IccError::TooLarge);
     }
     if count != usize::from(header.spectral_range.steps) {
         return Err(IccError::MalformedTag);
     }
-    steps(header.spectral_range)
+    steps(header.spectral_range, limits)
 }
 
 #[cfg(test)]
@@ -656,11 +674,14 @@ mod tests {
             [kind[0], kind[1], high, low]
         };
         assert_eq!(
-            channels(&header(signature(b"rs", cap + 1), cap + 1)),
+            channels(
+                &header(signature(b"rs", cap + 1), cap + 1),
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::TooLarge)
         );
         assert_eq!(
-            channels(&header(signature(b"rs", cap), cap)),
+            channels(&header(signature(b"rs", cap), cap), &IccLimits::DEFAULT),
             Ok(MAX_SPECTRAL_STEPS)
         );
     }
@@ -687,22 +708,28 @@ mod tests {
             mcs: [0; 4],
             subclass: [0; 4],
         };
-        assert_eq!(channels(&header(b"rs\x00\x1f", 31)), Ok(31));
-        assert_eq!(channels(&header(b"ts\x00\x1f", 31)), Ok(31));
         assert_eq!(
-            channels(&header(b"rs\x00\x1f", 16)),
+            channels(&header(b"rs\x00\x1f", 31), &IccLimits::DEFAULT),
+            Ok(31)
+        );
+        assert_eq!(
+            channels(&header(b"ts\x00\x1f", 31), &IccLimits::DEFAULT),
+            Ok(31)
+        );
+        assert_eq!(
+            channels(&header(b"rs\x00\x1f", 16), &IccLimits::DEFAULT),
             Err(IccError::MalformedTag),
             "a count that is not the range's"
         );
         for kind in [b"es", b"bs", b"sm"] {
             let pcs = [kind[0], kind[1], 0, 31];
             assert_eq!(
-                channels(&header(&pcs, 31)),
+                channels(&header(&pcs, 31), &IccLimits::DEFAULT),
                 Err(IccError::Spectral(SpectralRefusal::Spectra(*kind)))
             );
         }
         assert_eq!(
-            channels(&header(b"xx\x00\x1f", 31)),
+            channels(&header(b"xx\x00\x1f", 31), &IccLimits::DEFAULT),
             Err(IccError::MalformedTag)
         );
     }

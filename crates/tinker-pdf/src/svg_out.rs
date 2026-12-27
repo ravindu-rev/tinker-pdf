@@ -152,8 +152,8 @@ use tinker_pdf_content::{
 };
 use tinker_pdf_cos::pages as cos_pages;
 use tinker_pdf_render::{
-    page_pixels, page_scale, region_canvas_clear, user_space_pen, DecodedImage, GlyphSource,
-    ImageRequest, PatternPaint, PixelRegion, Renderer, Shading,
+    page_pixels_within, page_scale_within, region_canvas_clear, user_space_pen, DecodedImage,
+    GlyphSource, ImageRequest, PatternPaint, PixelRegion, Renderer, Shading,
 };
 
 use crate::analysis::raster_cap;
@@ -1166,8 +1166,9 @@ impl<'a> Writer<'a> {
             width,
             height,
         } = self.geometry;
-        let scale = page_scale(width, height, self.raster_scale);
-        let page = page_pixels(width, height, scale);
+        let most = self.resources.limits().drawing.max_page_pixels;
+        let scale = page_scale_within(width, height, self.raster_scale, most);
+        let page = page_pixels_within(width, height, scale, most);
         let pixel = |v: f64, limit: u32| (v * scale).clamp(0.0, f64::from(limit));
         let (x0, y0) = (
             pixel(bounds[0], page.0).floor(),

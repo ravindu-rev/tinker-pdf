@@ -611,6 +611,15 @@ fn pass_extent(pass: usize, width: u32, height: u32) -> Option<(u32, u32)> {
 /// Any [`PngError`]. Damage that costs pixels rather than meaning warns instead
 /// and leaves a partial scan (ruling 2).
 pub fn png_scan(input: &[u8]) -> Result<PngScan, PngError> {
+    png_scan_within(input, &Limits::new(usize::MAX))
+}
+
+/// [`png_scan`] of a picture of as many samples as `limits` lets one have. What
+/// they say of the output is not asked: nothing is made of the picture here.
+///
+/// # Errors
+/// As [`png_scan`].
+pub fn png_scan_within(input: &[u8], limits: &Limits) -> Result<PngScan, PngError> {
     if input.get(..8) != Some(&PNG_SIGNATURE[..]) {
         return Err(PngError::NotPng);
     }
@@ -651,7 +660,7 @@ pub fn png_scan(input: &[u8]) -> Result<PngScan, PngError> {
                     w.push(Warning::PngChunkDropped);
                     continue;
                 }
-                header = Some(parse_header(chunk.data)?);
+                header = Some(parse_header(chunk.data, limits.samples(MAX_PNG_SAMPLES))?);
             }
             // 5.6 puts IHDR first. Anything before it leaves nothing to
             // interpret the rest against, and guessing is how a wrong picture
@@ -797,7 +806,7 @@ fn read_chunk(input: &[u8], at: usize) -> Option<Chunk<'_>> {
 }
 
 /// 11.2.2, and the only place a colour type or bit depth is ever accepted.
-fn parse_header(data: &[u8]) -> Result<PngHeader, PngError> {
+fn parse_header(data: &[u8], most: u64) -> Result<PngHeader, PngError> {
     let Some(d) = data.get(..13) else {
         return Err(PngError::MissingHeader);
     };
@@ -830,11 +839,8 @@ fn parse_header(data: &[u8]) -> Result<PngHeader, PngError> {
     let samples = u64::from(width)
         .saturating_mul(u64::from(height))
         .saturating_mul(widest_components(colour_type));
-    if samples > MAX_PNG_SAMPLES {
-        return Err(PngError::TooManySamples {
-            samples,
-            max: MAX_PNG_SAMPLES,
-        });
+    if samples > most {
+        return Err(PngError::TooManySamples { samples, max: most });
     }
 
     Ok(PngHeader {
@@ -898,14 +904,14 @@ fn read_transparency(h: PngHeader, data: &[u8], palette: &[u8]) -> Option<PngTra
 /// # Errors
 /// Any [`PngError`].
 pub fn png_decode(input: &[u8], limits: &Limits) -> Result<PngImage, PngError> {
-    png_scan(input)?.decode(limits)
+    png_scan_within(input, limits)?.decode(limits)
 }
 
 /// [`png_decode`], and the steps it took (`docs/design/resource-exhaustion.md`,
 /// "The counters"): a byte for each one of IDAT data the chunk walk gathered,
 /// and what [`PngScan::decode_counted`] counts.
 pub fn png_decode_counted(input: &[u8], limits: &Limits) -> (Result<PngImage, PngError>, u64) {
-    match png_scan(input) {
+    match png_scan_within(input, limits) {
         Ok(scan) => {
             let (image, steps) = scan.decode_counted(limits);
             let gathered = u64::try_from(scan.idat.len()).unwrap_or(u64::MAX);

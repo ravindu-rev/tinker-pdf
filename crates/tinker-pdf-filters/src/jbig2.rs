@@ -142,6 +142,45 @@ pub struct Jbig2Params<'a> {
     pub work_ceiling: Option<u64>,
 }
 
+/// What one decode is held to: each hardening cap of this decoder's, as a value
+/// that a caller may set ([`decode_within`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Jbig2Limits {
+    /// Symbols that one dictionary takes in, and makes. See [`MAX_JBIG2_SYMBOLS`].
+    pub max_symbols: u32,
+    /// Pixels that the symbols of one dictionary decode to. See
+    /// [`MAX_JBIG2_SYMBOL_PIXELS`].
+    pub max_symbol_pixels: u64,
+    /// How many times as wide, or as high, as its page one symbol is. See
+    /// [`MAX_JBIG2_SYMBOL_PAGE_MULTIPLE`].
+    pub max_symbol_page_multiple: u32,
+    /// Symbols placed by one text region. See [`MAX_JBIG2_TEXT_INSTANCES`].
+    pub max_text_instances: u32,
+    /// Lines of one custom code table. See [`MAX_JBIG2_TABLE_LINES`].
+    pub max_table_lines: usize,
+    /// Work of one decode, as a multiple of the pixels that its ceiling holds. See
+    /// [`MAX_JBIG2_WORK_MULTIPLE`].
+    pub max_work_multiple: u64,
+}
+
+impl Jbig2Limits {
+    /// The caps themselves.
+    pub const DEFAULT: Jbig2Limits = Jbig2Limits {
+        max_symbols: MAX_JBIG2_SYMBOLS,
+        max_symbol_pixels: MAX_JBIG2_SYMBOL_PIXELS,
+        max_symbol_page_multiple: MAX_JBIG2_SYMBOL_PAGE_MULTIPLE,
+        max_text_instances: MAX_JBIG2_TEXT_INSTANCES,
+        max_table_lines: MAX_JBIG2_TABLE_LINES,
+        max_work_multiple: MAX_JBIG2_WORK_MULTIPLE,
+    };
+}
+
+impl Default for Jbig2Limits {
+    fn default() -> Jbig2Limits {
+        Jbig2Limits::DEFAULT
+    }
+}
+
 /// **What one stream's symbol dictionaries asked for, in pixels.**
 ///
 /// The measurement `MAX_JBIG2_SYMBOL_PIXELS` never had. That cap is a *pixel*
@@ -1744,8 +1783,8 @@ impl SymbolPage {
         }
     }
 
-    /// Whether one symbol spans this page more than
-    /// [`MAX_JBIG2_SYMBOL_PAGE_MULTIPLE`] times, in either dimension.
+    /// Whether one symbol spans this page more often than the decode is let
+    /// ([`MAX_JBIG2_SYMBOL_PAGE_MULTIPLE`]), in either dimension.
     ///
     /// `max(1)` on each side because a page of no pixels would refuse every
     /// symbol there is, and a page of *one* pixel is a real thing a caller
@@ -1754,7 +1793,7 @@ impl SymbolPage {
     /// Computed in `u64` because the allowance is a product of two 32-bit
     /// numbers and the point of the check is to be reached by the large ones.
     fn oversized(&self, width: u32, height: u32) -> bool {
-        let multiple = u64::from(MAX_JBIG2_SYMBOL_PAGE_MULTIPLE);
+        let multiple = u64::from(self.work.limits.max_symbol_page_multiple);
         u64::from(width) > u64::from(self.width.max(1)) * multiple
             || u64::from(height) > u64::from(self.height.max(1)) * multiple
     }
@@ -1897,6 +1936,8 @@ pub const JBIG2_ELEMENT_COST: u64 = 64;
 /// what it had drawn, and the warning says why it stopped.
 #[derive(Clone, Copy, Debug)]
 struct Work {
+    /// What the decode is held to besides.
+    limits: Jbig2Limits,
     left: u64,
     /// What the decode has asked for, the refused charge included, which is
     /// the figure [`Jbig2SymbolExtent::work`] reports.
@@ -1915,18 +1956,19 @@ impl Work {
     /// The budget for a decode under `ceiling` bytes of output.
     #[cfg(test)]
     fn new(ceiling: usize) -> Work {
-        Work::within(ceiling, None)
+        Work::within(ceiling, None, Jbig2Limits::DEFAULT)
     }
 
     /// The budget for a decode under `ceiling` bytes of output whose caller
     /// measures its work against `work_ceiling` pixels
-    /// ([`Jbig2Params::work_ceiling`]): the smaller of the two, times
-    /// [`MAX_JBIG2_WORK_MULTIPLE`].
-    fn within(ceiling: usize, work_ceiling: Option<u64>) -> Work {
+    /// ([`Jbig2Params::work_ceiling`]): the smaller of the two, as many times as
+    /// `limits` have it ([`MAX_JBIG2_WORK_MULTIPLE`]).
+    fn within(ceiling: usize, work_ceiling: Option<u64>, limits: Jbig2Limits) -> Work {
         let pixels = (ceiling as u64).saturating_mul(8);
         let pixels = work_ceiling.map_or(pixels, |work| work.min(pixels));
         Work {
-            left: pixels.saturating_mul(MAX_JBIG2_WORK_MULTIPLE),
+            left: pixels.saturating_mul(limits.max_work_multiple),
+            limits,
             asked: 0,
             elements: 0,
             refused: false,
@@ -2086,7 +2128,8 @@ fn symbol_dictionary_huffman(
 
     let num_ex = reader.u32()?;
     let num_new = reader.u32()?;
-    if num_new > MAX_JBIG2_SYMBOLS || num_ex > MAX_JBIG2_SYMBOLS {
+    let limits = page.work.limits;
+    if num_new > limits.max_symbols || num_ex > limits.max_symbols {
         note(warnings, Jbig2Refusal::SymbolCountCap);
         return None;
     }
@@ -2150,7 +2193,7 @@ fn symbol_dictionary_huffman(
                 note(warnings, Jbig2Refusal::SymbolLargerThanPage);
                 return None;
             }
-            if spent > MAX_JBIG2_SYMBOL_PIXELS {
+            if spent > limits.max_symbol_pixels {
                 note(warnings, Jbig2Refusal::SymbolPixelCap);
                 return None;
             }
@@ -2163,7 +2206,7 @@ fn symbol_dictionary_huffman(
             // than sliced out of a collective bitmap, so this height class
             // never reaches 6.5.9's shared read below.
             let instances = agg_inst.value(&mut bits)?;
-            if instances <= 0 || instances as u32 > MAX_JBIG2_TEXT_INSTANCES {
+            if instances <= 0 || instances as u32 > limits.max_text_instances {
                 note(warnings, Jbig2Refusal::AggregateInstanceCap);
                 return None;
             }
@@ -2359,7 +2402,7 @@ fn symbol_dictionary_huffman(
     let mut guard = 0u32;
     while index < total {
         guard += 1;
-        if guard > MAX_JBIG2_SYMBOLS {
+        if guard > limits.max_symbols {
             note(warnings, Jbig2Refusal::ExportRunGuard);
             return None;
         }
@@ -2475,7 +2518,8 @@ fn symbol_dictionary(
     // 7.4.2.1.4 and 7.4.2.1.5.
     let num_ex = reader.u32()?;
     let num_new = reader.u32()?;
-    if num_new > MAX_JBIG2_SYMBOLS || num_ex > MAX_JBIG2_SYMBOLS {
+    let limits = page.work.limits;
+    if num_new > limits.max_symbols || num_ex > limits.max_symbols {
         note(warnings, Jbig2Refusal::SymbolCountCap);
         return None;
     }
@@ -2573,7 +2617,7 @@ fn symbol_dictionary(
                 note(warnings, Jbig2Refusal::SymbolLargerThanPage);
                 return None;
             }
-            if spent > MAX_JBIG2_SYMBOL_PIXELS {
+            if spent > limits.max_symbol_pixels {
                 note(warnings, Jbig2Refusal::SymbolPixelCap);
                 return None;
             }
@@ -2600,7 +2644,7 @@ fn symbol_dictionary(
                 // 6.5.8.2: the symbol is built out of symbols already known
                 // rather than coded from nothing.
                 let instances = decode_int(&mut coder, &mut cx.iaai)?;
-                if instances <= 0 || instances as u32 > MAX_JBIG2_TEXT_INSTANCES {
+                if instances <= 0 || instances as u32 > limits.max_text_instances {
                     note(warnings, Jbig2Refusal::AggregateInstanceCap);
                     return None;
                 }
@@ -2719,7 +2763,7 @@ fn symbol_dictionary(
             return None;
         }
         guard += 1;
-        if guard > MAX_JBIG2_SYMBOLS {
+        if guard > limits.max_symbols {
             note(warnings, Jbig2Refusal::ExportRunGuard);
             return None;
         }
@@ -3130,7 +3174,7 @@ pub const MAX_JBIG2_TABLE_LINES: usize = 4096;
 /// hold one without a second representation: a table from a segment and a
 /// table from a constant are the same thing by the time anybody decodes with
 /// it.
-fn custom_table(data: &[u8]) -> Option<HuffTable> {
+fn custom_table(data: &[u8], most: usize) -> Option<HuffTable> {
     let mut reader = Reader::new(data);
     let flags = reader.u8()?;
     let has_oob = flags & 0x01 != 0;
@@ -3150,7 +3194,7 @@ fn custom_table(data: &[u8]) -> Option<HuffTable> {
     let mut current = i64::from(low);
     let top = i64::from(high);
     while current < top {
-        if lines.len() >= MAX_JBIG2_TABLE_LINES {
+        if lines.len() >= most {
             return None;
         }
         let prefix_len = u8::try_from(bits.bits(prefix_size)?).ok()?;
@@ -3652,7 +3696,7 @@ fn text_region<'a>(
 
     // 7.4.3.1.4.
     let instances = reader.u32()?;
-    if instances > MAX_JBIG2_TEXT_INSTANCES {
+    if instances > work.limits.max_text_instances {
         note(warnings, Jbig2Refusal::TextInstanceCap);
         return None;
     }
@@ -5573,8 +5617,23 @@ pub fn decode(
     max_output: usize,
     warnings: &mut Vec<Warning>,
 ) -> Result<Vec<u8>, FilterError> {
+    decode_within(data, params, max_output, &Jbig2Limits::DEFAULT, warnings)
+}
+
+/// [`decode`], held to `limits` in place of this decoder's own caps.
+///
+/// # Errors
+/// As [`decode`].
+pub fn decode_within(
+    data: &[u8],
+    params: &Jbig2Params<'_>,
+    max_output: usize,
+    limits: &Jbig2Limits,
+    warnings: &mut Vec<Warning>,
+) -> Result<Vec<u8>, FilterError> {
     let mut refusals = Vec::new();
-    let out = decode_attributed(data, params, max_output, &mut refusals);
+    let (page, _) = decode_page(data, params, max_output, limits, None, &mut refusals);
+    let out = page.map(|page| page.bitmap.bits);
     for refusal in refusals {
         note_warning(warnings, refusal.warning());
     }
@@ -5622,7 +5681,8 @@ pub fn decode_measured(
     max_output: usize,
     warnings: &mut Vec<Jbig2Refusal>,
 ) -> (Result<Vec<u8>, FilterError>, Jbig2SymbolExtent) {
-    let (page, extent) = decode_page(data, params, max_output, None, warnings);
+    let limits = &Jbig2Limits::DEFAULT;
+    let (page, extent) = decode_page(data, params, max_output, limits, None, warnings);
     (page.map(|page| page.bitmap.bits), extent)
 }
 
@@ -5644,7 +5704,8 @@ pub fn decode_coloured(
     warnings: &mut Vec<Jbig2Refusal>,
 ) -> Result<Jbig2Coloured, FilterError> {
     let tints = Some(Tints::default());
-    let page = decode_page(data, params, max_output, tints, warnings).0?;
+    let limits = &Jbig2Limits::DEFAULT;
+    let page = decode_page(data, params, max_output, limits, tints, warnings).0?;
     let Tints {
         indices, colours, ..
     } = page.tints.unwrap_or_default();
@@ -5661,6 +5722,7 @@ fn decode_page(
     data: &[u8],
     params: &Jbig2Params<'_>,
     max_output: usize,
+    limits: &Jbig2Limits,
     tints: Option<Tints>,
     warnings: &mut Vec<Jbig2Refusal>,
 ) -> (Result<Page, FilterError>, Jbig2SymbolExtent) {
@@ -5686,7 +5748,7 @@ fn decode_page(
         number: None,
         regions: 0,
         extent: Jbig2SymbolExtent::default(),
-        work: Work::within(max_output, params.work_ceiling),
+        work: Work::within(max_output, params.work_ceiling, *limits),
     };
 
     // D.3: the globals stream's segments are read first and are visible to
@@ -6383,7 +6445,7 @@ impl Page {
     /// that wanted it and nothing else, which is the same bargain a refused
     /// symbol dictionary strikes.
     fn read_table(&mut self, segment: &Segment<'_>) {
-        if let Some(table) = custom_table(segment.data) {
+        if let Some(table) = custom_table(segment.data, self.work.limits.max_table_lines) {
             self.tables.insert(segment.number, table);
         }
     }
@@ -12933,7 +12995,7 @@ mod tests {
         // low advances by one and the table never reaches `HTHIGH`.
         data.extend(std::iter::repeat_n(0u8, MAX_JBIG2_TABLE_LINES));
         assert!(
-            custom_table(&data).is_none(),
+            custom_table(&data, MAX_JBIG2_TABLE_LINES).is_none(),
             "a table naming two billion ranges was read rather than refused"
         );
 
@@ -12944,7 +13006,7 @@ mod tests {
         small.extend_from_slice(&4i32.to_be_bytes());
         small.extend(std::iter::repeat_n(0u8, 8));
         assert!(
-            custom_table(&small).is_some(),
+            custom_table(&small, MAX_JBIG2_TABLE_LINES).is_some(),
             "a four-value table was refused, so the cap is not what fired"
         );
     }
@@ -13009,7 +13071,7 @@ mod tests {
         let _ = decode_measured(&stream, &params, 1 << 16, &mut refusals);
         assert_eq!(refusals, vec![Jbig2Refusal::NoRegion]);
 
-        let table = custom_table(&data).expect("a complete code is a table");
+        let table = custom_table(&data, MAX_JBIG2_TABLE_LINES).expect("a complete code is a table");
         assert_eq!(table.codes[30], (1 << 31) - 2, "thirty ones and a zero");
         assert_eq!(&table.codes[31..33], &[(1 << 32) - 2, (1 << 32) - 1]);
         assert_eq!(read_value(&table, &"1".repeat(32)), Some(32));
@@ -13022,7 +13084,8 @@ mod tests {
         // 33-bit lines are longer than any prefix the decoder reads.
         let mut lengths: Vec<u32> = (1..=32).collect();
         lengths.extend([33, 33]);
-        let table = custom_table(&custom_table_data(&lengths)).expect("a table");
+        let table =
+            custom_table(&custom_table_data(&lengths), MAX_JBIG2_TABLE_LINES).expect("a table");
         assert_eq!(table.codes[31], (1 << 32) - 2);
         assert_eq!(
             read_value(&table, &format!("{}0", "1".repeat(31))),
@@ -13041,7 +13104,8 @@ mod tests {
         let mut lengths = vec![1u32, 1, 1];
         lengths.extend(2..=62);
         lengths.extend([63, 63]);
-        let table = custom_table(&custom_table_data(&lengths)).expect("a table");
+        let table =
+            custom_table(&custom_table_data(&lengths), MAX_JBIG2_TABLE_LINES).expect("a table");
         assert_eq!(&table.codes[..3], &[0, 1, 2]);
         assert_eq!(table.codes[33], (1 << 33) - 2, "line 33 is the 32-bit one");
         assert_eq!(read_value(&table, "1"), Some(1));

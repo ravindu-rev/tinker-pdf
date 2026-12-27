@@ -275,7 +275,10 @@ pub use layout_text::{
 };
 /// What a document is held to while it is open ([`OpenOptions::limits`]): every cap a host may
 /// set for one document, in the groups it is set in, and why one was refused.
-pub use limits::{DocumentLimits, LimitRefusal, ModelLimits, ObjectLimits, ScriptLimits};
+pub use limits::{
+    ColourLimits, ContentLimits, DocumentLimits, DrawingLimits, ImageLimits, LimitRefusal,
+    ModelLimits, ObjectLimits, ScriptLimits,
+};
 /// Links a page's text writes — URLs and e-mail addresses — behind
 /// [`Page::detected_links`], and [`create_links`], which writes them as link
 /// annotations through a [`DocumentEditor`].
@@ -5975,7 +5978,7 @@ impl Page {
             crop: self.crop_box(),
             rotation: self.rotation(),
             unit: self.user_unit(),
-            clamp: Clamp::Area,
+            clamp: Clamp::Area(limits::of(&self.doc).drawing.max_page_pixels),
         }
     }
 
@@ -6750,10 +6753,10 @@ pub(crate) struct Sheet {
 /// How a render holds a page's size ([`Sheet::scales`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Clamp {
-    /// By its area: a page whose area at the asked scale would pass
-    /// `MAX_PAGE_PIXELS` is scaled down to fit, because a render drawn whole
-    /// allocates the page.
-    Area,
+    /// By its area: a page whose area at the asked scale would pass so many
+    /// pixels, its document's [`DrawingLimits::max_page_pixels`], is scaled down
+    /// to fit, because a render drawn whole allocates the page.
+    Area(u64),
     /// By each side alone, held to [`MAX_BANDED_SIDE`]: a render in bands
     /// allocates a band (RC-16.5, `docs/design/banded-output.md`).
     Side,
@@ -6791,7 +6794,7 @@ impl Sheet {
     /// rounded outward and held as the sheet holds them.
     fn pixels(&self, w: f64, h: f64, applied: f64) -> (u32, u32) {
         match self.clamp {
-            Clamp::Area => tinker_pdf_render::page_pixels(w, h, applied),
+            Clamp::Area(most) => tinker_pdf_render::page_pixels_within(w, h, applied, most),
             Clamp::Side => {
                 let side = |v: f64| {
                     if !v.is_finite() || v <= 0.0 {
@@ -6824,7 +6827,7 @@ impl Sheet {
         // clamped by the same factor or the content is drawn full-size onto a
         // smaller surface, which crops instead of scaling.
         let applied = match self.clamp {
-            Clamp::Area => tinker_pdf_render::page_scale(w, h, scale),
+            Clamp::Area(most) => tinker_pdf_render::page_scale_within(w, h, scale, most),
             Clamp::Side => side_scale(w, h, scale),
         };
         (scale, applied)
@@ -7693,7 +7696,7 @@ mod tests {
             crop: (0.0, 0.0, 100.0, 100.0),
             rotation: 0,
             unit: 1.0,
-            clamp: Clamp::Area,
+            clamp: Clamp::Area(tinker_pdf_render::MAX_PAGE_PIXELS),
         };
         let banded = square.in_bands();
         assert_eq!(banded.scales(&at(82.0)), (82.0, 82.0));

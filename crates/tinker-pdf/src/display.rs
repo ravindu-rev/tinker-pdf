@@ -306,7 +306,9 @@ impl Page {
                 .proofing(proof)
                 .uncached(uncached),
         );
-        let mut recorder = DisplayRecorder::new().recording_colorants(colorants);
+        let mut recorder = DisplayRecorder::new()
+            .within(crate::limits::of(&self.doc).drawing.max_display_list_bytes)
+            .recording_colorants(colorants);
         interpret(&content, Matrix::IDENTITY, &mut recorder, &resources);
         // Nothing has been drawn through these resources yet, so everything
         // they list is the interpretation's.

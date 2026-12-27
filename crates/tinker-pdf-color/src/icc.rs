@@ -430,6 +430,59 @@ pub const MAX_ICC_TAGS: u32 = 1024;
 /// one past it.
 pub const MAX_ICC_BYTES: usize = 1 << 21;
 
+/// What one profile is held to: this module's caps, each as a value that a caller may
+/// set ([`Profile::parse_within`], [`Transforms::compile_within`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IccLimits {
+    /// Tags of one profile. See [`MAX_ICC_TAGS`].
+    pub max_icc_tags: u32,
+    /// Bytes of one profile. See [`MAX_ICC_BYTES`].
+    pub max_icc_bytes: usize,
+    /// Colours that one named colour profile lists. See [`MAX_NAMED_COLOURS`].
+    pub max_named_colours: usize,
+    /// Entries of the tables that one tag has. See [`MAX_CLUT_ENTRIES`].
+    pub max_clut_entries: usize,
+    /// Elements that one multi-process tag chains. See [`MAX_MPE_ELEMENTS`].
+    pub max_mpe_elements: usize,
+    /// Operations of one calculator, and steps of one run of it. See
+    /// [`MAX_CALC_OPERATIONS`].
+    pub max_calc_operations: usize,
+    /// Values on a calculator's stack. See [`MAX_CALC_STACK`].
+    pub max_calc_stack: usize,
+    /// Calculators and conditional streams within one another. See [`MAX_CALC_DEPTH`].
+    pub max_calc_depth: usize,
+    /// Temporary channels of a calculator. See [`MAX_CALC_TEMPORARIES`].
+    pub max_calc_temporaries: usize,
+    /// Steps that the calculators of one tag take while it is read. See
+    /// [`MAX_CALC_WORK`].
+    pub max_calc_work: usize,
+    /// Wavelengths of one spectrum. See [`MAX_SPECTRAL_STEPS`].
+    pub max_spectral_steps: usize,
+}
+
+impl IccLimits {
+    /// The caps themselves.
+    pub const DEFAULT: IccLimits = IccLimits {
+        max_icc_tags: MAX_ICC_TAGS,
+        max_icc_bytes: MAX_ICC_BYTES,
+        max_named_colours: MAX_NAMED_COLOURS,
+        max_clut_entries: MAX_CLUT_ENTRIES,
+        max_mpe_elements: MAX_MPE_ELEMENTS,
+        max_calc_operations: MAX_CALC_OPERATIONS,
+        max_calc_stack: MAX_CALC_STACK,
+        max_calc_depth: MAX_CALC_DEPTH,
+        max_calc_temporaries: MAX_CALC_TEMPORARIES,
+        max_calc_work: MAX_CALC_WORK,
+        max_spectral_steps: MAX_SPECTRAL_STEPS,
+    };
+}
+
+impl Default for IccLimits {
+    fn default() -> IccLimits {
+        IccLimits::DEFAULT
+    }
+}
+
 /// A tone reproduction curve.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Curve {
@@ -966,9 +1019,10 @@ impl LinkTags {
         table: Option<(usize, usize)>,
         pipeline: Option<(usize, usize)>,
         bytes: &[u8],
+        limits: &IccLimits,
     ) -> Result<LinkTags, IccError> {
-        let (_, mut tables) = Element::locate([table], bytes)?;
-        let (_, mut pipelines) = Element::locate([pipeline], bytes)?;
+        let (_, mut tables) = Element::locate([table], bytes, limits)?;
+        let (_, mut pipelines) = Element::locate([pipeline], bytes, limits)?;
         Ok(LinkTags {
             inputs,
             outputs,
@@ -983,15 +1037,14 @@ impl LinkTags {
     /// reads, the `A2B0`'s refusal, else the `D2B0`'s, else
     /// [`IccError::MissingTags`] for a link carrying neither.
     fn source(&self) -> Result<LinkSource, IccError> {
-        let pipeline = self
-            .pipeline
-            .as_ref()
-            .map(|element| element.read(|bytes| mpe::read_link(bytes, self.inputs, self.outputs)));
+        let pipeline = self.pipeline.as_ref().map(|element| {
+            element.read(|bytes, limits| mpe::read_link(bytes, self.inputs, self.outputs, limits))
+        });
         if let Some(Ok(pipeline)) = &pipeline {
             return Ok(LinkSource::Elements(Arc::clone(pipeline)));
         }
         let table = self.table.as_ref().map(|element| {
-            element.read(|bytes| {
+            element.read(|bytes, limits| {
                 read_lut(
                     bytes,
                     false,
@@ -999,6 +1052,7 @@ impl LinkTags {
                         inputs: self.inputs,
                         outputs: self.outputs,
                     },
+                    limits,
                 )
             })
         });
@@ -1025,7 +1079,9 @@ impl LinkTags {
             table.held_bound(Lut::held_bytes, |raw| lut_bound(raw.len()))
         });
         let pipeline = self.pipeline.as_ref().map_or(0, |pipeline| {
-            pipeline.held_bound(mpe::Pipeline::held_bytes, mpe::bound)
+            pipeline.held_bound(mpe::Pipeline::held_bytes, |raw| {
+                mpe::bound(raw, &pipeline.limits)
+            })
         });
         table.saturating_add(pipeline)
     }
@@ -1067,7 +1123,12 @@ impl Tables {
     /// yet: an `A2B*` or `B2A*` tag holding a `multiProcessElementsType`
     /// among the pipelines where `places` lets it, among the tables
     /// otherwise.
-    fn locate(places: Places, bytes: &[u8], lab: bool) -> Result<Tables, IccError> {
+    fn locate(
+        places: Places,
+        bytes: &[u8],
+        lab: bool,
+        limits: &IccLimits,
+    ) -> Result<Tables, IccError> {
         let holds_elements = |place: Option<(usize, usize)>| {
             places.multi_process
                 && place.is_some_and(|(offset, _)| bytes.get(offset..offset + 4) == Some(b"mpet"))
@@ -1084,12 +1145,13 @@ impl Tables {
                 first[0], first[1], first[2], first[3], then[0], then[1], then[2], then[3],
             ]
         };
-        let (slots, tables) = Element::locate(a2b, bytes)?;
-        let (pipeline_slots, pipelines) = Element::locate(joined(places.d2b, a2b_elements), bytes)?;
-        let (output_slots, outputs) = Element::locate(b2a, bytes)?;
+        let (slots, tables) = Element::locate(a2b, bytes, limits)?;
+        let (pipeline_slots, pipelines) =
+            Element::locate(joined(places.d2b, a2b_elements), bytes, limits)?;
+        let (output_slots, outputs) = Element::locate(b2a, bytes, limits)?;
         let (output_pipeline_slots, output_pipelines) =
-            Element::locate(joined(places.b2d, b2a_elements), bytes)?;
-        let (_, mut gamut) = Element::locate([places.gamut], bytes)?;
+            Element::locate(joined(places.b2d, b2a_elements), bytes, limits)?;
+        let (_, mut gamut) = Element::locate([places.gamut], bytes, limits)?;
         Ok(Tables {
             slots,
             tables,
@@ -1176,18 +1238,19 @@ impl Tables {
         element: &Element<mpe::Pipeline>,
         channels: usize,
     ) -> Result<Arc<mpe::Pipeline>, IccError> {
-        element.read(|bytes| mpe::read_output(bytes, self.lab, channels))
+        element.read(|bytes, limits| mpe::read_output(bytes, self.lab, channels, limits))
     }
 
     /// The `A2B*` table at `element`, read now if nothing has read it yet.
     fn read_table(&self, element: &Element<Lut>) -> Result<Arc<Lut>, IccError> {
-        element.read(|bytes| read_lut(bytes, self.lab, Direction::Forward))
+        element.read(|bytes, limits| read_lut(bytes, self.lab, Direction::Forward, limits))
     }
 
     /// The `B2A*` table at `element`, from the connection space to
     /// `channels` device channels, read now if nothing has read it yet.
     fn read_output(&self, element: &Element<Lut>, channels: usize) -> Result<Arc<Lut>, IccError> {
-        element.read(|bytes| read_lut(bytes, self.lab, Direction::Output { channels }))
+        let direction = Direction::Output { channels };
+        element.read(|bytes, limits| read_lut(bytes, self.lab, direction, limits))
     }
 
     /// The gamut tag's table, from the connection space to one channel, read
@@ -1195,7 +1258,8 @@ impl Tables {
     /// `gamt`.
     fn read_gamut(&self) -> Option<Result<Arc<Lut>, IccError>> {
         let element = self.gamut.as_ref()?;
-        Some(element.read(|bytes| read_lut(bytes, self.lab, Direction::Output { channels: 1 })))
+        let direction = Direction::Output { channels: 1 };
+        Some(element.read(|bytes, limits| read_lut(bytes, self.lab, direction, limits)))
     }
 
     /// The `D2B*` pipeline, or a version 5 profile's `A2B*`, at `element`,
@@ -1204,7 +1268,7 @@ impl Tables {
         &self,
         element: &Element<mpe::Pipeline>,
     ) -> Result<Arc<mpe::Pipeline>, IccError> {
-        element.read(|bytes| mpe::read(bytes, self.lab))
+        element.read(|bytes, limits| mpe::read(bytes, self.lab, limits))
     }
 
     /// The spectral `D2B*` tag `tag` names, where the profile's spectral
@@ -1220,7 +1284,7 @@ impl Tables {
         &self,
         element: &Element<mpe::Pipeline>,
     ) -> Result<Arc<mpe::Pipeline>, IccError> {
-        element.read(|bytes| mpe::read_spectral(bytes, &self.weights))
+        element.read(|bytes, limits| mpe::read_spectral(bytes, &self.weights, limits))
     }
 
     /// What a transform into the connection space connects to the standard
@@ -1295,6 +1359,8 @@ impl Tables {
 struct Element<T> {
     /// The element's bytes; `None` once [`Profile::parse`] has read them.
     bytes: Option<Vec<u8>>,
+    /// What reading them is held to.
+    limits: IccLimits,
     /// What the bytes read as, or why they do not.
     read: OnceLock<Result<Arc<T>, IccError>>,
 }
@@ -1310,6 +1376,7 @@ impl<T> Element<T> {
     fn locate<const N: usize>(
         places: [Option<(usize, usize)>; N],
         bytes: &[u8],
+        limits: &IccLimits,
     ) -> Result<(Slots<N>, Vec<Element<T>>), IccError> {
         let mut distinct: Vec<(usize, usize)> = Vec::new();
         let mut slots = [None; N];
@@ -1333,6 +1400,7 @@ impl<T> Element<T> {
                 .ok_or(IccError::TagOutOfBounds)?;
             elements.push(Element {
                 bytes: Some(data.to_vec()),
+                limits: *limits,
                 read: OnceLock::new(),
             });
         }
@@ -1341,11 +1409,14 @@ impl<T> Element<T> {
 
     /// What the element reads as by `reader`, read now if nothing has read
     /// it yet, or why it does not read.
-    fn read(&self, reader: impl FnOnce(&[u8]) -> Result<T, IccError>) -> Result<Arc<T>, IccError> {
+    fn read(
+        &self,
+        reader: impl FnOnce(&[u8], &IccLimits) -> Result<T, IccError>,
+    ) -> Result<Arc<T>, IccError> {
         self.read
             .get_or_init(|| {
                 let bytes = self.bytes.as_deref().ok_or(IccError::MalformedTag)?;
-                reader(bytes).map(Arc::new)
+                reader(bytes, &self.limits).map(Arc::new)
             })
             .clone()
     }
@@ -2590,7 +2661,17 @@ impl Profile {
     /// before — a profile this cannot read never degrades a page, it only fails
     /// to improve one.
     pub fn parse(bytes: &[u8]) -> Result<Profile, IccError> {
-        if bytes.len() > MAX_ICC_BYTES {
+        Profile::parse_within(bytes, &IccLimits::DEFAULT)
+    }
+
+    /// [`Profile::parse`], held to `limits` in place of this module's own caps, as is
+    /// whatever of the profile is read after it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Profile::parse`].
+    pub fn parse_within(bytes: &[u8], limits: &IccLimits) -> Result<Profile, IccError> {
+        if bytes.len() > limits.max_icc_bytes {
             return Err(IccError::TooLarge);
         }
         // 128 bytes of header, then a four-byte tag count.
@@ -2630,7 +2711,7 @@ impl Profile {
             .flatten();
 
         let count = reader.u32(128).ok_or(IccError::TooShort)?;
-        if count > MAX_ICC_TAGS {
+        if count > limits.max_icc_tags {
             return Err(IccError::TooLarge);
         }
         let mut tags: Vec<([u8; 4], usize, usize)> = Vec::new();
@@ -2667,7 +2748,7 @@ impl Profile {
         // whose tag is absent or does not read is refused for it; any other
         // profile carries them beside its transforms, and one that does not
         // read refuses nothing a transform could be built from.
-        let named = find(b"ncl2").map(|data| NamedColours::read(data, lab));
+        let named = find(b"ncl2").map(|data| NamedColours::read_within(data, lab, limits));
         if &class == b"nmcl" {
             if !lab && &pcs != b"XYZ " {
                 return Err(IccError::UnsupportedPcs);
@@ -2702,6 +2783,7 @@ impl Profile {
                 place(b"A2B0"),
                 place(b"D2B0"),
                 bytes,
+                limits,
             )?;
             link.source()?;
             link.release_read();
@@ -2745,7 +2827,7 @@ impl Profile {
         // spectral ones for its reason.
         let v5 = version >= 5;
         let viewing = if v5 {
-            find(b"svcn").map(ViewingConditions::read)
+            find(b"svcn").map(|data| ViewingConditions::read_within(data, limits))
         } else {
             None
         };
@@ -2753,11 +2835,13 @@ impl Profile {
         let reduction = version5
             .filter(|header| v5 && header.spectral_pcs != [0; 4])
             .map(|header| {
-                spectral::channels(&header)?;
+                spectral::channels(&header, limits)?;
                 match &viewing {
                     None => Err(IccError::Spectral(SpectralRefusal::NoViewingConditions)),
                     Some(Err(error)) => Err(*error),
-                    Some(Ok(conditions)) => conditions.reduction(header.spectral_range),
+                    Some(Ok(conditions)) => {
+                        conditions.reduction_within(header.spectral_range, limits)
+                    }
                 }
             });
         // A spectral-only profile's connection-space field is zero (7.2.21),
@@ -2789,6 +2873,7 @@ impl Profile {
                 },
                 bytes,
                 lab,
+                limits,
             )?
         } else {
             Tables::none(lab)
@@ -2798,6 +2883,7 @@ impl Profile {
                 let (slots, elements) = Element::locate(
                     tags_of([b"D2B0", b"D2B1", b"D2B2", b"D2B3"], [true; 4]),
                     bytes,
+                    limits,
                 )?;
                 tables.spectral_slots = slots;
                 tables.spectral = elements;
@@ -2808,7 +2894,7 @@ impl Profile {
         }
         if custom {
             let one = |name: &[u8; 4]| {
-                Element::locate([place(name)], bytes).map(|(_, mut found)| found.pop())
+                Element::locate([place(name)], bytes, limits).map(|(_, mut found)| found.pop())
             };
             tables.custom = Some(Custom {
                 to_standard: one(b"c2sp")?,
@@ -2977,7 +3063,12 @@ fn read_model<'a>(
 /// drift apart. And in how each encodes a Lab connection space: an `mft2` in
 /// version 2's legacy 16-bit encoding, an `mft1` in its own 8-bit one
 /// (6.3.4.2).
-fn read_lut(data: &[u8], lab: bool, direction: Direction) -> Result<Lut, IccError> {
+fn read_lut(
+    data: &[u8],
+    lab: bool,
+    direction: Direction,
+    limits: &IccLimits,
+) -> Result<Lut, IccError> {
     #[cfg(test)]
     tests::TABLE_READS.with(|reads| reads.set(reads.get() + 1));
     let reader = Reader { bytes: data };
@@ -2988,12 +3079,12 @@ fn read_lut(data: &[u8], lab: bool, direction: Direction) -> Result<Lut, IccErro
         // optional stages where v2 has three fixed ones, each carrying its
         // own offset, one type a direction. A device link's `AToB0` is an
         // `mAB ` too (8.6), from one device to another.
-        (s, Direction::Forward) if &s == b"mAB " => return read_mab(data, lab, None),
+        (s, Direction::Forward) if &s == b"mAB " => return read_mab(data, lab, None, limits),
         (s, Direction::Link { inputs, outputs }) if &s == b"mAB " => {
-            return read_mab(data, false, Some((inputs, outputs)))
+            return read_mab(data, false, Some((inputs, outputs)), limits)
         }
         (s, Direction::Output { channels }) if &s == b"mBA " => {
-            return read_mba(data, lab, channels)
+            return read_mba(data, lab, channels, limits)
         }
         // `mBA ` is the *inverse* direction, and an `A2B*` tag never holds one:
         // it would be a profile saying "here is how to get out of the
@@ -3044,7 +3135,7 @@ fn read_lut(data: &[u8], lab: bool, direction: Direction) -> Result<Lut, IccErro
         .checked_pow(u32::try_from(inputs).map_err(|_| IccError::TooLarge)?)
         .ok_or(IccError::TooLarge)?;
     let entries = points.checked_mul(outputs).ok_or(IccError::TooLarge)?;
-    if entries > MAX_CLUT_ENTRIES {
+    if entries > limits.max_clut_entries {
         return Err(IccError::TooLarge);
     }
 
@@ -3231,7 +3322,12 @@ fn sample_curve(curve: &Curve, entries: usize) -> Vec<u16> {
 /// output count to [`MAX_DEVICE_CHANNELS`] first, before any stage is read.
 /// The matrix is three by three and the M curves one an output channel
 /// (10.10.4, 10.10.5), so a tag carrying either has three outputs.
-fn read_mab(data: &[u8], lab: bool, link: Option<(usize, usize)>) -> Result<Lut, IccError> {
+fn read_mab(
+    data: &[u8],
+    lab: bool,
+    link: Option<(usize, usize)>,
+    limits: &IccLimits,
+) -> Result<Lut, IccError> {
     let reader = Reader { bytes: data };
     let byte = |at: usize| data.get(at).copied().ok_or(IccError::MalformedTag);
     let inputs = byte(8)? as usize;
@@ -3273,7 +3369,7 @@ fn read_mab(data: &[u8], lab: bool, link: Option<(usize, usize)>) -> Result<Lut,
         }
         (vec![2; inputs], Vec::new(), 16)
     } else {
-        read_mab_clut(data, clut_at, inputs, outputs)?
+        read_mab_clut(data, clut_at, inputs, outputs, limits)?
     };
 
     let m_tables = if m_at == 0 {
@@ -3330,7 +3426,7 @@ fn read_mab(data: &[u8], lab: bool, link: Option<(usize, usize)>) -> Result<Lut,
 /// the whole currency (10.11.1): `L*` 100 at `FFFFh`, `a*` 0 at `8080h`. Its
 /// XYZ is `u1Fixed15`, and there is no input matrix of `mft2`'s kind: the
 /// matrix is a stage of its own.
-fn read_mba(data: &[u8], lab: bool, channels: usize) -> Result<Lut, IccError> {
+fn read_mba(data: &[u8], lab: bool, channels: usize, limits: &IccLimits) -> Result<Lut, IccError> {
     let reader = Reader { bytes: data };
     let byte = |at: usize| data.get(at).copied().ok_or(IccError::MalformedTag);
     let inputs = byte(8)? as usize;
@@ -3370,7 +3466,7 @@ fn read_mba(data: &[u8], lab: bool, channels: usize) -> Result<Lut, IccError> {
         }
         (vec![2; inputs], Vec::new(), 16)
     } else {
-        read_mab_clut(data, clut_at, inputs, outputs)?
+        read_mab_clut(data, clut_at, inputs, outputs, limits)?
     };
     let output_tables = if a_at == 0 {
         (0..outputs)
@@ -3431,6 +3527,7 @@ fn read_mab_clut(
     at: usize,
     inputs: usize,
     outputs: usize,
+    limits: &IccLimits,
 ) -> Result<(Vec<usize>, Vec<u16>, u32), IccError> {
     let head = data.get(at..).ok_or(IccError::MalformedTag)?;
     let mut grids = Vec::with_capacity(inputs);
@@ -3441,14 +3538,14 @@ fn read_mab_clut(
             return Err(IccError::MalformedTag);
         }
         points = points.checked_mul(count).ok_or(IccError::TooLarge)?;
-        if points > MAX_CLUT_ENTRIES {
+        if points > limits.max_clut_entries {
             return Err(IccError::TooLarge);
         }
         grids.push(count);
     }
     let precision = head.get(16).copied().ok_or(IccError::MalformedTag)?;
     let entries = points.checked_mul(outputs).ok_or(IccError::TooLarge)?;
-    if entries > MAX_CLUT_ENTRIES {
+    if entries > limits.max_clut_entries {
         return Err(IccError::TooLarge);
     }
     let body = head.get(20..).ok_or(IccError::MalformedTag)?;
@@ -4192,7 +4289,14 @@ impl Transforms {
     /// colorimetric transform.
     #[must_use]
     pub fn compile_shared(bytes: Arc<Vec<u8>>) -> Option<Transforms> {
-        let profile = Profile::parse(&bytes).ok()?;
+        Transforms::compile_within(bytes, &IccLimits::DEFAULT)
+    }
+
+    /// [`Transforms::compile_shared`], held to `limits` in place of this module's own
+    /// caps.
+    #[must_use]
+    pub fn compile_within(bytes: Arc<Vec<u8>>, limits: &IccLimits) -> Option<Transforms> {
+        let profile = Profile::parse_within(&bytes, limits).ok()?;
         let mut transforms = Transforms::compile(profile)?;
         transforms.source = Some(bytes);
         Some(transforms)
@@ -4526,11 +4630,15 @@ impl Tables {
             .iter()
             .chain(&self.output_pipelines)
             .chain(self.custom_elements())
-            .map(|pipeline| pipeline.held_bound(mpe::Pipeline::held_bytes, mpe::bound));
+            .map(|pipeline| {
+                pipeline.held_bound(mpe::Pipeline::held_bytes, |raw| {
+                    mpe::bound(raw, &pipeline.limits)
+                })
+            });
         let channels = self.weights.len() / 3;
         let spectral = self.spectral.iter().map(|pipeline| {
             pipeline.held_bound(mpe::Pipeline::held_bytes, |raw| {
-                mpe::spectral_bound(raw, channels)
+                mpe::spectral_bound(raw, channels, &pipeline.limits)
             })
         });
         let link = self.link.as_ref().map_or(0, LinkTags::held_bound);
@@ -4669,6 +4777,11 @@ pub fn approximated(components: usize) -> ColorSpace {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A lookup table, read under the caps themselves.
+    fn read_lut(data: &[u8], lab: bool, direction: Direction) -> Result<Lut, IccError> {
+        super::read_lut(data, lab, direction, &IccLimits::DEFAULT)
+    }
 
     std::thread_local! {
         /// Every lookup table this thread has read out of a tag's bytes, so a
@@ -5980,7 +6093,12 @@ pub(crate) mod tests {
             "four inputs for a space of three"
         );
         assert_eq!(
-            mpe::read_link(&mpet(4, 16, &[element_of(b"matf", 4, 16, &[])]), 4, 15),
+            mpe::read_link(
+                &mpet(4, 16, &[element_of(b"matf", 4, 16, &[])]),
+                4,
+                15,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::TooLarge),
             "sixteen outputs in elements"
         );
@@ -8128,7 +8246,7 @@ pub(crate) mod tests {
             vec![element_of(b"matf", 9, 3, &[]), unread_element()],
         ] {
             assert_eq!(
-                mpe::read(&mpet(3, 3, &elements), false),
+                mpe::read(&mpet(3, 3, &elements), false, &IccLimits::DEFAULT),
                 Err(IccError::UnsupportedElement(*b"JtoX")),
                 "{} elements",
                 elements.len()
@@ -8164,14 +8282,14 @@ pub(crate) mod tests {
 
         // A tag at a `D2B*` tag that is not a multi-process one.
         assert_eq!(
-            mpe::read(&constant_table(3, 9_000), false),
+            mpe::read(&constant_table(3, 9_000), false, &IccLimits::DEFAULT),
             Err(IccError::MalformedTag)
         );
 
         // The placeholders pass through: the pipeline with them answers as
         // the pipeline without them.
         let placeholder = |signature: &[u8; 4]| element_of(signature, 3, 3, b"none");
-        let plain = mpe::read(&chain.tag(), false).expect("the chain");
+        let plain = mpe::read(&chain.tag(), false, &IccLimits::DEFAULT).expect("the chain");
         let padded_out = mpe::read(
             &mpet(
                 3,
@@ -8187,6 +8305,7 @@ pub(crate) mod tests {
                 ],
             ),
             false,
+            &IccLimits::DEFAULT,
         )
         .expect("the chain with its placeholders");
         assert_eq!(padded_out, plain, "a placeholder changed the pipeline");
@@ -8212,21 +8331,29 @@ pub(crate) mod tests {
             out
         };
         assert_eq!(
-            mpe::read(&header(3, 3, u32::MAX), false),
+            mpe::read(&header(3, 3, u32::MAX), false, &IccLimits::DEFAULT),
             Err(IccError::TooLarge),
             "four billion elements in sixteen bytes"
         );
         assert_eq!(
-            mpe::read(&header(3, 3, MAX_MPE_ELEMENTS as u32 + 1), false),
+            mpe::read(
+                &header(3, 3, MAX_MPE_ELEMENTS as u32 + 1),
+                false,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::TooLarge)
         );
         assert_eq!(
-            mpe::read(&header(3, 3, MAX_MPE_ELEMENTS as u32), false),
+            mpe::read(
+                &header(3, 3, MAX_MPE_ELEMENTS as u32),
+                false,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::MalformedTag),
             "the cap itself is walked, and its table is not there"
         );
         assert_eq!(
-            mpe::read(&header(u16::MAX, 3, 1), false),
+            mpe::read(&header(u16::MAX, 3, 1), false, &IccLimits::DEFAULT),
             Err(IccError::TooLarge),
             "sixty-five thousand inputs"
         );
@@ -8239,7 +8366,11 @@ pub(crate) mod tests {
         ]);
         // An output count past the cap, at a matrix.
         assert_eq!(
-            mpe::read(&mpet(3, 3, &[element_of(b"matf", 3, u16::MAX, &[])]), false),
+            mpe::read(
+                &mpet(3, 3, &[element_of(b"matf", 3, u16::MAX, &[])]),
+                false,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::TooLarge)
         );
         // A grid of 255 points on each of sixteen axes.
@@ -8247,7 +8378,11 @@ pub(crate) mod tests {
         let mut wide = element_of(b"clut", 16, 3, &[255; 16]);
         wide.extend_from_slice(&[0; 4]);
         assert_eq!(
-            mpe::read(&mpet(16, 3, &[identity16.clone(), wide]), false),
+            mpe::read(
+                &mpet(16, 3, &[identity16.clone(), wide]),
+                false,
+                &IccLimits::DEFAULT
+            ),
             Err(IccError::TooLarge),
             "a grid of 255^16 points"
         );
@@ -8255,7 +8390,8 @@ pub(crate) mod tests {
         assert_eq!(
             mpe::read(
                 &mpet(3, 3, &[three.clone(), clut(&[9, 9, 9], 3, &[0.5; 10])]),
-                false
+                false,
+                &IccLimits::DEFAULT,
             ),
             Err(IccError::MalformedTag)
         );
@@ -8265,7 +8401,7 @@ pub(crate) mod tests {
         let mut chain: Vec<Vec<u8>> = vec![identity16.clone(); MAX_MPE_ELEMENTS - 1];
         chain.push(element_of(b"clut", 16, 2, &[2; 16]));
         assert_eq!(
-            mpe::read(&mpet(16, 3, &chain), false),
+            mpe::read(&mpet(16, 3, &chain), false, &IccLimits::DEFAULT),
             Err(IccError::TooLarge),
             "past the budget the curves left"
         );
@@ -8289,7 +8425,7 @@ pub(crate) mod tests {
         for curve in [many, sampled] {
             let set = cvst(&[curve, identity_curve.clone(), identity_curve.clone()]);
             assert_eq!(
-                mpe::read(&mpet(3, 3, &[set]), false),
+                mpe::read(&mpet(3, 3, &[set]), false, &IccLimits::DEFAULT),
                 Err(IccError::MalformedTag)
             );
         }

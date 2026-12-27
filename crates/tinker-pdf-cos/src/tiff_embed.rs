@@ -109,10 +109,11 @@
 //! looking.
 
 use tinker_pdf_filters::{
-    ccitt_decode, ccitt_g4_encode, jp2_file, jpx_header, tiff_scan, tiff_scan_directory,
-    zlib_compress, CcittParams, CcittSource, ImageOrientation, JpegTransform, Limits, PictureShown,
-    TiffCcitt, TiffColour, TiffCompression, TiffError, TiffImage, TiffLayout, TiffPhotometric,
-    TiffPlanar, TiffResolution, TiffSampleFormat, TiffScan, Warning as FilterWarning,
+    ccitt_decode, ccitt_g4_encode, jp2_file, jpx_header, tiff_scan_directory_within,
+    tiff_scan_within, zlib_compress, CcittParams, CcittSource, ImageOrientation, JpegTransform,
+    Limits, PictureShown, TiffCcitt, TiffColour, TiffCompression, TiffError, TiffImage, TiffLayout,
+    TiffPhotometric, TiffPlanar, TiffResolution, TiffSampleFormat, TiffScan,
+    Warning as FilterWarning,
 };
 
 use crate::build::{
@@ -315,9 +316,9 @@ impl TiffImageData {
 /// Any [`TiffError`]: a bad header, a `Compression` or
 /// `PhotometricInterpretation` this build does not read, a geometry the
 /// directory's own arrays cannot describe, and the rest of the refusals
-/// [`tiff_scan`] already names.
+/// [`tiff_scan_within`] already names.
 pub fn tiff_image(bytes: &[u8], limits: &Limits) -> Result<TiffImageData, TiffError> {
-    prepare(tiff_scan(bytes)?, limits)
+    prepare(tiff_scan_within(bytes, limits)?, limits)
 }
 
 /// Directory `index` of the `NextIFD` chain, prepared exactly as
@@ -332,7 +333,7 @@ pub fn tiff_image_directory(
     index: usize,
     limits: &Limits,
 ) -> Result<TiffImageData, TiffError> {
-    prepare(tiff_scan_directory(bytes, index)?, limits)
+    prepare(tiff_scan_directory_within(bytes, index, limits)?, limits)
 }
 
 /// Which directories of a TIFF are pages, in the order of its `NextIFD` chain.
@@ -345,8 +346,16 @@ pub fn tiff_image_directory(
 /// image shows.
 #[must_use]
 pub fn tiff_pages(bytes: &[u8]) -> Vec<usize> {
-    let directories = tiff_scan_directory(bytes, 0).map_or(1, |scan| scan.pages as usize);
-    let is_a_page = |index: &usize| match tiff_scan_directory(bytes, *index) {
+    tiff_pages_within(bytes, &Limits::new(0))
+}
+
+/// [`tiff_pages`] of a file whose directories have the samples that `limits` let one
+/// have.
+#[must_use]
+pub fn tiff_pages_within(bytes: &[u8], limits: &Limits) -> Vec<usize> {
+    let scan = |index| tiff_scan_directory_within(bytes, index, limits);
+    let directories = scan(0).map_or(1, |scan| scan.pages as usize);
+    let is_a_page = |index: &usize| match scan(*index) {
         _ if *index == 0 => true,
         Ok(scan) => scan.subfile & 0b101 == 0,
         Err(error) => error != TiffError::UnsupportedPhotometric(4),
@@ -365,7 +374,7 @@ pub(crate) fn tiff_reads_whole(
     index: usize,
     limits: &Limits,
 ) -> Result<bool, TiffError> {
-    match tiff_scan_directory(bytes, index)?.decode(limits) {
+    match tiff_scan_directory_within(bytes, index, limits)?.decode(limits) {
         Ok(image) => Ok(image.complete),
         Err(TiffError::ExceedsOutputLimit { .. }) => Ok(true),
         Err(error) => Err(error),

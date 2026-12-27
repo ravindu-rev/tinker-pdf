@@ -109,6 +109,10 @@ macro_rules! caps {
 pub fn caps() -> Vec<Cap> {
     let mut caps = Vec::new();
     object_layer(&mut caps);
+    pictures(&mut caps);
+    colours(&mut caps);
+    content(&mut caps);
+    drawing(&mut caps);
     caps
 }
 
@@ -263,5 +267,147 @@ fn object_layer(caps: &mut Vec<Cap>) {
             "each has a script of its own, of the steps that all have together";
         MAX_SCRIPT_FUNCTIONS => scripts.max_script_functions up to 1 << 12,
             "a name is held against each there is at every call of one";
+    );
+}
+
+/// `tinker-pdf-filters`: the pictures that a document holds.
+fn pictures(caps: &mut Vec<Cap>) {
+    use tinker_pdf_filters as filters;
+    caps!(caps, "tinker-pdf-filters/src/jbig2.rs", filters;
+        MAX_JBIG2_SYMBOLS => images.max_jbig2_symbols up to 1 << 20,
+            "a bitmap each, some tens of bytes beside its pixels";
+        MAX_JBIG2_SYMBOL_PIXELS => images.max_jbig2_symbol_pixels up to 1 << 30,
+            "a bit each, 128 MiB, and some seconds of decoding";
+        MAX_JBIG2_SYMBOL_PAGE_MULTIPLE => images.max_jbig2_symbol_page_multiple up to 64,
+            "the pixels of the symbols are bounded beside it";
+        MAX_JBIG2_TEXT_INSTANCES => images.max_jbig2_text_instances up to 1 << 26,
+            "each spends of the work that a decode has";
+        MAX_JBIG2_TABLE_LINES => images.max_jbig2_table_lines up to 1 << 16,
+            "every number that is read by a table is looked for among its lines";
+        MAX_JBIG2_WORK_MULTIPLE => images.max_jbig2_work_multiple up to 256,
+            "a page of eight million pixels has some seconds of work";
+    );
+}
+
+/// `tinker-pdf-color`: profiles, and the functions that colours go through.
+fn colours(caps: &mut Vec<Cap>) {
+    use tinker_pdf_color::{function, icc};
+    caps!(caps, "tinker-pdf-color/src/icc.rs", icc;
+        MAX_ICC_TAGS => colours.max_icc_tags up to 1 << 16,
+            "24 bytes each, and some thirty of them are looked for among all";
+        MAX_ICC_BYTES => colours.max_icc_bytes up to 128 << 20,
+            "a table of it is copied, for each of the ways through it";
+        MAX_CLUT_ENTRIES => colours.max_clut_entries up to 1 << 25,
+            "eight bytes each while they are read, 256 MiB";
+    );
+    caps!(caps, "tinker-pdf-color/src/icc/output.rs", icc;
+        MAX_DEVICE_CHANNELS => Compiled, "a colour's components are an array of so many";
+    );
+    caps!(caps, "tinker-pdf-color/src/icc/named.rs", icc;
+        MAX_NAMED_COLOURS => colours.max_named_colours up to 1 << 20,
+            "some hundred bytes each, 128 MiB";
+    );
+    caps!(caps, "tinker-pdf-color/src/icc/spectral.rs", icc;
+        MAX_SPECTRAL_STEPS => colours.max_spectral_steps up to 65_535,
+            "as many as the profile has a number for, three weights each";
+    );
+    caps!(caps, "tinker-pdf-color/src/icc/mpe.rs", icc;
+        MAX_MPE_ELEMENTS => colours.max_mpe_elements up to 256,
+            "every colour that is not kept goes through each";
+    );
+    caps!(caps, "tinker-pdf-color/src/icc/calc.rs", icc;
+        MAX_CALC_OPERATIONS => colours.max_calc_operations up to 1 << 20,
+            "some tens of bytes each, and their runs are bounded beside it";
+        MAX_CALC_STACK => colours.max_calc_stack up to 65_535,
+            "as many as the format has a reader keep, half a megabyte";
+        MAX_CALC_DEPTH => colours.max_calc_depth up to 16,
+            "a calculator is read inside another, on a stack of 512 KiB";
+        MAX_CALC_TEMPORARIES => colours.max_calc_temporaries up to 131_071,
+            "as many as an operation can name, a megabyte";
+        MAX_CALC_WORK => colours.max_calc_work up to 1 << 29,
+            "some seconds of steps";
+    );
+    caps!(caps, "tinker-pdf-color/src/function.rs", function;
+        MAX_PS_TOKENS => colours.max_ps_tokens up to 1 << 20,
+            "all of them run for each colour that is not kept";
+        MAX_PS_DEPTH => colours.max_ps_depth up to 32,
+            "a procedure runs inside another, on a stack of 512 KiB";
+        MAX_REFUSED_TOKEN => AnotherWay, "how much of a refused token is said";
+    );
+}
+
+/// `tinker-pdf-content`: a page's content, run and read as objects.
+fn content(caps: &mut Vec<Cap>) {
+    use tinker_pdf_content::{self as content, commands, filter, objects, regex, splice};
+    caps!(caps, "tinker-pdf-content/src/interpret.rs", content;
+        MAX_FORM_DEPTH => content.max_form_depth up to 16,
+            "a form runs inside another, on a stack of 512 KiB";
+        MAX_GROUP_RUNS => content.max_group_runs up to 2_000,
+            "the renderer has room for no more of a page's groups";
+        MAX_SAVED_STATES => Reading, "past it a `Q` restores the state of another `q`";
+        MAX_PATH_SEGMENTS => content.max_path_segments up to 1 << 20,
+            "whoever writes content keeps each path inside it";
+        MAX_OPERANDS => content.max_operands up to 1 << 16,
+            "whoever writes content keeps each operation inside it";
+    );
+    caps!(caps, "tinker-pdf-content/src/objects.rs", objects;
+        MAX_OBJECT_BYTES => content.max_object_bytes up to 1 << 30, "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf-content/src/commands.rs", commands;
+        MAX_RUN => AnotherWay, "a longer run of glyphs is written as several";
+    );
+    caps!(caps, "tinker-pdf-content/src/splice.rs", splice;
+        MAX_REPLACED_BYTES => Written, "what an edit writes into one stream";
+    );
+    caps!(caps, "tinker-pdf-content/src/filter.rs", filter;
+        MAX_PLACES => Written, "what an edit holds of one stream";
+    );
+    caps!(caps, "tinker-pdf-content/src/layout_text.rs", content;
+        MAX_LAYOUT_COLUMNS => Written, "how wide a page's text is laid out in letters";
+        MAX_LAYOUT_ROWS => Written, "how high it is";
+    );
+    caps!(caps, "tinker-pdf-content/src/regex/mod.rs", regex;
+        MAX_PATTERN_BYTES => NoDocument, "a pattern is the caller's";
+        MAX_PATTERN_NESTING => NoDocument, "a pattern is the caller's";
+        MAX_PATTERN_REPETITION => NoDocument, "a pattern is the caller's";
+        MAX_PATTERN_STATES => NoDocument, "a pattern is the caller's";
+    );
+}
+
+/// `tinker-pdf-render` and `tinker-pdf-raster`: a page, drawn.
+fn drawing(caps: &mut Vec<Cap>) {
+    use tinker_pdf_raster::{self as raster, halftone, image, mesh as painted};
+    use tinker_pdf_render::{self as render, mesh};
+    caps!(caps, "tinker-pdf-render/src/lib.rs", render;
+        MAX_PATTERN_DEPTH => drawing.max_pattern_depth up to 4,
+            "each level is drawn once for each cell of the level round it";
+        MAX_PAGE_PIXELS => drawing.max_page_pixels up to 1 << 28,
+            "four bytes each, a gigabyte";
+        MAX_PLATE_BYTES => drawing.max_plate_bytes up to 1 << 30, "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf-render/src/mesh.rs", mesh;
+        MAX_MESH_VERTICES => drawing.max_mesh_vertices up to 1 << 22,
+            "some fifty bytes each, 256 MiB";
+        MAX_MESH_PATCHES => drawing.max_mesh_patches up to 1 << 18,
+            "some four hundred bytes each, 100 MiB";
+        MAX_MESH_TRIANGLES => drawing.max_mesh_triangles up to 1 << 22,
+            "some sixty bytes each, 256 MiB";
+    );
+    caps!(caps, "tinker-pdf-render/src/display.rs", render;
+        MAX_DISPLAY_LIST_BYTES => drawing.max_display_list_bytes up to 1 << 30,
+            "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf-raster/src/mesh.rs", painted;
+        MAX_MESH_WORK => drawing.max_mesh_work up to 1 << 30,
+            "some seconds of pixels at 72 to the inch";
+    );
+    caps!(caps, "tinker-pdf-raster/src/canvas.rs", raster;
+        MAX_SPOT_PLATES => Compiled, "a pixel's plates are an array of so many";
+    );
+    caps!(caps, "tinker-pdf-raster/src/image.rs", image;
+        MAX_PLATE_CHANNELS => Compiled, "a sample's plates are an array of so many";
+    );
+    caps!(caps, "tinker-pdf-raster/src/halftone.rs", halftone;
+        MAX_SPOT_PIXELS => AnotherWay, "a larger cell is drawn by the engine's own screen";
     );
 }

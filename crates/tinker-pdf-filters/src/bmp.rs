@@ -311,11 +311,9 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<BmpImag
     let samples = (header.width as u64)
         .saturating_mul(header.height as u64)
         .saturating_mul(components as u64);
-    if samples > MAX_BMP_SAMPLES {
-        return Err(BmpError::TooManySamples {
-            samples,
-            max: MAX_BMP_SAMPLES,
-        });
+    let most = limits.samples(MAX_BMP_SAMPLES);
+    if samples > most {
+        return Err(BmpError::TooManySamples { samples, max: most });
     }
     if samples > limits.max_output as u64 {
         return Err(BmpError::ExceedsOutputLimit {
@@ -416,7 +414,8 @@ fn picture(
         0 => data,
         size => data.get(..size).unwrap_or(data),
     };
-    let most = limits.max_output.min(MAX_BMP_SAMPLES as usize);
+    let most = usize::try_from(limits.samples(MAX_BMP_SAMPLES)).unwrap_or(usize::MAX);
+    let most = limits.max_output.min(most);
     // A grey sample is an index into a table of all the greys there are.
     let grey = |indices| ImagePixels::Indexed {
         palette: (0..=255u8).flat_map(|level| [level; 3]).collect(),

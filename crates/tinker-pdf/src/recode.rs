@@ -1533,6 +1533,10 @@ impl Scope {
 }
 
 impl FontSource for Scope {
+    fn limits(&self) -> tinker_pdf_content::ContentLimits {
+        FontSource::limits(&*self.inner)
+    }
+
     fn decode(&self, font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
         let glyph = |code: u32| (code, String::new(), 0.0);
         if !self.inner.is_type3_font(font) {

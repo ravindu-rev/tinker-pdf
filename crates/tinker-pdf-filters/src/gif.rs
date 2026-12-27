@@ -56,7 +56,7 @@
 
 use crate::animation::{Canvas, Spent};
 use crate::raster::ImagePixels;
-use crate::{Limits, Warning, Warnings, MAX_ANIMATION_SAMPLES};
+use crate::{Limits, Warning, Warnings};
 
 // --- the budget ---------------------------------------------------------
 
@@ -117,7 +117,7 @@ pub enum GifError {
     /// an index is a byte.
     BadCodeSize(u8),
     /// [`MAX_GIF_SAMPLES`] would be spent by the canvas or by the image's own
-    /// indices, or [`MAX_ANIMATION_SAMPLES`] by the frames so far and one more.
+    /// indices, or [`crate::MAX_ANIMATION_SAMPLES`] by the frames so far and one more.
     /// Refused before any buffer exists.
     TooManySamples { samples: u64, max: u64 },
     /// The canvas, or the image's own indices, would be larger than the
@@ -304,11 +304,9 @@ impl<'a> Reader<'a> {
 /// [`MAX_GIF_SAMPLES`] and the caller's ceiling, charged on one buffer about
 /// to be made.
 fn charge(samples: u64, limits: &Limits) -> Result<(), GifError> {
-    if samples > MAX_GIF_SAMPLES {
-        return Err(GifError::TooManySamples {
-            samples,
-            max: MAX_GIF_SAMPLES,
-        });
+    let most = limits.samples(MAX_GIF_SAMPLES);
+    if samples > most {
+        return Err(GifError::TooManySamples { samples, max: most });
     }
     if samples > limits.max_output as u64 {
         return Err(GifError::ExceedsOutputLimit {
@@ -349,7 +347,7 @@ pub fn gif_decode_counted(bytes: &[u8], limits: &Limits) -> (Result<GifImage, Gi
 ///
 /// Of a whole file the first is the picture that [`gif_decode`] gives. An image
 /// that cannot be decoded is its [`GifError`], and the ones after it go on
-/// without it; past [`MAX_ANIMATION_SAMPLES`] the error is
+/// without it; past [`crate::MAX_ANIMATION_SAMPLES`] the error is
 /// [`GifError::TooManySamples`] with that bound, and nothing comes after it.
 ///
 /// # Errors
@@ -398,7 +396,7 @@ impl Iterator for GifFrames<'_> {
             Err(error) => Err(error),
         };
         if let Err(GifError::TooManySamples { max, .. }) = drawn {
-            if max == MAX_ANIMATION_SAMPLES {
+            if max == self.limits.animation_samples() {
                 self.reader.at = self.reader.bytes.len();
             }
         }
@@ -430,12 +428,10 @@ impl GifFrames<'_> {
             }
         };
         let (width, height) = canvas.size();
+        let most = self.limits.animation_samples();
         self.spent
-            .frame(area(width, height), own)
-            .map_err(|samples| GifError::TooManySamples {
-                samples,
-                max: MAX_ANIMATION_SAMPLES,
-            })?;
+            .frame(area(width, height), own, most)
+            .map_err(|samples| GifError::TooManySamples { samples, max: most })?;
 
         let rect = canvas.rect((frame.left, frame.top), (frame.width, frame.height));
         match control.disposal {

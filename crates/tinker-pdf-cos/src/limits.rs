@@ -447,6 +447,13 @@ pub const MAX_SCRIPT_FUNCTIONS: usize = 256;
 /// that bounds how its objects, its cross-reference data and its streams are read.
 ///
 /// `0` is a value as any other: nothing of what the field counts is let through.
+///
+/// ```
+/// use tinker_pdf_cos::limits::ObjectLimits;
+///
+/// let limits = ObjectLimits { max_decoded_stream: 16 << 20, ..ObjectLimits::DEFAULT };
+/// assert!(limits.max_decoded_stream < ObjectLimits::default().max_decoded_stream);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ObjectLimits {
     /// How deep arrays and dictionaries nest in one object, and how far down a tree
@@ -511,6 +518,13 @@ impl Default for ObjectLimits {
 /// module that bounds its pages, its trees, its form and what it says of itself.
 ///
 /// `0` is a value as any other: nothing of what the field counts is let through.
+///
+/// ```
+/// use tinker_pdf_cos::limits::ModelLimits;
+///
+/// let limits = ModelLimits { max_pages: 10_000, ..ModelLimits::DEFAULT };
+/// assert!(limits.max_pages < ModelLimits::default().max_pages);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModelLimits {
     /// Pages, and fields of a form. See [`MAX_PAGES`].
@@ -574,6 +588,13 @@ impl Default for ModelLimits {
 /// module that bounds how they are read and run.
 ///
 /// `0` is a value as any other: nothing of what the field counts is let through.
+///
+/// ```
+/// use tinker_pdf_cos::limits::ScriptLimits;
+///
+/// let limits = ScriptLimits { max_script_steps: 10_000, ..ScriptLimits::DEFAULT };
+/// assert!(limits.max_script_steps < ScriptLimits::default().max_script_steps);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScriptLimits {
     /// Bytes of one script. See [`MAX_SCRIPT_LEN`].

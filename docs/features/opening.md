@@ -711,20 +711,28 @@ second dependency.
 `OpenOptions::limits` (`with_limits(DocumentLimits)`) sets, for one document,
 any of the caps that its bytes are held to: how much a stream decodes to, how
 deep something nests, how many pages there are, how many steps a script takes.
-Each is a field named after its constant, in groups: `objects` for the syntax of
-the file, `model` for its pages, its trees and what it says of itself, and
-`scripts` for those of its form. `DocumentLimits::default()` has the engine's
-own caps, at which nothing is different, and `DocumentLimits::ceilings()` the
-most that each may be: a limit past that is `OpenError::Limit`, which names it
-with what was asked and what may be, before a byte is read
+Each is a field named after its constant, in groups:
+
+- `objects`, the syntax of the file, and `model`, its pages, its trees and what
+  it says of itself;
+- `scripts`, those of its form;
+- `images`, its pictures as they are decoded, and `colours`, its ICC profiles and
+  the functions that its colours go through;
+- `content`, what a page's operators may have, and `drawing`, the pixels of a
+  page and what painting it may take.
+
+`DocumentLimits::default()` has the engine's own caps, at which nothing is
+different, and `DocumentLimits::ceilings()` the most that each may be: a limit
+past that is `OpenError::Limit`, which names it with what was asked and what may
+be, before a byte is read
 (`a_limit_past_its_ceiling_is_refused_before_a_byte_is_read`). `0` lets nothing
 through of what the limit counts. What passes a limit is told of as what passes
 a cap is, by the same error or warning. The limits stay with the document:
 `Document::limits()` says what they are, and a document reopened with an update,
 an earlier revision of it, a view of an edited one and a document attached to it
 that is searched are held to the same. [Resource
-exhaustion](../design/resource-exhaustion.md), "Limits a caller sets", says which
-caps are limits and why the others are not.
+exhaustion](../design/resource-exhaustion.md), "Limits a caller sets", says
+which caps are limits and why the others are not.
 
 **A cache budget is a document-wide choice, stated where the others are.**
 `OpenOptions::cache_limits` (`with_cache_limits(CacheLimits)`) and

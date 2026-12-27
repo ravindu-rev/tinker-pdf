@@ -341,7 +341,7 @@ pub struct DisplayRecorder {
     /// How many of `events` are already in `kept`.
     counted: usize,
     /// The most `kept` may reach: [`MAX_DISPLAY_LIST_BYTES`] unless a caller
-    /// asked for less.
+    /// asked for less, or set another for the document.
     budget: usize,
     /// Whether the budget was passed, after which nothing is kept.
     overflowed: bool,
@@ -399,8 +399,15 @@ impl DisplayRecorder {
     /// [`MAX_DISPLAY_LIST_BYTES`]; a larger one is read as the cap, so this
     /// lowers the ceiling and cannot raise it.
     #[must_use]
-    pub fn with_budget(mut self, bytes: usize) -> DisplayRecorder {
-        self.budget = bytes.min(MAX_DISPLAY_LIST_BYTES);
+    pub fn with_budget(self, bytes: usize) -> DisplayRecorder {
+        self.within(bytes.min(MAX_DISPLAY_LIST_BYTES))
+    }
+
+    /// The same recorder under `bytes`, which a document's opener set in place of
+    /// [`MAX_DISPLAY_LIST_BYTES`].
+    #[must_use]
+    pub fn within(mut self, bytes: usize) -> DisplayRecorder {
+        self.budget = bytes;
         self
     }
 

@@ -237,7 +237,10 @@ looks into. The sink that every parse is handed carries the parse's. A document
 that is opened over another has that one's: one reopened with an update, an
 earlier revision, a view of an edited one, and a document attached to it that is
 searched. A leaf crate knows no document, and is handed its part as the plain
-parameters it takes (ruling 8).
+parameters it takes (ruling 8): `Jbig2Limits`, `IccLimits`. The interpreter and
+the renderer ask what they resolve names in, `FontSource::limits` and
+`GlyphSource::limits`, once as a run or a render begins; both have the crate's
+own caps for a source that is of no document.
 
 **Which limit stops a document** is said as the cap says it, by its error or its
 warning. `document_limits.rs` has a document for each limit that a lower value

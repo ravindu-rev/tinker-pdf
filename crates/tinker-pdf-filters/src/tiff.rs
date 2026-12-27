@@ -806,13 +806,13 @@ pub struct TiffImage {
 /// # Errors
 /// Any [`TiffError`].
 pub fn tiff_decode(bytes: &[u8], limits: &Limits) -> Result<TiffImage, TiffError> {
-    tiff_scan(bytes)?.decode(limits)
+    tiff_scan_within(bytes, limits)?.decode(limits)
 }
 
 /// [`tiff_decode`], and the steps it took (`docs/design/resource-exhaustion.md`,
 /// "The counters"): what [`TiffScan::decode_counted`] counts.
 pub fn tiff_decode_counted(bytes: &[u8], limits: &Limits) -> (Result<TiffImage, TiffError>, u64) {
-    match tiff_scan(bytes) {
+    match tiff_scan_within(bytes, limits) {
         Ok(scan) => scan.decode_counted(limits),
         Err(e) => (Err(e), 0),
     }
@@ -830,6 +830,15 @@ pub fn tiff_decode_counted(bytes: &[u8], limits: &Limits) -> (Result<TiffImage, 
 /// Every [`TiffError`] except [`TiffError::ExceedsOutputLimit`], which belongs
 /// to a ceiling this half never reaches.
 pub fn tiff_scan(bytes: &[u8]) -> Result<TiffScan<'_>, TiffError> {
+    tiff_scan_within(bytes, &Limits::new(usize::MAX))
+}
+
+/// [`tiff_scan`] of a picture of as many samples as `limits` lets one have. What
+/// they say of the output is not asked: nothing is made of the picture here.
+///
+/// # Errors
+/// As [`tiff_scan`].
+pub fn tiff_scan_within<'a>(bytes: &'a [u8], limits: &Limits) -> Result<TiffScan<'a>, TiffError> {
     let mut w = Warnings::default();
     let (file, first) = open(bytes)?;
     let fields = read_directory(&file, first).ok_or(TiffError::UnreadableDirectory)?;
@@ -838,7 +847,7 @@ pub fn tiff_scan(bytes: &[u8]) -> Result<TiffScan<'_>, TiffError> {
     if pages > 1 {
         w.push(Warning::TiffExtraPagesIgnored);
     }
-    build_scan(&file, &fields, pages, w)
+    build_scan(&file, &fields, pages, limits, w)
 }
 
 /// Scans directory `index` of the `NextIFD` chain, counting from zero, and
@@ -853,12 +862,25 @@ pub fn tiff_scan(bytes: &[u8]) -> Result<TiffScan<'_>, TiffError> {
 /// [`TiffError::UnreadableDirectory`] for an index the chain does not reach,
 /// and every refusal [`tiff_scan`] names.
 pub fn tiff_scan_directory(bytes: &[u8], index: usize) -> Result<TiffScan<'_>, TiffError> {
+    tiff_scan_directory_within(bytes, index, &Limits::new(usize::MAX))
+}
+
+/// [`tiff_scan_directory`] of a picture of as many samples as `limits` lets one
+/// have, as [`tiff_scan_within`] has them.
+///
+/// # Errors
+/// As [`tiff_scan_directory`].
+pub fn tiff_scan_directory_within<'a>(
+    bytes: &'a [u8],
+    index: usize,
+    limits: &Limits,
+) -> Result<TiffScan<'a>, TiffError> {
     let mut w = Warnings::default();
     let (file, first) = open(bytes)?;
     let chain = directory_chain(&file, first, &mut w);
     let at = *chain.get(index).ok_or(TiffError::UnreadableDirectory)?;
     let fields = read_directory(&file, at).ok_or(TiffError::UnreadableDirectory)?;
-    build_scan(&file, &fields, chain.len() as u32, w)
+    build_scan(&file, &fields, chain.len() as u32, limits, w)
 }
 
 /// The header: byte order, magic, and where the first directory is.
@@ -2433,6 +2455,7 @@ fn build_scan<'a>(
     file: &Cursor<'a>,
     fields: &[Field],
     pages: u32,
+    limits: &Limits,
     mut w: Warnings,
 ) -> Result<TiffScan<'a>, TiffError> {
     let width = first_integer(fields, file, TAG_IMAGE_WIDTH)
@@ -2690,11 +2713,9 @@ fn build_scan<'a>(
     let samples = u64::from(width)
         .saturating_mul(u64::from(height))
         .saturating_mul(widest);
-    if samples > MAX_TIFF_SAMPLES {
-        return Err(TiffError::TooManySamples {
-            samples,
-            max: MAX_TIFF_SAMPLES,
-        });
+    let most = limits.samples(MAX_TIFF_SAMPLES);
+    if samples > most {
+        return Err(TiffError::TooManySamples { samples, max: most });
     }
 
     // `NewSubfileType`, or the `SubfileType` it replaced (p.40): 2 was a

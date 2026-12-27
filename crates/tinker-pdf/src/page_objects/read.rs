@@ -315,7 +315,8 @@ impl Reader {
     ) -> PageObjects {
         let Shared { view, work, .. } = &*self.shared;
         let content = cos_pages::joined_contents(view, &page, work.as_deref());
-        let mut device = ObjectDevice::new();
+        let most = crate::limits::of(view).content.max_object_bytes;
+        let mut device = ObjectDevice::within(most);
         match work {
             Some(work) => interpret_counted(
                 &content.bytes,

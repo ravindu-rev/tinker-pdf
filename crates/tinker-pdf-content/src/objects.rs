@@ -1036,12 +1036,19 @@ impl ObjectDevice {
     /// [`MAX_OBJECT_BYTES`].
     #[must_use]
     pub fn keeping(bytes: usize) -> ObjectDevice {
+        ObjectDevice::within(bytes.min(MAX_OBJECT_BYTES))
+    }
+
+    /// A device that keeps up to `bytes`, which a document's opener set in place of
+    /// [`MAX_OBJECT_BYTES`].
+    #[must_use]
+    pub fn within(bytes: usize) -> ObjectDevice {
         ObjectDevice {
             frames: vec![Frame::new(0)],
             running: 0,
             passing: 0,
             budget: Budget {
-                left: bytes.min(MAX_OBJECT_BYTES),
+                left: bytes,
                 drawn: 0,
                 kept: 0,
                 spent: false,

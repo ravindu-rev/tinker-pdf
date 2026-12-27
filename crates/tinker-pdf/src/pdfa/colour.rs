@@ -517,7 +517,7 @@ fn output_intents(
         };
         profiles.insert(profile_ref);
         let bytes = judging.decoded(doc, profile_ref, None);
-        destination = profile_space(bytes.as_deref());
+        destination = profile_space(doc, bytes.as_deref());
         if let Some(bytes) = bytes {
             for (field, found) in header_defects(&bytes, OUTPUT_CLASSES, OUTPUT_SPACES, part) {
                 out.push(Raw {
@@ -651,7 +651,7 @@ fn page_destination(doc: &CosDocument, judging: &Judging<'_>) -> Destination {
                 continue;
             }
             if let Some(profile) = intent.get_ref(doc.intern(b"DestOutputProfile")) {
-                return profile_space(judging.decoded(doc, profile, None).as_deref());
+                return profile_space(doc, judging.decoded(doc, profile, None).as_deref());
             }
         }
     }
@@ -665,8 +665,9 @@ fn page_destination(doc: &CosDocument, judging: &Judging<'_>) -> Destination {
 /// [`Destination::Unreadable`] rather than a finding, for the reason the module
 /// note gives: this parser refuses profiles it cannot build a transform from,
 /// and "cannot render" is not "does not conform".
-fn profile_space(bytes: Option<&[u8]>) -> Destination {
-    match bytes.map(icc::Profile::parse) {
+fn profile_space(doc: &CosDocument, bytes: Option<&[u8]>) -> Destination {
+    let limits = crate::limits::of(doc).colours.icc();
+    match bytes.map(|bytes| icc::Profile::parse_within(bytes, &limits)) {
         Some(Ok(profile)) => Destination::Space(profile.space),
         Some(Err(_)) | None => Destination::Unreadable,
     }
@@ -1389,7 +1390,8 @@ fn icc_spaces(
                 kind: FindingKind::IccProfileHeader { field, found },
             });
         }
-        let Ok(profile) = icc::Profile::parse(&bytes) else {
+        let limits = crate::limits::of(doc).colours.icc();
+        let Ok(profile) = icc::Profile::parse_within(&bytes, &limits) else {
             continue;
         };
         let components = match &profile.space {

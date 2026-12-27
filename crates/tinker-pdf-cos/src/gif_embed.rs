@@ -15,9 +15,7 @@
 //! smaller than its screen that brings its own table, and `gif.rs` expands
 //! that one to RGBA before it arrives here.
 
-use tinker_pdf_filters::{
-    gif_decode, gif_frames, GifError, GifImage, Limits, MAX_ANIMATION_SAMPLES,
-};
+use tinker_pdf_filters::{gif_decode, gif_frames, GifError, GifImage, Limits};
 
 use crate::raster_embed::RasterImageData;
 
@@ -34,16 +32,14 @@ pub fn gif_image(bytes: &[u8], limits: &Limits) -> Result<RasterImageData, GifEr
 /// one that cannot be decoded.
 ///
 /// There are as many as [`tinker_pdf_filters::gif_frame_count`] has beside the
-/// first, or fewer where [`MAX_ANIMATION_SAMPLES`] is spent before the last, and
+/// first, or fewer where [`Limits::animation_samples`] are spent before the last, and
 /// none where the screen is too large to composite on.
 pub fn gif_later_images<'a>(
     bytes: &'a [u8],
     limits: &Limits,
 ) -> impl Iterator<Item = Option<RasterImageData>> + 'a {
-    let spent = |frame: &Result<GifImage, GifError>| {
-        let bound = MAX_ANIMATION_SAMPLES;
-        matches!(frame, Err(GifError::TooManySamples { max, .. }) if *max == bound)
-    };
+    let bound = limits.animation_samples();
+    let spent = move |frame: &Result<GifImage, GifError>| matches!(frame, Err(GifError::TooManySamples { max, .. }) if *max == bound);
     let frames = gif_frames(bytes, limits).into_iter().flatten();
     frames
         .take_while(move |frame| !spent(frame))

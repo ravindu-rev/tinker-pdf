@@ -4,8 +4,12 @@ use tinker_pdf::{Document, OpenOptions, WarningKind};
 
 use crate::limits_support::limit;
 
+mod drawing;
 mod files;
 mod objects;
+#[allow(dead_code, reason = "the profiles of other suites are among them")]
+#[path = "../icc_support/transforms.rs"]
+mod profiles;
 
 /// What is read of a file that is opened by some options, and whether the limit stopped it,
 /// which is told by the error or the warning that the limit has, or by what is missing where
@@ -81,7 +85,9 @@ pub fn warned(doc: &Document, kind: WarningKind) -> bool {
 
 /// Every case there is.
 pub fn all() -> Vec<Case> {
-    objects::cases()
+    let mut cases = objects::cases();
+    cases.extend(drawing::cases());
+    cases
 }
 
 /// The limits that may be more than they are by default and have no case of that, since the
@@ -112,4 +118,28 @@ pub const TOO_LARGE: &[(&str, &str)] = &[
         "scripts.max_calc_fields",
         "four thousand fields, each looked for among all of them",
     ),
+    (
+        "images.max_jbig2_symbol_pixels",
+        "a symbol of 67 million pixels",
+    ),
+    (
+        "images.max_jbig2_text_instances",
+        "four million symbols, placed",
+    ),
+    (
+        "images.max_jbig2_work_multiple",
+        "134 million steps of decoding",
+    ),
+    (
+        "colours.max_named_colours",
+        "a profile that lists more is past `colours.max_icc_bytes`",
+    ),
+    (
+        "colours.max_clut_entries",
+        "a profile whose tables have more is past `colours.max_icc_bytes`",
+    ),
+    ("colours.max_calc_work", "67 million steps"),
+    ("content.max_object_bytes", "64 MiB of objects"),
+    ("drawing.max_display_list_bytes", "64 MiB of calls"),
+    ("drawing.max_mesh_work", "67 million pixels"),
 ];

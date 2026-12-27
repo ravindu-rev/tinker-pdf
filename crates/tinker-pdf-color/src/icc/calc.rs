@@ -56,7 +56,7 @@
 //! "Non-goals").
 
 use super::mpe::{self, Budget};
-use super::{IccError, Reader};
+use super::{IccError, IccLimits, Reader};
 
 /// The most operations a calculator element may hold, its sub-elements'
 /// among them, and the most steps one run of it may take.
@@ -219,15 +219,22 @@ struct Limits {
     operations: usize,
     stack: usize,
     temporaries: usize,
+    /// The steps of a run and the levels within one another, which no `clmt` states.
+    steps: usize,
+    depth: usize,
 }
 
 impl Limits {
-    /// This module's caps.
-    const CAPS: Limits = Limits {
-        operations: MAX_CALC_OPERATIONS,
-        stack: MAX_CALC_STACK,
-        temporaries: MAX_CALC_TEMPORARIES,
-    };
+    /// The profile's own.
+    fn of(limits: &IccLimits) -> Limits {
+        Limits {
+            operations: limits.max_calc_operations,
+            stack: limits.max_calc_stack,
+            temporaries: limits.max_calc_temporaries,
+            steps: limits.max_calc_operations,
+            depth: limits.max_calc_depth,
+        }
+    }
 
     /// These, with each a `clmt` states — zero being no limit — taken where
     /// it is stricter.
@@ -240,6 +247,7 @@ impl Limits {
             operations: stricter(self.operations, operations),
             stack: stricter(self.stack, stack),
             temporaries: stricter(self.temporaries, temporaries),
+            ..self
         }
     }
 }
@@ -684,7 +692,8 @@ impl Calculator {
     /// another.
     pub(super) fn read(element: &[u8], budget: &mut Budget) -> Result<Calculator, IccError> {
         let mut spent = 0usize;
-        Calculator::read_within(element, Limits::CAPS, &mut spent, 0, budget)
+        let limits = Limits::of(&budget.limits);
+        Calculator::read_within(element, limits, &mut spent, 0, budget)
     }
 
     /// The calculator `element` within `limits`, its operations added to
@@ -697,7 +706,7 @@ impl Calculator {
         depth: usize,
         budget: &mut Budget,
     ) -> Result<Calculator, IccError> {
-        if depth > MAX_CALC_DEPTH {
+        if depth > limits.depth {
             return Err(IccError::CalculatorLimit(CalculatorLimit::Depth));
         }
         let reader = Reader { bytes: element };
@@ -801,6 +810,7 @@ impl Calculator {
         let mut parser = Parser {
             reader: function_reader,
             at: 12,
+            deepest: limits.depth,
         };
         let main_ops = parser.stream(operations, 0)?;
 
@@ -965,6 +975,8 @@ struct Parser<'a> {
     reader: Reader<'a>,
     /// The byte of the next operation.
     at: usize,
+    /// Conditional streams within one another ([`MAX_CALC_DEPTH`]).
+    deepest: usize,
 }
 
 impl Parser<'_> {
@@ -985,7 +997,7 @@ impl Parser<'_> {
     /// A stream of `slots` operation slots — a conditional's streams among
     /// them — nested `nesting` streams deep.
     fn stream(&mut self, slots: usize, nesting: usize) -> Result<Vec<Op>, IccError> {
-        if nesting > MAX_CALC_DEPTH {
+        if nesting > self.deepest {
             return Err(IccError::CalculatorLimit(CalculatorLimit::Depth));
         }
         let end = self.at + 8 * slots;
@@ -1258,7 +1270,7 @@ impl Check<'_> {
                     steps = steps
                         .saturating_add(1)
                         .saturating_add(then_steps.max(other_steps));
-                    if steps > MAX_CALC_OPERATIONS {
+                    if steps > self.limits.steps {
                         return Err(IccError::CalculatorLimit(CalculatorLimit::Operations));
                     }
                     continue;
@@ -1282,7 +1294,7 @@ impl Check<'_> {
                     }
                     depth = after.unwrap_or(below);
                     steps = steps.saturating_add(1).saturating_add(longest);
-                    if steps > MAX_CALC_OPERATIONS {
+                    if steps > self.limits.steps {
                         return Err(IccError::CalculatorLimit(CalculatorLimit::Operations));
                     }
                     continue;
@@ -1294,10 +1306,10 @@ impl Check<'_> {
                 return Err(IccError::CalculatorLimit(CalculatorLimit::Stack));
             }
             self.deepest = self.deepest.max(depth);
-            // The steps are this module's cap, not a `clmt`'s: 11.2.1's limit
+            // The steps are the profile's cap, not a `clmt`'s: 11.2.1's limit
             // counts the operations a calculator holds, which the read counts.
             steps = steps.saturating_add(spent);
-            if steps > MAX_CALC_OPERATIONS {
+            if steps > self.limits.steps {
                 return Err(IccError::CalculatorLimit(CalculatorLimit::Operations));
             }
         }
@@ -1738,7 +1750,7 @@ mod tests {
 
     /// `bytes` read as a calculator element with a whole tag's budget.
     fn read(bytes: &[u8]) -> Result<Calculator, IccError> {
-        let mut budget = Budget::TAG;
+        let mut budget = Budget::of(&IccLimits::DEFAULT);
         Calculator::read(bytes, &mut budget)
     }
 
@@ -2714,7 +2726,7 @@ mod tests {
         // 4 096 entries, the most a sampled calculator curve is sampled at.
         let steps = MAX_CALC_WORK / 4096 - 1;
         assert_eq!(steps, 16_383);
-        let mut budget = Budget::TAG;
+        let mut budget = Budget::of(&IccLimits::DEFAULT);
         let curve = mpe::read_curve(
             &clcf(4096, 0.0, 1.0, &through(steps)),
             &mut budget,
@@ -2724,7 +2736,7 @@ mod tests {
         assert_eq!(budget.steps, 0, "the whole cap spent");
         assert!((curve.eval(0.25) - 0.25).abs() < 1e-9);
 
-        let mut budget = Budget::TAG;
+        let mut budget = Budget::of(&IccLimits::DEFAULT);
         assert_eq!(
             mpe::read_curve(
                 &clcf(4096, 0.0, 1.0, &through(steps + 1)),
@@ -2733,13 +2745,13 @@ mod tests {
             ),
             Err(past)
         );
-        assert_eq!(budget, Budget::TAG, "nothing spent");
+        assert_eq!(budget, Budget::of(&IccLimits::DEFAULT), "nothing spent");
 
         // Sixteen runs of five steps and one are 96 of a budget of 100.
         let small = clcf(16, 0.0, 1.0, &through(5));
         let mut budget = Budget {
             steps: 100,
-            ..Budget::TAG
+            ..Budget::of(&IccLimits::DEFAULT)
         };
         assert!(mpe::read_curve(&small, &mut budget, &mut Calculator::read).is_ok());
         assert_eq!(budget.steps, 4);
@@ -2758,8 +2770,14 @@ mod tests {
         };
         assert_eq!(35_937 * 1_868, 67_130_316);
         const { assert!(67_130_316 > MAX_CALC_WORK) };
-        assert_eq!(mpe::read(&stage(1_867), false).map(|_| ()), Err(past));
-        assert_eq!(mpe::read(&stage(8), false).map(|_| ()), Ok(()));
+        assert_eq!(
+            mpe::read(&stage(1_867), false, &IccLimits::DEFAULT).map(|_| ()),
+            Err(past)
+        );
+        assert_eq!(
+            mpe::read(&stage(8), false, &IccLimits::DEFAULT).map(|_| ()),
+            Ok(())
+        );
     }
 
     /// **A curve set's curves are each read once** (11.2.2.1): channels
@@ -2788,13 +2806,13 @@ mod tests {
         let start = 12 + 8 * 2;
         let ops = [st(b"in  ", 0, 1), st(b"curv", 0, 0), st(b"out ", 0, 1)];
         let spent = |set: Vec<u8>| {
-            let mut budget = Budget::TAG;
+            let mut budget = Budget::of(&IccLimits::DEFAULT);
             let calculator = Calculator::read(&element(2, 2, &ops, &[set], None), &mut budget)
                 .expect("the program reads");
             close(&calculator.evaluate(&[0.5, 0.25]), &[1.0, 0.5], "doubled");
             (
                 MAX_CALC_WORK - budget.steps,
-                Budget::TAG.entries - budget.entries,
+                Budget::of(&IccLimits::DEFAULT).entries - budget.entries,
             )
         };
 

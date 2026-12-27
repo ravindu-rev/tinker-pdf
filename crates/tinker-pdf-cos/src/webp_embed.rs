@@ -12,9 +12,7 @@
 //! transform is how the file was *compressed*, not a promise that the picture
 //! fits a palette once its other transforms are undone.
 
-use tinker_pdf_filters::{
-    webp_decode, webp_frames, Limits, WebpError, WebpImage, MAX_ANIMATION_SAMPLES,
-};
+use tinker_pdf_filters::{webp_decode, webp_frames, Limits, WebpError, WebpImage};
 
 use crate::raster_embed::RasterImageData;
 
@@ -32,16 +30,14 @@ pub fn webp_image(bytes: &[u8], limits: &Limits) -> Result<RasterImageData, Webp
 /// for one that cannot be decoded.
 ///
 /// There are as many as [`tinker_pdf_filters::webp_frame_count`] has beside the
-/// first, or fewer where [`MAX_ANIMATION_SAMPLES`] is spent before the last, and
+/// first, or fewer where [`Limits::animation_samples`] are spent before the last, and
 /// none where the canvas is too large.
 pub fn webp_later_images<'a>(
     bytes: &'a [u8],
     limits: &Limits,
 ) -> impl Iterator<Item = Option<RasterImageData>> + 'a {
-    let spent = |frame: &Result<WebpImage, WebpError>| {
-        let bound = MAX_ANIMATION_SAMPLES;
-        matches!(frame, Err(WebpError::TooManySamples { max, .. }) if *max == bound)
-    };
+    let bound = limits.animation_samples();
+    let spent = move |frame: &Result<WebpImage, WebpError>| matches!(frame, Err(WebpError::TooManySamples { max, .. }) if *max == bound);
     let frames = webp_frames(bytes, limits).into_iter().flatten();
     frames
         .take_while(move |frame| !spent(frame))

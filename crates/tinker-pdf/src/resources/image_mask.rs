@@ -7,7 +7,7 @@
 //! the finer of the two along each side, and what is drawn is an ordinary
 //! image with an alpha, on every device alike.
 
-use tinker_pdf_render::{DecodedImage, ImagePlates, MAX_PAGE_PIXELS};
+use tinker_pdf_render::{DecodedImage, ImagePlates};
 
 use super::held_wide;
 
@@ -20,12 +20,12 @@ const GRID_GROWTH: u64 = 4;
 /// image's samples carried to it where the mask is the finer, `smooth` where
 /// one that asks to be smoothed is, and the mask's value at each multiplied
 /// into the alpha the image has.
-pub(super) fn lay(image: &mut DecodedImage, mask: &DecodedImage, smooth: bool) {
+pub(super) fn lay(image: &mut DecodedImage, mask: &DecodedImage, smooth: bool, most: u64) {
     let (own, over) = ((image.width, image.height), (mask.width, mask.height));
     if own.0 == 0 || own.1 == 0 || over.0 == 0 || over.1 == 0 {
         return;
     }
-    let to = grid(own, over);
+    let to = grid(own, over, most);
     if to != own {
         carry(image, to, smooth);
     }
@@ -47,12 +47,12 @@ pub(super) fn lay(image: &mut DecodedImage, mask: &DecodedImage, smooth: bool) {
 /// than [`GRID_GROWTH`] times what the two hold, or more than the pixels of a
 /// page, the mask's side is halved until it is not — down to the image's own
 /// grid, which its samples are already on.
-fn grid(own: (u32, u32), over: (u32, u32)) -> (u32, u32) {
+fn grid(own: (u32, u32), over: (u32, u32), most: u64) -> (u32, u32) {
     let samples = |(across, down): (u32, u32)| u64::from(across) * u64::from(down);
     let room = samples(own)
         .saturating_add(samples(over))
         .saturating_mul(GRID_GROWTH)
-        .min(MAX_PAGE_PIXELS);
+        .min(most);
     let side = |own: u32, over: u32, halvings: u32| own.max(over.div_ceil(1 << halvings));
     (0..32)
         .map(|n| (side(own.0, over.0, n), side(own.1, over.1, n)))
@@ -257,7 +257,7 @@ mod tests {
                 "an image past a page",
             ),
         ] {
-            assert_eq!(grid(image, mask), want, "{what}");
+            assert_eq!(grid(image, mask, MAX_PAGE_PIXELS), want, "{what}");
             let held = u64::from(want.0) * u64::from(want.1);
             assert!(held <= MAX_PAGE_PIXELS || want == image, "{what}");
         }
