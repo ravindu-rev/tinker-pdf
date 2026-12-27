@@ -96,6 +96,29 @@ use crate::text_order::right_to_left;
 use crate::{Document, Page, TextOptions};
 
 /// Which text [`Page::layout_text`] writes.
+///
+/// A list that was drawn from the bottom up, in the lines it has on the page
+/// and in the order it was drawn in:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Courier");
+/// # builder.add_page(200.0, 60.0, |page| {
+/// #     for (y, what, price) in [(20.0, "Ink", "18.00"), (40.0, "Paper", " 4.20")] {
+/// #         page.text(b"F", 10.0, 20.0, y, what);
+/// #         page.text(b"F", 10.0, 80.0, y, price);
+/// #     }
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// use tinker_pdf::{LayoutMode, LayoutOptions};
+///
+/// let page = document.page(0).ok_or("a page")?;
+/// let text = |mode| page.layout_text(&LayoutOptions { mode, ..LayoutOptions::default() }).bytes;
+/// assert_eq!(text(LayoutMode::Grid), b"Paper      4.20\nInk       18.00\n");
+/// assert_eq!(text(LayoutMode::Raw), b"Ink\n18.00\nPaper\n 4.20\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LayoutMode {
     /// The page as a grid of fixed-width cells: each line's characters in
@@ -114,6 +137,34 @@ pub enum LayoutMode {
 /// `Default` is the grid, the page read as [`Page::text`] reads it, the pitch
 /// and the leading computed from the page, a line feed after each row, a form
 /// feed after each page, UTF-8 and the transliteration tables tried.
+///
+/// The prices at the right of a page, without the word that is set across all
+/// of it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Courier");
+/// # builder.add_page(200.0, 60.0, |page| {
+/// #     for (y, what, price) in [(40.0, "Paper", " 4.20"), (20.0, "Ink", "18.00")] {
+/// #         page.text(b"F", 10.0, 20.0, y, what);
+/// #         page.text(b"F", 10.0, 110.0, y, price);
+/// #     }
+/// #     page.raw(b"BT /F 20 Tf 0.7 0.7 -0.7 0.7 130 5 Tm (DRAFT) Tj ET");
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// use tinker_pdf::{LayoutOptions, TextClip, TextOptions, TextRect};
+///
+/// let right = TextClip::Rectangle(TextRect::new(100.0, 0.0, 200.0, 60.0));
+/// let options = LayoutOptions {
+///     text: TextOptions { clip: right, ..TextOptions::default() },
+///     drop_diagonal: true,
+///     ..LayoutOptions::default()
+/// };
+/// let text = document.page(0).ok_or("a page")?.layout_text(&options);
+/// assert_eq!(text.bytes, b" 4.20\n18.00\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayoutOptions {
     /// The grid, or the stream's order.
@@ -170,6 +221,23 @@ impl Default for LayoutOptions {
 
 /// The bytes layout text is written in (`docs/design/layout-text.md`,
 /// *Encodings*).
+///
+/// A Polish text for a program that reads the encoding of its files off their
+/// label:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, FromHtml, PageBox};
+/// # let (builder, _) = DocumentBuilder::from_html("<p>Łódź</p>", "", PageBox::new(200.0, 100.0))?;
+/// # let document = Document::open(builder.finish())?;
+/// use tinker_pdf::{LayoutOptions, TextEncoding};
+///
+/// let encoding = TextEncoding::for_label("latin2").ok_or("an encoding")?;
+/// assert_eq!(encoding.name(), "ISO-8859-2");
+/// let options = LayoutOptions { encoding, ..LayoutOptions::default() };
+/// let text = document.page(0).ok_or("a page")?.layout_text(&options);
+/// assert_eq!(text.bytes, b"\xA3\xF3d\xBC\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextEncoding {
     /// UTF-8 (the Unicode Standard §3.9, D92), with no byte-order mark, which
@@ -305,6 +373,21 @@ fn transliterated(
 
 /// What ends each row of layout text (`docs/design/layout-text.md`, *Lines
 /// and pages*).
+///
+/// The rows of a page as an editor of another system has them, and taken apart
+/// again:
+///
+/// ```
+/// # use tinker_pdf::{Document, OpenOptions};
+/// # let document = Document::open_text(b"Paper\nInk".to_vec(), &OpenOptions::default())?;
+/// use tinker_pdf::{LayoutOptions, LineEnding};
+///
+/// let options = LayoutOptions { line_ending: LineEnding::CrLf, ..LayoutOptions::default() };
+/// let text = String::from_utf8(document.page(0).ok_or("a page")?.layout_text(&options).bytes)?;
+/// let rows: Vec<&str> = text.split_terminator(LineEnding::CrLf.as_str()).collect();
+/// assert_eq!(rows, ["Paper", "Ink"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LineEnding {
     /// U+000A LINE FEED.
@@ -330,6 +413,20 @@ impl LineEnding {
 
 /// What follows each page of a document's layout text
 /// (`docs/design/layout-text.md`, *Lines and pages*).
+///
+/// The text of a document taken apart into that of its pages:
+///
+/// ```
+/// # use tinker_pdf::{Document, OpenOptions};
+/// # let document = Document::open_text(b"Paper\x0cInk".to_vec(), &OpenOptions::default())?;
+/// use tinker_pdf::{LayoutOptions, PageBreak};
+///
+/// let text = document.layout_text(0..2, &LayoutOptions::default());
+/// let text = String::from_utf8(text.bytes)?;
+/// let pages: Vec<&str> = text.split_terminator(PageBreak::FormFeed.as_str()).collect();
+/// assert_eq!(pages, ["Paper\n", "Ink\n"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PageBreak {
     /// U+000C FORM FEED after each page, the last included: the convention
@@ -353,6 +450,25 @@ impl PageBreak {
 
 /// A page's or a document's layout text: its bytes and what laying it out
 /// had to do.
+///
+/// What an encoding could not take of a text, and what was written for it:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, FromHtml, PageBox};
+/// # let page = PageBox::new(200.0, 100.0);
+/// # let (builder, _) = DocumentBuilder::from_html("<p>9 zł ☎</p>", "", page)?;
+/// # let document = Document::open(builder.finish())?;
+/// use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, TextEncoding};
+///
+/// // The page says `9 zł ☎`.
+/// let page = document.page(0).ok_or("a page")?;
+/// let encoding = TextEncoding::for_label("windows-1252").ok_or("an encoding")?;
+/// let options = LayoutOptions { mode: LayoutMode::Raw, encoding, ..LayoutOptions::default() };
+/// let text: LayoutText = page.layout_text(&options);
+/// assert_eq!(text.bytes, b"9 zl ?\n");
+/// assert_eq!((text.transliterated, text.unencodable), (1, 1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct LayoutText {
@@ -375,6 +491,27 @@ pub struct LayoutText {
 /// Remedy: none is needed where the text reads as it should. Ask for the page
 /// in parts with `Document::layout_text_ranges`, or for its text without the
 /// layout.
+///
+/// Two words so far from each other that the row would be too long:
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentBuilder, LayoutOptions, LayoutWarning, MAX_LAYOUT_COLUMNS};
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_base_font(b"F", b"Courier");
+/// let wide = MAX_LAYOUT_COLUMNS as f64 * 3.0;
+/// builder.add_page(wide, 60.0, |page| {
+///     page.text(b"F", 5.0, 0.0, 20.0, "From");
+///     page.text(b"F", 5.0, wide - 30.0, 20.0, "to");
+/// });
+/// let document = Document::open(builder.finish())?;
+/// let text = document.page(0).ok_or("a page")?.layout_text(&LayoutOptions::default());
+/// assert_eq!(text.warnings, []);
+/// let narrow = LayoutOptions { pitch: Some(1.0), ..LayoutOptions::default() };
+/// let text = document.page(0).ok_or("a page")?.layout_text(&narrow);
+/// assert_eq!(text.warnings, [LayoutWarning::Compressed { page: 0 }]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LayoutWarning {
@@ -417,6 +554,25 @@ impl Page {
     /// text is written in [`LayoutOptions::encoding`]. A page with no text is
     /// no bytes. A gap past the caps is written short and named,
     /// [`LayoutWarning::Compressed`].
+    ///
+    /// A price list, whose columns are columns in a file of plain text as well:
+    ///
+    /// ```
+    /// use tinker_pdf::{Document, DocumentBuilder, LayoutOptions};
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_base_font(b"F", b"Courier");
+    /// builder.add_page(200.0, 60.0, |page| {
+    ///     for (y, what, price) in [(40.0, "Paper", " 4.20"), (20.0, "Ink", "18.00")] {
+    ///         page.text(b"F", 10.0, 20.0, y, what);
+    ///         page.text(b"F", 10.0, 110.0, y, price);
+    ///     }
+    /// });
+    /// let document = Document::open(builder.finish())?;
+    /// let text = document.page(0).ok_or("a page")?.layout_text(&LayoutOptions::default());
+    /// assert_eq!(text.bytes, b"Paper           4.20\nInk            18.00\n");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn layout_text(&self, options: &LayoutOptions) -> LayoutText {
         let (text, warnings) = self.layout_string(options);
@@ -485,6 +641,18 @@ impl Document {
     /// whole is written in [`LayoutOptions::encoding`], a UTF-16 byte-order
     /// mark once at its start. The warnings are each page's, in the pages'
     /// order.
+    ///
+    /// All of a document as a file of text, a form feed after each page:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, OpenOptions};
+    /// # let document = Document::open_text(b"Paper\x0cInk".to_vec(), &OpenOptions::default())?;
+    /// use tinker_pdf::LayoutOptions;
+    ///
+    /// let text = document.layout_text(0..document.page_count(), &LayoutOptions::default());
+    /// assert_eq!(text.bytes, b"Paper\n\x0cInk\n\x0c");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn layout_text(&self, pages: Range<u32>, options: &LayoutOptions) -> LayoutText {
         self.layout_text_ranges(core::slice::from_ref(&pages), options)
@@ -496,6 +664,20 @@ impl Document {
     /// [`LayoutOptions::encoding`] — so a UTF-16 byte-order mark stands once,
     /// at the start, however many ranges there are. A list of one range is
     /// `layout_text` of it.
+    ///
+    /// The last page of three before the first, and nothing between the two:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, OpenOptions};
+    /// # let text = b"Paper\x0cInk\x0cGlue".to_vec();
+    /// # let document = Document::open_text(text, &OpenOptions::default())?;
+    /// use tinker_pdf::{LayoutOptions, PageBreak};
+    ///
+    /// let options = LayoutOptions { page_break: PageBreak::None, ..LayoutOptions::default() };
+    /// let text = document.layout_text_ranges(&[2..3, 0..1], &options);
+    /// assert_eq!(text.bytes, b"Glue\nPaper\n");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn layout_text_ranges(&self, ranges: &[Range<u32>], options: &LayoutOptions) -> LayoutText {
         let count = self.page_count();
