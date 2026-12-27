@@ -53,6 +53,7 @@ use crate::store::{LockExt, MutexExt};
 /// miss's answer forever.
 ///
 /// Remedy: fetch the range, feed it to the source and make the call again.
+///
 /// ```
 /// # use tinker_pdf_cos::SourceMiss;
 /// // What a source answers that was asked for bytes it does not have yet, and what a host does

@@ -330,6 +330,7 @@ pub struct PaintId(pub u32);
 ///
 /// Remedy: use another version of the font. The glyph is drawn without the part
 /// of it that is refused.
+///
 /// ```
 /// # let mut table = vec![0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34];
 /// # table.extend([0; 16]);
@@ -798,6 +799,7 @@ impl ColrDeltas<'_> {
 ///
 /// Remedy: none is needed where the glyph looks as it should. Otherwise use
 /// another version of the font.
+///
 /// ```
 /// # let numbers = [0u16, 2, 0, 14, 0, 26, 1, 5, 0, 1, 3, 0, 1, 2, 0];
 /// # let table: Vec<u8> = numbers.iter().flat_map(|n| n.to_be_bytes()).collect();

@@ -54,6 +54,7 @@ pub struct Limits {
 /// Why a stream did not decode. Every variant is a fact about the input.
 ///
 /// Remedy: get the archive again from where it came: this copy is damaged.
+///
 /// ```
 /// # let file = b"BZh11AY&SYSR\xB4\x04\0\0\x02\x9F\x80@\0\0 \0\x02@\0,a\x90\0 \01\x03@\xD0 \
 /// #     \x03M\x1A\xF9\x08.\xF8\x93\xC1\xFC]\xC9\x14\xE1BAMJ\xD0\x10";

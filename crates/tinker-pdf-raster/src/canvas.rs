@@ -214,6 +214,7 @@ impl Spots {
 ///
 /// Remedy: render fewer spot colours at a time, or let the rest be drawn by
 /// their process colours.
+///
 /// ```
 /// use tinker_pdf_raster::{Spots, TooManySpots, MAX_SPOT_PLATES};
 ///

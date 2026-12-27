@@ -78,6 +78,7 @@ const MATCH_MIN_LEN: u32 = 2;
 /// arm, and there is nothing here a caller can retry.
 ///
 /// Remedy: get the archive again from where it came: this copy is damaged.
+///
 /// ```
 /// use tinker_pdf_archive::lzma::{decode_lzma2, Error, Limits};
 ///

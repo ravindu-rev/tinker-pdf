@@ -93,6 +93,7 @@ pub struct GzipMember<'a> {
 ///
 /// Remedy: get the file again from where it came: this copy is damaged, or is
 /// no gzip file.
+///
 /// ```
 /// use tinker_pdf_filters::{gzip_decode, GzipError, Limits};
 ///

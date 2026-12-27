@@ -617,6 +617,7 @@ impl std::error::Error for ArchiveError {}
 /// because refusing the archive would throw away a hundred readable pages.
 ///
 /// Remedy: get the archive again from where it came: this copy is damaged.
+///
 /// ```
 /// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
 /// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\

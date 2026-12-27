@@ -758,7 +758,7 @@ Why something was not found in an `HtmlTree`, or was not done to it.
 
 Why a profile could not be read.
 
-**Remedy.** Get the profile again from where it came, or use another of the same colours: this one is damaged or breaks a rule of ICC.1.
+**Remedy.** Get the profile again from where it came, or use another of the same colours: this one is damaged or breaks a rule of ICC.1. ``` use tinker_pdf_color::icc::{IccError, Profile, SRGB_PROFILE};
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
@@ -1305,7 +1305,7 @@ Why `DocumentEditor::check_save` or `DocumentEditor::check_decrypt` answers no.
 
 Why a script would not run.
 
-**Remedy.** Calculate the value in the host and write it with `DocumentEditor::set_field_value`, or have the script written within what `docs/features/forms.md` lists.
+**Remedy.** Calculate the value in the host and write it with `DocumentEditor::set_field_value`, or have the script written within what `docs/features/forms.md` lists. A sum that uses what a form's scripts have not got here. The whole pass is refused, and it says which field's script was the reason:
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
@@ -1386,7 +1386,7 @@ Why a signing save produced no file.
 
 Why a `Signer` declined to sign.
 
-**Remedy.** Ask the host's signer why: the key, its card or its service did not sign.
+**Remedy.** Ask the host's signer why: the key, its card or its service did not sign. What a person reads who took their card out too soon:
 
 ### `SignatureWarning`
 
@@ -1406,7 +1406,7 @@ Something read leniently, or not read at all, while inventorying one signature (
 
 Why a document cannot be written as it is built by the options asked for. Each of them is of a whole document, which there is not yet, or of one that was there before; a file that is to have it is opened once it is written, and saved by them.
 
-**Remedy.** Build the document first, open what was written, and save it with the option.
+**Remedy.** Build the document first, open what was written, and save it with the option. ``` # use tinker_pdf_cos::{DocumentBuilder, SinkRefusal, WriteOptions}; let wished = WriteOptions { compress: true, linearize: true, ..WriteOptions::default() }; // A document whose first page comes first in its file is written once it is all there. assert_eq!(SinkRefusal::of(&wished), Some(SinkRefusal::Linearized)); let options = WriteOptions { linearize: false, ..wished }; assert_eq!(SinkRefusal::of(&options), None); let builder = DocumentBuilder::new().stream_to(Vec::new(), &options)?; # assert!(builder.finish().is_ok()); # Ok::<(), SinkRefusal>(()) ```
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
@@ -1910,7 +1910,7 @@ What is wrong with a widget that could not be given an appearance.
 
 Why the input was refused, one variant per reason.
 
-**Remedy.** Correct the text at the place that the error names, with the program that wrote it.
+**Remedy.** Correct the text at the place that the error names, with the program that wrote it. ``` use tinker_pdf_xml::{Error, Limits, Source};
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
@@ -1952,7 +1952,7 @@ Why the input was refused, one variant per reason.
 
 What reading XML tolerated, as data rather than a log line (ruling 10).
 
-**Remedy.** None is needed: the text is read as it was meant.
+**Remedy.** None is needed: the text is read as it was meant. ``` use tinker_pdf_xml::{Limits, Source, Warning};
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |

@@ -258,6 +258,7 @@ pub enum Capability {
 ///
 /// Remedy: get the data again from where it came, or have the program that made
 /// it write it again. What could be read of it is there.
+///
 /// ```
 /// use tinker_pdf_filters::{flate_decode, zlib_compress, Limits, Warning};
 ///

@@ -62,6 +62,7 @@ pub struct Limits {
 /// Why a stream did not decode.
 ///
 /// Remedy: get the archive again from where it came: this copy is damaged.
+///
 /// ```
 /// use tinker_pdf_archive::ppmd::{decode, Error, Limits};
 ///

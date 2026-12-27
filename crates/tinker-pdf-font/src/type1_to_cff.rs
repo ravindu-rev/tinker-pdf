@@ -68,6 +68,7 @@ pub struct Type1Cff {
 ///
 /// Remedy: none is needed: the document keeps the Type 1 program, which draws
 /// the same. To have it smaller, embed the font in another format.
+///
 /// ```
 /// # use tinker_pdf_font::type1::{encrypt, CHARSTRING_KEY, EEXEC_KEY};
 /// # let program = |glyph: &[u8]| {

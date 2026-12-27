@@ -123,6 +123,7 @@ pub enum Graphic {
 ///
 /// Remedy: use another version of the font. The glyph is drawn by what else the
 /// font has for it, or not at all.
+///
 /// ```
 /// # let numbers = [1u16, 1, 0, 1, 0, 12, 20, 72, 0, 16, 0, 16, 0, 26, 0, 0, 0x6D61, 0x736B, 0];
 /// # let table: Vec<u8> = numbers.iter().flat_map(|n| n.to_be_bytes()).collect();

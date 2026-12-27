@@ -183,6 +183,7 @@ const MAX_DIMENSION: u32 = 0x7FFF_FFFF;
 ///
 /// Remedy: get the picture again from where it came, or write it again with
 /// another program: this file is damaged or is no PNG.
+///
 /// ```
 /// use tinker_pdf_filters::{png_decode, png_encode, ChunkType, Limits, PngError};
 /// use tinker_pdf_filters::{PngColour, PngSource};

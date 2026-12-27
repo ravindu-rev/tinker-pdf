@@ -177,6 +177,7 @@ pub struct CbdtComponent<'a> {
 ///
 /// Remedy: use another version of the font. The glyph is drawn by what else the
 /// font has for it, or not at all.
+///
 /// ```
 /// # let two = |numbers: &[u16]| numbers.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<u8>>();
 /// # let head = [3, 0, 0, 1, 0, 56, 0, 20, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];

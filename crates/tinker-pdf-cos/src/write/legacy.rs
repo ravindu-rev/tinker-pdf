@@ -39,6 +39,7 @@ pub enum LegacyCipher {
 ///
 /// Remedy: encrypt at revision 6 (`Encryption`), with AES and a key of 256
 /// bits. The older ones are for a reader that has nothing else.
+///
 /// ```
 /// # use tinker_pdf_cos::{EncryptionWeakness, LegacyCipher};
 /// // What somebody is told who asks for an encryption that old readers know.
@@ -146,6 +147,7 @@ impl core::fmt::Debug for LegacyEncryption {
 ///
 /// Remedy: choose a password of the characters that PDFDocEncoding has, or
 /// encrypt at revision 6 (`Encryption`), which takes any.
+///
 /// ```
 /// # use tinker_pdf_cos::{Encryption, LegacyCipher, LegacyEncryption, LegacyPasswordError};
 /// let encryption = Encryption {

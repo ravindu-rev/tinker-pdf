@@ -902,6 +902,7 @@ fn parse_avar(avar: &[u8], axis_count: usize) -> Result<Vec<SegmentMap>, Variati
 ///
 /// Remedy: use another copy of the font, or a static one of the same family.
 /// This one is drawn at its default.
+///
 /// ```
 /// # let numbers = [1u16, 0, 16, 2, 1, 20, 0, 8, 0x7767, 0x6874, 700, 0, 400, 0, 900, 0, 0, 256];
 /// # let fvar: Vec<u8> = numbers.iter().flat_map(|n| n.to_be_bytes()).collect();

@@ -105,6 +105,7 @@ pub enum Cff2Index {
 ///
 /// Remedy: use another copy of the font, or another font: this one breaks a
 /// rule of its format.
+///
 /// ```
 /// use tinker_pdf_font::cff2::{Cff2, Cff2Error};
 ///

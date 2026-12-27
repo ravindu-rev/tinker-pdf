@@ -51,6 +51,7 @@ pub struct Part<'a> {
 /// Why a program does not join a [`Union`].
 ///
 /// Remedy: none is needed: the font stays by itself, and the document is right.
+///
 /// ```
 /// use std::collections::BTreeSet;
 /// use tinker_pdf_font::box_drawing::{face, Cell};

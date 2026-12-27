@@ -119,6 +119,7 @@ const BCJ2: &[u8] = &[0x03, 0x03, 0x01, 0x1B];
 /// Why an archive could not be opened at all.
 ///
 /// Remedy: get the archive again from where it came: this copy is damaged.
+///
 /// ```
 /// # use tinker_pdf_filters::crc32;
 /// # let sevenz = |data: &[u8], header: &[u8]| {

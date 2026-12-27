@@ -123,6 +123,7 @@ const WIDTH_CLASSES: [i64; 9] = [100, 125, 150, 175, 200, 225, 250, 300, 400];
 /// instance asked for.
 ///
 /// Remedy: use another copy of the font, or a static one of the same family.
+///
 /// ```
 /// use tinker_pdf_font::box_drawing::{face, Cell};
 /// use tinker_pdf_font::variation::{Instance, VariationError};

@@ -378,6 +378,7 @@ pub enum Refusal {
 ///
 /// Remedy: none is needed where the picture looks as it should. Otherwise draw
 /// it with what `docs/features/epub.md` lists as read.
+///
 /// ```
 /// use tinker_pdf_svg::{read, Limits, Warning};
 ///

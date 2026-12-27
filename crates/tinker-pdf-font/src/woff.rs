@@ -100,6 +100,7 @@ pub fn packaging(bytes: &[u8]) -> Option<Packaging> {
 ///
 /// Remedy: get the font again from where it came, or use it as TrueType or
 /// OpenType.
+///
 /// ```
 /// use tinker_pdf_font::{woff, WoffError};
 ///

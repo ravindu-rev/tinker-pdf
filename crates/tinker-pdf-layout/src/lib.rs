@@ -1393,7 +1393,6 @@ impl std::error::Error for Refusal {}
 /// What laying a page out could not honour, said out loud.
 ///
 /// Remedy: none is needed where the page looks as it should.
-/// What this crate could not honour, said out loud.
 ///
 /// ```
 /// use tinker_pdf_css::cascade::ComputedStyle;
