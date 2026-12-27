@@ -27,6 +27,7 @@ pub mod json;
 pub mod lock;
 pub mod names;
 pub mod parity;
+pub mod parts;
 pub mod passwords;
 pub mod peaks;
 pub mod projection;

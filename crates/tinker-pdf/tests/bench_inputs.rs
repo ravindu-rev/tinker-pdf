@@ -601,6 +601,7 @@ fn the_variable_faces_hold_the_instances_the_fonts_group_names() {
 /// its own; in a build with the `hyphenation` feature at least one line ends
 /// in one, at an automatic point, which is what the operation times, and
 /// without it none does, the book then set as `manual`.
+#[cfg(feature = "epub")]
 #[test]
 fn the_hyphenated_book_is_a_page_a_chapter_and_breaks_at_its_points() {
     use tinker_pdf::{Document, OpenOptions};
@@ -1081,7 +1082,7 @@ fn the_sans_text_page_is_hinted_at_72_dpi_where_the_text_page_is_not() {
 /// of every script they serve, and each is drawn in one of them: the document
 /// it opens to counts no character without a glyph or a code, embeds a face
 /// for nearly every sample, and draws with nothing to report.
-#[cfg(feature = "fallback-fonts")]
+#[cfg(all(feature = "epub", feature = "fallback-fonts"))]
 #[test]
 fn the_scripts_book_is_drawn_in_the_fallback_faces() {
     use tinker_pdf::{Document, OpenOptions};

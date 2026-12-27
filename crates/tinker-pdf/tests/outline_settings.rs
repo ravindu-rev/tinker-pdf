@@ -1,6 +1,16 @@
 //! A document's outline and its settings as [`DocumentEditor`] and
 //! [`DocumentBuilder`] write them and [`Document`] reads them back.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod render_support;
 mod written_support;
 
@@ -466,6 +476,7 @@ fn read_through(entries: &[OutlineEntry], under: &str, all: &mut Vec<(String, St
 /// The outline generated for a book is its tagged headings: each in its place, going to
 /// where it is, under the nearest one before it that is of a level above its own, and
 /// said to be the document's own.
+#[cfg(feature = "epub")]
 #[test]
 fn a_generated_outline_matches_the_tagged_headings() {
     let books = books();
@@ -516,6 +527,7 @@ fn a_generated_outline_matches_the_tagged_headings() {
 /// The headings of a book read as one with no tags are inferred from how large its text
 /// is set, and said to be: the ones it tags, at their levels and in their places, and
 /// those of a story that tags none.
+#[cfg(feature = "epub")]
 #[test]
 fn headings_are_inferred_where_there_are_no_tags() {
     let options = GenerateOptions {

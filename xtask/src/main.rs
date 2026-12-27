@@ -10,8 +10,8 @@ use std::process::ExitCode;
 use xtask::version::{internal_dependencies, package_name};
 use xtask::{
     bench, corpus, count, coverage, determinism, diff, doc_examples, fetch, footprint, fuzzaudit,
-    fuzzservice, names, parity, peaks, projection, release, remap, repo_root, split, version,
-    warnings, written,
+    fuzzservice, names, parity, parts, peaks, projection, release, remap, repo_root, split,
+    version, warnings, written,
 };
 
 const USAGE: &str = "\
@@ -19,6 +19,9 @@ xtask — repository chores
 
 usage:
   cargo xtask dag       check the crate dependency graph against the declared one
+  cargo xtask parts     check that the facade's PDF build has none of the crates
+                        that a part of it brings, and that each part by itself
+                        brings those xtask/src/parts.rs names and no other
   cargo xtask libm      check that no pixel or number is the platform's libm's
   cargo xtask oracles   check that every program this repository spawns is
                         written down with a reason (ruling 13)
@@ -85,7 +88,7 @@ usage:
                         from the doc comments of the variants. Fails on one
                         without either. `check` makes it again and fails on a
                         file that differs
-  cargo xtask check     all eighteen of the above
+  cargo xtask check     all nineteen of the above
 
   cargo xtask release [options]  publish to crates.io, PyPI, npm and NuGet
 
@@ -331,6 +334,7 @@ fn main() -> ExitCode {
 
     match task.as_str() {
         "dag" => report("dag", check_dag()),
+        "parts" => report("parts", parts::check(&repo_root())),
         "libm" => report("libm", check_libm()),
         "oracles" => report("oracles", check_oracles()),
         "vendor" => report("vendor", check_vendor()),
@@ -352,6 +356,7 @@ fn main() -> ExitCode {
         "footprint" => one("footprint", footprint::run(&repo_root(), rest)),
         "check" => {
             let dag = check_dag();
+            let parted = parts::check(&repo_root());
             let libm = check_libm();
             let oracles = check_oracles();
             let vendor = check_vendor();
@@ -370,6 +375,7 @@ fn main() -> ExitCode {
             let shown = doc_examples::check(&repo_root());
             let catalogued = warnings::check(&repo_root());
             let mut problems = dag.err().unwrap_or_default();
+            problems.extend(parted.err().unwrap_or_default());
             problems.extend(libm.err().unwrap_or_default());
             problems.extend(oracles.err().unwrap_or_default());
             problems.extend(vendor.err().unwrap_or_default());
@@ -1540,6 +1546,11 @@ const SPAWNERS: &[(&str, &str)] = &[
     (
         "xtask/src/fuzzaudit.rs",
         "PERMANENT: `cargo check` over `fuzz/`, which is its own workspace and          so is stepped past by every `--workspace` command. Build machinery,          which reads no document and adjudicates none",
+    ),
+    (
+        "xtask/src/parts.rs",
+        "PERMANENT: `cargo tree` over the facade, which says what crates a build \
+         of some of its features has. Build machinery, which reads no document",
     ),
     (
         "xtask/src/remap.rs",

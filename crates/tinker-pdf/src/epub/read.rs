@@ -57,12 +57,13 @@ use tinker_pdf_filters::{picture_shown, ImageOrientation, Limits as FilterLimits
 use tinker_pdf_layout::{BoxNode, CellSpan, Content, Intrinsic};
 use tinker_pdf_zip::limits as zip_limits;
 
+#[cfg(feature = "epub")]
 use super::ocf::{resolve_reference, Ocf};
 use super::xhtml::{Child, Dom, Node};
 use super::{Limits, MAX_EPUB_FALLBACK_DEPTH};
 use crate::cbz::{image_format, ImageDefect, ImageFormat};
-use crate::host_resources::is_outside;
-use crate::standalone::carried;
+#[cfg(feature = "epub")]
+use crate::{host_resources::is_outside, standalone::carried};
 
 /// The user-agent stylesheet, as CSS, committed at `src/epub/ua.css`.
 pub const UA_STYLESHEET: &str = include_str!("ua.css");
@@ -305,6 +306,7 @@ impl<R: Resources> Resources for Option<R> {
 /// A reference out of the container, a remote resource's (EPUB 3.3 §3.6), is
 /// its host's to answer ([`Ocf::with_host`]), and a `data:` URL answers for
 /// itself (§3.7).
+#[cfg(feature = "epub")]
 impl Resources for Ocf<'_> {
     fn fetch(
         &mut self,
@@ -1038,8 +1040,14 @@ fn names_picture<'d, R: Resources + ?Sized>(
     };
     let stated = book.media_type(path, href, limits).filter(states);
     let stated = stated.or_else(|| node.attr("type").filter(states));
-    let may_be = stated.is_none_or(super::package::is_picture);
+    let may_be = stated.is_none_or(is_picture);
     Some(Ok(PictureName { href, may_be }))
+}
+
+/// Whether a media type is that of a picture, whichever format it is in.
+pub(super) fn is_picture(media_type: &str) -> bool {
+    let kind = media_type.trim_start().get(..6);
+    kind.is_some_and(|kind| kind.eq_ignore_ascii_case("image/"))
 }
 
 /// Whether an `<object>` holds anything that is shown where its picture is not: anything

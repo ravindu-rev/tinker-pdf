@@ -31,6 +31,8 @@
 //! is a test of something else and the overlap is invisible in the assertion it
 //! would break.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 

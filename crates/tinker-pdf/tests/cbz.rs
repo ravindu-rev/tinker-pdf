@@ -19,6 +19,8 @@
 //! pixels** written out here rather than only against another render, because
 //! two blank pages compare equal.
 
+#![cfg(feature = "comics")]
+
 mod cbz_support;
 mod written_support;
 

@@ -18,6 +18,8 @@
 //! package is mis-read now says what each one is, and the inventory's media
 //! type column is checked for the first time, through OPC 7.2.3.5.
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 
 use std::path::PathBuf;

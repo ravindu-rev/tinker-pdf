@@ -17,6 +17,8 @@
 //! a missing `/Extend` — so a round trip through this repository's own reader
 //! would agree with itself about a form that carried none of them.
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 mod xps_support;
 

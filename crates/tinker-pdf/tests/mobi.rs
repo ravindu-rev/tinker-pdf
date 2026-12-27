@@ -6,6 +6,8 @@
 //! those state, and a file that is not as they have it is refused by the reason that is
 //! there for it.
 
+#![cfg(feature = "mobi")]
+
 use tinker_pdf::mobi::{MobiBook, MobiError, PalmDatabase, TextCompression, TextEncoding};
 use tinker_pdf::{Document, OpenError};
 

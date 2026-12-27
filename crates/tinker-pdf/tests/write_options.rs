@@ -5,6 +5,16 @@
 //! Whatever is asked, what is written is held strictly valid, and each page of
 //! it draws the pixels and reads the text that the page drew and read before.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use std::collections::BTreeMap;
 
 use tinker_pdf::write::{
@@ -264,10 +274,13 @@ fn layouts() -> [(&'static str, WriteOptions); 4] {
 
 /// The documents the shapes of a file are held over: a form, a book whose
 /// images are deflated, one whose images are JPEGs, and a fixed document.
-const SHAPED: [&str; 4] = [
+const SHAPED: &[&str] = &[
     "testdata/form-fields.pdf",
+    #[cfg(feature = "epub")]
     "crates/tinker-pdf/tests/epub/pandoc-plates.epub",
+    #[cfg(feature = "epub")]
     "crates/tinker-pdf/tests/epub/kcc-fixed-layout.epub",
+    #[cfg(feature = "xps")]
     "crates/tinker-pdf/tests/xps/wpf-three-pages.xps",
 ];
 
@@ -522,6 +535,7 @@ fn coded_in_every_way() -> Source {
 /// longer**, whatever the effort; and of all of them together a save writes the
 /// less the further it looks. Every committed document, and one of the shapes
 /// none of them has.
+#[cfg(feature = "full")]
 #[test]
 fn recompression_and_effort() {
     let mut totals = [0; EFFORTS.len()];
@@ -615,6 +629,7 @@ fn brotli_recompression() {
 /// An update is compressed anew with Flate, which needs nothing said of it;
 /// and with Flate again the document is one for every reader, though some of
 /// it is longer.
+#[cfg(feature = "full")]
 #[test]
 fn brotli_recompression_in_every_layout() {
     let is_ratio = |level: &BrotliLevel| *level == BrotliLevel::Ratio;
@@ -787,6 +802,7 @@ fn by_role(
 /// does, and leaves the rest the bytes they came as. Every committed document
 /// compressed; and two with a font in them and one of images, as a save
 /// compressed them, undone and compressed anew, and in Flate in each layout.
+#[cfg(feature = "full")]
 #[test]
 fn compress_by_role() {
     let mut changed = Vec::new();
@@ -825,6 +841,7 @@ fn compress_by_role() {
 
 /// **An update of one role finds what a stream is for in the document it goes
 /// after**: a font's program is one, though nothing the update writes names it.
+#[cfg(feature = "epub")]
 #[test]
 fn an_update_compresses_by_role() {
     let source = Source::open("crates/tinker-pdf/tests/epub/pandoc-embedded-font.epub");
@@ -1590,6 +1607,7 @@ fn identified_as_asked(source: &Source) {
 /// **The effort is what every stream a save deflates is deflated with**: in
 /// each layout and its containers, in an update, and in the images a policy
 /// has coded anew.
+#[cfg(feature = "epub")]
 #[test]
 fn every_stream_a_save_deflates_takes_its_effort() {
     for name in SHAPED {
@@ -1725,6 +1743,7 @@ fn every_stream_ends_as_it_is_asked_to() {
 /// **An update has undone, and as text, what it writes**, which is what was
 /// edited: the file before it is what it was, an image it does not write is in
 /// its codec still, and one that was put in is in none.
+#[cfg(feature = "epub")]
 #[test]
 fn an_update_is_decompressed_and_armoured_alone() {
     let source = Source::open("crates/tinker-pdf/tests/epub/kcc-fixed-layout.epub");
@@ -1787,6 +1806,7 @@ fn a_save_on_threads_is_decompressed_the_same() {
 /// what it writes with it, whatever the save does with the filters. One of the
 /// documents has streams too short for a filter to make its name worth, and
 /// one long ones.
+#[cfg(feature = "xps")]
 #[test]
 fn content_is_measured_as_the_save_writes_it() {
     let sources = [

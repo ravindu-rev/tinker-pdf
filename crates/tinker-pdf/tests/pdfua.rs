@@ -56,6 +56,16 @@
 //! and a job depending on it greps its own output for the second; with
 //! `TINKER_CORPUS_REQUIRED` set, a skip is a failure.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod written_support;
 
 use std::collections::BTreeMap;
@@ -660,6 +670,7 @@ fn a_book_that_says_what_it_is() -> Vec<u8> {
 ///   `/Alt` (7.18.1-2, 7.18.5-2). All three are the tagged writer's to close
 ///   — it knows the page carries a link and what the link's text says —
 ///   and none is this validator's.
+#[cfg(feature = "epub")]
 #[test]
 fn this_engines_own_epub_output_is_censused_and_what_remains_is_named() {
     let doc = converted(

@@ -10,6 +10,16 @@
 //! An element's box is asked of the page: each is given a background, whose
 //! rectangle is its border box, and a run's baseline is its own.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod epub_support;
 mod mathml_support;
 mod written_support;
@@ -2057,6 +2067,7 @@ fn book_of(face: &MathFace, chapter: &str) -> Vec<u8> {
 /// and in a Markdown one: each character and each bar is where the numbers of
 /// the face put it, from where the words before it end or from the middle of
 /// the page, and nothing is said to be left out.
+#[cfg(feature = "epub")]
 #[test]
 fn a_book_an_html_file_and_a_markdown_file_draw_their_formulas() {
     let face = MathFace::committed();
@@ -2189,6 +2200,7 @@ fn a_book_an_html_file_and_a_markdown_file_draw_their_formulas() {
 /// a Markdown one, is a `/Formula` whose elements are the source's, each in the
 /// MathML namespace with its attributes and its characters; the document is
 /// held to the structure rules as they stand, and declares what it uses.
+#[cfg(feature = "epub")]
 #[test]
 fn formulas_carry_their_mathml_in_the_structure() {
     let face = MathFace::committed();

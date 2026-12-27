@@ -34,6 +34,7 @@ fn what_a_call_refuses_with_is_a_std_error() {
 /// `1.jpg` .. `12.jpg` reads lexicographically as 1, 10, 11, 12, 2, 3 … —
 /// every page present, every page rendered correctly, and the comic
 /// unreadable.
+#[cfg(feature = "images")]
 #[test]
 fn a_dozen_unpadded_pages_read_one_to_twelve() {
     let mut names: Vec<String> = (1..=12).map(|n| format!("{n}.jpg")).collect();
@@ -55,6 +56,7 @@ fn a_dozen_unpadded_pages_read_one_to_twelve() {
 /// `mixed_mode_rows_are_coded_the_way_their_tag_bit_says` documents its own
 /// blind spot: a later reader who assumes the padded fixture covers this can
 /// be pointed at the test that says it does not.
+#[cfg(feature = "images")]
 #[test]
 fn a_padded_fixture_cannot_see_the_difference_and_says_so() {
     let mut padded: Vec<String> = (1..=12).map(|n| format!("page{n:03}.jpg")).collect();
@@ -71,6 +73,7 @@ fn a_padded_fixture_cannot_see_the_difference_and_says_so() {
 ///
 /// `u64::from_str` is not a total function over one, which is why the rule is
 /// "length after leading zeros are trimmed, then the bytes".
+#[cfg(feature = "images")]
 #[test]
 fn a_digit_run_longer_than_any_integer_still_orders() {
     let small = format!("p{}.jpg", "9".repeat(39));
@@ -86,6 +89,7 @@ fn a_digit_run_longer_than_any_integer_still_orders() {
 }
 
 /// Zeros trim to a magnitude rather than to nothing that compares wrong.
+#[cfg(feature = "images")]
 #[test]
 fn zeros_are_a_magnitude_of_their_own() {
     assert_eq!(natural_cmp("p0.jpg", "p1.jpg"), Ordering::Less);
@@ -98,6 +102,7 @@ fn zeros_are_a_magnitude_of_their_own() {
 }
 
 /// The full stored path, so directories group rather than interleaving.
+#[cfg(feature = "images")]
 #[test]
 fn the_whole_path_is_compared_so_directories_group() {
     let mut names = vec![
@@ -114,6 +119,7 @@ fn the_whole_path_is_compared_so_directories_group() {
 }
 
 /// Letters fold, and the fold is a tie-break rather than a loss of order.
+#[cfg(feature = "images")]
 #[test]
 fn case_folds_and_then_breaks_the_tie_on_the_unfolded_bytes() {
     assert_eq!(natural_cmp("Page2.jpg", "page10.jpg"), Ordering::Less);
@@ -123,6 +129,7 @@ fn case_folds_and_then_breaks_the_tie_on_the_unfolded_bytes() {
 }
 
 /// A run that runs out sorts first, and the comparison is a total order.
+#[cfg(feature = "images")]
 #[test]
 fn the_comparison_is_total() {
     let names = [
@@ -157,6 +164,7 @@ fn the_comparison_is_total() {
 /// tie-break removed: the injection matrix reported it as surviving, correctly.
 /// Scrambling the two apart is what makes stability and the tie-break disagree,
 /// and only then does the assertion mean what its name says.
+#[cfg(feature = "images")]
 #[test]
 fn equal_names_break_on_directory_position() {
     // Slice order: b.jpg, a.jpg(#7), a.jpg(#2). Directory order for the tie is
@@ -385,6 +393,7 @@ fn the_synthesis_cap_has_room_for_a_two_hundred_page_comic() {
 
 /// A little-endian TIFF of `directories` one-pixel bilevel directories, each
 /// over the same one-byte uncompressed strip, chained by `NextIFD`.
+#[cfg(feature = "images")]
 fn tiff_of(directories: usize) -> Vec<u8> {
     // Tag, SHORT (3) or LONG (4), value. TIFF 6.0 §2: a count-1 SHORT sits
     // left-justified in the four-byte value field.
@@ -434,6 +443,7 @@ fn tiff_of(directories: usize) -> Vec<u8> {
 /// 512 MiB cap refused it — every copied strip alive at once. The order is
 /// what this holds: the `admit` that refuses the third directory is the last
 /// thing that happens, and directories four and five are never built.
+#[cfg(feature = "images")]
 #[test]
 fn a_tiffs_directories_are_charged_before_the_next_is_built() {
     let data = tiff_of(5);
@@ -486,6 +496,7 @@ fn a_tiffs_directories_are_charged_before_the_next_is_built() {
 // ---- A comic by its entries ---------------------------------------------
 
 /// A comic of these files, each stored or deflated.
+#[cfg(feature = "comics")]
 fn comic(files: &[(&str, &[u8], bool)], limits: &ZipLimits) -> Archive<'static> {
     use tinker_pdf_zip::write::{EntryOptions, Writer};
     let mut zip = Writer::new(Vec::new());
@@ -501,6 +512,7 @@ fn comic(files: &[(&str, &[u8], bool)], limits: &ZipLimits) -> Archive<'static> 
 }
 
 /// A grey JPEG file of `length` bytes, what is after the end of its picture among them.
+#[cfg(feature = "comics")]
 fn jpeg(length: usize) -> Vec<u8> {
     let source = tinker_pdf_filters::JpegSource {
         width: 8,
@@ -520,6 +532,7 @@ fn jpeg(length: usize) -> Vec<u8> {
 /// it is when all of it is read**: at every bound for JPEG files, which go into the document
 /// as they are, and for how many pictures there are whatever they are. What a name claims and
 /// is not is no page of either.
+#[cfg(feature = "comics")]
 #[test]
 fn a_directory_that_passes_a_total_is_refused_at_the_open() {
     let (small, large) = (jpeg(900), jpeg(2_500));
@@ -563,6 +576,7 @@ fn a_directory_that_passes_a_total_is_refused_at_the_open() {
 /// How long the picture of another kind is in a document, its file does not say, so that a
 /// comic of those is refused for its length only when all of it is read; and it is never
 /// refused for what all of it has room for.
+#[cfg(feature = "comics")]
 #[test]
 fn a_length_that_no_directory_states_is_not_judged_by_it() {
     let bitmap = |shade: u8| {
@@ -596,6 +610,7 @@ fn a_length_that_no_directory_states_is_not_judged_by_it() {
 /// **An entry by itself is what it is after those before it**: one that the archive's total
 /// has no room left for ([`ZipLimits::max_inflated_total`]) stands for itself in grey, by the
 /// sizes that the directory states, and those after it are what is left for them.
+#[cfg(feature = "comics")]
 #[test]
 fn an_entry_by_itself_is_what_it_is_after_those_before_it() {
     let (small, large) = (jpeg(900), jpeg(3_000));
@@ -669,6 +684,7 @@ fn an_entry_by_itself_is_what_it_is_after_those_before_it() {
 /// Written out from the table in [`comic_info`]'s own header rather than read
 /// back from what the code emitted: the mapping is a decision, and a test that
 /// records the decision is the only thing that would notice it changing.
+#[cfg(feature = "comics")]
 #[test]
 fn the_six_mapped_elements_become_four_info_keys() {
     let xml = br#"<?xml version="1.0"?>
@@ -711,6 +727,7 @@ fn the_six_mapped_elements_become_four_info_keys() {
 ///
 /// A viewer with an empty title bar falls back to the filename, which is the
 /// one thing a synthesised document has no good answer for.
+#[cfg(feature = "comics")]
 #[test]
 fn an_issue_with_no_title_is_named_by_its_series_and_number() {
     let xml = b"<ComicInfo><Series>Nightwatch</Series><Number>12</Number></ComicInfo>";
@@ -733,6 +750,7 @@ fn an_issue_with_no_title_is_named_by_its_series_and_number() {
 ///
 /// `#7` in a title bar is worse than the filename it replaced, which is the
 /// only reason this case is written down at all.
+#[cfg(feature = "comics")]
 #[test]
 fn a_number_with_no_series_titles_nothing() {
     let xml = b"<ComicInfo><Number>7</Number></ComicInfo>";
@@ -742,6 +760,7 @@ fn a_number_with_no_series_titles_nothing() {
 }
 
 /// One person credited twice is one name, not two.
+#[cfg(feature = "comics")]
 #[test]
 fn a_writer_who_is_also_the_penciller_is_named_once() {
     let xml = b"<ComicInfo><Writer>C. Both</Writer><Penciller>C. Both</Penciller></ComicInfo>";
@@ -754,6 +773,7 @@ fn a_writer_who_is_also_the_penciller_is_named_once() {
 
 /// Text arrives in as many pieces as the reader chooses, and a reference is
 /// its own piece.
+#[cfg(feature = "comics")]
 #[test]
 fn an_entity_reference_inside_a_field_is_one_value() {
     let xml = b"<ComicInfo><Title>Tom &amp; Jerry</Title></ComicInfo>";
@@ -764,6 +784,7 @@ fn an_entity_reference_inside_a_field_is_one_value() {
 /// The schema allows one of each, and a file with two has not said which.
 /// Document order, first — the rule `epub::package` already takes for
 /// `dc:title`.
+#[cfg(feature = "comics")]
 #[test]
 fn the_first_of_two_titles_wins() {
     let xml = b"<ComicInfo><Title>First</Title><Title>Second</Title></ComicInfo>";
@@ -776,6 +797,7 @@ fn the_first_of_two_titles_wins() {
 /// Collapsing these would tell a host that an archive carrying a title it
 /// could not read is the same as one carrying no title, and those are the two
 /// states ruling 10 exists to keep apart.
+#[cfg(feature = "comics")]
 #[test]
 fn each_way_a_comic_info_fails_is_its_own_defect() {
     let limits = tinker_pdf_xml::Limits::DEFAULT;
@@ -809,6 +831,7 @@ fn each_way_a_comic_info_fails_is_its_own_defect() {
 /// failure gap 29 named when it decided metadata entries are not warnings.
 /// What the empty *value* buys is that a caller can still tell an empty
 /// `ComicInfo.xml` from an archive that carries none.
+#[cfg(feature = "comics")]
 #[test]
 fn a_comic_info_that_names_nothing_is_read_and_is_not_a_defect() {
     let limits = tinker_pdf_xml::Limits::DEFAULT;
@@ -821,6 +844,7 @@ fn a_comic_info_that_names_nothing_is_read_and_is_not_a_defect() {
 }
 
 /// The entry cap fires one byte past itself and not at itself.
+#[cfg(feature = "comics")]
 #[test]
 fn the_comic_info_cap_admits_exactly_its_own_size() {
     let mut xml = b"<ComicInfo><Title>x</Title></ComicInfo>".to_vec();
@@ -838,6 +862,7 @@ fn the_comic_info_cap_admits_exactly_its_own_size() {
 /// Narrow on purpose: a nested copy describes something that is not this
 /// document, and picking one of several by directory order would make the
 /// document's title depend on what a packing tool happened to walk first.
+#[cfg(feature = "comics")]
 #[test]
 fn only_the_archive_root_names_the_metadata() {
     assert!(comic_info::is_comic_info("ComicInfo.xml"));
@@ -856,6 +881,7 @@ fn only_the_archive_root_names_the_metadata() {
 /// quietly: the name answers the metadata question, the *extension* still
 /// answers `false` to the image question, and the bytes are not an image
 /// either.
+#[cfg(feature = "comics")]
 #[test]
 fn the_metadata_entry_is_read_and_is_still_not_a_page() {
     assert!(comic_info::is_comic_info("ComicInfo.xml"));
@@ -868,6 +894,7 @@ fn the_metadata_entry_is_read_and_is_still_not_a_page() {
 /// **An animated picture stops at a bound where a comic is refused**: the pages
 /// before it are the document, and the report counts the frames that are on none.
 /// A document of no page at all is refused as every other is.
+#[cfg(feature = "images")]
 #[test]
 fn an_animated_picture_stops_at_a_bound_and_counts_what_is_past_it() {
     // The `gif` fuzz target's seed behind its first byte: six images on a screen

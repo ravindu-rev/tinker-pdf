@@ -12,6 +12,16 @@
 //! The same readings hold what is read of a document that arrives in parts to what is read
 //! of the whole of it.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod annotation_support;
 mod arriving_support;
 mod region_support;
@@ -549,6 +559,7 @@ fn committed() -> Vec<(String, Vec<u8>)> {
 }
 
 /// The committed books and drawings, as the documents they are converted to.
+#[cfg(feature = "full")]
 fn converted() -> Vec<(String, Vec<u8>)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/formats");
     ["book.epub", "drawing.svg", "notes.md", "page.html"]
@@ -1342,6 +1353,7 @@ fn a_committed_document_reads_the_same_with_its_values_apart() {
 }
 
 /// So does one that a book, a drawing or a page of another format was converted to.
+#[cfg(feature = "full")]
 #[test]
 fn a_converted_document_reads_the_same_with_its_values_apart() {
     read_the_same(converted());

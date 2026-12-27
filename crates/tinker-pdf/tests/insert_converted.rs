@@ -8,6 +8,8 @@
 //! from, for what it draws, what it says and where its links lead, and the pages
 //! around it to what they were.
 
+#![cfg(feature = "full")]
+
 mod cbz_support;
 mod embed_support;
 mod render_support;

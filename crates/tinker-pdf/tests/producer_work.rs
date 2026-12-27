@@ -28,6 +28,8 @@
 //! run, outside what is counted, and each synthesis is held there once, at a
 //! small size, by the test that holds every producer to its shape.
 
+#![cfg(feature = "full")]
+
 mod epub_support;
 mod render_support;
 mod written_support;

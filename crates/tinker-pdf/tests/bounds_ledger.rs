@@ -855,6 +855,8 @@
 //! repository spends against *that* bound is the cap itself — far more than a
 //! comic. A relation that six rows satisfy and one does not is not a relation.
 
+#![cfg(feature = "full")]
+
 mod limits_support;
 mod written_support;
 use limits_support::{caps, declared, fields, limits};

@@ -35,6 +35,8 @@
 //! with the figure written down in `tests/epub/CONSERVATION.tsv` so a milestone
 //! that raises it has to say so in the same commit.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 

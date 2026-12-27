@@ -53,6 +53,8 @@
 //! | a value 12.1.5 does not name is not named | 1 |
 //! | simulations are not drawn at all, as before | 7 |
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 mod xps_support;
 

@@ -22,6 +22,8 @@
 //! has both. `tinker-pdf-css`'s own suite proves the matcher; this proves that
 //! `xml:lang`, `href` and `checked` reach it.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 
 use std::path::PathBuf;

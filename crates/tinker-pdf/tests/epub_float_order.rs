@@ -28,6 +28,8 @@
 //! The question §9.5 actually asks is whether the float sits beside *this*
 //! page's content, so the reach is now where the next page's column begins.
 
+#![cfg(feature = "epub")]
+
 #[path = "epub_support/mod.rs"]
 mod epub_support;
 mod written_support;

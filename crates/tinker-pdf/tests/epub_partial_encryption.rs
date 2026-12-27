@@ -5,6 +5,8 @@
 //! opens as far as that goes: what is encrypted is drawn as something that the container has
 //! not got, and said to be encrypted, and only a book with no page that reads is refused.
 
+#![cfg(feature = "epub")]
+
 mod cbz_support;
 mod epub_support;
 mod written_support;

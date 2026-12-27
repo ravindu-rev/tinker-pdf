@@ -75,6 +75,8 @@
 //! rather than discriminating an answer. Neither is evidence about this
 //! feature's correctness and neither is counted as if it were.
 
+#![cfg(feature = "epub")]
+
 mod cbz_support;
 mod epub_support;
 mod written_support;

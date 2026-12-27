@@ -10,5 +10,7 @@ description = "The tinker-pdf facade's values as trees of nodes, which its C ABI
 
 [dependencies]
 # Without its defaults: a binding chooses the facade's features, the JavaScript
-# one leaves some out, and this crate must not turn them on for it.
-tinker-pdf = { path = "../tinker-pdf", version = "0.0.1", default-features = false }
+# one leaves some out, and this crate must not turn them on for it. But with
+# every part of the engine: it names each type of the facade's that crosses,
+# whichever part that is of.
+tinker-pdf = { path = "../tinker-pdf", version = "0.0.1", default-features = false, features = ["full"] }

@@ -33,6 +33,8 @@
 //! So the package a test wants here is one no producer would ever write, which
 //! is the shape `tests/xps_opc.rs` already argues for at length.
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 mod xps_support;
 

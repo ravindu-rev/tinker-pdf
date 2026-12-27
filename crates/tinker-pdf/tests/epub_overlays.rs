@@ -1,6 +1,8 @@
 //! A book's narration, read (EPUB 3.3 §9): which part of the text each clip of it is of,
 //! and from when to when in which file.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 

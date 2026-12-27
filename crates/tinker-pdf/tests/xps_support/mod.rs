@@ -49,6 +49,7 @@ pub mod conservation;
 pub use archive_writer::{distinct_pixels, grey_jpeg, rgb_png, zip, Damage, ZipFile};
 
 use tinker_pdf::cbz;
+#[cfg(feature = "xps")]
 use tinker_pdf::xps::opc;
 use tinker_pdf::{ArchiveRefusal, Document, OpenError};
 use tinker_pdf_zip::{limits as zip_limits, Limits as ZipLimits};
@@ -229,6 +230,7 @@ pub fn refusal(bytes: &[u8]) -> Option<ArchiveRefusal> {
 
 /// A package read through the OPC layer directly, for the tests that are about
 /// the layer rather than about the facade.
+#[cfg(feature = "xps")]
 pub fn opened(bytes: &[u8]) -> opc::Package<'_> {
     let archive =
         cbz::open_archive(bytes, &ZipLimits::DEFAULT).expect("the fixture is a readable ZIP");

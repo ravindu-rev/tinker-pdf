@@ -105,6 +105,8 @@
 //! [`a_mixed_line_is_cut_and_measured_in_one_context`], every expected
 //! position worked from the fixture face's `hmtx` and `GPOS` values.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 

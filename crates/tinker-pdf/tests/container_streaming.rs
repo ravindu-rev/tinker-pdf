@@ -3,6 +3,16 @@
 //! made of has come, and what is asked for after that is what else is asked. And the ranges
 //! that a linearized file's hint tables give a page (*The ranges of a page*).
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 #[allow(clippy::duplicate_mod)]
 mod cbz_support;
 mod epub_support;
@@ -209,6 +219,7 @@ fn a_book() -> Vec<u8> {
 /// package, and the chapter with its style sheet and its picture. The rest of the chapter is
 /// there with it. Anything of the document as a whole takes what is on its other pages, and
 /// never what is on none, and it is then the document that all of the bytes open as.
+#[cfg(feature = "epub")]
 #[test]
 fn a_books_first_page_draws_after_fetching_only_its_parts() {
     let bytes = a_book();
@@ -321,6 +332,7 @@ fn untagged(said: &str) -> String {
 
 /// **What a page says of the others is what it says among them**, though it was made without
 /// them: a link into another chapter goes there, and a running head is one.
+#[cfg(all(feature = "epub", feature = "xps"))]
 #[test]
 fn a_page_by_itself_says_of_the_others_what_it_says_among_them() {
     let (book, fixed) = (a_book(), a_fixed_document());
@@ -377,6 +389,7 @@ fn a_comic(damaged: usize) -> Vec<u8> {
 
 /// **A comic's page is its entry**: any page is drawn from that and from the beginnings of the
 /// entries before it, and how many there are is said by the beginnings of them all.
+#[cfg(feature = "comics")]
 #[test]
 fn a_comics_page_is_drawn_from_its_entry() {
     let bytes = a_comic(usize::MAX);
@@ -419,6 +432,7 @@ fn a_comics_page_is_drawn_from_its_entry() {
 
 /// A page that cannot be drawn keeps its place and has the size of the first that can, which is
 /// read to see that.
+#[cfg(feature = "comics")]
 #[test]
 fn a_damaged_page_of_a_comic_keeps_its_place() {
     for damaged in [0, 2] {
@@ -509,6 +523,7 @@ fn a_fixed_document() -> Vec<u8> {
 
 /// **A fixed document's page is its part and what that names**, and how many there are is said
 /// by the documents that name them.
+#[cfg(feature = "xps")]
 #[test]
 fn a_fixed_page_is_drawn_from_its_parts() {
     let bytes = a_fixed_document();
@@ -605,6 +620,7 @@ fn fetched<T>(source: &Fetching, mut ask: impl FnMut() -> Option<T>) -> (T, usiz
 /// **What has not come is asked for again, and nothing that was made without it is kept**: the
 /// open says what range it wants, a page is not there until all that it is made of is, and a
 /// document of which something is missing has nothing in it rather than a part.
+#[cfg(all(feature = "comics", feature = "epub", feature = "xps"))]
 #[test]
 fn what_has_not_come_is_asked_for_again() {
     for (what, bytes) in [
@@ -651,6 +667,7 @@ fn what_has_not_come_is_asked_for_again() {
 }
 
 /// How a source splits its answers is nothing that a document shows.
+#[cfg(feature = "epub")]
 #[test]
 fn a_container_is_the_same_whatever_pieces_it_comes_in() {
     use tinker_pdf::ShreddedSource;
@@ -682,6 +699,7 @@ fn a_container_is_the_same_whatever_pieces_it_comes_in() {
 
 /// A ZIP of one file is what that file is, by its ranges as by its bytes: a picture, or an
 /// FB2, which is packed so as a rule.
+#[cfg(feature = "comics")]
 #[test]
 fn a_zip_of_one_file_is_what_that_file_is() {
     let fb2 = concat!(
@@ -700,6 +718,7 @@ fn a_zip_of_one_file_is_what_that_file_is() {
 
 /// **Pages that several threads ask for at once are the document's**, while others ask how
 /// many there are and one asks for all of them together.
+#[cfg(all(feature = "comics", feature = "epub", feature = "xps"))]
 #[test]
 fn threads_that_ask_at_once_have_the_same_pages() {
     for (what, bytes) in [
@@ -733,6 +752,7 @@ fn threads_that_ask_at_once_have_the_same_pages() {
 /// **What only all of the bytes say is asked of all of them**: a ZIP without a directory that
 /// reads, and each container that is known by reading through it, opens as it does from its
 /// bytes and says that it was fetched whole.
+#[cfg(feature = "comics")]
 #[test]
 fn what_only_all_of_a_file_says_has_it_fetched_whole() {
     let mut cut = a_comic(usize::MAX);
@@ -760,6 +780,7 @@ fn what_only_all_of_a_file_says_has_it_fetched_whole() {
 /// **A container that is refused is refused when it is opened by its ranges, by the same
 /// name**: for what it is, and for what its directory says is more than a document has room
 /// for.
+#[cfg(all(feature = "comics", feature = "epub", feature = "xps"))]
 #[test]
 fn a_container_that_is_refused_is_refused_by_its_ranges() {
     let page = chapter("", "<p>One</p>");
@@ -855,6 +876,7 @@ fn tiff_of(pages: u32) -> Vec<u8> {
 /// **A comic whose pages pass a total that its directory does not state has each of them by
 /// its ranges**, one at a time, and says which total it is that no document of them all is
 /// for. By its bytes it is refused.
+#[cfg(feature = "comics")]
 #[test]
 fn a_comic_that_passes_a_total_has_its_pages_one_at_a_time() {
     const EACH: usize = 64;
@@ -887,6 +909,7 @@ fn a_comic_that_passes_a_total_has_its_pages_one_at_a_time() {
 
 /// The first chapter is drawn by itself where nothing else has a say in it, and by all of the
 /// book where a face that its own sheets do not declare may be another chapter's.
+#[cfg(feature = "epub")]
 #[test]
 fn a_first_page_waits_for_the_faces_of_the_book() {
     let face = covering("Another", "A ");
@@ -928,6 +951,7 @@ fn a_first_page_waits_for_the_faces_of_the_book() {
 /// **The options of the open are those of the first page**: how large it is, how large its
 /// text, and what the host answers for what the book has outside itself, which it is asked for
 /// once a name however much of the book is made.
+#[cfg(feature = "epub")]
 #[test]
 fn a_first_page_is_laid_out_as_the_options_say() {
     let page = |name: &str| {
@@ -978,6 +1002,7 @@ fn a_first_page_is_laid_out_as_the_options_say() {
 
 /// The first page by itself has its lines broken, and hung past the edges of the column, as the
 /// options of the open say ([`Typography`]), and is the page that the whole book has.
+#[cfg(feature = "epub")]
 #[test]
 fn a_first_page_is_set_as_finely_as_the_options_say() {
     let words = "A paragraph, broken as a whole, is even; a line by itself is not. ";
@@ -1019,6 +1044,7 @@ fn a_first_page_is_set_as_finely_as_the_options_say() {
 
 /// A first chapter that is not there is a page that says so, by its ranges as by its bytes, and
 /// a provider that is attached to a book after it was opened is warned of.
+#[cfg(feature = "epub")]
 #[test]
 fn a_streamed_book_reports_what_one_in_memory_does() {
     let page = chapter("", "<p>Two</p>");
@@ -1079,6 +1105,7 @@ fn assert_opens_alike(what: &str, bytes: &[u8]) -> bool {
 
 /// **A container is by its ranges what it is by its bytes, damaged as it may be**: a byte
 /// changed anywhere, or its end cut off, is refused or drawn the same.
+#[cfg(all(feature = "comics", feature = "epub"))]
 #[test]
 fn a_damaged_container_is_the_same_by_its_ranges() {
     let page = chapter(
@@ -1127,6 +1154,7 @@ fn a_damaged_container_is_the_same_by_its_ranges() {
 
 /// The books, the fixed documents and the comics of this repository are, by their ranges, what
 /// they are by their bytes.
+#[cfg(all(feature = "comics", feature = "epub", feature = "xps"))]
 #[test]
 fn every_committed_container_is_the_same_by_its_ranges() {
     let mut opened = 0;
@@ -1428,6 +1456,7 @@ fn a_document_without_hints_has_no_prefetch_list() {
         .editor()
         .save(&WriteOptions::default());
     assert!(!lists(&streamed(plain)));
+    #[cfg(feature = "epub")]
     assert!(!lists(&streamed(a_book())));
 
     let mut lying = linear;

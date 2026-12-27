@@ -65,6 +65,8 @@
 //! multiply by 0.75 to know what to expect would be doing the reader's
 //! arithmetic a second time and agreeing with itself.
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 mod xps_support;
 

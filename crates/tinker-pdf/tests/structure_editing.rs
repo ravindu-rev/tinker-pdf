@@ -2,6 +2,16 @@
 //! document through the structure view, with the parent tree, the identifiers and the content
 //! beside it, and what may not be is refused with nothing changed.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod render_support;
 mod written_support;
 
@@ -728,6 +738,7 @@ fn tagged_documents() -> Vec<(String, Vec<u8>)> {
 
 /// Every edit there is, made of the elements of each committed document that is tagged, one at a
 /// time: whatever the rules that a tagged document is held to find then, they found before.
+#[cfg(feature = "full")]
 #[test]
 fn every_edit_of_a_committed_document_leaves_it_as_right_as_it_was() {
     type Edit = fn(&mut DocumentEditor, ObjRef, ObjRef) -> Result<(), StructureEditError>;

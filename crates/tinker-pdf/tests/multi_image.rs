@@ -9,6 +9,8 @@
 //! colour under a translucent pixel is compared and not only what it looks like
 //! on paper; and the page is rendered, so that it is the page that has them.
 
+#![cfg(feature = "comics")]
+
 mod cbz_support;
 mod written_support;
 

@@ -9,11 +9,32 @@ authors.workspace = true
 description = "A from-scratch, pure-Rust PDF engine: open, authenticate, extract text, render, write. The facade crate - the only one users depend on"
 
 [features]
+default = ["cmap-predefined", "full"]
+# Every gate: a format or a capability that a build may be made without, each a
+# feature of its own below (`docs/architecture.md`, "What a build leaves out").
+# With the defaults off a build has none of them, and one turns on what it needs
+# of the others. `full` is all of them and no table and no face, for a build
+# that turns the defaults off to leave out the CMaps.
+#
+# What a gate brings is in `BuildFeature` (src/gates.rs) by its name, and the
+# crates that come with it are held by `cargo xtask parts`.
+full = ["comics", "epub", "images", "mobi", "ofd", "xps"]
+# Comic archives: a ZIP, a tar, a 7z or a RAR of pictures opened as a document.
+comics = ["images", "dep:tinker-pdf-archive"]
+# EPUB books.
+epub = []
+# A picture file opened as a document, a page for each of its pictures.
+images = []
+# Mobipocket books, read by the module `mobi`.
+mobi = []
+# OFD files, read by the module `ofd`.
+ofd = []
+# XPS and OpenXPS documents.
+xps = []
 # The predefined CMaps of 9.7.5.2, on by default. This is the switch a host
 # actually reaches for -- plan 05 makes it a feature so a wasm build that
 # supplies its own encoding tables, or renders no CJK, need not carry a
 # megabyte of them. `Identity-H` and `Identity-V` work either way.
-default = ["cmap-predefined"]
 cmap-predefined = [
   "tinker-pdf-font/cmap-predefined",
   "tinker-pdf-cos/cmap-predefined",
@@ -80,7 +101,7 @@ tinker-pdf-zip = { workspace = true }
 # back **borrowed** and a 7z solid block cannot -- the argument is
 # `crates/tinker-pdf-archive/src/lib.rs`'s header and `xtask`'s tenth DAG
 # amendment.
-tinker-pdf-archive = { workspace = true }
+tinker-pdf-archive = { workspace = true, optional = true }
 # Gap 30 milestone 3: `src/xps/opc.rs` reads `[Content_Types].xml` and every
 # `.rels` part through it, which is what milestone 2's manifest comment said
 # would happen here. `xtask dag` already allowed `tinker-pdf -> tinker-pdf-xml`,
@@ -177,6 +198,11 @@ tinker-pdf-layout = { workspace = true }
 # first to the manifest's end.
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tinker_planning_baseline)"] }
+
+# It converts a book.
+[[example]]
+name = "convert"
+required-features = ["epub"]
 
 # Wall-clock benchmarks, outside the suite on purpose — see the module note in
 # `benches/support/mod.rs`. One `[[bench]]` a group, each `benches/<name>.rs`,

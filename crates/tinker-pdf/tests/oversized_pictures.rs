@@ -3,6 +3,8 @@
 //! are more than a point (`/UserUnit`, 14.11.2), as large on paper as one point a
 //! pixel makes it, and drawn at a cost that has a bound.
 
+#![cfg(feature = "comics")]
+
 mod cbz_support;
 mod written_support;
 

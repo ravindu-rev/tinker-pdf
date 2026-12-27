@@ -57,6 +57,8 @@
 //! the wrong name, which is precisely why a suite with only one of the two
 //! would pass with the other deleted.
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 mod xps_support;
 

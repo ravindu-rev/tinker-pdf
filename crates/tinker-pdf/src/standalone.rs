@@ -635,7 +635,11 @@ pub(crate) fn synthesise(
         // The comic path's own body, with no archive around its one entry. Its
         // one refusal that is not a bound, `NoImages`, is for bytes
         // `image_format` does not recognise, and the sniff said it did.
+        #[cfg(feature = "images")]
         Standalone::Image(_) => crate::cbz::pages_from_picture(bytes, &crate::cbz::Limits::DEFAULT),
+        // What this build was made without is refused by whoever sniffed it.
+        #[cfg(not(feature = "images"))]
+        Standalone::Image(_) => Err(ArchiveRefusal::NotAZip),
         Standalone::Svg => laid_out(
             vec![(String::new(), Loose::Svg(bytes))],
             Vec::new(),

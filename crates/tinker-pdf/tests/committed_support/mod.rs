@@ -17,10 +17,13 @@ use tinker_pdf_cos::{Dict, Name};
 
 use crate::written_support::{authored, expecting, rewritten, Expected, Handed, Key, Locked};
 
-/// Where the committed documents are, and the extensions they have there.
-const COMMITTED: [(&str, &[&str]); 3] = [
+/// Where the committed documents that this build opens are, and the extensions they have
+/// there.
+const COMMITTED: &[(&str, &[&str])] = &[
     ("testdata", &["pdf"]),
+    #[cfg(feature = "epub")]
     ("crates/tinker-pdf/tests/epub", &["epub"]),
+    #[cfg(feature = "xps")]
     ("crates/tinker-pdf/tests/xps", &["xps", "oxps"]),
 ];
 
@@ -38,7 +41,8 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Every committed document's name, in order: its path from the root.
+/// The name of every committed document that this build opens, in order: its path from the
+/// root.
 pub fn committed() -> Vec<String> {
     let mut names = Vec::new();
     for (directory, extensions) in COMMITTED {

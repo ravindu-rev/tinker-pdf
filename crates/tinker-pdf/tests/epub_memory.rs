@@ -30,6 +30,8 @@
 //! rather than about the allocator, and it is what the pass-through actually
 //! promises.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 

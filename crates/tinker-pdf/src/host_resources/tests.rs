@@ -532,6 +532,7 @@ fn a_base_is_held_to_a_length() {
 
 /// What a container holds is never asked of a host, and what it cannot hold
 /// is.
+#[cfg(feature = "epub")]
 #[test]
 fn a_reference_with_a_scheme_is_outside_a_container() {
     for (referring, reference, outside) in [

@@ -11,6 +11,16 @@
 //! does as the one page of a comic archive. Pictures with known pixels are
 //! there too, because two blank pages are equal.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod cbz_support;
 mod epub_support;
 mod render_support;
@@ -422,6 +432,7 @@ fn an_svg_image_resolves_from_a_data_url_and_names_a_missing_file() {
 /// page box: every page renders to the same bitmap. That is the claim that
 /// there is one reader, one layout and one painter for both — a second copy of
 /// any of them would disagree here the first time either changed.
+#[cfg(feature = "epub")]
 #[test]
 fn a_loose_xhtml_file_is_the_one_chapter_of_a_book_pixel_for_pixel() {
     let page = xhtml("<title>Loose</title>", &long_body());
@@ -919,6 +930,7 @@ fn a_loose_file_declaring_another_label_for_utf_8_or_utf_16_is_xml() {
 
 /// **A bare PNG is the one page of a comic, pixel for pixel**, at one image
 /// pixel to one point, and the pixels are the file's own.
+#[cfg(feature = "comics")]
 #[test]
 fn a_bare_png_is_the_one_page_of_a_comic_pixel_for_pixel() {
     let (w, h) = (12, 9);
@@ -943,6 +955,7 @@ fn a_bare_png_is_the_one_page_of_a_comic_pixel_for_pixel() {
 
 /// **A bare JPEG passes through**: the page's image is the file's bytes,
 /// placed at their own size.
+#[cfg(feature = "images")]
 #[test]
 fn a_bare_jpeg_is_placed_at_its_own_size() {
     let document = open(&grey_jpeg(16, 8));
@@ -972,6 +985,7 @@ const G4_ONE_STRIP: [u8; 146] = [
 
 /// **A bare TIFF is a page of the picture it holds**: the top row's first
 /// half white and second half black, at 16 × 6 points.
+#[cfg(feature = "images")]
 #[test]
 fn a_bare_tiff_is_a_page_of_its_picture() {
     let document = open(&G4_ONE_STRIP);
@@ -999,6 +1013,7 @@ fn image_fixture(path: &str) -> Vec<u8> {
 /// holds it: a copy of the comic path's per-format plan had already drifted
 /// from it, so a GIF and a WebP that a one-entry CBZ decoded and drew were
 /// placeholders bare, and a multi-page TIFF the CBZ paged was one page.
+#[cfg(feature = "comics")]
 #[test]
 fn a_bare_picture_is_the_comic_of_that_one_picture() {
     let png = rgb_png(12, 9, &distinct_pixels(12, 9));
@@ -1051,6 +1066,7 @@ fn a_bare_picture_is_the_comic_of_that_one_picture() {
 /// page a comic archive holding it alone produces: a format recognised and not
 /// read is named by its format, and bytes that will not decode are
 /// `Undecodable`.
+#[cfg(feature = "comics")]
 #[test]
 fn an_image_this_build_does_not_read_is_a_placeholder_naming_why() {
     for (bytes, defect) in [
@@ -1083,6 +1099,7 @@ fn an_image_this_build_does_not_read_is_a_placeholder_naming_why() {
 // ---- streamed ----------------------------------------------------------------
 
 /// **A streamed open is the same document**, fetched whole, and says so.
+#[cfg(feature = "images")]
 #[test]
 fn a_streamed_standalone_document_is_the_same_document() {
     let png = rgb_png(5, 3, &distinct_pixels(5, 3));
@@ -1105,6 +1122,7 @@ fn a_streamed_standalone_document_is_the_same_document() {
 /// no signature — so the archive went to the PDF parser and came back
 /// `NotAPdf`. The sniff now fills its window, as the whole-file read after it
 /// always did.
+#[cfg(feature = "comics")]
 #[test]
 fn a_comic_streamed_from_a_source_that_answers_in_pieces_opens() {
     let png = rgb_png(5, 3, &distinct_pixels(5, 3));

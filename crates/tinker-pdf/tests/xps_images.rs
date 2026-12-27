@@ -30,6 +30,8 @@
 //!   times the page uses the part — which is `State::warn`'s deduplication and
 //!   is invisible to any package that draws its picture once.
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 mod xps_support;
 

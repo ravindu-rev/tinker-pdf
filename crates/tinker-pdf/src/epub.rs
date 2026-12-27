@@ -334,10 +334,13 @@ pub(crate) mod controls;
 mod formula;
 mod math_face;
 mod mathml;
+#[cfg(feature = "epub")]
 pub mod nav;
 pub mod obfuscation;
 pub mod ocf;
+#[cfg(feature = "epub")]
 pub mod overlays;
+#[cfg(feature = "epub")]
 pub mod package;
 #[doc(hidden)]
 pub mod paint;
@@ -355,15 +358,21 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use tinker_pdf_cos::build::{ImageData, OutlineEntry, Target, WrittenImage};
+#[cfg(feature = "epub")]
+use tinker_pdf_cos::build::OutlineEntry;
+use tinker_pdf_cos::build::{ImageData, Target, WrittenImage};
 use tinker_pdf_cos::dest::uri_of;
 use tinker_pdf_cos::DocumentBuilder;
 use tinker_pdf_crypto::sha2::sha256;
 use tinker_pdf_css::cascade::ComputedStyle;
-use tinker_pdf_css::font_face::{FontFace, FontSource};
+use tinker_pdf_css::font_face::FontFace;
+#[cfg(feature = "epub")]
+use tinker_pdf_css::font_face::FontSource;
 use tinker_pdf_css::media::MediaContext;
 use tinker_pdf_css::parser::{parse as css_parse, Stylesheet};
-use tinker_pdf_css::property::{FontFamily, ImageOrientation as Orienting};
+#[cfg(feature = "epub")]
+use tinker_pdf_css::property::FontFamily;
+use tinker_pdf_css::property::ImageOrientation as Orienting;
 use tinker_pdf_css::{Budget as CssBudget, Limits as CssLimits, NoImports};
 use tinker_pdf_filters::ImageOrientation;
 use tinker_pdf_layout::{
@@ -372,16 +381,23 @@ use tinker_pdf_layout::{
 };
 use tinker_pdf_svg::Limits as SvgLimits;
 use tinker_pdf_xml::Limits as XmlLimits;
-use tinker_pdf_zip::{limits as zip_limits, Archive, EntryError};
+use tinker_pdf_zip::limits as zip_limits;
+#[cfg(feature = "epub")]
+use tinker_pdf_zip::{Archive, EntryError};
 
 use crate::cbz::{
-    image_format, ArchiveRefusal, ArchiveReport, ArchiveTotal, ArchiveWarning, ImageDefect,
-    ImageFormat, PageOrigin, Refused, Routed, DOCUMENT_OVERHEAD, MAX_SYNTHESISED_PDF,
-    PAGE_OVERHEAD, PLACEHOLDER_GREY,
+    image_format, ArchiveWarning, ImageDefect, ImageFormat, PageOrigin, MAX_SYNTHESISED_PDF,
+    PLACEHOLDER_GREY,
 };
+#[cfg(feature = "epub")]
+use crate::cbz::{
+    ArchiveRefusal, ArchiveReport, ArchiveTotal, Refused, Routed, DOCUMENT_OVERHEAD, PAGE_OVERHEAD,
+};
+#[cfg(feature = "epub")]
 use crate::host_resources::HostResources;
 use crate::typography::Typography;
 use ocf::resolve_reference;
+#[cfg(feature = "epub")]
 use package::{FallbackDefect, Package, RenditionLayout};
 use paint::{draw_page_tagged, page_target, run_rect, BookMetrics, Fonts, Frame};
 use parts::Tally;
@@ -922,6 +938,7 @@ pub enum SpineDefect {
     /// an SVG produces no picture at all.
     SvgUnreadable(tinker_pdf_svg::Refusal),
     /// §3.5.1's fallback chain does not reach an EPUB content document.
+    #[cfg(feature = "epub")]
     Fallback(FallbackDefect),
     /// The cascade refused the document: one of `tinker-pdf-css`'s caps fired.
     ///
@@ -950,6 +967,7 @@ pub enum SpineDefect {
 /// opening it to sniff and again to read doubles the central-directory walk and
 /// creates a window in which the two reads could disagree about the same bytes.
 #[non_exhaustive]
+#[cfg(feature = "epub")]
 pub enum Routing<'a> {
     /// An OCF container that paginated: the synthesised PDF and what it cost.
     Document(Vec<u8>, ArchiveReport),
@@ -967,6 +985,7 @@ pub enum Routing<'a> {
 /// archive there has ever been, and it comes straight back as
 /// [`Routing::NotEpub`] having spent nothing.
 #[must_use]
+#[cfg(feature = "epub")]
 pub fn route<'a>(archive: Archive<'a>, limits: &Limits, layout: &BookLayout) -> Routing<'a> {
     route_with(archive, limits, layout, None)
 }
@@ -974,6 +993,7 @@ pub fn route<'a>(archive: Archive<'a>, limits: &Limits, layout: &BookLayout) -> 
 /// [`route`], with `host` answering for the book's remote resources
 /// ([`ocf::Ocf::with_host`]) where there is one.
 #[must_use]
+#[cfg(feature = "epub")]
 pub fn route_with<'a>(
     archive: Archive<'a>,
     limits: &Limits,
@@ -988,6 +1008,7 @@ pub fn route_with<'a>(
 }
 
 /// [`route_with`], with the total that the pages pass where the document is refused for one.
+#[cfg(feature = "epub")]
 pub(crate) fn routed<'a>(
     archive: Archive<'a>,
     limits: &Limits,
@@ -1015,6 +1036,7 @@ pub(crate) fn routed<'a>(
 /// read has failed before the question of what is encrypted arises;
 /// `encryption.xml` comes before the package document because what it names is
 /// not read from there on, and is not what it would be taken for.
+#[cfg(feature = "epub")]
 pub(crate) fn package_of(
     book: &mut ocf::Ocf<'_>,
     limits: &Limits,
@@ -1220,6 +1242,7 @@ fn initial_style(font_size: f64) -> ComputedStyle {
 /// [`ArchiveRefusal::TooLarge`] when the synthesised document is past
 /// [`Limits::max_synthesised`], and [`ArchiveRefusal::EncryptedResources`] when none
 /// of its content documents can be read and one is encrypted.
+#[cfg(feature = "epub")]
 pub fn synthesise(
     book: &mut ocf::Ocf<'_>,
     package: &Package,
@@ -1236,6 +1259,7 @@ pub fn synthesise(
 }
 
 /// [`synthesise`], with the total that the pages pass where it is refused for one.
+#[cfg(feature = "epub")]
 fn all_pages(
     book: &mut ocf::Ocf<'_>,
     package: &Package,
@@ -1256,6 +1280,7 @@ fn all_pages(
 ///
 /// # Errors
 /// As [`synthesise`].
+#[cfg(feature = "epub")]
 pub(crate) fn synthesise_first(
     book: &mut ocf::Ocf<'_>,
     package: &Package,
@@ -1276,6 +1301,7 @@ pub(crate) fn synthesise_first(
 /// # Errors
 /// [`ArchiveRefusal::TooLarge`] for more of them than one document may have, and
 /// [`ArchiveRefusal::EncryptedResources`] where none can be read and one is encrypted.
+#[cfg(feature = "epub")]
 pub(crate) fn plan_spine(
     book: &ocf::Ocf<'_>,
     package: &Package,
@@ -1302,6 +1328,7 @@ pub(crate) fn plan_spine(
 }
 
 /// Makes pages of what is `planned` of a book, which is all of its spine or the first of it.
+#[cfg(feature = "epub")]
 fn synthesise_spine(
     book: &mut ocf::Ocf<'_>,
     package: &Package,
@@ -1595,6 +1622,7 @@ fn synthesise_spine(
 /// §5.5.3.1's metadata, reaching the document it describes. Without this the
 /// three required elements would be parsed and thrown away, which is exactly
 /// the failure gap 31 is organised around — one level up from a CSS property.
+#[cfg(feature = "epub")]
 fn say_of_book<'p>(builder: &mut DocumentBuilder, package: &'p Package) -> Option<&'p str> {
     if let Some(title) = package.title() {
         builder.set_info(b"Title", title);
@@ -1613,6 +1641,7 @@ fn say_of_book<'p>(builder: &mut DocumentBuilder, package: &'p Package) -> Optio
 
 /// What a package says of its book, as a document without a page: what [`synthesise`] says
 /// of the one it makes, but for its outline.
+#[cfg(feature = "epub")]
 pub(crate) fn cover_of_book(package: &Package) -> Vec<u8> {
     let mut builder = DocumentBuilder::new();
     say_of_book(&mut builder, package);
@@ -1628,6 +1657,7 @@ pub(crate) fn cover_of_book(package: &Package) -> Vec<u8> {
 /// it ([`typeface::FaceSet::any_covering`]). So where the manifest has a font which its own
 /// sheets do not name, and it has text, or a box, in a family which they do not declare, all
 /// of the book says how it is set.
+#[cfg(feature = "epub")]
 fn waits_for_faces(
     package: &Package,
     declared: &[FontFace],
@@ -4017,6 +4047,7 @@ fn cross_references(
 /// requires; the NCX is the fallback and not the other way round, so a book
 /// carrying both -- which four of the six committed ones do -- gets the
 /// outline its own version says is authoritative.
+#[cfg(feature = "epub")]
 fn outline(
     book: &mut ocf::Ocf<'_>,
     package: &Package,
@@ -4042,6 +4073,7 @@ fn outline(
 /// a build that resolved a navigation `href` against the *chapter* would find
 /// nothing, and one that resolved it against the container root would find
 /// nothing for pandoc at all.
+#[cfg(feature = "epub")]
 fn navigation(
     book: &mut ocf::Ocf<'_>,
     package: &Package,
@@ -4076,6 +4108,7 @@ fn navigation(
 }
 
 /// One navigation entry, with its target resolved.
+#[cfg(feature = "epub")]
 fn convert(
     entry: &nav::NavEntry,
     base: Option<&str>,
@@ -4105,6 +4138,7 @@ fn convert(
 
 /// What one itemref becomes.
 #[derive(Clone)]
+#[cfg(feature = "epub")]
 pub(crate) struct Planned {
     /// The name its page reports: the container path of the content document, or the
     /// `idref` or the `href` that names none.
@@ -4117,6 +4151,7 @@ pub(crate) struct Planned {
     is_svg: bool,
 }
 
+#[cfg(feature = "epub")]
 impl Planned {
     fn is_encrypted(&self) -> bool {
         self.defect == Some(SpineDefect::Encrypted)
@@ -4130,6 +4165,7 @@ impl Planned {
 /// Dropping it would not renumber a page, it would remove a chapter — and a
 /// book that jumps from chapter 4 to chapter 6 reads as a bad conversion rather
 /// than as a bug.
+#[cfg(feature = "epub")]
 fn plan_page(book: &ocf::Ocf<'_>, package: &Package, idref: &str) -> Planned {
     let placeholder = |name: &str, defect| Planned {
         name: name.to_owned(),
@@ -4170,6 +4206,7 @@ fn plan_page(book: &ocf::Ocf<'_>, package: &Package, idref: &str) -> Planned {
 }
 
 /// The path of the file that an item is, or what names it and why there is none.
+#[cfg(feature = "epub")]
 fn located<'p>(
     book: &ocf::Ocf<'_>,
     item: &'p package::Item,
@@ -4185,6 +4222,7 @@ fn located<'p>(
 
 /// A book as its content documents ask for what they name: what its container
 /// holds, and what the manifest says of it.
+#[cfg(feature = "epub")]
 struct Publication<'b, 'a> {
     book: &'b mut ocf::Ocf<'a>,
     package: &'b Package,
@@ -4193,6 +4231,7 @@ struct Publication<'b, 'a> {
     items: OnceCell<HashMap<&'b str, &'b package::Item>>,
 }
 
+#[cfg(feature = "epub")]
 impl<'b, 'a> Publication<'b, 'a> {
     fn new(book: &'b mut ocf::Ocf<'a>, package: &'b Package) -> Publication<'b, 'a> {
         Publication {
@@ -4220,6 +4259,7 @@ impl<'b, 'a> Publication<'b, 'a> {
     }
 }
 
+#[cfg(feature = "epub")]
 impl read::Resources for Publication<'_, '_> {
     fn fetch(
         &mut self,
@@ -4247,7 +4287,7 @@ impl read::Resources for Publication<'_, '_> {
         let mut pictures = chain
             .into_iter()
             .skip(1)
-            .filter(|item| package::is_picture(&item.media_type))
+            .filter(|item| read::is_picture(&item.media_type))
             .filter_map(|item| item.path.as_ref());
         pictures.nth(nth).cloned()
     }

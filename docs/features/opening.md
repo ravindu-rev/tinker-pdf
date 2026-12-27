@@ -26,6 +26,17 @@ unaffected. See [cbz](cbz.md), [xps](xps.md) and [epub](epub.md); a
 reflowable book additionally takes `OpenOptions`, because its page count is a
 function of the page box the caller passes, not a property of the file.
 
+**A build may leave formats out**, each a part of the engine behind a Cargo feature of
+its own ([architecture](../architecture.md), *What a build leaves out*). A PDF opens
+alike in every build. A file that only a part which is left out would open is refused
+by the name of the feature that would open it, `OpenError::NotInThisBuild(BuildFeature)`,
+from a buffer and from a source alike; a host's own handler is asked for it first, as for
+any file that nothing here opens. What a ZIP is is told before any reader is asked, by the
+names in its directory and by its package's relationships, since each reader hands on what
+is none of its own: a build without the reader of books never reads a book as the comic of
+its pictures (`crates/tinker-pdf/src/gates.rs`,
+`a_file_of_a_part_that_is_left_out_is_refused_by_the_name_of_its_feature`).
+
 **A gzip file is what it wraps.** Bytes that begin with RFC 1952's signature and its
 one method are read by `tinker_pdf_filters::gzip_decode`, member after member, each
 held to its checksum and its size, and what they hold is opened as any other bytes
@@ -923,6 +934,7 @@ exceed it routinely — declared in one place,
 | What | Typed variant | Why (one line) | See |
 | --- | --- | --- | --- |
 | Zero bytes | `OpenError::Empty` | Almost always a caller's bug — a path that did not exist — and telling that apart from a bad file matters | `crates/tinker-pdf/src/lib.rs` |
+| A file of a format that the build was made without | `OpenError::NotInThisBuild(BuildFeature)`, which names the feature | The reader is not in the build, nor its tables and crates; `BuildFeature::is_on` says which parts a build has | [architecture](../architecture.md) |
 | Nothing PDF-shaped | `OpenError::NotAPdf` | Not one indirect object found, even after a full rescan | `CosDocument::open` → `OpenError::NoObjects` |
 | A limit past the most that it may be, in `OpenOptions::limits` | `OpenError::Limit`, with the limit, what was asked and what may be | A cap keeps a hostile file from taking the machine it is read on, so a caller may set one only as far as the engine can answer for ([resource exhaustion](../design/resource-exhaustion.md)) | — |
 | A PDF that has to be repaired to be read, where `OpenOptions::refuse_repair` is set | `OpenError::NeedsRepair`, with the first warning that says so | A caller that is about to edit a file may ask to have it repaired first, or by whoever has it whole; off by default | [editing](editing.md) |

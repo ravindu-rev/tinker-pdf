@@ -2083,11 +2083,8 @@ fn draw(
     if pdf.len() > limits.max_synthesised {
         return Err(Refused::Past(ArchiveTotal::Bytes));
     }
-    let synthesised_bytes = pdf.len();
-    Ok((
-        pdf,
-        ArchiveReport::synthesised(warnings, pages, synthesised_bytes, Some(dialect), parses),
-    ))
+    let report = ArchiveReport::synthesised(warnings, pages, pdf.len());
+    Ok((pdf, report.of_package(dialect, parses)))
 }
 
 /// Which bound was spent where drawing a page did: one of the work totals, or how many

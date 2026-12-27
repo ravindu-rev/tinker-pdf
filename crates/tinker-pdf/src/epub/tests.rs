@@ -6,14 +6,26 @@
 //! those are claims about `Document::open` and are worth making through the
 //! door a host uses.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use tinker_pdf_xml::Limits as XmlLimits;
 use tinker_pdf_zip::{Entry, Method};
 
+#[cfg(feature = "epub")]
 use super::ocf::{
-    classify, parse_container, parse_encryption, resolve_reference, EncryptedResource, Item,
-    Obfuscation, PathDefect, Reserved, RootfileRef, ADOBE_OBFUSCATION, CONTAINER_ITEM,
-    IDPF_OBFUSCATION, OCF_ROOT,
+    classify, parse_container, parse_encryption, EncryptedResource, Item, Obfuscation, Reserved,
+    RootfileRef, ADOBE_OBFUSCATION, CONTAINER_ITEM, IDPF_OBFUSCATION,
 };
+use super::ocf::{resolve_reference, PathDefect, OCF_ROOT};
+#[cfg(feature = "epub")]
 use super::package::{
     parse as parse_package, CoreMediaType, FallbackDefect, Package, PackageDefect, PackageVersion,
     Property,
@@ -42,6 +54,7 @@ fn limits() -> Limits {
 /// reason this cannot be waved through: one writes its package document under a
 /// directory and the other at the archive root, so a build that got the base
 /// wrong is wrong about both rather than about an exotic one.
+#[cfg(feature = "epub")]
 #[test]
 fn a_rootfile_resolves_against_the_container_root_and_not_against_meta_inf() {
     let l = limits();
@@ -148,6 +161,7 @@ fn each_of_the_path_restrictions_refuses_by_its_own_name() {
 /// that silently renames a reference to a **different** resource, which may
 /// well exist — so §4.2.3, which forbids `..` in a container path at all, is
 /// taken at its word here.
+#[cfg(feature = "epub")]
 #[test]
 fn a_climb_above_the_container_root_is_refused_where_rfc_3986_clamps() {
     let l = limits();
@@ -156,6 +170,7 @@ fn a_climb_above_the_container_root_is_refused_where_rfc_3986_clamps() {
         Err(PathDefect::ClimbsOut)
     );
     // The other resolver, on the same shape, keeps going and lands on a name.
+    #[cfg(feature = "xps")]
     assert_eq!(
         crate::xps::opc::resolve_reference("/a/b.xml", "../../../secret.opf").as_deref(),
         Some("/secret.opf")
@@ -276,6 +291,7 @@ fn a_content_path_past_the_length_cap_is_refused_before_it_is_merged() {
 /// `META-INF/Container.xml` in a comic archive must stay a comic, and a build
 /// that folded ASCII case — which is what OPC 6.2.2.3 does one module over —
 /// would route it into this layer and refuse it as a broken book.
+#[cfg(feature = "epub")]
 #[test]
 fn the_six_reserved_names_are_recognised_and_a_seventh_file_is_not() {
     for (item, want) in [
@@ -298,6 +314,7 @@ fn the_six_reserved_names_are_recognised_and_a_seventh_file_is_not() {
 
 /// And classification, which is a different question from recognition: an entry
 /// is one of five things and the directory record is the one a walk trips over.
+#[cfg(feature = "epub")]
 #[test]
 fn an_entry_is_classified_by_its_name_and_a_directory_record_is_not_a_file() {
     fn entry(name: &str) -> Entry {
@@ -339,6 +356,7 @@ fn an_entry_is_classified_by_its_name_and_a_directory_record_is_not_a_file() {
 
 // ---- container.xml ----------------------------------------------------------
 
+#[cfg(feature = "epub")]
 fn container(rootfiles: &str) -> Vec<u8> {
     format!(
         "<?xml version=\"1.0\"?>\n\
@@ -354,6 +372,7 @@ fn container(rootfiles: &str) -> Vec<u8> {
 /// Choosing the default rendition here would throw away what §4.2.6.3.1 allows
 /// a container to say — more than one rendition, of more than one media type —
 /// and milestone 12's fixed-layout work is the caller that will need the rest.
+#[cfg(feature = "epub")]
 #[test]
 fn container_xml_yields_every_rootfile_in_document_order() {
     let bytes = container(
@@ -394,6 +413,7 @@ fn container_xml_yields_every_rootfile_in_document_order() {
 /// correct build refuses it and a build without the check hands back a package
 /// document, which is the shape a `META-INF/container.xml` holding somebody
 /// else's XML has.
+#[cfg(feature = "epub")]
 #[test]
 fn a_container_whose_root_is_not_the_container_element_is_refused() {
     // The right namespace, the wrong element, and a `<rootfile>` that would
@@ -459,6 +479,7 @@ fn a_container_whose_root_is_not_the_container_element_is_refused() {
 /// of the specification names. A reader that refuses what it has not been
 /// introduced to refuses the future; what it may not do is ignore the root,
 /// which the test above pins.
+#[cfg(feature = "epub")]
 #[test]
 fn an_element_this_build_does_not_know_is_ignored_rather_than_refused() {
     let bytes = b"<container version=\"1.0\" \
@@ -474,6 +495,7 @@ fn an_element_this_build_does_not_know_is_ignored_rather_than_refused() {
 
 /// A `<rootfile>` missing a required attribute is skipped and the container is
 /// still the book it is.
+#[cfg(feature = "epub")]
 #[test]
 fn a_rootfile_missing_an_attribute_is_skipped_rather_than_fatal() {
     let bytes = container(
@@ -494,6 +516,7 @@ fn a_rootfile_missing_an_attribute_is_skipped_rather_than_fatal() {
 /// `container.xml` in either corpus, so widening the grammar for this file
 /// would buy nothing and cost the one defence that keeps the four committed
 /// bombs out.
+#[cfg(feature = "epub")]
 #[test]
 fn a_doctype_on_container_xml_is_refused_rather_than_skipped() {
     let bytes = b"<!DOCTYPE container>\
@@ -508,6 +531,7 @@ fn a_doctype_on_container_xml_is_refused_rather_than_skipped() {
 
 // ---- encryption.xml ---------------------------------------------------------
 
+#[cfg(feature = "epub")]
 fn encryption(body: &str) -> Vec<u8> {
     format!(
         "<encryption xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\" \
@@ -516,6 +540,7 @@ fn encryption(body: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+#[cfg(feature = "epub")]
 fn encrypted_data(algorithm: &str, uri: &str) -> String {
     format!(
         "<enc:EncryptedData><enc:EncryptionMethod Algorithm=\"{algorithm}\"/>\
@@ -530,6 +555,7 @@ fn encrypted_data(algorithm: &str, uri: &str) -> String {
 /// Collecting the `<CipherReference>` is what makes this a parse rather than a
 /// substring search for two URLs — and a substring search is exactly what would
 /// survive every other test in this file.
+#[cfg(feature = "epub")]
 #[test]
 fn the_two_obfuscations_are_read_and_the_resources_they_cover_are_named() {
     let bytes = encryption(&format!(
@@ -558,6 +584,7 @@ fn the_two_obfuscations_are_read_and_the_resources_they_cover_are_named() {
 /// AES-256 here rather than a made-up URL, because a book encrypted with a key
 /// this engine does not have is the case it is told apart for, and it is a
 /// real thing a real distributor produces. What is obfuscated beside it is read.
+#[cfg(feature = "epub")]
 #[test]
 fn an_algorithm_that_is_not_an_obfuscation_is_encryption() {
     let aes = "http://www.w3.org/2001/04/xmlenc#aes256-cbc";
@@ -585,6 +612,7 @@ fn an_algorithm_that_is_not_an_obfuscation_is_encryption() {
 /// one it cannot agree to — and a reader that treated the absence as "nothing
 /// to worry about" would hand ciphertext to a font parser. The algorithm of one
 /// is not taken for that of the next.
+#[cfg(feature = "epub")]
 #[test]
 fn an_encrypted_data_that_names_no_algorithm_is_encryption_too() {
     let bytes = encryption(&format!(
@@ -611,6 +639,7 @@ fn an_encrypted_data_that_names_no_algorithm_is_encryption_too() {
 /// Two different refusals for two different facts, and the pair matters: a
 /// build that collapsed them would tell a host "this book is encrypted" about a
 /// book that is merely malformed.
+#[cfg(feature = "epub")]
 #[test]
 fn an_encryption_file_that_will_not_read_is_unreadable_and_not_encrypted() {
     assert_eq!(
@@ -635,6 +664,7 @@ fn an_encryption_file_that_will_not_read_is_unreadable_and_not_encrypted() {
 
 /// An `encryption.xml` with no `<EncryptedData>` at all is an empty answer and
 /// not a refusal.
+#[cfg(feature = "epub")]
 #[test]
 fn an_empty_encryption_file_leaves_the_book_readable() {
     let parsed = parse_encryption(&encryption(""), &limits()).expect("nothing encrypted");
@@ -644,6 +674,7 @@ fn an_empty_encryption_file_leaves_the_book_readable() {
 // ---- Section 5: the package document ----------------------------------------
 
 /// A package document around a body, at version 3.0.
+#[cfg(feature = "epub")]
 fn opf(body: &str) -> Vec<u8> {
     format!(
         r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">{body}</package>"#
@@ -667,6 +698,7 @@ const ONE_CHAPTER: &str = concat!(
     r#"<spine><itemref idref="c1"/></spine>"#
 );
 
+#[cfg(feature = "epub")]
 fn package(body: &str) -> Result<Package, ArchiveRefusal> {
     parse_package(&opf(body), "EPUB/content.opf", &limits())
 }
@@ -679,6 +711,7 @@ fn package(body: &str) -> Result<Package, ArchiveRefusal> {
 /// independent of all of them. A book may carry three identifiers and name
 /// none of them, which is `PackageDefect::UniqueIdentifierUnresolved` and is
 /// the only one of the four that leaves milestone 9 with no key.
+#[cfg(feature = "epub")]
 #[test]
 fn the_three_required_dublin_core_elements_and_the_unique_identifier() {
     let read = package(&format!("{METADATA}{ONE_CHAPTER}")).expect("a book");
@@ -739,6 +772,7 @@ fn the_three_required_dublin_core_elements_and_the_unique_identifier() {
 /// A build that resolved against the container root reads every flat book
 /// correctly and loses every nested one, which is the direction that looks like
 /// a missing file.
+#[cfg(feature = "epub")]
 #[test]
 fn a_manifest_href_resolves_against_the_package_document() {
     for (opf_path, href, want) in [
@@ -776,6 +810,7 @@ fn a_manifest_href_resolves_against_the_package_document() {
 /// §5.4.1's version: 2.0 and 3.x are read, everything else is refused **by
 /// name**, and an absent attribute lands in the same place with the same
 /// argument.
+#[cfg(feature = "epub")]
 #[test]
 fn a_package_version_is_two_or_three_and_anything_else_is_refused_by_name() {
     for (value, want) in [
@@ -828,6 +863,7 @@ fn a_package_version_is_two_or_three_and_anything_else_is_refused_by_name() {
 /// exactly what milestone 1 measured both producers writing into their EPUB 2
 /// output. None of it changes what a spine is, which is the whole claim behind
 /// calling EPUB 2 a compatibility surface rather than a second reader.
+#[cfg(feature = "epub")]
 #[test]
 fn an_epub_2_package_reads_through_the_same_parser() {
     let markup = concat!(
@@ -863,6 +899,7 @@ fn an_epub_2_package_reads_through_the_same_parser() {
 }
 
 /// §3.2's core media types, and the two of them that are content documents.
+#[cfg(feature = "epub")]
 #[test]
 fn the_core_media_types_are_the_closed_set_section_3_2_names() {
     for (spelled, want) in [
@@ -912,6 +949,7 @@ fn the_core_media_types_are_the_closed_set_section_3_2_names() {
 
 /// §5.6.2's `properties`, including a token no version of the specification
 /// defines.
+#[cfg(feature = "epub")]
 #[test]
 fn manifest_properties_are_read_and_an_unknown_token_is_kept_as_written() {
     let body = format!(
@@ -946,6 +984,7 @@ fn manifest_properties_are_read_and_an_unknown_token_is_kept_as_written() {
 /// distinct ids is not a cycle, and a cycle of two is not deep; each case is
 /// here with its own name, so deleting either check fails a test the other
 /// cannot.
+#[cfg(feature = "epub")]
 #[test]
 fn a_fallback_chain_reaches_a_content_document_or_says_why_it_did_not() {
     // A foreign resource falling back to XHTML: what §3.5.1 exists for.
@@ -1040,6 +1079,7 @@ fn a_fallback_chain_reaches_a_content_document_or_says_why_it_did_not() {
 }
 
 /// §5.7's spine: order, `linear`, and the spine element's own attributes.
+#[cfg(feature = "epub")]
 #[test]
 fn the_spine_is_read_in_document_order_and_non_linear_items_stay_in_it() {
     let body = format!(
@@ -1066,6 +1106,7 @@ fn the_spine_is_read_in_document_order_and_non_linear_items_stay_in_it() {
 
 /// A package document with no `<manifest>`, no `<spine>` or an empty spine is
 /// refused, and each by the name that is true of it.
+#[cfg(feature = "epub")]
 #[test]
 fn a_package_document_without_a_spine_is_refused_by_its_own_name() {
     for (body, want) in [
@@ -1106,6 +1147,7 @@ fn a_package_document_without_a_spine_is_refused_by_its_own_name() {
 /// Truncating would produce a book with the right shape and the wrong pages,
 /// which is this gap's own failure mode wearing a smaller hat — gap 30's
 /// argument for refusing a package whose work total is spent, one format over.
+#[cfg(feature = "epub")]
 #[test]
 fn the_manifest_and_spine_caps_refuse_rather_than_truncate() {
     let l = limits();
@@ -1143,6 +1185,7 @@ fn the_manifest_and_spine_caps_refuse_rather_than_truncate() {
 
 /// §5.6.1 makes an item's `id` unique; two items with one `id` are read as the
 /// first and warned about.
+#[cfg(feature = "epub")]
 #[test]
 fn two_manifest_items_with_one_id_are_read_as_the_first() {
     let body = format!(
@@ -1162,6 +1205,7 @@ fn two_manifest_items_with_one_id_are_read_as_the_first() {
 /// The manifest's index answers every `id` with its first item, wherever in
 /// the manifest it stands, and nothing for an `id` no item carries; two `id`s
 /// repeated are one defect, as one is.
+#[cfg(feature = "epub")]
 #[test]
 fn every_id_finds_its_first_item_through_the_index() {
     let items: String = (0..40)
@@ -1194,6 +1238,7 @@ fn every_id_finds_its_first_item_through_the_index() {
 /// document type declaration**, where 100 % of one producer's XHTML content
 /// documents do. Extending the relaxation to a file that has never needed it
 /// would widen the attack surface for nothing.
+#[cfg(feature = "epub")]
 #[test]
 fn a_doctype_on_a_package_document_is_refused_rather_than_skipped() {
     let markup = format!(
@@ -2030,6 +2075,7 @@ fn a_run_cut_in_a_piece_per_character_finds_each_glyphs_piece_by_search() {
 // ---- The table of contents ---------------------------------------------------
 
 /// An NCX's `navMap`, nested, with the labels and the references it names.
+#[cfg(feature = "epub")]
 #[test]
 fn an_ncx_navmap_becomes_nested_entries() {
     let ncx = concat!(
@@ -2077,6 +2123,7 @@ fn an_ncx_navmap_becomes_nested_entries() {
 /// Every pandoc book here writes a `landmarks` nav beside the toc, so a build
 /// that took the first `<nav>` in document order would get the right answer on
 /// a book whose toc happens to come first and the wrong one otherwise.
+#[cfg(feature = "epub")]
 #[test]
 fn the_toc_nav_wins_over_the_landmarks_nav() {
     let markup = concat!(
@@ -2109,6 +2156,7 @@ fn the_toc_nav_wins_over_the_landmarks_nav() {
 /// pandoc's EPUB 2 output writes a bare `<div>` with an `<ol>` in it, and one
 /// of the six committed books is that. Refusing it would lose a real book's
 /// outline over an attribute.
+#[cfg(feature = "epub")]
 #[test]
 fn a_navigation_document_with_no_epub_type_still_has_a_list() {
     let markup = concat!(
@@ -2948,6 +2996,7 @@ fn stored_book(language: &str, style: &str, body: &str) -> Vec<u8> {
 /// sets a stand-in for each from it in one walk of the page's runs
 /// (`paint::set_objects`): a page a book crafts with thousands sets every
 /// one, and its text is all there.
+#[cfg(feature = "epub")]
 #[test]
 fn a_page_of_many_atomic_inlines_sets_each_from_its_record() {
     use super::paint::OBJECTS_SET;
@@ -3009,6 +3058,7 @@ fn readings_to_open(book: Vec<u8>) -> usize {
 /// `cut_run`, not by a clock. A line whose rules' drawing a reader reads the
 /// letters of out of order, a styled `?!` glued to an Arabic word, is
 /// searched too, in either build (a guard).
+#[cfg(feature = "epub")]
 #[test]
 fn a_line_whose_rules_drawing_reads_its_letters_in_order_is_searched_for_its_words() {
     let he = [
@@ -3119,6 +3169,7 @@ fn searches_to_open(book: Vec<u8>) -> (usize, usize) {
 /// and to the lines of units it may search. Held by count, as
 /// [`a_line_whose_rules_drawing_reads_its_letters_in_order_is_searched_for_its_words`]
 /// holds the readings, not by a clock.
+#[cfg(feature = "epub")]
 #[test]
 fn a_line_of_units_the_read_back_has_read_is_not_searched_again() {
     let he = [
@@ -3320,6 +3371,7 @@ fn attribute_owners(book: Vec<u8>) -> Vec<(String, Vec<String>)> {
 /// `/LrTb`, so that it reads as typed, its stop last; a header cell holding
 /// Hebrew, its row and its table `/LrTb`, the cell's Table attributes beside
 /// the Layout ones; and a Latin paragraph and a Latin cell nothing.
+#[cfg(feature = "epub")]
 #[test]
 fn each_element_holding_right_to_left_text_declares_its_paragraphs_direction() {
     let book = stored_book(
@@ -3369,6 +3421,7 @@ fn each_element_holding_right_to_left_text_declares_its_paragraphs_direction() {
 /// paragraph whose `unicode-bidi: plaintext` leaves its direction to P2 and
 /// P3 declares the one they find: right to left for one opening with
 /// Hebrew, left to right for one opening with Latin.
+#[cfg(feature = "epub")]
 #[test]
 fn mixed_directions_declare_nothing_and_plaintext_declares_what_p2_finds() {
     let book = stored_book(
@@ -3407,6 +3460,7 @@ fn mixed_directions_declare_nothing_and_plaintext_declares_what_p2_finds() {
 /// read-back reading it so finds for it reads `(!?בראשית) עולם` in the
 /// direction its paragraph declares; read back in that direction, the
 /// rules' drawing reads as typed, and is the one drawn.
+#[cfg(feature = "epub")]
 #[test]
 fn a_line_is_read_back_in_the_direction_its_structure_declares() {
     let book = stored_book("he", "", r#"<p dir="rtl">?!(<b>בראשית</b>) עולם</p>"#);
@@ -3426,6 +3480,7 @@ fn a_line_is_read_back_in_the_direction_its_structure_declares() {
 /// runs are drawn in, each in its own element's. A letter-spaced line, which
 /// a reader parts at its spacing whatever is drawn, `٦٠.` reading `٦٠ .`,
 /// reads as typed; and a line a drawing reads right states nothing.
+#[cfg(feature = "epub")]
 #[test]
 fn a_line_no_drawing_reads_right_states_its_text_round_its_runs_sequences() {
     let book = stored_book(

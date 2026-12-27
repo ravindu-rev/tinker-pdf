@@ -39,6 +39,8 @@
 //! gets for free and the one that fails invisibly — reads 1, 10, 11, 2, 3 with
 //! every page present and the comic unreadable.
 
+#![cfg(feature = "comics")]
+
 mod cbz_support;
 mod written_support;
 

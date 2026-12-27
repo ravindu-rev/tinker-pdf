@@ -17,6 +17,16 @@
 //! those suites draw them with, against the design's list of the pins that
 //! move.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod embed_support;
 mod matching_support;
 mod render_support;
@@ -1480,6 +1490,7 @@ fn rewritten_cid(on: bool) -> Vec<Vec<u8>> {
 /// Ignored: it prices a default the switch does not have (ruling 23 keeps
 /// it opt-in), so no pin it lists moves in any build, and it is run when the
 /// list is drawn up again.
+#[cfg(feature = "epub")]
 #[test]
 #[ignore = "prices the metric-matching switch: every listed pin drawn on and off"]
 fn the_listed_pins_are_the_ones_that_move() {

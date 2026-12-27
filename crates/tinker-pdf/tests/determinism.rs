@@ -56,6 +56,16 @@
 //! may paint and is checked against it before it is hashed. A page that
 //! stops drawing fails here rather than quietly becoming the new baseline.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod annotation_support;
 mod flat_form_support;
 mod mathml_support;
@@ -191,7 +201,7 @@ enum Open {
     /// least one line at an automatic point
     /// ([`assert_a_line_ends_at_an_automatic_point`]) before anything hashes
     /// it. Built with the `hyphenation` feature, whose dictionaries it needs.
-    #[cfg(feature = "hyphenation")]
+    #[cfg(all(feature = "epub", feature = "hyphenation"))]
     Hyphenated {
         /// The page box in points, which decides the page count.
         page: (f64, f64),
@@ -324,7 +334,7 @@ fn opened(fixture: &Fixture) -> (Document, u32) {
             ),
             0,
         ),
-        #[cfg(feature = "hyphenation")]
+        #[cfg(all(feature = "epub", feature = "hyphenation"))]
         Open::Hyphenated { page, at } => {
             let document = converted(
                 "opened",
@@ -1729,6 +1739,7 @@ trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n",
 /// put `page10.jpg` first (16 x 16, a JPEG), and only the natural order this
 /// build implements puts `page2.png` there (40 x 40, indexed). So a regression
 /// to either wrong order changes the picture *and* the bitmap's dimensions.
+#[cfg(feature = "comics")]
 fn cbz_page() -> Vec<u8> {
     zip_archive(&[
         ("page10.jpg", grey_jpeg(16, 16)),
@@ -2141,6 +2152,7 @@ trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n",
 /// [`the_synthesised_fixed_document_is_the_same_bytes_on_every_target`] is what
 /// narrows it: if that hash moved too, the synthesiser changed; if it did not,
 /// the renderer did.
+#[cfg(feature = "xps")]
 fn xps_package() -> Vec<u8> {
     include_bytes!("xps/wpf-image-and-text.xps").to_vec()
 }
@@ -2187,6 +2199,7 @@ fn xps_package() -> Vec<u8> {
 /// the renderer did. And
 /// [`a_book_is_stable_at_each_page_box_and_the_two_boxes_differ`] is what says
 /// the page this hash is over is the page the caller's box produced.
+#[cfg(feature = "epub")]
 fn epub_book() -> Vec<u8> {
     include_bytes!("epub/pandoc-book-cover.epub").to_vec()
 }
@@ -2414,7 +2427,7 @@ fn substitute_for(c: char) -> Option<(&'static str, std::sync::Arc<Vec<u8>>)> {
 /// The long words of [`hyphenated_text`]: British English of twelve letters
 /// and more, each ASCII and none holding a hyphen, so a line whose last word
 /// does not fit has letters enough to break inside it.
-#[cfg(feature = "hyphenation")]
+#[cfg(all(feature = "epub", feature = "hyphenation"))]
 const LONG_WORDS: [&str; 16] = [
     "accommodation",
     "administration",
@@ -2435,7 +2448,7 @@ const LONG_WORDS: [&str; 16] = [
 ];
 
 /// The short words [`hyphenated_text`] sets between the long ones.
-#[cfg(feature = "hyphenation")]
+#[cfg(all(feature = "epub", feature = "hyphenation"))]
 const SHORT_WORDS: [&str; 8] = ["the", "of", "and", "in", "with", "for", "an", "by"];
 
 /// The text of [`hyphenated_book`]'s one paragraph: sixty pairs of a long
@@ -2444,7 +2457,7 @@ const SHORT_WORDS: [&str; 8] = ["the", "of", "and", "in", "with", "for", "an", "
 /// three, so it is one text on every target. It holds no hyphen and no soft
 /// hyphen, which [`hyphenated_book`] asserts: a line of its page that ends
 /// in a hyphen ends at an automatic point.
-#[cfg(feature = "hyphenation")]
+#[cfg(all(feature = "epub", feature = "hyphenation"))]
 fn hyphenated_text() -> String {
     let mut text = String::new();
     for i in 0..60 {
@@ -2482,7 +2495,7 @@ fn hyphenated_text() -> String {
 /// [`book_face`], as the `epub` fixture's are; opened at 288 x 360 points
 /// (`Open::Hyphenated`), its paragraph runs onto a second page, so the page
 /// hashed, the first, is full of lines.
-#[cfg(feature = "hyphenation")]
+#[cfg(all(feature = "epub", feature = "hyphenation"))]
 fn hyphenated_book() -> Vec<u8> {
     let text = hyphenated_text();
     assert!(
@@ -2529,7 +2542,7 @@ fn hyphenated_book() -> Vec<u8> {
 /// U+002D (`docs/design/hyphenation.md`): the fixture's fingerprint is about
 /// hyphenation, and a build whose dictionaries stopped breaking words fails
 /// here before its page is hashed.
-#[cfg(feature = "hyphenation")]
+#[cfg(all(feature = "epub", feature = "hyphenation"))]
 #[track_caller]
 fn assert_a_line_ends_at_an_automatic_point(fixture: &Fixture, document: &Document, at: u32) {
     let text = document.page(at).expect("a page").text();
@@ -3181,6 +3194,7 @@ const GOLDEN: &[Fixture] = &[
     // that *can* is the other way: 8.9.6.4's `/Mask` ignored paints the two
     // transparent indices as their palette colours and takes this page to a
     // full 1 600. The hash catches that, as it catches the grey.
+    #[cfg(feature = "comics")]
     Fixture {
         name: "cbz",
         build: cbz_page,
@@ -3208,6 +3222,7 @@ const GOLDEN: &[Fixture] = &[
     // And a page that became ruling 2's placeholder is grey rather than white,
     // so it counts as ink on every one of the 484 704 pixels and no floor can
     // see it. That direction is the hash's, as it is for `cbz`.
+    #[cfg(feature = "xps")]
     Fixture {
         name: "xps",
         build: xps_package,
@@ -3231,6 +3246,7 @@ const GOLDEN: &[Fixture] = &[
     //
     // The opposite failure adds ink: a page box ignored sets the whole chapter
     // on one page, and the hash catches that at once.
+    #[cfg(feature = "epub")]
     Fixture {
         name: "epub",
         build: epub_book,
@@ -3421,7 +3437,7 @@ const GOLDEN: &[Fixture] = &[
     // a third of that: a page that stops laying out its paragraph lands
     // under it, and one laid out with no hyphen keeps its ink and fails the
     // line-end assertion instead.
-    #[cfg(feature = "hyphenation")]
+    #[cfg(all(feature = "epub", feature = "hyphenation"))]
     Fixture {
         name: "hyphenation",
         build: hyphenated_book,
@@ -3701,6 +3717,7 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     // reader, the natural sort, the PNG routing table, the pass-through's
     // `/DecodeParms`, `DocumentBuilder` and `CosDocument`'s parse of what
     // it wrote, as well as the renderer every other row here covers.
+    #[cfg(feature = "comics")]
     (
         "cbz",
         "9e92c73984cff79feef04dcc984c52f04beda91bf3087a50ce9c17b3fc275aea",
@@ -3714,6 +3731,7 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     // the spine, the markup walk, the brush grammar, the ODTTF key
     // arithmetic, `DocumentBuilder` and `CosDocument`'s parse of what it
     // wrote, as well as the renderer every other row here covers.
+    #[cfg(feature = "xps")]
     (
         "xps",
         "f9e8b854e570d421cf027f36ca887971b06e1d70da0f24622f5fea2d745180d3",
@@ -3729,14 +3747,14 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     // box tree, UAX #14's line breaker, fragmentation,
     // `DocumentBuilder`'s links and outline, and `CosDocument`'s parse of
     // what it wrote, as well as the renderer every other row here covers.
-    #[cfg(not(feature = "fallback-scripts"))]
+    #[cfg(all(feature = "epub", not(feature = "fallback-scripts")))]
     (
         "epub",
         "322a50fa507b8bae052a78e86e689ec5d7b99a76fb03f42fe915e9e7a4967fa8",
     ),
     // Where the build carries the `fallback-scripts` faces, Noto Sans draws
     // the page's NON-BREAKING HYPHEN (FT-02.5).
-    #[cfg(feature = "fallback-scripts")]
+    #[cfg(all(feature = "epub", feature = "fallback-scripts"))]
     (
         "epub",
         "5f404a5e588d54a323b531425f5f1f74daae7a75d23ba3be1dabe47aa3b2608c",
@@ -3853,7 +3871,7 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     // the trie walk, the points joined to UAX #14's opportunities and the
     // hyphen drawn at a line's end, on every target. Held in a build with the
     // `hyphenation` feature, which the page needs; its value is a run's.
-    #[cfg(feature = "hyphenation")]
+    #[cfg(all(feature = "epub", feature = "hyphenation"))]
     (
         "hyphenation",
         "3b37f4579a6fc8da4015861b0214eae04116a4cbbebea37927459eef60bcd863",
@@ -4278,22 +4296,24 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "jpx",
         "0d35ad936127bc6c88a2fda218ed20309cc5ac1688744a5d13db41608672eedd",
     ),
+    #[cfg(feature = "comics")]
     (
         "cbz",
         "d8c68eb2e6b7261409d9bb421742a4d760a1b853a3cff4972c3e0be3e6f53e5c",
     ),
+    #[cfg(feature = "xps")]
     (
         "xps",
         "910eafe130e0f6c2e47766fc48d9b0194c4f298073a4989d681079fee00aaa98",
     ),
-    #[cfg(not(feature = "fallback-scripts"))]
+    #[cfg(all(feature = "epub", not(feature = "fallback-scripts")))]
     (
         "epub",
         "acecde31ead028b5f6c0378292e9863d5cac5cd29e7fb30dbb68747db51b58a8",
     ),
     // Where the build carries the `fallback-scripts` faces, Noto Sans draws
     // the page's NON-BREAKING HYPHEN (FT-02.5).
-    #[cfg(feature = "fallback-scripts")]
+    #[cfg(all(feature = "epub", feature = "fallback-scripts"))]
     (
         "epub",
         "2ac3db8f52003eabda3b8242ed6e1f60e22f811c9e1dc40d4b3e6e2ec706a749",
@@ -4359,7 +4379,7 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "multiple_master",
         "63c31c5c0a2c163e8961b70bbe8240011d06aa9c7a6208d6a0af0cab715742c2",
     ),
-    #[cfg(feature = "hyphenation")]
+    #[cfg(all(feature = "epub", feature = "hyphenation"))]
     (
         "hyphenation",
         "e3cdac657ba49ed2d8f473f3fb6f75b984201388dbf1b5ab72cd3ccfe624105e",
@@ -4777,22 +4797,24 @@ fn svg_output_is_stable_across_targets() {
             "jpx",
             "ab8df2a73b15a4b922dd286b603cadcab7c6c137f0558584817140a31c4ab1ec",
         ),
+        #[cfg(feature = "comics")]
         (
             "cbz",
             "77aad756a02f1f5431828bddcb50c1cdd555a406c099fa7e1735e0981cd23e92",
         ),
+        #[cfg(feature = "xps")]
         (
             "xps",
             "05f24992b8a9985791c2b2977b517f5f491353806daf7c5b3934b84c8d7c9b78",
         ),
-        #[cfg(not(feature = "fallback-scripts"))]
+        #[cfg(all(feature = "epub", not(feature = "fallback-scripts")))]
         (
             "epub",
             "bca8af1703074f24d393f13aed1080bf835b7083f7c7b31f5ecc616b4abf3d4e",
         ),
         // Where the build carries the `fallback-scripts` faces, Noto Sans
         // draws the page's NON-BREAKING HYPHEN (FT-02.5).
-        #[cfg(feature = "fallback-scripts")]
+        #[cfg(all(feature = "epub", feature = "fallback-scripts"))]
         (
             "epub",
             "e1f65a5018564ef25a4ab0018f1f4022559172a8aa84ca4f41693b83b567a424",
@@ -4854,7 +4876,7 @@ fn svg_output_is_stable_across_targets() {
             "multiple_master",
             "6f82dfd1cb717371abce22d20f8917ea071f48de70f16003bcad7c2b9bacc517",
         ),
-        #[cfg(feature = "hyphenation")]
+        #[cfg(all(feature = "epub", feature = "hyphenation"))]
         (
             "hyphenation",
             "debd91b21ea7c95543b9d0d79c22957eee0fdb61e6f1499e60c36491ae84c9a9",
@@ -5770,6 +5792,7 @@ fn font_measurements_are_stable_across_targets() {
 /// synthesiser changed; if only the fingerprint moved, the renderer did; if
 /// only this one moved, the document changed in a way that draws the same —
 /// which is a real change and worth a sentence in the commit either way.
+#[cfg(feature = "comics")]
 #[test]
 fn the_synthesised_document_is_the_same_bytes_on_every_target() {
     let archive = cbz_page();
@@ -5912,6 +5935,7 @@ fn the_synthesised_document_is_the_same_bytes_on_every_target() {
 /// changed; if only the fingerprint moved, the renderer did; if only this one
 /// moved, the document changed in a way that draws the same — which is a real
 /// change and worth a sentence in the commit either way.
+#[cfg(feature = "xps")]
 #[test]
 fn the_synthesised_fixed_document_is_the_same_bytes_on_every_target() {
     let package = xps_package();
@@ -6225,11 +6249,14 @@ const MARK_BOXES: &[(&str, &str)] = &[
     ("jbig2", "(0.0, 3.0, 128.0, 120.0) (0, 0, 128, 117)"),
     ("mesh", "(0.0, 0.0, 120.0, 80.0) (0, 0, 120, 80)"),
     ("jpx", "(4.0, 12.0, 156.0, 48.0) (4, 12, 152, 36)"),
+    #[cfg(feature = "comics")]
     ("cbz", "(0.0, 0.0, 40.0, 40.0) (0, 0, 40, 40)"),
+    #[cfg(feature = "xps")]
     (
         "xps",
         "(75.0, 487.798828125, 225.0, 717.0) (75, 75, 150, 230)",
     ),
+    #[cfg(feature = "epub")]
     (
         "epub",
         "(36.0, 53.903999999999996, 392.3280000000001, 533.208) (36, 114, 357, 481)",
@@ -6264,7 +6291,7 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "multiple_master",
         "(11.6, 12.8, 69.36, 33.0718792866941) (11, 26, 59, 22)",
     ),
-    #[cfg(feature = "hyphenation")]
+    #[cfg(all(feature = "epub", feature = "hyphenation"))]
     (
         "hyphenation",
         "(42.0, 42.80400000000009, 248.1240000000001, 310.404) (42, 49, 207, 269)",
@@ -6589,15 +6616,17 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
         "jpx",
         "591e9332938633d0ce5a33908f117ddde787e9307040df9fea0538fc77120bca",
     ),
+    #[cfg(feature = "comics")]
     (
         "cbz",
         "8835def924a47751519319946eb85a52d270ed00d065cae56ee44ef958f2f29b",
     ),
+    #[cfg(feature = "xps")]
     (
         "xps",
         "1b815a5566e2dc604dcb36a581408dc3c338df6d5a909d47721d4341cb88953f",
     ),
-    #[cfg(not(feature = "fallback-scripts"))]
+    #[cfg(all(feature = "epub", not(feature = "fallback-scripts")))]
     (
         "epub",
         "4efdb98706d93fe090f7ed1b6c5226403e539ca16e78764cc09eeb790f02e0c0",
@@ -6606,12 +6635,16 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     // the page's NON-BREAKING HYPHEN (FT-02.5), under a resource named for
     // its slot among the faces the build carries, which FT-01's region
     // faces move.
-    #[cfg(all(feature = "fallback-scripts", not(feature = "cjk-fonts")))]
+    #[cfg(all(
+        feature = "epub",
+        feature = "fallback-scripts",
+        not(feature = "cjk-fonts")
+    ))]
     (
         "epub",
         "f372458f81d77f91499e5a71e3059af29d47d2802e0fd5fdf9a1090bc6c3b109",
     ),
-    #[cfg(all(feature = "fallback-scripts", feature = "cjk-fonts"))]
+    #[cfg(all(feature = "epub", feature = "fallback-scripts", feature = "cjk-fonts"))]
     (
         "epub",
         "e1c467b3d2538fc155e56cefb69d2409fed7faa9b27087e042ba38cdebbe0f72",
@@ -6673,7 +6706,7 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
         "multiple_master",
         "58e27c173855e9ad8dbff5c0d636cd9b720833d3a182a9be000cede57cbc8ac0",
     ),
-    #[cfg(feature = "hyphenation")]
+    #[cfg(all(feature = "epub", feature = "hyphenation"))]
     (
         "hyphenation",
         "b86e3bbecb5a14ad3e37c156179769bcd7eda51dafd789c3c94177670fe74885",
@@ -7035,7 +7068,7 @@ fn opened_under(fixture: &Fixture, limits: CacheLimits) -> (Document, u32) {
             ),
             0,
         ),
-        #[cfg(feature = "hyphenation")]
+        #[cfg(all(feature = "epub", feature = "hyphenation"))]
         Open::Hyphenated { page, at } => (
             converted(
                 "opened under a budget",
@@ -7150,6 +7183,7 @@ fn budgets_stated_at_open_render_the_fingerprints() {
 /// writer changed; if only the fingerprint moved, the renderer did; if only
 /// this one moved, the document changed in a way that draws the same --- which
 /// is a real change and worth a sentence in the commit either way.
+#[cfg(feature = "epub")]
 #[test]
 fn the_synthesised_book_is_the_same_bytes_on_every_target() {
     let (pdf, report) = synthesise_book(BOOK_BOX);
@@ -7300,6 +7334,7 @@ const fn book_digests() -> (&'static str, &'static str) {
 }
 
 /// The book, read and written at one page box.
+#[cfg(feature = "epub")]
 fn synthesise_book(page: (f64, f64)) -> (Vec<u8>, tinker_pdf::cbz::ArchiveReport) {
     let bytes = epub_book();
     let archive = tinker_pdf::cbz::open_archive(&bytes, &tinker_pdf_zip::Limits::DEFAULT)
@@ -7351,6 +7386,7 @@ fn synthesise_book(page: (f64, f64)) -> (Vec<u8>, tinker_pdf::cbz::ArchiveReport
 /// number of cross-reference annotations the writer emitted (eight against
 /// seven, because a link's target page changes with the pagination), and the
 /// rendered page itself.
+#[cfg(feature = "epub")]
 #[test]
 fn a_book_is_stable_at_each_page_box_and_the_two_boxes_differ() {
     let (first, report) = synthesise_book(BOOK_BOX);
@@ -10684,6 +10720,7 @@ fn exported_book() -> Document {
 /// is another hash wherever it reaches one of those. Before it hashes, it holds the export
 /// to have each thing the book does, so a book that stops saying one fails rather than
 /// becomes the pin.
+#[cfg(feature = "epub")]
 #[test]
 fn markdown_export_is_stable_across_targets() {
     use tinker_pdf::export::{ChunkOptions, ExportOptions};
@@ -13707,6 +13744,7 @@ const INSERTED_FORMATS: &str = "a49094ff817bd89aa0029fa96175f64d41015ebc048a48a0
 /// becomes the pin. The text is compared in a face given to both, since a default
 /// build has none for a file that embeds none; the hash is of the file alone, which
 /// no build's faces are in.
+#[cfg(feature = "full")]
 #[test]
 fn pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target() {
     use tinker_pdf::{Action, Destination, Merge, MergeOptions, OpenOptions, WriteOptions};
@@ -13866,7 +13904,7 @@ fn opened_again(fixture: &Fixture, saved: Vec<u8>) -> Document {
     let options = match fixture.open {
         Open::Closed => OpenOptions::default(),
         Open::Book { .. } => OpenOptions::default().with_fonts(book_face()),
-        #[cfg(feature = "hyphenation")]
+        #[cfg(all(feature = "epub", feature = "hyphenation"))]
         Open::Hyphenated { .. } => OpenOptions::default().with_fonts(book_face()),
         #[cfg(feature = "cmap-predefined")]
         Open::Substituted => OpenOptions::default().with_fonts(substitute_face()),

@@ -12,6 +12,16 @@
 //! cannot show is said where it applies: the layout that drew a book's rules
 //! and the inference that reads them share an author.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod epub_support;
 mod written_support;
 
@@ -57,6 +67,7 @@ const FRUIT: &str = concat!(
 /// spans, header cells, `/Scope` and every cell's text — through the tree
 /// this engine's EPUB writer made from the markup and the characters the
 /// join claims for each cell on the page it was drawn on.
+#[cfg(feature = "epub")]
 #[test]
 fn a_books_table_reads_back_as_its_markup_states_it() {
     let doc = open(styled_book("en", "td, th { padding: 4px }", FRUIT));
@@ -506,6 +517,7 @@ fn a_table_is_stated_only_on_the_page_that_holds_it() {
 }
 
 /// An untagged page states no table, and a tagged page with none states none.
+#[cfg(feature = "epub")]
 #[test]
 fn no_tree_and_no_table_state_nothing() {
     let mut builder = DocumentBuilder::new();
@@ -521,6 +533,7 @@ fn no_tree_and_no_table_state_nothing() {
 /// Every committed book's stated tables, counted and read: measured when this
 /// landed, five of the nine books carry one table of twelve cells each, every
 /// one regular and every cell's characters spelling its text.
+#[cfg(feature = "epub")]
 #[test]
 fn the_committed_books_tables_are_read() {
     let books = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/epub");
@@ -1036,6 +1049,7 @@ fn bordered_book(model: &str) -> Document {
 /// drew. Found, the same grid, every character in its stated cell. What this
 /// cannot show is said in the module documentation: the layout that drew the
 /// rules and the inference that reads them share an author.
+#[cfg(feature = "epub")]
 #[test]
 fn a_books_bordered_table_is_recovered_exactly() {
     for model in ["collapse", "separate"] {
@@ -1613,6 +1627,7 @@ fn a_side_of_a_cell_that_its_text_fills_is_a_rule_of_the_table() {
 
 /// **A book's table of links is recovered exactly** in both of CSS 2.2 §17.6's border models,
 /// with a pixel's padding and with none: the underlines are where the layout drew them.
+#[cfg(feature = "epub")]
 #[test]
 fn a_books_table_of_links_is_recovered_exactly() {
     let mut body = String::from("<table>");
@@ -1652,6 +1667,7 @@ fn a_books_table_of_links_is_recovered_exactly() {
 /// them, so the lattice has no rule there, and the shape the missing rules
 /// leave is the span. Every cell at its stated place with its stated span,
 /// and every character in its stated cell.
+#[cfg(feature = "epub")]
 #[test]
 fn a_books_spanned_table_is_recovered_with_its_spans() {
     for model in ["collapse", "separate"] {
@@ -1808,6 +1824,7 @@ fn header_of(doc: &Document) -> HeaderEvidence {
 /// `FirstRow`, which is no evidence and says so. A rule under the first row
 /// three times the others' weight, or doubled where they are single:
 /// `RuleBeneath`. A book whose header cells have a background: `FillBeneath`.
+#[cfg(feature = "epub")]
 #[test]
 fn header_evidence_is_what_the_ink_shows() {
     let thin = "72 580 m 372 580 l S\n";
@@ -1949,6 +1966,7 @@ fn a_right_to_left_table_reads_from_the_right() {
 /// with the stated grid and every character in its stated cell: recall over
 /// the committed books' five stated tables is five, by alignment, and none by
 /// rules.
+#[cfg(feature = "epub")]
 #[test]
 fn a_committed_books_unruled_table_is_found_by_its_alignment() {
     let books = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/epub");

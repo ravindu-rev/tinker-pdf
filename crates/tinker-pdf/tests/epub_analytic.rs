@@ -32,6 +32,8 @@
 //! none of the three notices a rule this engine and this test read the same
 //! wrong way, which is the property that left with the browser.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 
 use epub_support::layout::{

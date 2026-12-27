@@ -8,6 +8,16 @@
 //! puts each sample where those words put it, and what is drawn is held to that
 //! pixel for pixel, so nothing here asks the engine which way it turns.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod render_support;
 mod written_support;
 mod xps_support;
@@ -285,6 +295,7 @@ fn said(document: &Document, at: usize) -> Option<u16> {
 /// its size as it is shown**: a photograph and a scan opened alone and as a page
 /// of an archive, in each of the eight orientations and each format that states
 /// one.
+#[cfg(feature = "comics")]
 #[test]
 fn a_picture_is_drawn_the_way_up_its_file_says() {
     let picture = Pixels::distinct(13, 7);
@@ -321,6 +332,7 @@ fn a_picture_is_drawn_the_way_up_its_file_says() {
 /// **One that says it is upright, or says nothing, or says what is no
 /// orientation, is placed as it is stored**, by the operators that place any
 /// image.
+#[cfg(feature = "images")]
 #[test]
 fn a_picture_that_is_upright_is_placed_as_it_is_stored() {
     let picture = Pixels::distinct(13, 7);
@@ -340,6 +352,7 @@ fn a_picture_that_is_upright_is_placed_as_it_is_stored() {
 
 /// **Every page of a TIFF is of its own directory's orientation**, which says
 /// nothing of the next one's.
+#[cfg(feature = "images")]
 #[test]
 fn each_directory_of_a_tiff_is_its_own_way_up() {
     let (wide, high) = (Pixels::distinct(9, 4), Pixels::distinct(5, 8));
@@ -557,6 +570,7 @@ fn png_of(physical: Option<(u32, u32, u8)>, exif: Option<Stated>) -> Vec<u8> {
 /// it: a JPEG's Exif before its JFIF density, a PNG's `pHYs` before its `eXIf`,
 /// and a TIFF's own; and none for a file that states the shape of a sample, a
 /// resolution of nothing, or none at all.
+#[cfg(feature = "images")]
 #[test]
 fn a_pictures_resolution_is_the_one_its_tags_state() {
     let of = |x: (u32, u32), y: (u32, u32), per: LengthUnit| Some(ImageResolution { x, y, per });
@@ -626,6 +640,7 @@ fn a_pictures_resolution_is_the_one_its_tags_state() {
 
 /// **Each page of a TIFF reports its own directory's resolution**, in the unit
 /// the directory names.
+#[cfg(feature = "images")]
 #[test]
 fn each_directory_of_a_tiff_reports_its_own_resolution() {
     let picture = Pixels::distinct(9, 4);
@@ -702,6 +717,7 @@ fn xps(picture: Vec<u8>, (width, height): (u32, u32)) -> Vec<u8> {
 /// **A JPEG XR is written into the converted document as it is shown**, by the
 /// container's word for it and not by the codestream's, which A.7.19 has a reader
 /// of a file pass over. The values are the orientations T.832's Table 21 gives.
+#[cfg(feature = "xps")]
 #[test]
 fn a_jpeg_xr_is_converted_the_way_up_its_container_says() {
     let stored = jxr_decode(&jpeg_xr(0, 0), &Limits::new(1 << 20)).expect("it decodes");

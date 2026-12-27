@@ -64,6 +64,10 @@ pub mod annotate;
 mod annotations;
 mod annots;
 mod archival;
+#[cfg(any(feature = "comics", feature = "epub", feature = "xps"))]
+mod arriving;
+#[cfg(not(any(feature = "comics", feature = "epub", feature = "xps")))]
+#[path = "arriving/none.rs"]
 mod arriving;
 mod artwork;
 mod associated_files;
@@ -98,6 +102,7 @@ pub mod form_actions;
 pub mod form_batch;
 pub mod form_data;
 pub mod form_detect;
+mod gates;
 pub mod geo;
 pub mod geometry;
 mod glyph_match;
@@ -129,11 +134,13 @@ pub mod measure;
 pub mod media;
 mod merge;
 mod minify;
+#[cfg(feature = "mobi")]
 pub mod mobi;
 mod nested;
 mod netpbm;
 mod observe;
 pub mod ocr;
+#[cfg(feature = "ofd")]
 pub mod ofd;
 mod optional;
 mod outline_matches;
@@ -202,6 +209,7 @@ pub mod wrapper;
 pub mod write;
 mod writers;
 pub mod xmp;
+#[cfg(feature = "xps")]
 pub mod xps;
 
 use std::borrow::Cow;
@@ -212,7 +220,9 @@ use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages, settings, ReadS
 use tinker_pdf_filters::is_gzip;
 
 use arriving::Inner;
-use cbz::{Refused, Routed};
+use cbz::Refused;
+#[cfg(any(feature = "epub", feature = "xps"))]
+use cbz::Routed;
 use gunzip::Unwrapping;
 
 /// A tagged document as semantic HTML ([`Document::accessible_html`]).
@@ -243,9 +253,10 @@ pub use cache::CacheLimits;
 /// Comic archives: what [`Document::open`] does with a `PK\x03\x04` at offset
 /// zero, and what it refuses by name.
 pub use cbz::{
-    ArchiveRefusal, ArchiveReport, ArchiveTotal, ArchiveWarning, ComicInfo, ComicInfoDefect,
-    Container, PageDefect, PageOrigin,
+    ArchiveRefusal, ArchiveReport, ArchiveTotal, ArchiveWarning, Container, PageDefect, PageOrigin,
 };
+#[cfg(feature = "comics")]
+pub use cbz::{ComicInfo, ComicInfoDefect};
 /// A format this engine has no reader for, made into documents by the host
 /// ([`OpenOptions::handlers`]).
 pub use document_handlers::DocumentHandler;
@@ -261,6 +272,9 @@ pub use fonts::{
     describe_faces, face_of_member, FaceDescription, FontProvider, FontRequest, SimpleFontProvider,
     MAX_DESCRIBED_FACES,
 };
+/// What a build may be made without, and what this one was: the Cargo features that are formats and
+/// capabilities, behind [`OpenError::NotInThisBuild`].
+pub use gates::BuildFeature;
 /// A document that came in a gzip file (RFC 1952): why one did not open as what it
 /// wraps, behind [`OpenError::Gzip`], and how much one open unwraps.
 pub use gunzip::{GzipRefusal, MAX_GUNZIPPED_BYTES, MAX_GZIP_NESTING};
@@ -1200,6 +1214,7 @@ pub use writers::{
     OutputError, OutputFormat, OutputOptions, OutputPart, OutputWarning, PageWriter,
 };
 /// Fixed documents: the other thing a `PK\x03\x04` can be (gap 30).
+#[cfg(feature = "xps")]
 pub use xps::{Dialect, XpsElementDefect, XpsPageDefect};
 
 /// The engine's version.
@@ -3178,6 +3193,13 @@ pub enum OpenError {
     /// answers and a host shows different things for them. See
     /// [`ArchiveRefusal`].
     UnsupportedArchive(ArchiveRefusal),
+    /// The bytes are of a format that this build was made without what opens it:
+    /// a build with this part of the engine opens them, or says what is wrong with
+    /// them.
+    ///
+    /// Remedy: build the engine with the feature that [`BuildFeature::name`] names, which
+    /// the features it has by default all are.
+    NotInThisBuild(BuildFeature),
     /// The bytes are a gzip file (RFC 1952) that does not read, or that wraps more
     /// than one open takes out of it. What a whole one wraps is opened as any other
     /// bytes are, and refused by that one's error.
@@ -3268,6 +3290,14 @@ impl core::fmt::Display for OpenError {
             OpenError::NotAPdf => f.write_str("not a PDF: no indirect objects found"),
             OpenError::Empty => f.write_str("no bytes to read"),
             OpenError::UnsupportedArchive(why) => write!(f, "not opened as a document: {why}"),
+            OpenError::NotInThisBuild(feature) => {
+                let what = feature.what();
+                write!(
+                    f,
+                    "not opened as a document: this build opens no {what} (it was made without \
+                     the feature `{feature}`)"
+                )
+            }
             OpenError::Gzip(why) => write!(f, "not opened as a document: {why}"),
             OpenError::SourceUnavailable(miss) => write!(f, "the source could not supply {miss}"),
             OpenError::NeedsRepair(why) => write!(f, "not opened without a repair: {why}"),
@@ -3278,6 +3308,15 @@ impl core::fmt::Display for OpenError {
 }
 
 impl std::error::Error for OpenError {}
+
+impl From<Refused> for OpenError {
+    fn from(why: Refused) -> OpenError {
+        match why {
+            Refused::LeftOut(feature) => OpenError::NotInThisBuild(feature),
+            why => OpenError::UnsupportedArchive(why.into()),
+        }
+    }
+}
 
 /// What a document is opened with: above all, what a **reflowable** one needs
 /// decided before it has any pages.
@@ -3871,8 +3910,12 @@ fn open_container(
     what: Container,
     bytes: &[u8],
     options: &OpenOptions,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+) -> Result<(Vec<u8>, ArchiveReport), Refused> {
+    if let Some(feature) = gates::left_out_by(what) {
+        return Err(Refused::LeftOut(feature));
+    }
     let comic = cbz::Limits::DEFAULT;
+    #[cfg(feature = "comics")]
     if what != Container::Zip {
         // **One routing table, and this is the delegation that keeps it one.**
         // Before tier 4 this line was `Err(NotAZip)` and `cbz::synthesise`
@@ -3884,16 +3927,22 @@ fn open_container(
         // definition, so the three-step route below is a question about ZIPs.
         // Every other container this build recognises is a comic archive and
         // nothing else, which is why the delegation is safe as well as short.
-        return cbz::synthesise(what, bytes, &comic);
+        return Ok(cbz::synthesise(what, bytes, &comic)?);
     }
-    Ok(open_zip(cbz::open_archive(bytes, &comic.zip)?, options)?)
+    open_zip(cbz::open_archive(bytes, &comic.zip)?, options)
 }
 
-/// Routes an open ZIP by what it holds, in [`open_container`]'s order.
+/// Routes an open ZIP by what it holds, in [`open_container`]'s order. One of a format whose
+/// reader this build was made without is refused before the others are asked, each of which
+/// takes what those before it hand on.
 fn open_zip(
     archive: cbz::ZipArchive<'_>,
     options: &OpenOptions,
 ) -> Result<(Vec<u8>, ArchiveReport), Refused> {
+    if let Some(feature) = gates::left_out_of(&archive) {
+        return Err(Refused::LeftOut(feature));
+    }
+    #[cfg(feature = "xps")]
     let archive = match xps::routed(archive, &xps::Limits::DEFAULT)? {
         Routed::Document(pdf, report) => return Ok((pdf, report)),
         Routed::Another(archive) => archive,
@@ -3902,17 +3951,20 @@ fn open_zip(
     // defects belong in the report of the document that was laid out at the
     // replacement, and a book that turns out not to be one never sees them.
     let (layout, mut unusable) = options.book_layout();
-    let (host, unplaced) = options.host();
-    unusable.extend(unplaced);
-    let (limits, typography) = (epub::Limits::DEFAULT, options.typography);
-    let archive = match epub::routed(archive, &limits, &layout, typography, host)? {
-        Routed::Document(pdf, mut report) => {
-            for defect in unusable {
-                report.warn(ArchiveWarning::UnusableOption(defect));
+    unusable.extend(options.host().1);
+    let typography = options.typography;
+    #[cfg(feature = "epub")]
+    let archive = {
+        let (limits, (host, _)) = (epub::Limits::DEFAULT, options.host());
+        match epub::routed(archive, &limits, &layout, typography, host)? {
+            Routed::Document(pdf, mut report) => {
+                for defect in unusable {
+                    report.warn(ArchiveWarning::UnusableOption(defect));
+                }
+                return Ok((pdf, report));
             }
-            return Ok((pdf, report));
+            Routed::Another(archive) => archive,
         }
-        Routed::Another(archive) => archive,
     };
     // **FB2's own packaging, before the comic fallthrough.** An `.fb2.zip` is
     // a ZIP of exactly one file, and that file is a FictionBook document —
@@ -3945,7 +3997,11 @@ fn open_zip(
             }
         }
     }
-    cbz::all_pages(archive, &cbz::Limits::DEFAULT)
+    #[cfg(feature = "comics")]
+    return cbz::all_pages(archive, &cbz::Limits::DEFAULT);
+    // One with a picture in it is a comic, which was left out before.
+    #[cfg(not(feature = "comics"))]
+    Err(ArchiveRefusal::NoImages.into())
 }
 
 /// The first `end` bytes of a source, or as many as it holds.
@@ -4014,7 +4070,8 @@ impl Document {
     /// # Errors
     /// [`OpenError::Empty`] for no bytes, [`OpenError::UnsupportedArchive`] for
     /// a container this build recognises and cannot open as a document,
-    /// [`OpenError::Gzip`] for a gzip file that does not read, and
+    /// [`OpenError::NotInThisBuild`] for a file of a format that this build was
+    /// made without, [`OpenError::Gzip`] for a gzip file that does not read, and
     /// [`OpenError::NotAPdf`] when not one indirect object could be found.
     pub fn open(bytes: impl Into<Arc<[u8]>>) -> Result<Document, OpenError> {
         Document::open_with(bytes, &OpenOptions::default())
@@ -4084,6 +4141,7 @@ impl Document {
             Err(
                 refusal @ (OpenError::NotAPdf
                 | OpenError::UnsupportedArchive(_)
+                | OpenError::NotInThisBuild(_)
                 | OpenError::Gzip(_)),
             ) => refusal,
             opened => return opened,
@@ -4120,8 +4178,7 @@ impl Document {
         }
 
         if let Some(container) = cbz::container(&bytes) {
-            let synthesised = open_container(container, &bytes, options)
-                .map_err(OpenError::UnsupportedArchive)?;
+            let synthesised = open_container(container, &bytes, options)?;
             return Document::synthesised(synthesised, options);
         }
         // A signature at a fixed position too, over bytes that are to be read by
@@ -4183,6 +4240,9 @@ impl Document {
         bytes: &[u8],
         options: &OpenOptions,
     ) -> Result<Document, OpenError> {
+        if let Some(feature) = gates::left_out_alone(kind) {
+            return Err(OpenError::NotInThisBuild(feature));
+        }
         let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
         let (host, unplaced) = options.host();
         unusable.extend(unplaced);
@@ -4626,9 +4686,7 @@ impl Document {
                 return Err(OpenError::SourceUnavailable(miss))
             }
             Err(arriving::Unopened::Refused(_)) if !options.handlers.is_empty() => return Ok(None),
-            Err(arriving::Unopened::Refused(why)) => {
-                return Err(OpenError::UnsupportedArchive(why))
-            }
+            Err(arriving::Unopened::Refused(why)) => return Err(why.into()),
         };
         Ok(Some(Document {
             inner: Inner::Arriving(Arc::new(*container)),
@@ -4645,6 +4703,14 @@ impl Document {
 
     /// Opens what is whole-file by contract, and the only honest way to read it.
     fn open_whole(source: &dyn ByteSource, options: &OpenOptions) -> Result<Document, OpenError> {
+        // But for one that this build was made without what opens it, where its
+        // beginning says so and no handler of the host's is to have all of it.
+        if options.handlers.is_empty() && gates::is_any_left_out() {
+            let head = filled(source, standalone::SNIFF_WINDOW as u64)?;
+            if let Some(feature) = gates::left_out_at_sight(&head) {
+                return Err(OpenError::NotInThisBuild(feature));
+            }
+        }
         let bytes = filled(source, source.len())?;
         if bytes.len() as u64 != source.len() {
             return Err(OpenError::NotAPdf);

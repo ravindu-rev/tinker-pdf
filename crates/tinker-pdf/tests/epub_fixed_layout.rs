@@ -31,6 +31,8 @@
 //! path in the content stream, because nothing about pagination can see a box
 //! that is too wide. The two are asserted separately for that reason.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 

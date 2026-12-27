@@ -560,12 +560,6 @@ impl Item {
     }
 }
 
-/// Whether a media type is that of a picture, whichever format it is in.
-pub(super) fn is_picture(media_type: &str) -> bool {
-    let kind = media_type.trim_start().get(..6);
-    kind.is_some_and(|kind| kind.eq_ignore_ascii_case("image/"))
-}
-
 /// EPUB 3.3 §8.2's `rendition:layout`, which is **a pagination rule and not a
 /// styling option**.
 ///

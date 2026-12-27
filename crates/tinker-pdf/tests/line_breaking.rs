@@ -9,6 +9,16 @@
 //! The face has a glyph for each letter and one for `fi`, all of them half an em wide. Text is
 //! set at twelve points, so a letter is six wide and `fi` is as wide as one.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod epub_support;
 mod written_support;
 
@@ -418,6 +428,7 @@ impl Numbers {
 /// and centred, in both directions and with words of the other, with hyphens that are in it
 /// and that are not, with a ligature, with an indent, beside a float, and with its marks past
 /// the edges or between them.
+#[cfg(feature = "epub")]
 #[test]
 fn no_way_to_break_a_paragraph_is_better() {
     for optical_margins in [false, true] {
@@ -441,6 +452,7 @@ fn no_way_to_break_a_paragraph_is_better() {
 
 /// **It is off until it is asked for**: each line has as much as it has room for, and so it
 /// has where its marks are past its edges and take none of that.
+#[cfg(feature = "epub")]
 #[test]
 fn a_line_has_what_it_has_room_for_until_it_is_asked_otherwise() {
     assert_eq!(
@@ -461,6 +473,7 @@ fn a_line_has_what_it_has_room_for_until_it_is_asked_otherwise() {
 /// **Each mark is past the edge by its share of its own width**, and nothing else is: in a
 /// line that is justified, at both of its ends, in either direction, and in a ragged one at
 /// the end where it is flush.
+#[cfg(feature = "epub")]
 #[test]
 fn each_mark_is_past_the_edge_by_what_the_table_has() {
     for optical_margins in [false, true] {
@@ -544,6 +557,7 @@ fn no_mark_is_past_the_edge_of_its_page_or_of_its_box() {
 /// The lines are set as those that are filled one by one: a justified one is as wide as its
 /// measure where it has a space to stretch, but for the last, and a centred one has as much on
 /// either side.
+#[cfg(feature = "epub")]
 #[test]
 fn the_lines_are_justified_and_centred_on_their_measures() {
     let text = "aaa bb cc ddddd ee ffff g hh iiii jj";
@@ -597,6 +611,7 @@ fn html(head: &str, body: &str) -> String {
 
 /// **Whatever lays text out takes it**: a book, HTML, Markdown, FB2, a plain text and a mail
 /// that are opened, and documents that are made of HTML, of Markdown and of blocks.
+#[cfg(feature = "epub")]
 #[test]
 fn every_way_to_lay_text_out_takes_it() {
     let program = face();
@@ -663,6 +678,7 @@ fn every_way_to_lay_text_out_takes_it() {
 }
 
 /// A page of a book that states its own layout is as its publisher set it.
+#[cfg(feature = "epub")]
 #[test]
 fn a_page_that_states_its_layout_is_left_as_it_is() {
     let package = "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" \

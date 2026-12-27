@@ -6,6 +6,16 @@
 //! asserted to stand somewhere it is held to the quads that the page's own search reports over the
 //! same glyphs.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod committed_support;
 mod written_support;
 
@@ -177,6 +187,7 @@ fn what_is_planted_is_found_where_it_stands() {
 
 /// **On the committed documents, which plant nothing, nothing is found** with every rule there is
 /// but the day that five of the books were made on, which they say on their title pages.
+#[cfg(feature = "epub")]
 #[test]
 fn nothing_is_found_where_nothing_was_planted() {
     let mut days = Vec::new();

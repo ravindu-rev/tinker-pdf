@@ -24,6 +24,8 @@
 //! raster would be**, which is a statement about the bytes rather than about the
 //! allocator, and it is what the pass-through actually promises.
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 mod xps_support;
 

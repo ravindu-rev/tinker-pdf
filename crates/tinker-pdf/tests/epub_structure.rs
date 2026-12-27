@@ -45,6 +45,8 @@
 //! Table 323's own model — and that is what closes the float reading-order
 //! row: see [`a_float_reads_where_it_was_written_even_across_a_page`].
 
+#![cfg(feature = "epub")]
+
 #[path = "epub_support/mod.rs"]
 mod epub_support;
 mod written_support;

@@ -7,6 +7,16 @@
 //! several that answers is the one; and with none that does, a refusal is the
 //! refusal it was.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod arriving_support;
 mod written_support;
 
@@ -237,14 +247,17 @@ fn a_handler_is_asked_last_and_for_nothing_that_opens() {
             }
         }
     }
+    // The PDFs open in every build, and the files of the parts that this one has.
+    let least = if cfg!(feature = "full") { 100 } else { 5 };
     assert!(
-        opened > 100 && refused > 30,
+        opened > least && refused > 30,
         "{opened} opened, {refused} refused"
     );
 }
 
 /// **A container this build knows and cannot open is a host's to open**: a RAR 4,
 /// and a ZIP with no picture in it, as an office document is.
+#[cfg(feature = "comics")]
 #[test]
 fn a_container_that_is_refused_is_handed_over() {
     // A local header, a name and no data, and the directory that lists it.

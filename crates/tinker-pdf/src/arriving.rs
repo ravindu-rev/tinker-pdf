@@ -18,22 +18,23 @@
 
 use core::ops::{Deref, Range};
 use std::collections::BTreeMap;
+#[cfg(feature = "epub")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use tinker_pdf_cos::{
-    pages as cos_pages, ByteSource, CosDocument, DocumentBuilder, SourceMiss, CHUNK_SIZE,
-};
+use tinker_pdf_cos::{pages as cos_pages, ByteSource, CosDocument, SourceMiss, CHUNK_SIZE};
 use tinker_pdf_zip::Ranges;
 
+#[cfg(feature = "comics")]
+use crate::cbz::ComicEntries;
 use crate::cbz::{
-    self, ArchiveRefusal, ArchiveReport, ArchiveWarning, ComicEntries, Refused, ZipArchive,
-    ZipLimits,
+    self, ArchiveRefusal, ArchiveReport, ArchiveWarning, Refused, ZipArchive, ZipLimits,
 };
-use crate::epub::ocf::Ocf;
-use crate::epub::package::Package;
-use crate::xps::FixedPages;
-use crate::{cache, epub, xps, OpenOptions, ResourceName, ResourceProvider};
+#[cfg(feature = "epub")]
+use crate::epub::{self, ocf::Ocf, package::Package};
+#[cfg(feature = "xps")]
+use crate::xps::{self, FixedPages};
+use crate::{cache, gates, OpenOptions, ResourceName, ResourceProvider};
 
 /// What a container became: a PDF, and what is said of how.
 type Made = (Vec<u8>, ArchiveReport);
@@ -337,6 +338,7 @@ impl ResourceProvider for Asked {
 enum Kind {
     /// An EPUB: its one part is the first thing that its spine names. The pages of any
     /// other are numbered after all that come before it.
+    #[cfg(feature = "epub")]
     Book {
         package: Box<Package>,
         /// Whether that part is known not to be made by itself, for all of the book has a
@@ -346,8 +348,10 @@ enum Kind {
         awaited: Mutex<Vec<Range<u64>>>,
     },
     /// An XPS document, a part for each fixed page.
+    #[cfg(feature = "xps")]
     Fixed(FixedPages),
     /// A comic, a part for each entry that is a page or several.
+    #[cfg(feature = "comics")]
     Comic {
         entries: ComicEntries,
         /// How many pages each is, of those that have been looked at.
@@ -367,16 +371,21 @@ impl Known {
     /// What an archive is, read out of its directory and of no more entries than it takes to
     /// say so and to see that it has a page; or `None` for one file that is packed by itself,
     /// which is all there is to read.
-    fn of(archive: &ZipArchive<'_>) -> Result<Option<Known>, ArchiveRefusal> {
+    fn of(archive: &ZipArchive<'_>) -> Result<Option<Known>, Refused> {
+        if let Some(feature) = gates::left_out_of(archive) {
+            return Err(Refused::LeftOut(feature));
+        }
         // The order is `open_zip`'s, whose comment says why.
+        #[cfg(feature = "xps")]
         if let Some(pages) = FixedPages::of(archive.clone(), &xps::Limits::DEFAULT)? {
-            let dialect = Some(pages.dialect());
+            let report = ArchiveReport::synthesised(Vec::new(), Vec::new(), 0);
             return Ok(Some(Known {
+                report: report.of_package(pages.dialect(), 0),
                 kind: Kind::Fixed(pages),
-                cover: DocumentBuilder::new().finish(),
-                report: ArchiveReport::synthesised(Vec::new(), Vec::new(), 0, dialect, 0),
+                cover: tinker_pdf_cos::DocumentBuilder::new().finish(),
             }));
         }
+        #[cfg(feature = "epub")]
         if epub::ocf::is_container(archive) {
             let limits = epub::Limits::DEFAULT;
             let mut book = Ocf::open(archive.clone(), &limits);
@@ -391,7 +400,7 @@ impl Known {
             let warnings = ocf.chain(defects).collect();
             return Ok(Some(Known {
                 cover: epub::cover_of_book(&package),
-                report: ArchiveReport::synthesised(warnings, Vec::new(), 0, None, 0),
+                report: ArchiveReport::synthesised(warnings, Vec::new(), 0),
                 kind: Kind::Book {
                     // The first of one thing is all there is.
                     waits: AtomicBool::new(package.spine().len() < 2),
@@ -407,17 +416,23 @@ impl Known {
         if files.next().is_some() && files.next().is_none() {
             return Ok(None);
         }
-        let entries = ComicEntries::of(archive);
-        let limits = cbz::Limits::DEFAULT;
-        entries.check(archive, &limits)?;
-        Ok(Some(Known {
-            cover: cbz::cover_of_comic(archive.clone(), &limits),
-            report: ArchiveReport::synthesised(Vec::new(), Vec::new(), 0, None, 0),
-            kind: Kind::Comic {
-                pages: Mutex::new(vec![None; entries.len()]),
-                entries,
-            },
-        }))
+        #[cfg(feature = "comics")]
+        {
+            let entries = ComicEntries::of(archive);
+            let limits = cbz::Limits::DEFAULT;
+            entries.check(archive, &limits)?;
+            Ok(Some(Known {
+                cover: cbz::cover_of_comic(archive.clone(), &limits),
+                report: ArchiveReport::synthesised(Vec::new(), Vec::new(), 0),
+                kind: Kind::Comic {
+                    pages: Mutex::new(vec![None; entries.len()]),
+                    entries,
+                },
+            }))
+        }
+        // Not left out, so that there is no picture in it.
+        #[cfg(not(feature = "comics"))]
+        Err(ArchiveRefusal::NoImages.into())
     }
 }
 
@@ -504,7 +519,7 @@ pub(crate) enum Opened {
 /// Why a container was not opened by ranges.
 pub(crate) enum Unopened {
     Missed(SourceMiss),
-    Refused(ArchiveRefusal),
+    Refused(Refused),
 }
 
 /// Locks what a panic leaves no half of.
@@ -522,7 +537,7 @@ impl Container {
         cache: Option<Arc<cache::DocumentCache>>,
     ) -> Result<Opened, Unopened> {
         let fetched = Fetched::new(source, head);
-        let read = || -> Result<_, ArchiveRefusal> {
+        let read = || -> Result<_, Refused> {
             let archive = cbz::open_ranges(fetched.clone(), &cbz::Limits::DEFAULT.zip)?;
             let Some(archive) = archive else {
                 return Ok(Err(Opened::Whole));
@@ -540,7 +555,7 @@ impl Container {
         };
         // Both are this repository's own writing: a failure to read them back says no more of
         // the container than that it did not open.
-        let damaged = || Unopened::Refused(ArchiveRefusal::Damaged);
+        let damaged = || Unopened::Refused(ArchiveRefusal::Damaged.into());
         let held = options.limits.held();
         let cover = CosDocument::open_held(known.cover, held).map_err(|_| damaged())?;
         let asked = options.resources.as_ref().map(Asked::of);
@@ -569,6 +584,15 @@ impl Container {
     /// Whether all of its pages are in one document.
     fn is_made(&self) -> bool {
         self.whole.get().is_some_and(|whole| !whole.refused)
+    }
+
+    /// Whether it is a book, whose pages are numbered by all of it.
+    fn is_book(&self) -> bool {
+        #[cfg(feature = "epub")]
+        if matches!(self.kind, Kind::Book { .. }) {
+            return true;
+        }
+        false
     }
 
     /// Whether all of its pages pass a bound that one document has, which is known once they
@@ -604,7 +628,7 @@ impl Container {
         let made = made.and_then(|(pdf, report)| Ok((opened(pdf, &self.options)?, report)));
         let whole = match made {
             // Whatever else a container is refused for was so when it was opened.
-            Err(Refused::For(_)) => return Err(SourceMiss::at(0..0)),
+            Err(Refused::For(_) | Refused::LeftOut(_)) => return Err(SourceMiss::at(0..0)),
             Ok((document, report)) => {
                 if let Some(cache) = &self.cache {
                     document.charge_objects_to(cache.accountant());
@@ -643,7 +667,7 @@ impl Container {
     /// which a book's lines do not follow.
     pub(crate) fn report_with_late_fonts(&self) -> &ArchiveReport {
         match self.make() {
-            Ok(whole) if matches!(self.kind, Kind::Book { .. }) => self.late.get_or_init(|| {
+            Ok(whole) if self.is_book() => self.late.get_or_init(|| {
                 let mut report = whole.report.clone();
                 report.warn(ArchiveWarning::FontsAttachedAfterPagination);
                 report
@@ -655,9 +679,12 @@ impl Container {
     /// How many pages it has: by what a fixed document names and by what a comic's entries
     /// begin with, but of a book by all of it.
     pub(crate) fn page_count(&self) -> u32 {
+        #[cfg(any(feature = "comics", feature = "epub"))]
         let missed = |miss| cos_pages::count(self.absent.for_want_of(miss));
         match &self.kind {
+            #[cfg(feature = "xps")]
             Kind::Fixed(pages) => place(pages.len()),
+            #[cfg(feature = "comics")]
             Kind::Comic { entries, pages } => {
                 let looked = || self.look(entries, pages, usize::MAX);
                 match self.fetched.attempt(|_| looked()) {
@@ -668,6 +695,7 @@ impl Container {
                     Err(short) => missed(short.miss),
                 }
             }
+            #[cfg(feature = "epub")]
             Kind::Book { .. } => match self.make() {
                 Ok(whole) if whole.refused => {
                     let part = self.part_with(0).ok().flatten();
@@ -683,9 +711,7 @@ impl Container {
     pub(crate) fn page(&self, index: u32) -> Found {
         let part = match self.part_with(index) {
             Ok(Some(part)) => part,
-            Ok(None) if matches!(self.kind, Kind::Book { .. }) && !self.is_refused() => {
-                return Found::InWhole;
-            }
+            Ok(None) if self.is_book() && !self.is_refused() => return Found::InWhole,
             _ => return Found::Nowhere,
         };
         match cos_pages::at(&part.document, index - part.first) {
@@ -714,7 +740,7 @@ impl Container {
                 return Ok(Some(part));
             }
             // A book has the one, and what is not in that is asked of all of it.
-            if matches!(self.kind, Kind::Book { .. }) && !parts.is_empty() {
+            if self.is_book() && !parts.is_empty() {
                 return Ok(None);
             }
         }
@@ -742,9 +768,14 @@ impl Container {
 
     /// Makes the part that the page at `index` is in, and says where in the document it
     /// begins; the part is `None` where it passes a bound by itself.
+    #[cfg_attr(
+        not(any(feature = "comics", feature = "xps")),
+        allow(unused_variables, reason = "a book has the one part")
+    )]
     fn make_part(&self, index: u32) -> Result<Option<(u32, Option<Made>)>, SourceMiss> {
         let at = usize::try_from(index).unwrap_or(usize::MAX);
         match &self.kind {
+            #[cfg(feature = "xps")]
             Kind::Fixed(pages) if at < pages.len() => {
                 let limits = xps::Limits::DEFAULT;
                 let make =
@@ -752,7 +783,9 @@ impl Container {
                 let made = self.fetched.attempt(make).map_err(|short| short.miss)?;
                 Ok(Some((index, made.ok())))
             }
+            #[cfg(feature = "xps")]
             Kind::Fixed(_) => Ok(None),
+            #[cfg(feature = "comics")]
             Kind::Comic { entries, pages } => {
                 // In one attempt, so that a source which has none of it is asked for all.
                 let made = self.fetched.attempt(|is_short| {
@@ -766,6 +799,7 @@ impl Container {
                 let (_, first) = looked.kept_in(pages);
                 Ok(made.map(|made| (place(first), made)))
             }
+            #[cfg(feature = "epub")]
             Kind::Book {
                 package,
                 waits,
@@ -785,6 +819,7 @@ impl Container {
         }
     }
 
+    #[cfg(feature = "epub")]
     fn first_of_book(&self, package: &Package) -> Result<Option<Made>, Refused> {
         let limits = epub::Limits::DEFAULT;
         let mut book = Ocf::open(self.archive.clone(), &limits);
@@ -798,6 +833,7 @@ impl Container {
     }
 
     /// Looks at a comic's entries, one after another, for the one that has the page at `at`.
+    #[cfg(feature = "comics")]
     fn look(&self, entries: &ComicEntries, pages: &Mutex<Vec<Option<usize>>>, at: usize) -> Looked {
         let mut counts = lock(pages).clone();
         let mut archive = entries.begun(&self.archive);
@@ -827,6 +863,7 @@ impl Container {
 }
 
 /// What a look at a comic's entries found.
+#[cfg(feature = "comics")]
 struct Looked {
     /// How many pages each entry is, as far as it went.
     counts: Vec<Option<usize>>,
@@ -836,6 +873,7 @@ struct Looked {
     first: usize,
 }
 
+#[cfg(feature = "comics")]
 impl Looked {
     /// Puts down what was learned of the entries, all of which had come.
     fn kept_in(self, pages: &Mutex<Vec<Option<usize>>>) -> (Option<usize>, usize) {

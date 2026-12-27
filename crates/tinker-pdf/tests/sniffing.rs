@@ -8,6 +8,16 @@
 //! plainly; a file that the PDF parser opens is that PDF, whatever it begins with;
 //! and what is no document is refused as before.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod arriving_support;
 mod cbz_support;
 mod written_support;
@@ -114,6 +124,7 @@ fn refused(label: &str, bytes: &[u8]) {
 /// **A bare BMP is the comic of its one picture**, as every other bare picture
 /// is: each committed bitmap has the page, the pixels and the warnings it has as
 /// the one entry of an archive.
+#[cfg(feature = "comics")]
 #[test]
 fn a_bare_bmp_opens_as_the_one_page_of_a_comic() {
     let bitmaps = bitmaps();
@@ -137,6 +148,7 @@ fn a_bare_bmp_opens_as_the_one_page_of_a_comic() {
 
 /// **A bitmap that will not decode is a page saying so**, and a text that begins
 /// with its two letters is no document.
+#[cfg(feature = "images")]
 #[test]
 fn a_bitmap_that_does_not_read_is_a_placeholder_and_a_text_is_refused() {
     let whole = files("crates/tinker-pdf-filters/tests/images/bmp", "bmp")
@@ -491,6 +503,7 @@ fn what_is_no_document_is_refused() {
 
 /// **A file that has not all come says which part it lacks**, and opens once it
 /// has: a bitmap and a document with a long prolog are read whole.
+#[cfg(feature = "images")]
 #[test]
 fn a_file_still_arriving_says_what_it_lacks() {
     let bitmap = bitmaps()

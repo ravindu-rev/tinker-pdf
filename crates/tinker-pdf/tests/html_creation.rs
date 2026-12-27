@@ -18,6 +18,16 @@
 //!   passed with the layout engine deleted would be one where two empty
 //!   documents agree, and the mismatch is what stops that.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod epub_support;
 mod render_support;
 mod written_support;
@@ -166,6 +176,7 @@ fn book_of(chapter: &str, sheet: &str) -> Vec<u8> {
 /// and the same `<head>` without the `<link>`. `css-cascade-5` §6.1's order of
 /// appearance is the one thing that could tell the two apart, and the
 /// document's `<style>` is written to tie with the sheet so that it does.
+#[cfg(feature = "epub")]
 #[test]
 fn a_document_made_from_html_is_the_book_of_the_same_chapter() {
     let sheet = "h1 { font-size: 30px; color: #036 } p { text-indent: 2em; color: #a00 } \

@@ -27,6 +27,8 @@
 //! through an 8 193-part package and `MAX_XPS_PAGES` through a fixed document
 //! naming 4 097 pages.
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 mod xps_support;
 

@@ -15,6 +15,16 @@
 //! draws it in an embedded face (`render_support::curvy_font`), so the
 //! default and `bundled-fonts` builds count the same work.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod epub_support;
 mod guard_support;
 mod region_support;
@@ -1382,6 +1392,7 @@ fn book_work(chapters: usize) -> (u64, Stats) {
 /// **A2, a generated book** (P-18): a book of a thousand chapters, a page
 /// each, costs at most eleven times a book of a hundred — what the book
 /// spent and wrote and what reading it back took, summed.
+#[cfg(feature = "epub")]
 #[test]
 fn a2_a_thousand_chapter_book_costs_at_most_eleven_times_a_hundred() {
     let [(small_spent, small_read), (large_spent, large_read)] = A2_CHAPTERS.map(book_work);

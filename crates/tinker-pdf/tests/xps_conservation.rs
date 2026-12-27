@@ -91,6 +91,8 @@
 //! real packages and one hole nothing else covered, not sole custody of seven
 //! defect classes.
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 mod xps_support;
 

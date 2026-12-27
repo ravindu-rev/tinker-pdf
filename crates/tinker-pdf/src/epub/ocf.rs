@@ -374,49 +374,65 @@
 //! ```
 
 use std::borrow::Cow;
+#[cfg(feature = "epub")]
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(feature = "epub")]
 use tinker_pdf_xml::{Doctype, Event, Limits as XmlLimits, Source};
+#[cfg(feature = "epub")]
 use tinker_pdf_zip::{Archive, Entry, EntryError, Method};
 
+#[cfg(feature = "epub")]
 use super::read::Unavailable;
 use super::Limits;
+#[cfg(feature = "epub")]
 use crate::cbz::ArchiveRefusal;
+#[cfg(feature = "epub")]
 use crate::host_resources::{is_outside, HostResources};
 
 // ---- The names OCF fixes ----------------------------------------------------
 
 /// §4.3.2's entry, spelled exactly.
+#[cfg(feature = "epub")]
 pub const MIMETYPE_ITEM: &str = "mimetype";
 
 /// The twenty bytes §4.3.2 requires that entry to hold.
+#[cfg(feature = "epub")]
 pub const OCF_MEDIA_TYPE: &[u8] = b"application/epub+zip";
 
 /// §4.2.6's directory, with its separator, so a `starts_with` cannot match a
 /// file named `META-INFORMATION.txt`.
+#[cfg(feature = "epub")]
 pub const META_INF: &str = "META-INF/";
 
 /// §4.2.6.3.1's required file: **the signature of the whole format.**
+#[cfg(feature = "epub")]
 pub const CONTAINER_ITEM: &str = "META-INF/container.xml";
 
 /// §4.2.6.3's optional file describing obfuscated or encrypted resources.
+#[cfg(feature = "epub")]
 pub const ENCRYPTION_ITEM: &str = "META-INF/encryption.xml";
 
 /// The namespace `container.xml` and `encryption.xml` are written in.
+#[cfg(feature = "epub")]
 pub const CONTAINER_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:container";
 
 /// XML Encryption's namespace, which is where `encryption.xml`'s payload lives.
+#[cfg(feature = "epub")]
 pub const XMLENC_NAMESPACE: &str = "http://www.w3.org/2001/04/xmlenc#";
 
 /// §5.1's media type for a package document, which is what makes one
 /// `<rootfile>` the default rendition rather than another.
+#[cfg(feature = "epub")]
 pub const PACKAGE_MEDIA_TYPE: &str = "application/oebps-package+xml";
 
 /// OCF's own font obfuscation (§4.4.4): SHA-1 over the unique identifier,
 /// XORed across the first 1 040 bytes.
+#[cfg(feature = "epub")]
 pub const IDPF_OBFUSCATION: &str = "http://www.idpf.org/2008/embedding";
 
 /// Adobe's, which predates it: a 16-byte UUID key across the first 1 024.
+#[cfg(feature = "epub")]
 pub const ADOBE_OBFUSCATION: &str = "http://ns.adobe.com/pdf/enc#RC";
 
 /// The base a reference resolves against when it is stated relative to the
@@ -434,6 +450,7 @@ pub const OCF_ROOT: &str = "";
 /// and is ignored, which is a measurement rather than a preference: see this
 /// module's header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg(feature = "epub")]
 pub enum Reserved {
     /// `container.xml`. Required, and parsed.
     Container,
@@ -454,6 +471,7 @@ pub enum Reserved {
     Signatures,
 }
 
+#[cfg(feature = "epub")]
 impl Reserved {
     /// The reserved name an item is, or `None`.
     ///
@@ -476,6 +494,7 @@ impl Reserved {
 
 /// What one archive entry turned out to be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg(feature = "epub")]
 pub enum Item {
     /// §4.3.2's `mimetype`. An entry and never a publication resource.
     Mimetype,
@@ -504,6 +523,7 @@ pub enum Item {
 /// Remedy: have the book packed again, with `mimetype` first, stored and
 /// without an extra field. The book is read all the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg(feature = "epub")]
 pub enum MimetypeDefect {
     /// There is no entry named `mimetype` at all.
     Missing,
@@ -532,6 +552,7 @@ pub enum MimetypeDefect {
 /// same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[cfg(feature = "epub")]
 pub enum OcfWarning {
     /// §4.3.2, per clause.
     Mimetype(MimetypeDefect),
@@ -813,6 +834,7 @@ fn hex_value(byte: u8) -> Option<u8> {
 
 /// One `<rootfile>`, as `container.xml` wrote it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(feature = "epub")]
 pub struct RootfileRef {
     /// The `full-path` attribute, unresolved.
     pub full_path: String,
@@ -822,6 +844,7 @@ pub struct RootfileRef {
 
 /// The default rendition, resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(feature = "epub")]
 pub struct Rootfile {
     /// What `container.xml` said.
     pub declared: String,
@@ -859,6 +882,7 @@ pub struct Rootfile {
 /// # Errors
 /// [`ArchiveRefusal::UnreadableContainer`] for markup that is not well formed,
 /// whose root is not `container`, or that holds no `<rootfile>` at all.
+#[cfg(feature = "epub")]
 pub fn parse_container(
     bytes: &[u8],
     limits: &XmlLimits,
@@ -994,6 +1018,7 @@ impl Encryption {
 /// [`ArchiveRefusal::UnreadableContainer`] for markup that will not read, whose
 /// root is not `encryption`, or whose `URI` is not a container path: which
 /// resource it means is not known then.
+#[cfg(feature = "epub")]
 pub fn parse_encryption(bytes: &[u8], limits: &Limits) -> Result<Encryption, ArchiveRefusal> {
     let source = Source::new(bytes).map_err(|_| ArchiveRefusal::UnreadableContainer)?;
     let mut out = Encryption::default();
@@ -1089,12 +1114,14 @@ pub fn parse_encryption(bytes: &[u8], limits: &Limits) -> Result<Encryption, Arc
 /// directories, or from a repack of a book's images — carries the directory and
 /// no file in it. That archive is a comic, and this is the line that says so.
 #[must_use]
+#[cfg(feature = "epub")]
 pub fn is_container(archive: &Archive<'_>) -> bool {
     archive.entries().iter().any(|e| e.name == CONTAINER_ITEM)
 }
 
 /// A ZIP read as an OCF container: what each entry is, what §4.3.2 made of it,
 /// and a read-once cache.
+#[cfg(feature = "epub")]
 pub struct Ocf<'a> {
     archive: Archive<'a>,
     items: Vec<Item>,
@@ -1133,6 +1160,7 @@ pub struct Ocf<'a> {
     host_asked_by: BTreeSet<String>,
 }
 
+#[cfg(feature = "epub")]
 impl<'a> Ocf<'a> {
     /// Indexes an archive as a container and checks §4.3.2.
     ///
@@ -1431,6 +1459,7 @@ impl<'a> Ocf<'a> {
 /// What one entry is, by its stored name alone.
 #[must_use]
 #[doc(hidden)]
+#[cfg(feature = "epub")]
 pub fn classify(entry: &Entry) -> Item {
     // 4.4.17.1: a stored path ending in `/` is a directory record. Checked
     // first, because `META-INF/` is one and is not a file in `META-INF`.

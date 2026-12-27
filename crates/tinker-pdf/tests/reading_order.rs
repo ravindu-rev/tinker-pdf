@@ -24,6 +24,16 @@
 //! arithmetic fixtures with known answers — the design's "every threshold has
 //! an arithmetic fixture beside it" — not a measurement of the world.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod epub_support;
 mod reading_order_support;
 mod written_support;
@@ -2356,6 +2366,7 @@ fn a_tables_rules_do_not_make_a_footnote() {
 /// the set where nothing may move: with the tree hidden, every page reads
 /// every pair the tree's way, no character moves, and the table is handed
 /// off as one `Table` block.
+#[cfg(feature = "epub")]
 #[test]
 fn a_books_bordered_table_is_one_block_and_nothing_moves() {
     let mut body = String::from("<p>Before the table, a paragraph of its own.</p><table>");
@@ -2402,6 +2413,7 @@ fn a_books_bordered_table_is_one_block_and_nothing_moves() {
 /// therefore in the set where nothing may move, and the inference is held to
 /// exactly that: on every page of every book, no character moved and every
 /// pair agrees.
+#[cfg(feature = "epub")]
 #[test]
 fn the_committed_books_read_in_their_own_order() {
     let mut stream_total = Agreement::default();
@@ -2468,6 +2480,7 @@ fn two_column_book() -> Document {
 ///
 /// At the design's 1.5 em the gap is one column with a near miss, which is
 /// why [`COLUMN_GAP_EMS`] is below one em.
+#[cfg(feature = "epub")]
 #[test]
 fn a_two_column_book_reads_down_its_columns() {
     let doc = two_column_book();
@@ -2513,6 +2526,7 @@ fn a_two_column_book_reads_down_its_columns() {
 /// position in the book's own tree, so the answer key is still the XHTML's.
 /// The stream of the redrawn page interleaves the columns and falls well
 /// short of the tree; the inference, tree hidden, is asserted at every pair.
+#[cfg(feature = "epub")]
 #[test]
 fn the_two_column_book_redrawn_across_the_page_reads_in_the_authors_order() {
     let book = two_column_book();

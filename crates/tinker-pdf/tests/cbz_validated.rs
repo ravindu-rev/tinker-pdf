@@ -16,6 +16,8 @@
 //! reader's defaults — a `/MediaBox` it would have invented, a `/Rect` it would
 //! have normalised — cannot hide a writer's omission.
 
+#![cfg(feature = "comics")]
+
 mod cbz_support;
 mod validated_support;
 mod written_support;

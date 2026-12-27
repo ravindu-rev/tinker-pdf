@@ -11,6 +11,16 @@
 //! a URL of its own; and what a caller may, that a document opened with no
 //! host is the document it always was.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod cbz_support;
 mod epub_support;
 mod render_support;
@@ -20,6 +30,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use cbz_support::{distinct_pixels, rgb_png, zip, Damage, ZipFile};
+#[cfg(feature = "epub")]
 use epub_support::remote::{items_unread, RemoteCensus};
 use epub_support::{ocf_zip, OcfEntry};
 use render_support::{curvy_font, ink};
@@ -524,6 +535,7 @@ fn chapter(root: &str) -> String {
 /// **A book's remote resources are its host's to answer, by URL**, what a
 /// remote sheet names among them, and the book draws as the one that holds
 /// them. What the container could hold is asked of nobody, there or not.
+#[cfg(feature = "epub")]
 #[test]
 fn a_book_s_remote_resources_come_from_its_host() {
     let shelf = Shelf::of(site(|path| at(&format!("https://example.com/{path}"))));
@@ -560,6 +572,7 @@ fn a_book_s_remote_resources_come_from_its_host() {
 /// whose remote resources are of a kind nothing here reads, whichever its
 /// manifest declares. With no host none is provided, and each stands as it
 /// does in the package.
+#[cfg(feature = "epub")]
 #[test]
 fn a_census_counts_the_books_a_host_answered_for_apart_from_the_rest() {
     /// A document of the manifest that says it has remote resources.
@@ -727,6 +740,7 @@ fn without_an_answer_each_reference_is_named_as_missing() {
 
 /// **A document that lies in its own file asks for nothing**: a PDF, a bare
 /// picture, a comic archive.
+#[cfg(feature = "comics")]
 #[test]
 fn what_names_nothing_outside_itself_asks_for_nothing() {
     let mut builder = DocumentBuilder::new();

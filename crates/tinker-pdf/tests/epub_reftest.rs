@@ -33,6 +33,8 @@
 //! Without that a reftest suite passes with the layout engine deleted, because
 //! two empty documents agree perfectly.
 
+#![cfg(feature = "epub")]
+
 mod cbz_support;
 mod epub_support;
 mod written_support;

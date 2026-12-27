@@ -17,6 +17,8 @@
 //! alphabet. 234 is ten past the 224 an overflow font holds, so the standard
 //! build has a number to report and the bundled one has a number to beat.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 

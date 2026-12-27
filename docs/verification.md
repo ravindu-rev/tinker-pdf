@@ -1339,7 +1339,8 @@ so the caps are properties of inputs, not of machines.
   through `tinker-pdf-filters`' decoder, which `xtask`'s `TOOLS` table keeps
   out of a tool's reach; a PNG carrying alpha is compared as it looks over
   white, and one whose raster stops short is refused rather than scored.
-- **`cargo xtask`**: `dag` (crate-graph enforcement), `libm`
+- **`cargo xtask`**: `dag` (crate-graph enforcement), `parts` (which crates each
+  part of the engine brings to a build that has it by itself), `libm`
   (transcendental ban on pixel paths), `oracles` (ruling 13's boundary: every
   program this repository spawns is written down with a reason), `written`
   (every test that writes a document calls the validate-on-save helper),

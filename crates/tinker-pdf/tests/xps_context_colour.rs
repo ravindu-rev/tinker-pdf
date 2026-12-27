@@ -94,6 +94,8 @@
 //! bytes against the fixture's own rather than checking that *a* profile was
 //! written.
 
+#![cfg(feature = "xps")]
+
 mod written_support;
 mod xps_support;
 

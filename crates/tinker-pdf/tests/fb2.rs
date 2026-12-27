@@ -603,10 +603,13 @@ fn an_fb2_in_a_zip_of_one_file_is_the_book() {
         Some("Anna K. Writer")
     );
 
-    let comic = zip(&[ZipFile::stored("book.fb2", &picture())], Damage::None);
-    let opened = synthesised(
-        "an fb2 in a zip of one file is the book",
-        Document::open(comic).expect("the comic opens"),
-    );
-    assert_eq!(opened.page(0).expect("a page").size(), (24.0, 24.0));
+    #[cfg(feature = "comics")]
+    {
+        let comic = zip(&[ZipFile::stored("book.fb2", &picture())], Damage::None);
+        let opened = synthesised(
+            "an fb2 in a zip of one file is the book",
+            Document::open(comic).expect("the comic opens"),
+        );
+        assert_eq!(opened.page(0).expect("a page").size(), (24.0, 24.0));
+    }
 }

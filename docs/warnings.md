@@ -1004,6 +1004,7 @@ Why a document could not be opened.
 | `NotAPdf` | Nothing in the bytes resembles a PDF: not one indirect object could be found, even after a full rescan. | Look at what the file is. It is no format that the engine opens, or nothing of one is left in it. |
 | `Empty` | The bytes are empty. | Get the file again: there is nothing in it. |
 | `UnsupportedArchive` | The bytes are a container this build recognises and cannot open as a document. | What [`ArchiveRefusal`](#archiverefusal) says |
+| `NotInThisBuild` | The bytes are of a format that this build was made without what opens it: a build with this part of the engine opens them, or says what is wrong with them. | Build the engine with the feature that `BuildFeature::name` names, which the features it has by default all are. |
 | `Gzip` | The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error. | What [`GzipRefusal`](#gziprefusal) says |
 | `SourceUnavailable` | A `ByteSource` could not supply the bytes an open must have. | What [`SourceMiss`](#sourcemiss) says |
 | `NeedsRepair` | The document is one that is read otherwise than it is written, and `OpenOptions::refuse_repair` asks for one that is not: the first thing that had to be repaired, and where it is. | What [`WarningKind`](#warningkind) says |

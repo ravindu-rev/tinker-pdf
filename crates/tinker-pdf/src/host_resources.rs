@@ -490,6 +490,7 @@ impl Resources for HostResources {
 
 /// Whether a reference made at `referring` names something outside a container
 /// that holds it: it states a scheme, or what makes it was itself named by one.
+#[cfg(feature = "epub")]
 pub(crate) fn is_outside(referring: &str, reference: &str) -> bool {
     scheme_of(&stripped(reference)).is_some() || scheme_of(referring).is_some()
 }

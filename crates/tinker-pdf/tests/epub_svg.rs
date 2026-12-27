@@ -73,6 +73,8 @@
 //! gradient-matrix row needed one more correction after that — a *horizontal*
 //! axis cannot see a y-flip, because the flip touches one coordinate.
 
+#![cfg(feature = "epub")]
+
 mod cbz_support;
 mod epub_support;
 mod written_support;

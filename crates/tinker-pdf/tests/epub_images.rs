@@ -43,6 +43,8 @@
 //! layout crate's own table is at the head of its replaced-box section in
 //! `crates/tinker-pdf-layout/src/tests.rs`.
 
+#![cfg(feature = "epub")]
+
 mod cbz_support;
 mod epub_support;
 mod written_support;

@@ -1,5 +1,15 @@
 //! What is asked of a container's source and when, and which total its pages pass.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use super::*;
 use crate::cbz::ArchiveTotal;
 use crate::Typography;
@@ -165,6 +175,7 @@ fn least(is_enough: impl Fn(usize) -> bool) -> usize {
 
 /// An XPS document of two pages, each with a triangle, `words`, and glyphs of `faces` faces of
 /// which the package has one.
+#[cfg(feature = "xps")]
 fn a_fixed_document(words: &str, faces: usize) -> ZipArchive<'static> {
     const TYPES: &str = concat!(
         r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">"#,
@@ -215,6 +226,7 @@ fn a_fixed_document(words: &str, faces: usize) -> ZipArchive<'static> {
 
 /// **The total that the pages of a fixed document pass together is named**, whichever it is,
 /// and each of them has a document by itself.
+#[cfg(feature = "xps")]
 #[test]
 fn each_total_that_a_fixed_document_passes_is_named() {
     type Of = fn(usize) -> xps::Limits;
@@ -271,6 +283,7 @@ fn each_total_that_a_fixed_document_passes_is_named() {
 }
 
 /// The same of a book, whose first chapter has a document by itself.
+#[cfg(feature = "epub")]
 #[test]
 fn the_total_that_a_book_passes_is_named() {
     let container = concat!(

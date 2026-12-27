@@ -6,6 +6,16 @@
 //! rest is what a damaged wrapping is, what is in it in the clear, how much one
 //! open unwraps, and a file that is still arriving.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod arriving_support;
 mod written_support;
 
@@ -166,7 +176,8 @@ fn a_gzipped_copy_of_every_committed_file_opens_as_the_original() {
             is_one(&format!("{label}, streamed"), streamed(&wrapped), open());
         }
     }
-    assert!(documents >= 100, "only {documents} documents");
+    let least = if cfg!(feature = "full") { 100 } else { 10 };
+    assert!(documents >= least, "only {documents} documents");
     assert!(refused >= 10, "only {refused} files that are none");
 }
 
@@ -403,6 +414,7 @@ fn what_begins_as_a_gzip_file_and_is_none_is_refused() {
 
 /// **A file that has not all come says which part it lacks**, and opens once it has:
 /// a gzip file says nothing of what it holds before it is whole.
+#[cfg(feature = "epub")]
 #[test]
 fn a_gzip_file_still_arriving_says_what_it_lacks() {
     let book = std::fs::read(root().join("testdata/formats/book.epub")).expect("the book");

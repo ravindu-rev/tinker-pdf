@@ -24,6 +24,8 @@
 //! can fail to run for a second reason as well as the first, and both look like
 //! a green tick.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 

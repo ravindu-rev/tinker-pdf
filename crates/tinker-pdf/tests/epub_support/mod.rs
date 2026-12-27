@@ -41,6 +41,7 @@ pub mod book;
 pub mod conservation;
 pub mod layout;
 pub mod reading;
+#[cfg(feature = "epub")]
 pub mod remote;
 pub mod typeface;
 

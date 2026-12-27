@@ -16,6 +16,16 @@
 //! golden is the writer's output with its header in an XML comment after the
 //! XML declaration, compared past that comment byte for byte.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod written_support;
 
 use std::path::{Path, PathBuf};
@@ -186,6 +196,7 @@ const SURFACES: &[Surface] = &[
             least_ink: 1400,
         },
     },
+    #[cfg(feature = "epub")]
     Surface {
         name: "epub-page",
         clause: "EPUB 3.3 3.2, 6.1, 6.3.1",
@@ -231,6 +242,7 @@ const SURFACES: &[Surface] = &[
             least_ink: 1700,
         },
     },
+    #[cfg(feature = "xps")]
     Surface {
         name: "xps-page",
         clause: "ECMA-388 11.1, 12.1, 13.1, 13.2, 13.5",
@@ -1295,6 +1307,7 @@ fn one_changed_byte_in_a_surface_golden_fails_it() {
 /// Every surface has a golden whose header names it and its clause, the
 /// surfaces left unreviewed are exactly those `UNREVIEWED` lists, and the
 /// directory holds nothing the list does not name.
+#[cfg(feature = "full")]
 #[test]
 fn every_surface_family_has_a_golden() {
     let mut unreviewed = Vec::new();

@@ -7,6 +7,8 @@
 //! the clause that says what it means. The clauses cited are that draft's. The standard of
 //! 2016 is another text, and nothing here is held to it.
 
+#![cfg(feature = "ofd")]
+
 mod cbz_support;
 mod written_support;
 

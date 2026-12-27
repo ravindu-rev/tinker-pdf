@@ -647,6 +647,7 @@ fn the_structured_formats_carry_reading_order() {
 /// committed EPUB books, line by line and character by character, against the
 /// opt-out: the ruling may not move a byte of left-to-right text, and the
 /// claim that it does not is checked rather than reasoned.
+#[cfg(feature = "epub")]
 #[test]
 fn no_left_to_right_page_moves() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata");

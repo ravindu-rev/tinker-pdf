@@ -28,6 +28,8 @@
 //! after. None of the three loses a character and all three would fail an
 //! *ordered* comparison against the source, which is what text conservation is.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 

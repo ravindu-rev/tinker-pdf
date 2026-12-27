@@ -12,6 +12,8 @@
 //! Every test pairs its claim with the page that would make the claim false:
 //! the same book without the property must not write what this one writes.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 

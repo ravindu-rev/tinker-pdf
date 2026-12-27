@@ -27,6 +27,17 @@
 //! - and a conforming XPS package carrying `META-INF/container.xml`, which is
 //!   the only thing that can see the order of the two tests.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 mod xps_support;
@@ -302,6 +313,7 @@ fn a_container_with_no_image_at_all_is_a_book_and_not_an_archive_with_no_images(
 /// the order is a decision rather than a consequence: ECMA-388 E.3 is a
 /// specification's own recipe for recognising its format and OCF has no such
 /// clause, so the format that describes how to recognise itself goes first.
+#[cfg(feature = "xps")]
 #[test]
 fn a_package_that_is_both_an_xps_and_a_container_is_read_as_the_xps() {
     // A page size no fallback shares: `xps.rs`'s own is US Letter, which 816 x

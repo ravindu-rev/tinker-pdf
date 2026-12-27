@@ -11,6 +11,16 @@
 //! wrote of them. What Brotli saves on them is a table beside this file,
 //! `brotli_savings.tsv`, which `brotli_savings` writes.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use std::path::Path;
 
 use tinker_pdf::{
@@ -218,7 +228,9 @@ fn every_layout_declares_the_extension_where_a_reader_looks() {
     let (clear, _) = layouts.split_at(3);
     for (name, layouts) in [
         ("testdata/form-fields.pdf", clear),
+        #[cfg(feature = "epub")]
         ("crates/tinker-pdf/tests/epub/pandoc-plates.epub", clear),
+        #[cfg(feature = "xps")]
         (
             "crates/tinker-pdf/tests/xps/wpf-three-pages.xps",
             &layouts[..],
@@ -270,6 +282,7 @@ fn every_layout_declares_the_extension_where_a_reader_looks() {
 
 /// Each level writes a document that reads the same, and over this one's
 /// streams a slower level writes no more than a faster one.
+#[cfg(feature = "xps")]
 #[test]
 fn every_level_writes_the_same_document() {
     let source = Source::open("crates/tinker-pdf/tests/xps/wpf-three-pages.xps");
@@ -295,6 +308,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// Flate it stays the version it was asked for and says nothing. One coded
 /// with Brotli says it still after a save that compresses nothing and asks
 /// for an earlier version, and says it once.
+#[cfg(feature = "epub")]
 #[test]
 fn a_document_declares_the_extension_as_long_as_it_uses_it() {
     let source = Source::open("crates/tinker-pdf/tests/epub/pandoc-plates.epub");
@@ -344,6 +358,7 @@ fn a_document_declares_the_extension_as_long_as_it_uses_it() {
 /// An incremental update compresses with Flate whatever coding is named: it
 /// appends to a header it cannot raise, and 7.12.3 has the version an
 /// extension extends no later than the header's.
+#[cfg(feature = "xps")]
 #[test]
 fn an_update_never_codes_with_brotli() {
     let source = Source::open("crates/tinker-pdf/tests/xps/wpf-three-pages.xps");
@@ -474,6 +489,7 @@ fn chained() -> Document {
 /// it comes from declares it, and the one it goes to cannot, so its streams are coded
 /// with Flate there, with whatever stood after Brotli in a chain as it was. A document
 /// that declares the extension already takes them as they are.
+#[cfg(all(feature = "epub", feature = "xps"))]
 #[test]
 fn a_page_brought_into_an_update_is_coded_as_its_document_can_say() {
     let book = Source::open("crates/tinker-pdf/tests/epub/pandoc-plates.epub");
@@ -587,6 +603,7 @@ fn savings_table() -> Vec<(&'static str, Vec<usize>)> {
 /// ```text
 /// cargo test -p tinker-pdf --test brotli_write -- --ignored brotli_savings --exact
 /// ```
+#[cfg(feature = "full")]
 #[test]
 #[ignore = "the census: writes brotli_savings.tsv, which is committed"]
 fn brotli_savings() {
@@ -614,6 +631,7 @@ fn brotli_savings() {
 /// its order and their total, `testdata/`'s weighed again here. No coding
 /// writes a stream larger than it came, and over them all Brotli's streams at
 /// its two slower levels are smaller than Flate's.
+#[cfg(feature = "full")]
 #[test]
 fn the_savings_table_is_the_censuss() {
     let mut rows = savings_table();

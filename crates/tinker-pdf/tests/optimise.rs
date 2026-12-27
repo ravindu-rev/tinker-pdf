@@ -19,6 +19,16 @@
 //! What each preset saves is a table beside this file, `optimise_savings.tsv`,
 //! which `optimise_savings` writes.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -384,6 +394,7 @@ fn savings_table() -> Vec<(&'static str, Vec<usize>)> {
 /// ```text
 /// cargo test -p tinker-pdf --test optimise -- --ignored optimise_savings --exact
 /// ```
+#[cfg(feature = "full")]
 #[test]
 #[ignore = "the census: writes optimise_savings.tsv, which is committed"]
 fn optimise_savings() {
@@ -410,6 +421,7 @@ fn optimise_savings() {
 /// its order and their total, `testdata/`'s weighed again here. A preset that
 /// packs a document's objects writes each in fewer bytes than it has, and every
 /// preset does so of them all, one that keeps less of the images in no more.
+#[cfg(feature = "full")]
 #[test]
 fn the_savings_table_is_the_censuss() {
     let mut rows = savings_table();
@@ -2066,8 +2078,10 @@ fn minified_content_renders_within_tolerance() {
             }
         }
     }
+    // The numbers that a distance shortens are those of the converted documents.
     let [least, most] = fewer;
-    assert!(0 < least && least < most, "{fewer:?}");
+    let is_shorter = 0 < least && least < most;
+    assert!(is_shorter || !cfg!(feature = "full"), "{fewer:?}");
 }
 
 /// **A stream is rounded by how large it is drawn on the page, at the most**, by all that

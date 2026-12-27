@@ -13,6 +13,8 @@
 //! own decoder of the same bytes; nothing outside this repository decodes
 //! anything.
 
+#![cfg(feature = "comics")]
+
 mod cbz_support;
 mod written_support;
 

@@ -27,6 +27,8 @@
 //! reached**, and the figures are written down in `tests/epub/CENSUS.tsv` so a
 //! milestone that implements a property has to say so in the same commit.
 
+#![cfg(feature = "epub")]
+
 mod cbz_support;
 mod epub_support;
 mod written_support;

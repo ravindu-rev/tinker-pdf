@@ -403,6 +403,7 @@ fn a_linearized_file_says_what_each_object_was() {
     for name in [
         "testdata/outline-3level.pdf",
         "testdata/form-fields.pdf",
+        #[cfg(feature = "xps")]
         "crates/tinker-pdf/tests/xps/wpf-three-pages.xps",
     ] {
         let source = Source::open(name);

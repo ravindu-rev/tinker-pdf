@@ -49,6 +49,8 @@
 //! all six WPF packages and both OpenXPS ones use 9.1.7.3's ODTTF obfuscation,
 //! so `xps/font.rs`'s unobfuscated arm had never been taken by a real file.
 
+#![cfg(feature = "xps")]
+
 use std::path::{Path, PathBuf};
 
 use tinker_pdf::{DeviceSpace, DocumentBuilder, Function, ImageData, PageBuilder, Shading};

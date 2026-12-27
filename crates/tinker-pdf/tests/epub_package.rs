@@ -24,6 +24,8 @@
 //! - and **`with_fonts` must warn on a book *and* stay silent on everything
 //!   else**, because a warning every document trips is not a warning.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod written_support;
 mod xps_support;

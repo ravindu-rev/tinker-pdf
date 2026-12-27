@@ -7,13 +7,15 @@ time, because `cargo fmt --all` hands rustfmt every target of the workspace on
 one command line, which passes Windows's limit (os error 206); clippy; the
 workspace's tests; the determinism and shaping fingerprints, with the lines
 that say they ran, the determinism ones again with `hyphenation`, whose page
-needs the dictionaries; the font crate and the facade without default features;
-the facade with `bundled-fonts`, and its clippy; the fallback faces' tests, the
-font crate's and `fallback_tables` with `fallback-fonts` and the facade's whole
-set with `fallback-fonts` and with `bundled-fonts,fallback-fonts`, and their
-clippy in each; the eight examples, each with the line it must print; and
-`xtask check`. CI runs the test gates alone, on pull requests
-(`.github/workflows/ci.yml`). Name gates to run only those.
+needs the dictionaries; the font crate and the facade without default features,
+and the facade's clippy with none of the parts that a build may leave out and
+with each by itself; the facade with `bundled-fonts`, and its clippy; the
+fallback faces' tests, the font crate's and `fallback_tables` with
+`fallback-fonts` and the facade's whole set with `fallback-fonts` and with
+`bundled-fonts,fallback-fonts`, and their clippy in each; the eight examples,
+each with the line it must print; and `xtask check`. CI runs the test gates
+alone, on pull requests (`.github/workflows/ci.yml`). Name gates to run only
+those.
 
 Each gate's whole output goes to `target/gates/<gate>.log`. The screen gets
 one line per gate, ok or FAIL with its time and, for tests, the counts; a
@@ -37,6 +39,7 @@ import time
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..'))
+FACADE = os.path.join(REPO, 'crates', 'tinker-pdf', 'Cargo.toml')
 SHOWN = 10  # failing tests, errors or files a failed gate lists
 
 TEST_RESULT = re.compile(r'^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored', re.M)
@@ -61,6 +64,15 @@ EXAMPLES = [('open', 'pages     3'), ('render', 'rendered  '), ('extract', 'Tink
             ('small_text', 'small text: 36 PNGs')]
 # A command naming this runs once for each member of the workspace, in its place.
 EACH_PACKAGE = '<each workspace package>'
+
+
+def parts():
+    """The facade's parts that a build may leave out, each a feature that `full` turns on."""
+    with open(FACADE, encoding='utf-8') as f:
+        full = re.search(r'^full = \[(.*?)\]', f.read(), re.M | re.S)
+    return re.findall(r'"([^"]+)"', full.group(1))
+
+
 # (name, [(command, lines it must print, whether it must print anything)])
 GATES = [
     ('fmt', [(['cargo', 'fmt', '-p', EACH_PACKAGE, '--', '--check'], [], False)]),
@@ -75,6 +87,12 @@ GATES = [
                    r'bidi_is_stable_across_targets [.]{3} ok'], False)]),
     ('font-no-default', [(['cargo', 'test', '-p', 'tinker-pdf-font', '--no-default-features'], [], False)]),
     ('facade-no-default', [(['cargo', 'test', '-p', 'tinker-pdf', '--no-default-features'], [], False)]),
+    # Compiled and not run: a part's tests run in the default build, and a build with that part
+    # alone is held to compiling, with the tests it has, without a warning. The benches measure
+    # the whole engine and are built of no less.
+    ('facade-parts', [(['cargo', 'clippy', '-p', 'tinker-pdf', '--no-default-features', *part,
+                        '--lib', '--tests', '--examples', '--', '-D', 'warnings'], [], False)
+                      for part in [[], *(['--features', name] for name in parts())]]),
     ('bundled-fonts', [(['cargo', 'test', '-p', 'tinker-pdf', '--features', 'bundled-fonts'], [], False)]),
     ('clippy-bundled-fonts', [(['cargo', 'clippy', '-p', 'tinker-pdf', '--features', 'bundled-fonts', '--all-targets',
                                 '--', '-D', 'warnings'], [], False)]),

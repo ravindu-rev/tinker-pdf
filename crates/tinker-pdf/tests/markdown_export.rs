@@ -11,6 +11,16 @@
 //! the sentences of the export ([`cut_well`]). Every committed document and
 //! book is held to both.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod cbz_support;
 mod epub_support;
 mod export_support;
@@ -537,6 +547,7 @@ const CHAPTER: &str = concat!(
 /// headings at their levels, a list's numbering, its start and its nesting, a
 /// table's spans and its header cells, an image with its alternate text and
 /// where it is placed, and a paragraph a page cuts in one piece.
+#[cfg(feature = "epub")]
 #[test]
 fn a_tagged_document_exports_the_blocks_its_source_states() {
     let doc = markdown(NOTES, &OpenOptions::at_page(400.0, 1000.0));
@@ -1553,6 +1564,7 @@ fn a_formula_in_two_blocks_is_its_characters_as_stated() {
 /// other, whichever order the page draws it in; the notes after the body; each
 /// ruled table whole, and each image where it stands, in a line, in a cell or
 /// alone; and no running head and no page number.
+#[cfg(feature = "epub")]
 #[test]
 fn an_untagged_page_exports_its_body_tables_and_images_without_its_furniture() {
     let left = [
@@ -2209,6 +2221,7 @@ fn structure(blocks: &[ExportBlock]) -> String {
 /// headings with their levels, from how they are set beside the text, and the lists
 /// with their numbers and their nesting, from the marks they are drawn with and where
 /// those stand, over a page's end too.
+#[cfg(feature = "epub")]
 #[test]
 fn an_untagged_document_infers_the_headings_and_lists_its_tagged_twin_states() {
     let same = |doc: &Document| {
@@ -2256,6 +2269,7 @@ fn typed(pages: Vec<Vec<Typed>>) -> Document {
 /// ones under it, or after a line that was ended with room left; not at a capital
 /// that a line happens to open with, nor where the lines of a quotation, set in at
 /// both sides, end.
+#[cfg(feature = "epub")]
 #[test]
 fn a_paragraph_starts_where_the_document_says_one_does() {
     let page = |page: Typed, wanted: &str| exports(&typed(vec![vec![page]]), wanted);
@@ -2999,6 +3013,7 @@ fn a_tree_that_marks_its_text_says_what_is_emphasised() {
 /// A heading and the head of a table's column are drawn in bold for what they are,
 /// which is all that says; what is in bold in one that is not, or in italics, is
 /// marked as it is in any other text.
+#[cfg(feature = "epub")]
 #[test]
 fn a_heading_is_not_strong_for_being_drawn_in_bold() {
     let source = "# All *of* it\n\nA text, that is not, with **some** of it so.\n";
@@ -3498,6 +3513,7 @@ fn where_a_link_goes_is_said_as_often_as_there_is_room_for() {
 /// tables the book has, with its links, its images and what it emphasises, as every
 /// other document of this suite does ([`exports_with`]); and it is that of the same
 /// pages read with their tags hidden.
+#[cfg(feature = "epub")]
 #[test]
 fn the_markdown_re_reads_to_the_same_headings_lists_and_tables() {
     let body = concat!(
@@ -4190,6 +4206,7 @@ fn cut(chunks: &[Chunk]) -> String {
 
 /// Every cut is between two sentences, and the chunks say what the document does, in
 /// its order: no sentence is cut, and none is left out ([`cut_well`]).
+#[cfg(feature = "epub")]
 #[test]
 fn no_chunk_boundary_splits_a_sentence() {
     let options = OpenOptions::default();
@@ -4344,6 +4361,7 @@ fn every_chunk_is_within_the_budget_but_a_lone_long_sentence() {
 
 /// A table is cut between rows that no cell spans, each part of it a table with the rows
 /// that head it, unless those are most of what there is room for.
+#[cfg(feature = "epub")]
 #[test]
 fn a_table_is_cut_between_rows_that_no_cell_spans() {
     let style = "table { border-collapse: collapse } th, td { border: 1px solid black } \
@@ -4462,6 +4480,7 @@ fn letters(text: &str) -> String {
 /// Where a chunk is drawn: its boxes, one after another, hold each of its characters once,
 /// a formula's too, and no character of any other, though they stand on one line, and its
 /// pages are theirs.
+#[cfg(feature = "epub")]
 #[test]
 fn provenance_boxes_cover_exactly_the_chunk_s_characters() {
     let content = [
@@ -4612,6 +4631,7 @@ fn chunks_have_no_more_than_the_export_a_few_times_over() {
 /// are whole sentences of it, whatever room they have ([`cut_well`]): the PDFs of
 /// `testdata/`, the encrypted ones with the passwords its README gives, the documents of
 /// every other format beside them, and the books of `tests/epub/`.
+#[cfg(feature = "full")]
 #[test]
 fn every_committed_fixture_and_book_round_trips() {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");

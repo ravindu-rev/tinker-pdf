@@ -175,7 +175,8 @@ fn each_path_of_a_committed_document_leads_to_what_stands_there() {
             assert_eq!(Some(&passed), nearest.get(&object.num), "{name}: {label}");
         }
     }
-    assert!(checked > 5_000, "{checked} paths");
+    let least = if cfg!(feature = "full") { 5_000 } else { 500 };
+    assert!(checked > least, "{checked} paths");
 }
 
 /// How many references the path `label` passes.
@@ -268,7 +269,8 @@ fn a_star_is_everything_there_is() {
             .collect();
         assert_eq!(all, keys, "{name}");
     }
-    assert!(fonts > 100, "{fonts} fonts");
+    let least = if cfg!(feature = "full") { 100 } else { 10 };
+    assert!(fonts > least, "{fonts} fonts");
 }
 
 /// A document of these objects, from 1 on, whose catalog is the first of them.

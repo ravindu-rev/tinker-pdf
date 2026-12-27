@@ -41,6 +41,8 @@
 //! is where the name is pinned, one fixture per refusal; these three are about
 //! the corpus.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 
 use std::collections::BTreeMap;

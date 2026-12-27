@@ -16,6 +16,8 @@
 //! catalog's own `/Kids` and every value out of a dictionary as the file spells
 //! it, so a `/MediaBox` the tolerant reader would have invented cannot pass.
 
+#![cfg(feature = "epub")]
+
 mod epub_support;
 mod validated_support;
 mod written_support;

@@ -10,6 +10,16 @@
 //! **Validate-on-save: not applicable.** The documents that are made here are spelled
 //! byte by byte, and no save of any is written.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -332,6 +342,7 @@ fn committed() -> Vec<(String, Document)> {
 /// The exit of FO-15b.1: every tagged document that the repository commits is read back
 /// from its HTML as its structure tree has it, the same texts in the same order under
 /// the same headings, in the same lists and in the same cells of the same tables.
+#[cfg(feature = "epub")]
 #[test]
 fn every_committed_tagged_document_reads_back_as_its_structure_tree() {
     let (mut tagged, mut headings, mut items, mut cells) = (0, 0, 0, 0);
@@ -1698,6 +1709,7 @@ fn the_pictures_of_a_document_have_a_budget() {
 }
 
 /// A picture that a PNG makes no smaller, as a photograph is, is a JPEG, and as large.
+#[cfg(feature = "images")]
 #[test]
 fn a_photograph_is_a_jpeg() {
     let mut document = made("q 64 0 0 64 20 20 cm /X Do Q", "");

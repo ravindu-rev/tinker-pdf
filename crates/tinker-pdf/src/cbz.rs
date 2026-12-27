@@ -223,26 +223,38 @@
 //! false and is still asserted to be.
 
 use std::borrow::Cow;
+#[cfg(feature = "images")]
 use std::cmp::Ordering;
+#[cfg(any(feature = "comics", feature = "epub", feature = "xps"))]
 use std::sync::Arc;
 
+#[cfg(feature = "comics")]
 use tinker_pdf_archive::{rar, sevenz, tar};
+#[cfg(feature = "images")]
 use tinker_pdf_cos::{
     bmp_image, gif_image, gif_later_images, png_image, tiff_image_directory, tiff_pages,
     webp_image, webp_later_images, CompressedImage, DocumentBuilder, ImageColorSpace, ImageData,
     ImageFilter, PngImageData, RasterImageData, TiffImageData,
 };
+#[cfg(feature = "images")]
 use tinker_pdf_filters::{
-    gif_frame_count, picture_shown, webp_frame_count, ImageOrientation, ImageResolution, JpxHeader,
-    Limits as FilterLimits, PictureShown,
+    gif_frame_count, picture_shown, webp_frame_count, JpxHeader, Limits as FilterLimits,
+    PictureShown,
 };
-use tinker_pdf_zip::{Archive, ArchiveError, Ranges};
+use tinker_pdf_filters::{ImageOrientation, ImageResolution};
+#[cfg(any(feature = "comics", feature = "epub", feature = "xps"))]
+use tinker_pdf_zip::Ranges;
+use tinker_pdf_zip::{Archive, ArchiveError};
 
+use crate::BuildFeature;
+
+#[cfg(feature = "comics")]
 pub use tinker_pdf_archive::tar::{
     limits as tar_limits, Archive as TarArchive, Entry as TarEntry, EntryError as TarEntryError,
     Error as TarError, Kind as TarKind, Limits as TarLimits, Warning as TarWarning,
 };
 
+#[cfg(feature = "comics")]
 pub use tinker_pdf_archive::sevenz::{
     limits as sevenz_limits, Archive as SevenZipArchive, Entry as SevenZipEntry,
     EntryError as SevenZipEntryError, Error as SevenZipError, Kind as SevenZipKind,
@@ -251,10 +263,12 @@ pub use tinker_pdf_archive::sevenz::{
 
 /// What a 7z's coder refuses a folder with, which a
 /// [`SevenZipEntryError`] carries.
+#[cfg(feature = "comics")]
 pub use tinker_pdf_archive::{
     bzip2::Error as Bzip2Error, lzma::Error as LzmaError, ppmd::Error as PpmdError,
 };
 
+#[cfg(feature = "comics")]
 pub use tinker_pdf_archive::rar::{
     limits as rar_limits, Archive as RarArchive, Entry as RarEntry, EntryError as RarEntryError,
     Error as RarError, Kind as RarKind, Limits as RarLimits, Warning as RarWarning,
@@ -266,8 +280,10 @@ pub use tinker_pdf_zip::{
     MethodFeature as ZipMethodFeature, Route as ZipRoute, Warning as ZipWarning,
 };
 
+#[cfg(feature = "comics")]
 pub mod comic_info;
 
+#[cfg(feature = "comics")]
 pub use comic_info::{ComicInfo, ComicInfoDefect, MAX_COMIC_INFO_BYTES};
 
 // ---- Bounds -----------------------------------------------------------------
@@ -366,6 +382,7 @@ pub(crate) const PLACEHOLDER_GREY: f64 = 191.0 / 255.0;
 /// ordinary archive takes the size of the first real page instead, because a
 /// comic's pages are one size and a placeholder that matches its neighbours is
 /// the one a reader can page through.
+#[cfg(feature = "images")]
 const FALLBACK_PAGE: (f64, f64) = (612.0, 792.0);
 
 /// Resource ceilings for synthesising a document from an archive.
@@ -387,6 +404,7 @@ pub struct Limits {
     /// Three numbers. Like a tar and unlike a 7z, a **stored** RAR entry is a
     /// byte range of the input; what RAR has that tar does not is a header
     /// whose length the file chooses.
+    #[cfg(feature = "comics")]
     pub rar: RarLimits,
     /// What the 7z reader is allowed to spend (tier 4, W-ARCHIVE milestone
     /// 3).
@@ -395,6 +413,7 @@ pub struct Limits {
     /// compression: nothing in a tar expands, so the input's own length bounds
     /// it, and a `.7z` declares its unpacked sizes in a field a file chooses.
     /// `tinker_pdf_archive::sevenz::limits` argues each one.
+    #[cfg(feature = "comics")]
     pub sevenz: SevenZipLimits,
     /// What the tar reader is allowed to spend (tier 4, W-ARCHIVE milestone
     /// 2).
@@ -403,6 +422,7 @@ pub struct Limits {
     /// fact about the format rather than an oversight: nothing in a tar
     /// decompresses, so the input's own length already bounds every entry and
     /// all of them together. `tinker_pdf_archive::tar::limits` argues it.
+    #[cfg(feature = "comics")]
     pub tar: TarLimits,
     /// What reading one `ComicInfo.xml` is allowed to spend (tier 4,
     /// W-ARCHIVE milestone 1).
@@ -414,6 +434,7 @@ pub struct Limits {
     /// format start disagreeing. What is comic-specific is
     /// [`MAX_COMIC_INFO_BYTES`], which is a cap on the entry rather than on
     /// the parse.
+    #[cfg(feature = "comics")]
     pub xml: tinker_pdf_xml::Limits,
 }
 
@@ -423,9 +444,13 @@ impl Limits {
         max_pages: MAX_CBZ_PAGES,
         max_synthesised: MAX_SYNTHESISED_PDF,
         zip: ZipLimits::DEFAULT,
+        #[cfg(feature = "comics")]
         tar: TarLimits::DEFAULT,
+        #[cfg(feature = "comics")]
         sevenz: SevenZipLimits::DEFAULT,
+        #[cfg(feature = "comics")]
         rar: RarLimits::DEFAULT,
+        #[cfg(feature = "comics")]
         xml: tinker_pdf_xml::Limits::DEFAULT,
     };
 }
@@ -786,10 +811,14 @@ pub(crate) enum Refused {
     /// For something that is so whatever its pages come to.
     For(ArchiveRefusal),
     /// For a total of theirs, which is [`ArchiveRefusal::TooLarge`].
+    #[cfg(any(feature = "epub", feature = "images", feature = "xps"))]
     Past(ArchiveTotal),
+    /// For what would open it, which this build was made without.
+    LeftOut(BuildFeature),
 }
 
 /// What an archive is to a reader of one kind of them.
+#[cfg(any(feature = "epub", feature = "xps"))]
 pub(crate) enum Routed<'a> {
     /// One of that kind: the document that was made of it, and what it cost.
     Document(Vec<u8>, ArchiveReport),
@@ -807,7 +836,10 @@ impl From<Refused> for ArchiveRefusal {
     fn from(why: Refused) -> ArchiveRefusal {
         match why {
             Refused::For(why) => why,
+            #[cfg(any(feature = "epub", feature = "images", feature = "xps"))]
             Refused::Past(_) => ArchiveRefusal::TooLarge,
+            // "A container this build does not read."
+            Refused::LeftOut(_) => ArchiveRefusal::NotAZip,
         }
     }
 }
@@ -1010,6 +1042,7 @@ pub enum PageDefect {
     /// containers' answers into one namespace is what made
     /// [`ArchiveRefusal`] a twenty-variant union of which only seven are
     /// comic-reachable, and this is that not repeated one level down.
+    #[cfg(feature = "comics")]
     TarEntryRefused(TarEntryError),
     /// The **7z** would not hand the entry's bytes over: a block that would
     /// not decompress, a coder this build does not read, an entry whose
@@ -1021,6 +1054,7 @@ pub enum PageDefect {
     /// which is the format adjudicating this engine's LZMA decoder, and the
     /// whole reason a hand-rolled decompressor could be written without an
     /// oracle to check it against.
+    #[cfg(feature = "comics")]
     SevenZipEntryRefused(SevenZipEntryError),
     /// The **RAR** would not hand the entry's bytes over.
     ///
@@ -1032,6 +1066,7 @@ pub enum PageDefect {
     /// algorithm is not written: RAR's compression has no published
     /// specification, and its one implementation's licence bars deriving
     /// from it.
+    #[cfg(feature = "comics")]
     RarEntryRefused(RarEntryError),
     /// The bytes are a JPEG, a PNG, a TIFF or a JPEG 2000 file and could not
     /// be made into an image — an unreadable header, a colour type outside
@@ -1073,14 +1108,17 @@ pub enum ArchiveWarning {
     /// What the **tar** reader tolerated, carried verbatim: a header that did
     /// not checksum and ended the walk, a name that is not UTF-8, an archive
     /// with no end-of-archive blocks.
+    #[cfg(feature = "comics")]
     Tar(TarWarning),
     /// What the **7z** reader tolerated, carried verbatim: a name that is not
     /// valid UTF-16, a header property this build does not act on, an entry the
     /// archive recorded no CRC-32 for.
+    #[cfg(feature = "comics")]
     SevenZip(SevenZipWarning),
     /// What the **RAR** reader tolerated, carried verbatim: a header that did
     /// not checksum and ended the walk, a name that is not UTF-8, an entry with
     /// no recorded CRC-32.
+    #[cfg(feature = "comics")]
     Rar(RarWarning),
     /// An entry that is an image became a placeholder page. **The page count
     /// and every page number after it are unchanged**, which is the whole
@@ -1121,6 +1159,7 @@ pub enum ArchiveWarning {
     /// Warned rather than silent for ruling 10's reason — an archive with no
     /// `ComicInfo.xml` at all produces no warning, so "no title" and "a title
     /// this build could not read" stay distinguishable.
+    #[cfg(feature = "comics")]
     ComicInfo(ComicInfoDefect),
     /// A synthesised **fixed page** is a placeholder rather than the picture
     /// the package holds.
@@ -1128,6 +1167,7 @@ pub enum ArchiveWarning {
     /// The page keeps its number and its neighbours' size, for
     /// [`ArchiveWarning::PlaceholderPage`]'s reason: dropping it renumbers
     /// every page after it and a reader sees a document that jumps.
+    #[cfg(feature = "xps")]
     XpsPage {
         /// Zero-based page index.
         page: u32,
@@ -1145,6 +1185,7 @@ pub enum ArchiveWarning {
     ///
     /// **Deduplicated per page**: a page of ten thousand `Glyphs` runs has one
     /// thing wrong with it and not ten thousand.
+    #[cfg(feature = "xps")]
     XpsElement {
         /// Zero-based page index.
         page: u32,
@@ -1152,13 +1193,7 @@ pub enum ArchiveWarning {
         defect: crate::xps::XpsElementDefect,
     },
     /// What OCF 3.3 §4.3.2 tolerated about a book's container.
-    ///
-    /// Milestone 3 could compute every one of these and had **nowhere to put
-    /// them**: a refused book carries no [`ArchiveReport`], so
-    /// [`crate::epub::ocf::OcfWarning`] was reachable only by opening the
-    /// container by hand. This is the commit that gives a book a report to carry
-    /// them in, and closing that is why the variant is a carrier rather than a
-    /// second spelling of the same five clauses.
+    #[cfg(feature = "epub")]
     Ocf(crate::epub::ocf::OcfWarning),
     /// The pages of a container that is read by ranges
     /// ([`crate::Document::open_streaming`]) are not in one document, for they pass a total
@@ -1174,6 +1209,7 @@ pub enum ArchiveWarning {
     PagesApart(ArchiveTotal),
     /// What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
     /// document.
+    #[cfg(feature = "epub")]
     Package(crate::epub::package::PackageDefect),
     /// A file of a book's container is encrypted, and this build has no key to it
     /// (OCF, EPUB 3.3 §4.2.6.3.2).
@@ -1239,6 +1275,7 @@ pub enum ArchiveWarning {
     ///
     /// Remedy: none is needed for the text: the feature is one that a page
     /// cannot have, or that this build does not do.
+    #[cfg(feature = "epub")]
     UnimplementedFeature {
         /// Which property.
         property: crate::epub::package::Property,
@@ -1638,6 +1675,7 @@ pub struct ArchiveReport {
     warnings: Vec<ArchiveWarning>,
     pages: Vec<PageOrigin>,
     synthesised_bytes: usize,
+    #[cfg(feature = "xps")]
     dialect: Option<crate::xps::Dialect>,
     parsed_parts: usize,
     layout: Option<crate::epub::BookLayout>,
@@ -1649,40 +1687,60 @@ pub struct ArchiveReport {
     /// `epub::Routing`, which carry it by value and are returned from every
     /// route decision. One allocation on the rare path is the cheaper half of
     /// that trade — an XPS package and a book never build one at all.
+    #[cfg(feature = "comics")]
     info: Option<Box<ComicInfo>>,
 }
 
 impl ArchiveReport {
     /// Builds a report. `pub(crate)` because the three synthesisers are the only
     /// things that can honestly fill one in.
+    #[cfg(any(feature = "epub", feature = "images", feature = "xps"))]
     pub(crate) fn synthesised(
         warnings: Vec<ArchiveWarning>,
         pages: Vec<PageOrigin>,
         synthesised_bytes: usize,
-        dialect: Option<crate::xps::Dialect>,
-        parsed_parts: usize,
     ) -> ArchiveReport {
         ArchiveReport {
             warnings,
             pages,
             synthesised_bytes,
-            dialect,
-            parsed_parts,
+            #[cfg(feature = "xps")]
+            dialect: None,
+            parsed_parts: 0,
             layout: None,
             cost: None,
             host: None,
+            #[cfg(feature = "comics")]
             info: None,
         }
+    }
+
+    /// Records how a fixed document spells XPS, and how many of its parts were
+    /// parsed.
+    ///
+    /// A setter rather than two more parameters on
+    /// [`ArchiveReport::synthesised`], for [`ArchiveReport::with_comic_info`]'s
+    /// reason.
+    #[cfg(feature = "xps")]
+    pub(crate) fn of_package(
+        mut self,
+        dialect: crate::xps::Dialect,
+        parsed_parts: usize,
+    ) -> ArchiveReport {
+        self.dialect = Some(dialect);
+        self.parsed_parts = parsed_parts;
+        self
     }
 
     /// Records what a comic archive's `ComicInfo.xml` said (tier 4, W-ARCHIVE
     /// milestone 1).
     ///
-    /// A setter rather than a sixth parameter on [`ArchiveReport::synthesised`],
+    /// A setter rather than a fourth parameter on [`ArchiveReport::synthesised`],
     /// because that constructor is the *fixed document* path's too and an XPS
     /// package holds no such file: a parameter every XPS call site had to pass
     /// `None` for would be a field pretending to be a question both formats
     /// answer.
+    #[cfg(feature = "comics")]
     pub(crate) fn with_comic_info(mut self, info: Option<ComicInfo>) -> ArchiveReport {
         self.info = info.map(Box::new);
         self
@@ -1707,6 +1765,7 @@ impl ArchiveReport {
             pages,
             synthesised_bytes,
             cost: Some(cost),
+            #[cfg(feature = "xps")]
             dialect: None,
             // No markup part is *cached* by the book path the way gap 30's is —
             // the OCF layer reads each entry once and the package document is
@@ -1715,6 +1774,7 @@ impl ArchiveReport {
             parsed_parts: 0,
             layout: Some(layout),
             host: None,
+            #[cfg(feature = "comics")]
             info: None,
         }
     }
@@ -1753,6 +1813,7 @@ impl ArchiveReport {
     /// content types**, which milestone 1 measured, so the namespace is the
     /// only discriminator there is and this is where the answer it reached
     /// comes out.
+    #[cfg(feature = "xps")]
     #[must_use]
     pub fn xps_dialect(&self) -> Option<crate::xps::Dialect> {
         self.dialect
@@ -1809,6 +1870,7 @@ impl ArchiveReport {
     /// dictionary it produced. The three ways to get `None` are told apart by
     /// [`ArchiveWarning::ComicInfo`], which names the last two and is absent
     /// for the first.
+    #[cfg(feature = "comics")]
     #[must_use]
     pub fn comic_info(&self) -> Option<&ComicInfo> {
         self.info.as_deref()
@@ -1901,6 +1963,7 @@ impl ArchiveReport {
 /// - Runs exhausted first sorts first, and two names that are still equal
 ///   (`p01` against `p1`) fall back to their raw bytes, so the order is a total
 ///   one before the caller's own tie-break is reached.
+#[cfg(feature = "images")]
 fn natural_cmp(a: &str, b: &str) -> Ordering {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     let (mut i, mut j) = (0usize, 0usize);
@@ -1935,6 +1998,7 @@ fn natural_cmp(a: &str, b: &str) -> Ordering {
 }
 
 /// Where the run starting at `at` ends: maximal digits, or maximal non-digits.
+#[cfg(feature = "images")]
 fn run_end(s: &[u8], at: usize, digits: bool) -> usize {
     let mut end = at;
     while end < s.len() && s[end].is_ascii_digit() == digits {
@@ -1944,6 +2008,7 @@ fn run_end(s: &[u8], at: usize, digits: bool) -> usize {
 }
 
 /// A digit run: magnitude first, then the digits themselves.
+#[cfg(feature = "images")]
 fn digit_cmp(a: &[u8], b: &[u8]) -> Ordering {
     let ta = trim_zeros(a);
     let tb = trim_zeros(b);
@@ -1952,6 +2017,7 @@ fn digit_cmp(a: &[u8], b: &[u8]) -> Ordering {
 
 /// Leading zeros removed. All-zero trims to nothing, which is the right
 /// magnitude for it.
+#[cfg(feature = "images")]
 fn trim_zeros(s: &[u8]) -> &[u8] {
     let mut at = 0usize;
     while at < s.len() && s[at] == b'0' {
@@ -1961,6 +2027,7 @@ fn trim_zeros(s: &[u8]) -> &[u8] {
 }
 
 /// A text run: ASCII case folded, then the unfolded bytes.
+#[cfg(feature = "images")]
 fn text_cmp(a: &[u8], b: &[u8]) -> Ordering {
     a.iter()
         .map(u8::to_ascii_lowercase)
@@ -1978,6 +2045,7 @@ fn text_cmp(a: &[u8], b: &[u8]) -> Ordering {
 /// signature, so the conversion happens once, here, where the formats already
 /// converge — a `Vec` of these per archive, which is the same cost the sort
 /// below already pays.
+#[cfg(feature = "images")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Listing {
     /// The stored path.
@@ -1988,7 +2056,9 @@ pub(crate) struct Listing {
     pub(crate) directory: bool,
 }
 
+#[cfg(feature = "images")]
 impl Listing {
+    #[cfg(feature = "comics")]
     fn of_zip(entry: &ZipEntry) -> Listing {
         Listing {
             name: entry.name.clone(),
@@ -2008,7 +2078,11 @@ impl Listing {
     /// image and skip it anyway, and this makes that an intention rather than a
     /// coincidence two readers of the same entry happen to share.
     fn may_be_a_page(&self) -> bool {
-        !self.directory && !comic_info::is_comic_info(&self.name)
+        #[cfg(feature = "comics")]
+        if comic_info::is_comic_info(&self.name) {
+            return false;
+        }
+        !self.directory
     }
 }
 
@@ -2017,6 +2091,7 @@ impl Listing {
 /// Ties break on the entry's position in the container's own list, which makes
 /// the order total: two entries in a ZIP may legally have the same name, and
 /// so may two headers in a tar.
+#[cfg(feature = "images")]
 fn reading_order(entries: &[Listing]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..entries.len()).collect();
     crate::sort::by(&mut order, |&x, &y| {
@@ -2049,10 +2124,15 @@ fn reading_order(entries: &[Listing]) -> Vec<usize> {
 /// and takes `&mut self`. A trait over all three would have to be that
 /// signature — which would delete the borrow in the two that have it, in order
 /// to give three unrelated readers one name.
+#[cfg(feature = "images")]
 enum Reader<'a> {
+    #[cfg(feature = "comics")]
     Zip(Archive<'a>),
+    #[cfg(feature = "comics")]
     Tar(tar::Archive<'a>),
+    #[cfg(feature = "comics")]
     SevenZip(sevenz::Archive<'a>),
+    #[cfg(feature = "comics")]
     Rar(rar::Archive<'a>),
     /// One picture with no archive around it (tier 5's formats row): a bare
     /// image opened by [`crate::standalone`] is the comic of its one entry,
@@ -2060,11 +2140,14 @@ enum Reader<'a> {
     Picture(&'a [u8]),
 }
 
+#[cfg(feature = "images")]
 impl<'a> Reader<'a> {
     /// Every entry, as the three things paging needs.
     fn listing(&self) -> Vec<Listing> {
         match self {
+            #[cfg(feature = "comics")]
             Reader::Zip(archive) => archive.entries().iter().map(Listing::of_zip).collect(),
+            #[cfg(feature = "comics")]
             Reader::Tar(archive) => archive
                 .entries()
                 .iter()
@@ -2074,6 +2157,7 @@ impl<'a> Reader<'a> {
                     directory: entry.is_directory(),
                 })
                 .collect(),
+            #[cfg(feature = "comics")]
             Reader::SevenZip(archive) => archive
                 .entries()
                 .iter()
@@ -2083,6 +2167,7 @@ impl<'a> Reader<'a> {
                     directory: entry.is_directory(),
                 })
                 .collect(),
+            #[cfg(feature = "comics")]
             Reader::Rar(archive) => archive
                 .entries()
                 .iter()
@@ -2108,14 +2193,21 @@ impl<'a> Reader<'a> {
     /// The mapping into [`PageDefect`] is here rather than at the call site so
     /// that adding a container is one arm rather than a second `match` a
     /// hundred lines away.
+    #[cfg_attr(
+        not(feature = "comics"),
+        allow(unused_variables, reason = "a picture is the one entry there is")
+    )]
     fn read(&mut self, index: usize) -> Result<Cow<'a, [u8]>, PageDefect> {
         match self {
+            #[cfg(feature = "comics")]
             Reader::Zip(archive) => read_entry(archive, index).map_err(PageDefect::EntryRefused),
+            #[cfg(feature = "comics")]
             Reader::Tar(archive) => archive.read(index).map_err(PageDefect::TarEntryRefused),
             // `Cow::Owned`, and it is the only arm that is: a solid block is
             // many files in one stream. The reader caches the block it last
             // decompressed, so a whole comic out of one block decompresses
             // once rather than once per page.
+            #[cfg(feature = "comics")]
             Reader::SevenZip(archive) => archive
                 .read(index)
                 .map(Cow::Owned)
@@ -2123,6 +2215,7 @@ impl<'a> Reader<'a> {
             // The RAR reader's own `Cow`, carried rather than widened: a
             // stored entry comes back borrowed, which is every entry this
             // build reads.
+            #[cfg(feature = "comics")]
             Reader::Rar(archive) => archive.read(index).map_err(PageDefect::RarEntryRefused),
             // `listing` names one entry, at index 0, and `pages_from_reader`
             // asks only for indices `listing` handed it.
@@ -2134,21 +2227,25 @@ impl<'a> Reader<'a> {
     /// 10).
     fn warnings(&self) -> Vec<ArchiveWarning> {
         match self {
+            #[cfg(feature = "comics")]
             Reader::Zip(archive) => archive
                 .warnings()
                 .iter()
                 .map(|w| ArchiveWarning::Zip(*w))
                 .collect(),
+            #[cfg(feature = "comics")]
             Reader::Tar(archive) => archive
                 .warnings()
                 .iter()
                 .map(|w| ArchiveWarning::Tar(*w))
                 .collect(),
+            #[cfg(feature = "comics")]
             Reader::SevenZip(archive) => archive
                 .warnings()
                 .iter()
                 .map(|w| ArchiveWarning::SevenZip(*w))
                 .collect(),
+            #[cfg(feature = "comics")]
             Reader::Rar(archive) => archive
                 .warnings()
                 .iter()
@@ -2160,6 +2257,10 @@ impl<'a> Reader<'a> {
 }
 
 // ---- Classification ---------------------------------------------------------
+
+/// The most of an entry that [`image_format`] looks at: a bitmap's two headers, the longest
+/// thing it asks for.
+pub(crate) const LONGEST_MAGIC: usize = 64;
 
 /// What the first bytes of an entry say it is.
 ///
@@ -2228,7 +2329,7 @@ pub fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
 /// it is "was this meant to be a page", and getting it wrong in the direction
 /// of making a page is the safe direction, because a spurious placeholder is
 /// visible where a missing page renumbers every page after it.
-fn extension_claims_image(name: &str) -> bool {
+pub(crate) fn extension_claims_image(name: &str) -> bool {
     // 4.4.17.1: separators are `/`, so the last segment is the file name.
     let file = name.rsplit('/').next().unwrap_or(name);
     let Some((stem, extension)) = file.rsplit_once('.') else {
@@ -2264,6 +2365,7 @@ fn extension_claims_image(name: &str) -> bool {
 // ---- Synthesis --------------------------------------------------------------
 
 /// One page, decided but not yet written.
+#[cfg(feature = "images")]
 enum Content<'a> {
     /// JPEG bytes, placed exactly as the archive holds them.
     Jpeg(Cow<'a, [u8]>),
@@ -2282,6 +2384,7 @@ enum Content<'a> {
 }
 
 /// A page's plan: where it came from, how big it is, and what goes on it.
+#[cfg(feature = "images")]
 struct Plan<'a> {
     name: String,
     /// The picture's size as it is shown. `None` when the size is not known and
@@ -2296,6 +2399,7 @@ struct Plan<'a> {
     charge: usize,
 }
 
+#[cfg(feature = "images")]
 impl Plan<'_> {
     /// This plan, of a picture whose file says `shown` of it: a page is as wide
     /// and as high as the picture is shown, not as its samples are stored.
@@ -2328,6 +2432,7 @@ impl Plan<'_> {
 /// headline defect, and is why [`crate::Document::open`] does **not** come
 /// through here. That route opens the archive once and asks
 /// [`crate::xps::route`] what it is first.
+#[cfg(feature = "comics")]
 pub fn synthesise(
     what: Container,
     bytes: &[u8],
@@ -2373,6 +2478,7 @@ pub fn synthesise(
 /// "this file is broken". `docs/design/comic-archives.md` argues why there is
 /// no RAR 4 decoder — WinRAR 7.20 on this machine cannot produce a RAR 4, so
 /// one would have no first-party fixture to be held to (ruling 13).
+#[cfg(feature = "comics")]
 pub fn open_rar<'a>(
     bytes: impl Into<Cow<'a, [u8]>>,
     limits: &RarLimits,
@@ -2390,6 +2496,7 @@ pub fn open_rar<'a>(
 ///
 /// # Errors
 /// [`ArchiveRefusal`], one variant per refusal, each of them by name.
+#[cfg(feature = "comics")]
 pub fn pages_from_rar(
     archive: rar::Archive<'_>,
     limits: &Limits,
@@ -2412,6 +2519,7 @@ pub fn pages_from_rar(
 /// a `.cb7` compressed with a coder this build does not implement is; calling
 /// it `Damaged` would tell a host the file is broken when it is fine and only
 /// this engine is short.
+#[cfg(feature = "comics")]
 pub fn open_sevenz<'a>(
     bytes: impl Into<Cow<'a, [u8]>>,
     limits: &SevenZipLimits,
@@ -2434,6 +2542,7 @@ pub fn open_sevenz<'a>(
 ///
 /// # Errors
 /// [`ArchiveRefusal`], one variant per refusal, each of them by name.
+#[cfg(feature = "comics")]
 pub fn pages_from_sevenz(
     archive: sevenz::Archive<'_>,
     limits: &Limits,
@@ -2450,6 +2559,7 @@ pub fn pages_from_sevenz(
 /// the one it has always had and is a sentence about *this build's* container
 /// support rather than about ZIP -- and [`ArchiveRefusal::TooLarge`] past
 /// [`TarLimits::max_entries`].
+#[cfg(feature = "comics")]
 pub fn open_tar<'a>(
     bytes: impl Into<Cow<'a, [u8]>>,
     limits: &TarLimits,
@@ -2469,6 +2579,7 @@ pub fn open_tar<'a>(
 ///
 /// # Errors
 /// [`ArchiveRefusal`], one variant per refusal, each of them by name.
+#[cfg(feature = "comics")]
 pub fn pages_from_tar(
     archive: tar::Archive<'_>,
     limits: &Limits,
@@ -2506,6 +2617,7 @@ fn refusal(why: ArchiveError) -> ArchiveRefusal {
 
 /// The same of an archive that is read by ranges ([`Archive::open_ranges`]), or `None` where
 /// its directory cannot be read by itself.
+#[cfg(any(feature = "comics", feature = "epub", feature = "xps"))]
 pub(crate) fn open_ranges(
     source: Arc<dyn Ranges>,
     limits: &ZipLimits,
@@ -2551,8 +2663,11 @@ pub fn read_entry<'a>(
     index: usize,
 ) -> Result<Cow<'a, [u8]>, ZipEntryError> {
     archive.read_coded(index, |coded| match coded {
+        #[cfg(feature = "comics")]
         tinker_pdf_zip::Coded::Lzma(stream) => decode_lzma(stream),
+        #[cfg(feature = "comics")]
         tinker_pdf_zip::Coded::Bzip2 { stream, unpacked } => decode_bzip2(stream, *unpacked),
+        #[cfg(feature = "comics")]
         tinker_pdf_zip::Coded::Zstandard { stream, unpacked } => decode_zstd(stream, *unpacked),
         // `Coded` is `#[non_exhaustive]`: a method the zip crate learns the
         // framing of later is one this facade has not wired a decoder for.
@@ -2561,6 +2676,7 @@ pub fn read_entry<'a>(
 }
 
 /// ZIP method 12's stream through the bzip2 decoder 7z's `040202` uses.
+#[cfg(feature = "comics")]
 fn decode_bzip2(stream: &[u8], unpacked: usize) -> Result<Vec<u8>, ZipEntryError> {
     use tinker_pdf_archive::bzip2;
     // The ceiling is the declared size, bounded and charged by the zip crate,
@@ -2586,6 +2702,7 @@ fn decode_bzip2(stream: &[u8], unpacked: usize) -> Result<Vec<u8>, ZipEntryError
 }
 
 /// ZIP method 93's frames through the Zstandard decoder.
+#[cfg(feature = "comics")]
 fn decode_zstd(stream: &[u8], unpacked: usize) -> Result<Vec<u8>, ZipEntryError> {
     use tinker_pdf_archive::zstd;
     // The ceiling is the declared size, bounded and charged by the zip crate,
@@ -2612,6 +2729,7 @@ fn decode_zstd(stream: &[u8], unpacked: usize) -> Result<Vec<u8>, ZipEntryError>
 }
 
 /// ZIP method 14's stream through the decoder 7z already uses.
+#[cfg(feature = "comics")]
 fn decode_lzma(stream: &tinker_pdf_zip::LzmaStream<'_>) -> Result<Vec<u8>, ZipEntryError> {
     use tinker_pdf_archive::lzma;
     // The ceiling is the declared size, which `tinker-pdf-zip` has already
@@ -2635,6 +2753,7 @@ fn decode_lzma(stream: &tinker_pdf_zip::LzmaStream<'_>) -> Result<Vec<u8>, ZipEn
 ///
 /// # Errors
 /// [`ArchiveRefusal`], one variant per refusal, each of them by name.
+#[cfg(feature = "comics")]
 pub fn pages_from_archive(
     archive: Archive<'_>,
     limits: &Limits,
@@ -2643,6 +2762,7 @@ pub fn pages_from_archive(
 }
 
 /// [`pages_from_archive`], with the total that the pages pass where it is refused for one.
+#[cfg(feature = "comics")]
 pub(crate) fn all_pages(
     archive: Archive<'_>,
     limits: &Limits,
@@ -2663,12 +2783,21 @@ pub(crate) fn all_pages(
 /// # Errors
 /// [`ArchiveRefusal::NoImages`] for bytes [`image_format`] does not
 /// recognise, and [`ArchiveRefusal::TooLarge`] past a bound.
+#[cfg(feature = "images")]
 pub(crate) fn pages_from_picture(
     bytes: &[u8],
     limits: &Limits,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
     Ok(pages_from_reader(Reader::Picture(bytes), limits)?)
 }
+
+/// What a comic's `ComicInfo.xml` says of it, and why one that is there could not be read.
+#[cfg(feature = "comics")]
+type About = (Option<ComicInfo>, Option<ComicInfoDefect>);
+
+/// Nothing, which is what a picture by itself says.
+#[cfg(all(feature = "images", not(feature = "comics")))]
+struct About;
 
 /// Pages whichever container was opened.
 ///
@@ -2678,6 +2807,7 @@ pub(crate) fn pages_from_picture(
 /// looks like are decisions about a comic and not about a container. Only
 /// [`Reader`] knows which format it is holding, and only for two questions --
 /// how to list an entry and how to read one.
+#[cfg(feature = "images")]
 fn pages_from_reader(
     mut archive: Reader<'_>,
     limits: &Limits,
@@ -2689,7 +2819,10 @@ fn pages_from_reader(
     // Read before the pages, and its outcome kept until after them, because a
     // refusal below (`NoImages`, a bound) means there is no document for a
     // title to be on. Nothing here can refuse the archive.
-    let (info, info_defect) = read_comic_info(&mut archive, &listing, limits);
+    #[cfg(feature = "comics")]
+    let about = read_comic_info(&mut archive, &listing, limits);
+    #[cfg(not(feature = "comics"))]
+    let about = About;
     let mut left_out = 0;
 
     for position in order {
@@ -2728,7 +2861,6 @@ fn pages_from_reader(
 
     // Taken after every read, because reading is what most of them come from.
     let met = archive.warnings();
-    let about = (info, info_defect);
     Ok(write_pages(&plans, fallback, about, left_out, met))
 }
 
@@ -2742,6 +2874,7 @@ fn pages_from_reader(
 /// directories are handed over one at a time for that reason: planned
 /// all at once and charged after, sixty-four directories over one
 /// 16 MiB strip held a gigabyte before the 512 MiB cap was asked.
+#[cfg(feature = "images")]
 fn charged_entry<'a>(
     archive: &mut Reader<'a>,
     index: usize,
@@ -2766,10 +2899,11 @@ fn charged_entry<'a>(
 /// Writes the pages that are planned, those that have no size of their own at `fallback`,
 /// with what the archive says of the comic, how many frames are on no page of it, and what
 /// reading it met.
+#[cfg(feature = "images")]
 fn write_pages(
     plans: &[Plan<'_>],
     fallback: (f64, f64),
-    (info, info_defect): (Option<ComicInfo>, Option<ComicInfoDefect>),
+    about: About,
     left_out: usize,
     met: Vec<ArchiveWarning>,
 ) -> (Vec<u8>, ArchiveReport) {
@@ -2777,10 +2911,16 @@ fn write_pages(
     let mut warnings: Vec<ArchiveWarning> = Vec::new();
     let mut pages: Vec<PageOrigin> = Vec::with_capacity(plans.len());
 
+    #[cfg(feature = "comics")]
+    let (info, info_defect) = about;
+    #[cfg(feature = "comics")]
     say_of_comic(&mut builder, info.as_ref());
+    #[cfg(feature = "comics")]
     if let Some(defect) = info_defect {
         warnings.push(ArchiveWarning::ComicInfo(defect));
     }
+    #[cfg(not(feature = "comics"))]
+    let About = about;
 
     for (number, plan) in plans.iter().enumerate() {
         // Each page names its own image and no other. Without this every page
@@ -2851,8 +2991,10 @@ fn write_pages(
     // `parsed_parts` stays zero: it counts a *fixed document*'s payload cache,
     // which the comic path does not have. The one entry of markup this path
     // does read comes out through `ArchiveReport::comic_info`.
-    let report = ArchiveReport::synthesised(warnings, pages, synthesised_bytes, None, 0);
-    (pdf, report.with_comic_info(info))
+    let report = ArchiveReport::synthesised(warnings, pages, synthesised_bytes);
+    #[cfg(feature = "comics")]
+    let report = report.with_comic_info(info);
+    (pdf, report)
 }
 
 /// A comic in a ZIP whose pages are made one entry at a time, for an archive that is read
@@ -2862,6 +3004,7 @@ fn write_pages(
 /// entries spend in the order they are read in, so an entry is read here as it is after all
 /// those before it, each of which is charged by what the directory states of it
 /// ([`Archive::charge`]).
+#[cfg(feature = "comics")]
 pub(crate) struct ComicEntries {
     /// The one that says of the comic what it is, which is read before the pages.
     info: Option<usize>,
@@ -2870,16 +3013,14 @@ pub(crate) struct ComicEntries {
 }
 
 /// The methods that [`read_entry`] has a decoder for.
+#[cfg(feature = "comics")]
 const CODED: [u16; 3] = [
     tinker_pdf_zip::LZMA,
     tinker_pdf_zip::BZIP2,
     tinker_pdf_zip::ZSTANDARD,
 ];
 
-/// The most of an entry that [`image_format`] looks at: a bitmap's two headers, the longest
-/// thing it asks for.
-const LONGEST_MAGIC: usize = 64;
-
+#[cfg(feature = "comics")]
 impl ComicEntries {
     /// Those of an archive, by its directory alone.
     pub(crate) fn of(archive: &Archive<'_>) -> ComicEntries {
@@ -3093,12 +3234,14 @@ impl ComicEntries {
 }
 
 /// How long an entry is, as the directory states it.
+#[cfg(feature = "comics")]
 fn stated_length(entry: &ZipEntry) -> usize {
     usize::try_from(entry.uncompressed_size).unwrap_or(usize::MAX)
 }
 
 /// What the comic in an archive says of itself, as a document without a page: what
 /// [`pages_from_archive`] puts in the information dictionary of the one it makes.
+#[cfg(feature = "comics")]
 pub(crate) fn cover_of_comic(archive: Archive<'_>, limits: &Limits) -> Vec<u8> {
     let mut archive = Reader::Zip(archive);
     let listing = archive.listing();
@@ -3113,6 +3256,7 @@ pub(crate) fn cover_of_comic(archive: Archive<'_>, limits: &Limits) -> Vec<u8> {
 /// and not here, so a test reading the finished `/Info` and a caller reading
 /// the report are looking at one decision. `set_info` answers false only
 /// under an archival profile, which a synthesised comic never has.
+#[cfg(feature = "comics")]
 fn say_of_comic(builder: &mut DocumentBuilder, info: Option<&ComicInfo>) {
     for (key, value) in info.into_iter().flat_map(ComicInfo::info_entries) {
         builder.set_info(key, &value);
@@ -3132,11 +3276,8 @@ fn say_of_comic(builder: &mut DocumentBuilder, info: Option<&ComicInfo>) {
 /// `tinker-pdf-zip` before this sees a byte — and by
 /// [`MAX_COMIC_INFO_BYTES`] if it fits inside that and is still not a
 /// plausible metadata file.
-fn read_comic_info(
-    archive: &mut Reader<'_>,
-    listing: &[Listing],
-    limits: &Limits,
-) -> (Option<ComicInfo>, Option<ComicInfoDefect>) {
+#[cfg(feature = "comics")]
+fn read_comic_info(archive: &mut Reader<'_>, listing: &[Listing], limits: &Limits) -> About {
     let Some(index) = info_at(listing) else {
         return (None, None);
     };
@@ -3151,6 +3292,7 @@ fn read_comic_info(
 }
 
 /// Where in the listing the archive's `ComicInfo.xml` is.
+#[cfg(feature = "comics")]
 fn info_at(listing: &[Listing]) -> Option<usize> {
     listing
         .iter()
@@ -3161,10 +3303,12 @@ fn info_at(listing: &[Listing]) -> Option<usize> {
 ///
 /// The same name on every page is not a collision: each page's `/Resources`
 /// holds exactly one `/XObject`, and they are different objects.
+#[cfg(feature = "images")]
 const IMAGE_RESOURCE: &[u8] = b"Im";
 
 /// What a planned page is handed to: the page cap and the byte cap, charged
 /// on it before anything else is planned, and a refusal when either is spent.
+#[cfg(feature = "images")]
 type Admit<'p, 'a, E = Refused> = dyn FnMut(Plan<'a>) -> Result<(), E> + 'p;
 
 /// Decides what one entry becomes — no page (it is not an image), one page, or
@@ -3175,6 +3319,7 @@ type Admit<'p, 'a, E = Refused> = dyn FnMut(Plan<'a>) -> Result<(), E> + 'p;
 /// # Errors
 /// Whatever `admit` refuses, at the first page it refuses; but not of a frame
 /// after the first, where the pages stop.
+#[cfg(feature = "images")]
 fn plan_entry<'a>(
     archive: &mut Reader<'a>,
     index: usize,
@@ -3205,6 +3350,10 @@ fn plan_entry<'a>(
             if let Some(plan) = plan_image(format, data, name, limits) {
                 admit(plan.shown_as(shown))?;
             }
+            #[cfg_attr(
+                not(feature = "comics"),
+                allow(irrefutable_let_patterns, reason = "it is always a picture")
+            )]
             if let Reader::Picture(bytes) = archive {
                 let mut page = |frame| admit(raster_plan(name, frame).shown_as(shown));
                 return Ok(later_frames(format, bytes, limits, &mut page));
@@ -3220,6 +3369,7 @@ fn plan_entry<'a>(
 ///
 /// Each is decoded when the one before it has been charged, for
 /// [`tiff_plans`]'s reason.
+#[cfg(feature = "images")]
 fn later_frames(
     format: ImageFormat,
     bytes: &[u8],
@@ -3248,6 +3398,7 @@ fn later_frames(
 }
 
 /// A page of the book's size carrying the neutral grey, and why.
+#[cfg(feature = "images")]
 fn placeholder_plan<'a>(name: &str, defect: PageDefect) -> Plan<'a> {
     Plan {
         name: name.to_owned(),
@@ -3261,6 +3412,7 @@ fn placeholder_plan<'a>(name: &str, defect: PageDefect) -> Plan<'a> {
 }
 
 /// One entry of a format that is one page, whatever it holds.
+#[cfg(feature = "images")]
 fn plan_image<'a>(
     format: ImageFormat,
     data: Cow<'a, [u8]>,
@@ -3402,6 +3554,7 @@ fn plan_image<'a>(
 /// # Errors
 /// Whatever `admit` refuses, at the first directory it refuses; nothing after
 /// that directory is built.
+#[cfg(feature = "images")]
 fn tiff_plans<'a, E>(
     data: &[u8],
     mut page: impl FnMut(usize) -> Plan<'a>,
@@ -3421,6 +3574,7 @@ fn tiff_plans<'a, E>(
 /// carries back. It binds only the decoded route. A single-strip G4 page — the
 /// shape a scanned comic actually has — builds no raster at all, so a page far
 /// past this ceiling still opens.
+#[cfg(feature = "images")]
 fn tiff_page<'a>(name: &str, data: &[u8], directory: usize, limits: &Limits) -> Plan<'a> {
     let ceiling = FilterLimits::new(limits.zip.max_entry_bytes);
     let tiff = match tiff_image_directory(data, directory, &ceiling) {
@@ -3452,6 +3606,7 @@ fn tiff_page<'a>(name: &str, data: &[u8], directory: usize, limits: &Limits) -> 
 /// comic page. **This is the one route here whose cost is `w x h x c`** rather
 /// than the entry's own bytes, and the module note's peak argument is why an
 /// indexed file is kept indexed on the way through.
+#[cfg(feature = "images")]
 fn raster_plan<'a>(name: &str, raster: Option<RasterImageData>) -> Plan<'a> {
     let Some(raster) = raster.filter(|r| r.width() > 0 && r.height() > 0) else {
         return placeholder_plan(name, PageDefect::Undecodable);
@@ -3472,6 +3627,7 @@ fn raster_plan<'a>(name: &str, raster: Option<RasterImageData>) -> Plan<'a> {
 
 /// The device space a JPEG 2000 file's decode lands in, by its channel count
 /// — the three counts the renderer draws — or `None` for any other.
+#[cfg(feature = "images")]
 fn jpx_space(header: &JpxHeader) -> Option<ImageColorSpace<'static>> {
     match header.components {
         1 => Some(ImageColorSpace::DeviceGray),
@@ -3488,6 +3644,7 @@ fn jpx_space(header: &JpxHeader) -> Option<ImageColorSpace<'static>> {
 /// the header, and [`ImageFilter::Jpx`] is why neither reaches the dictionary:
 /// the codestream states both, and a `/ColorSpace` would override a JP2's own
 /// `colr` box.
+#[cfg(feature = "images")]
 fn jpx_image<'b>(data: &'b [u8], header: &JpxHeader) -> CompressedImage<'b> {
     CompressedImage {
         width: header.width,
@@ -3507,6 +3664,7 @@ fn jpx_image<'b>(data: &'b [u8], header: &JpxHeader) -> CompressedImage<'b> {
 ///
 /// Takes the [`ImageData`] rather than the preparer's own type, because both
 /// preparers produce the same shape and the charge is a fact about the bytes.
+#[cfg(feature = "images")]
 fn embedded_len(image: &ImageData<'_>) -> usize {
     match image {
         ImageData::Compressed(image) => image

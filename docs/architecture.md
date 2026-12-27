@@ -377,6 +377,50 @@ Each absent capability is a roadmap row, ordered by corpus hit-rate evidence
 (ruling 3) — the current list, with each refusal's reachability, lives in the
 [roadmap](ROADMAP.md) and in each feature doc's "Refused by name" table.
 
+## What a build leaves out
+
+The facade is PDF and the parts that a build turns on, each a Cargo feature of
+`crates/tinker-pdf`. The feature `full` turns on all of them and is a default, so a
+dependent that asks for nothing has the whole engine. `--no-default-features` has none of
+them: it reads, draws, edits, checks and writes a PDF as the whole engine does, with what
+that takes. HTML, SVG, FictionBook, Markdown, mails and plain texts are in every build,
+and so are a form's scripts, signing and what a text recogniser found.
+
+| Feature | The part | Turns on | Crates it brings |
+| --- | --- | --- | --- |
+| `comics` | comic archives: the ZIP, tar, 7z and RAR readers' pages, and `ComicInfo.xml` | `images` | `tinker-pdf-archive` |
+| `epub` | books | | |
+| `images` | a picture file opened as a document of its pages | | |
+| `mobi` | the readers of Palm databases and of Mobipocket books | | |
+| `ofd` | the reader of OFD packages | | |
+| `xps` | XPS and OpenXPS packages | | |
+
+- **What is a part's own goes with it**, its module, its types, its tables and the crates
+  that nothing else needs, which are optional dependencies: a build is without its bytes
+  as well as its calls. A call of something that is left out does not compile, and the
+  compiler names the feature that has it.
+- **What a PDF has to do with stays, the same in every build.** `Document`,
+  `ArchiveReport`, `OpenOptions`, `HostResources` and the enums of what is refused and
+  warned of have one signature whatever is turned on. An arm of an enum goes with a part
+  only where what it holds is a type of that part.
+- **A file that only a part which is left out would open is refused by its name**,
+  `OpenError::NotInThisBuild(BuildFeature)` ([opening](features/opening.md)): what tells one
+  format from another is in every build, in `crates/tinker-pdf/src/gates.rs`, and nothing
+  that a build lacks is ever read as something else or met by a panic. `BuildFeature` has
+  an arm for each part, and `BuildFeature::is_on` says whether this build has it.
+- **`tinker-pdf-zip` is in every build**: a redaction reads the files that a PDF carries,
+  a ZIP among them, and has to say the same of them whatever else a build opens.
+
+The features that carry data are apart from these: `cmap-predefined`, on by default, and
+the faces and dictionaries, which are not. `--no-default-features` is without the CMaps
+too, so the one build that proves what a PDF without them reads proves it with nothing
+beside a PDF in it.
+
+The set is held by `cargo xtask parts`, of `cargo xtask check`: the parts are those that
+`full` turns on, the PDF build has none of the crates in the table above, and a build with
+one part has those of its row and of what that turns on, and no other. `tools/gates.py`
+runs the tests of the PDF build and compiles each part by itself with its tests.
+
 ## Concurrency
 
 `Document` is `Arc`-shaped, `Send + Sync`, cheap to clone. The source bytes

@@ -15,6 +15,16 @@
 //! ([`brute`]) reads those words alone, every operator by its definition and
 //! every candidate checked, and shares no code with the index's merges.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod written_support;
 
 use std::collections::BTreeSet;
@@ -1888,6 +1898,7 @@ fn query_table() -> Vec<(&'static str, Query, bool)> {
 /// answers it over the same extracted words, hit for hit and in its order;
 /// and each row holds an answer where the table says the fixtures have one
 /// and none where they have none.
+#[cfg(feature = "epub")]
 #[test]
 fn the_committed_fixtures_answer_the_query_table() {
     let fixtures = committed_fixtures();
