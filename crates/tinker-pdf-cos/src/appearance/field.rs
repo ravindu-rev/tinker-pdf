@@ -20,6 +20,30 @@ use super::poster::{quarters_in, Turned};
 ///
 /// A colour is one number for a grey, three for an RGB one or four for a CMYK one, each from
 /// zero to one, as `/MK` has them (12.5.6.19 Table 189).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::{FieldBorder, FieldLook};
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // Blue text on a pale ground, in a grey line, that reads up the page.
+/// let look = FieldLook {
+///     background: Some(vec![0.95, 0.95, 1.0]),
+///     border: Some(FieldBorder::new(vec![0.5])),
+///     text: vec![0.0, 0.0, 0.6],
+///     rotation: 90,
+/// };
+/// let rect = Rect { x0: 20.0, y0: 10.0, x1: 40.0, y1: 90.0 };
+/// let line = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// let made = NewField { look: look.clone(), ..NewField::new("spine", line) };
+/// let made = editor.add_field(&made)?;
+/// assert_eq!(editor.field_look(made), Some(look));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldLook {
     /// What the box is filled with, `/MK`'s `/BG`: nothing where there is none.
@@ -47,6 +71,19 @@ impl Default for FieldLook {
 }
 
 /// The border of a field's widget.
+///
+/// ```
+/// # use tinker_pdf_cos::appearance::{FieldBorder, FieldBorderStyle, FieldLook};
+/// // A line of the field's own colour under it, and no box.
+/// let line = FieldBorder {
+///     width: 0.5,
+///     style: FieldBorderStyle::Underline,
+///     ..FieldBorder::new(vec![0.0, 0.0, 0.6])
+/// };
+/// let look = FieldLook { text: line.colour.clone(), border: Some(line), ..FieldLook::default() };
+/// assert_eq!(look.text, [0.0, 0.0, 0.6]);
+/// assert_eq!(FieldBorder::new(vec![0.0]).style, FieldBorderStyle::Solid);
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldBorder {
     /// Its colour, `/MK`'s `/BC`, as [`FieldLook`] has colours.
@@ -70,6 +107,27 @@ impl FieldBorder {
 }
 
 /// How the border of a field's widget is drawn (12.5.4 Table 166).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::{FieldBorder, FieldBorderStyle, FieldLook};
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Object, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+/// # let line = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// // Three units of a line and two of a gap.
+/// let style = FieldBorderStyle::Dashed(vec![3.0, 2.0]);
+/// let border = Some(FieldBorder { style, ..FieldBorder::new(vec![0.0]) });
+/// let look = FieldLook { border, ..FieldLook::default() };
+/// editor.add_field(&NewField { look, ..NewField::new("cut", line) })?;
+/// let written = editor.object_at("/Root/AcroForm/Fields/0/BS/S")?;
+/// assert_eq!(written, Object::Name(editor.intern(b"D")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum FieldBorderStyle {

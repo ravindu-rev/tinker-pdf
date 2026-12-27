@@ -26,6 +26,24 @@ use crate::{fill, form};
 /// Every variant means **nothing was written**: the editor is exactly as it
 /// was. The value a caller cannot express in a `bool` is the fourth outcome --
 /// written, and not wholly drawable -- which is [`SkippedWidget`].
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, FillError, NewField, NewFieldKind, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+/// # let code = NewFieldKind::Text { page: 0, rect, value: None, max_len: Some(4) };
+/// # editor.add_field(&NewField::new("code", code))?;
+/// // A field that takes four characters is left as it was by five.
+/// assert_eq!(editor.fill_field("code", "12345"), Err(FillError::ValueRefused));
+/// assert_eq!(editor.fill_field("cod", "1234"), Err(FillError::NoSuchField));
+/// assert_eq!(editor.fill_field("code", "1234"), Ok(vec![]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FillError {
     /// No field carries that fully qualified name (12.7.3.2).
@@ -98,6 +116,23 @@ pub enum Given<'v> {
 type States = HashMap<ObjRef, Option<HashSet<Name>>>;
 
 /// Which field refused, and why (ruling 10: a warning names its object).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentEditor, FieldValue, FillError, FillRejection};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// let mut editor = DocumentEditor::new(Arc::new(document));
+/// let refused = editor.set_field_values(&[("notes", "By post"), ("colour", "mauve")]);
+/// let Err(FillRejection { field, reason }) = refused else {
+///     return Err("no button is mauve".into());
+/// };
+/// assert_eq!((field.as_str(), reason), ("colour", FillError::ValueRefused));
+/// // The value before it is not written either.
+/// let notes = editor.fields().into_iter().find(|field| field.name == "notes");
+/// assert_eq!(notes.map(|notes| notes.value), Some(FieldValue::None));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FillRejection {
     /// The fully qualified name the caller asked for (12.7.3.2).
@@ -115,6 +150,23 @@ impl core::fmt::Display for FillRejection {
 impl std::error::Error for FillRejection {}
 
 /// What is wrong with a widget that could not be given an appearance.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentEditor, Object, WidgetDefect};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// # let mut editor = DocumentEditor::new(Arc::new(document));
+/// // A field one of whose widgets does not say where it is, given a place and filled again.
+/// for skipped in editor.fill_field("name", "A. Clerk")? {
+///     if skipped.reason == WidgetDefect::RectMissing {
+///         let place = Object::Array([72, 600, 272, 620].map(Object::Int).to_vec());
+///         editor.set_entry(&format!("{}/Rect", skipped.widget), place)?;
+///     }
+/// }
+/// assert_eq!(editor.fill_field("name", "A. Clerk")?, []);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WidgetDefect {
     /// 12.5.2 Table 164: `/Rect` is required for every annotation, and this
@@ -144,6 +196,22 @@ impl core::fmt::Display for WidgetDefect {
 /// silence: without this, such a field reported success while one widget kept
 /// whatever it was showing before, which is a document that looks filled and
 /// is wrong.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentEditor, SkippedWidget};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// # let mut editor = DocumentEditor::new(Arc::new(document));
+/// // The field has two widgets, the second of which does not say where it is.
+/// let skipped: Vec<SkippedWidget> = editor.fill_field("name", "A. Clerk")?;
+/// let field = editor.fields().into_iter().find(|field| field.name == "name");
+/// let field = field.ok_or("no such field")?;
+/// assert_eq!(field.value.as_text(), "A. Clerk", "the value is written all the same");
+/// assert_eq!(skipped.len(), 1);
+/// assert_eq!(skipped[0].widget, field.widgets[1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SkippedWidget {
     /// The widget annotation left as it was.
@@ -220,6 +288,21 @@ impl DocumentEditor {
     /// This used to walk the *file* and then patch in the `/V` of any field
     /// whose own object the overlay held, which found no field the editor had
     /// added and no value inherited from a parent it had changed.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{fields, CosDocument, DocumentEditor, Field, FieldValue};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let document = CosDocument::open(std::fs::read(file)?)?;
+    /// let mut editor = DocumentEditor::new(Arc::new(document));
+    /// editor.fill_field("notes", "By post")?;
+    /// let notes = |fields: Vec<Field>| fields.into_iter().find(|field| field.name == "notes");
+    /// let now = notes(editor.fields()).ok_or("no such field")?;
+    /// assert_eq!(now.value.as_text(), "By post");
+    /// let before = notes(fields(editor.document())).ok_or("no such field")?;
+    /// assert_eq!(before.value, FieldValue::None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn fields(&self) -> Vec<form::Field> {
         self.fields_within(&mut form::ScriptBudget::new())
@@ -230,6 +313,24 @@ impl DocumentEditor {
     /// The recalculation pass uses this so that the field tree's `/AA` and
     /// `/Names /JavaScript` share one [`form::ScriptBudget`] rather than
     /// starting from the total apiece.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     Action, ActionPlace, CosDocument, DocumentEditor, FieldEvent, Script, ScriptBudget,
+    /// # };
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(std::fs::read(file)?)?));
+    /// # let place = ActionPlace::Field { name: "notes".to_string(), event: FieldEvent::Format };
+    /// # let script = r#"AFNumber_Format(2, 0, 0, 0, "", true);"#.to_string();
+    /// # editor.set_actions(&place, &[Action::JavaScript(Script::Source(script))])?;
+    /// let mut budget = ScriptBudget::new();
+    /// let fields = editor.fields_within(&mut budget);
+    /// let scripts: usize = fields.iter().map(|field| field.scripts.count()).sum();
+    /// assert_eq!(scripts, 1);
+    /// assert!(budget.spent() > 0, "the source of it is held, and counted");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn fields_within(&self, budget: &mut form::ScriptBudget) -> Vec<form::Field> {
         form::fields_in(self, budget)
@@ -237,6 +338,34 @@ impl DocumentEditor {
 
     /// How `widget`, one of a field's, looks as this editor has it:
     /// [`FieldLook::of`].
+    ///
+    /// A field is added that looks as one the form has does:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::appearance::{FieldBorder, FieldLook};
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let line = |y0| NewFieldKind::Text {
+    /// #     page: 0,
+    /// #     rect: Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 },
+    /// #     value: None,
+    /// #     max_len: None,
+    /// # };
+    /// # let border = Some(FieldBorder::new(vec![0.0, 0.0, 0.6]));
+    /// # let look = FieldLook { border, ..FieldLook::default() };
+    /// # editor.add_field(&NewField { look, ..NewField::new("from", line(60.0)) })?;
+    /// let from = editor.fields().remove(0);
+    /// let look = editor.field_look(from.widgets[0]).ok_or("no widget")?;
+    /// let to = NewField { look: look.clone(), ..NewField::new("to", line(20.0)) };
+    /// let to = editor.add_field(&to)?;
+    /// assert_eq!(editor.field_look(to), Some(look));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn field_look(&self, widget: ObjRef) -> Option<FieldLook> {
         FieldLook::of(self, widget)
@@ -244,6 +373,27 @@ impl DocumentEditor {
 
     /// What `widget`, a push button's, shows as this editor has it:
     /// [`ButtonFace::of`].
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::appearance::ButtonFace;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let send = NewFieldKind::PushButton {
+    ///     page: 0,
+    ///     rect: Rect { x0: 20.0, y0: 20.0, x1: 100.0, y1: 44.0 },
+    ///     face: ButtonFace::Caption("Send".to_string()),
+    /// };
+    /// editor.add_field(&NewField::new("send", send))?;
+    /// let button = editor.fields().remove(0);
+    /// let face = editor.button_face(button.widgets[0]).ok_or("no button")?;
+    /// assert_eq!(face.caption(), Some("Send"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn button_face(&self, widget: ObjRef) -> Option<ButtonFace> {
         ButtonFace::of(self, widget)
@@ -264,6 +414,20 @@ impl DocumentEditor {
     /// and one stale, reported as success. Use [`DocumentEditor::fill_field`]
     /// where the difference matters; it applies what can be applied and names
     /// what could not.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentEditor};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let document = CosDocument::open(std::fs::read(file)?)?;
+    /// let mut editor = DocumentEditor::new(Arc::new(document));
+    /// assert!(editor.set_field_value("notes", "By post"));
+    /// // One of the widgets of this one cannot be drawn, so nothing of it is changed.
+    /// assert!(!editor.set_field_value("name", "A. Clerk"));
+    /// let values = editor.fields().into_iter().map(|field| (field.name, field.value.as_text()));
+    /// assert!(values.into_iter().any(|(name, value)| name == "name" && value.is_empty()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_field_value(&mut self, name: &str, value: &str) -> bool {
         let _entry = self.enter("set_field_value");
         self.transaction(|tx| match tx.fill_field(name, value) {
@@ -296,6 +460,24 @@ impl DocumentEditor {
     ///   value is for. A caller that wants all-or-nothing checks
     ///   `skipped.is_empty()`, or uses [`DocumentEditor::set_field_value`],
     ///   which does exactly that.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{fields, CosDocument, DocumentEditor, WriteOptions};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let document = CosDocument::open(std::fs::read(file)?)?;
+    /// let mut editor = DocumentEditor::new(Arc::new(document));
+    /// editor.fill_field("notes", "By post")?;
+    /// // Buttons take the names of their states.
+    /// editor.fill_field("agree", "On")?;
+    /// editor.fill_field("colour", "blue")?;
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// let values = fields(&saved).into_iter().map(|field| (field.name, field.value.as_text()));
+    /// let values: Vec<_> = values.filter(|(_, value)| !value.is_empty()).collect();
+    /// assert_eq!(values.len(), 3);
+    /// assert!(values.contains(&("notes".to_string(), "By post".to_string())));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn fill_field(&mut self, name: &str, value: &str) -> Result<Vec<SkippedWidget>, FillError> {
         let _entry = self.enter("fill_field");
         self.write_field(name, value, Writer::User)
@@ -469,6 +651,27 @@ impl DocumentEditor {
     /// ([`DocumentEditor::set_rich_texts`]); by any other, and where it cannot be set, as
     /// [`DocumentEditor::fill_field`] draws it, `value` in the style of its `/DA`.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::form::flags;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 80.0 };
+    /// # let text = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+    /// # let flags = flags::RICH_TEXT | flags::MULTILINE;
+    /// # editor.add_field(&NewField { flags, ..NewField::new("notes", text) })?;
+    /// let rich = "<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>By <b>post</b></p></body>";
+    /// editor.fill_rich_text("notes", "By post", rich)?;
+    /// let notes = editor.fields().remove(0);
+    /// assert_eq!(notes.value.as_text(), "By post");
+    /// assert_eq!(notes.rich_value.as_deref(), Some(rich));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`FillError::ValueRefused`] where the field is not of rich text, or would
@@ -514,6 +717,32 @@ impl DocumentEditor {
     /// selected, and `/I` says which they are in a field that may have several
     /// (12.7.4.4 Table 231). A list box is scrolled as far as shows the first of
     /// them where it does not already.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::form::flags;
+    /// # use tinker_pdf_cos::{
+    /// #     ChoiceOption, CosDocument, DocumentBuilder, DocumentEditor, FieldValue, NewField,
+    /// #     NewFieldKind, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let colours = NewFieldKind::ListBox {
+    /// #     page: 0,
+    /// #     rect: Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 80.0 },
+    /// #     options: ["Blue", "Green", "Red"].map(ChoiceOption::new).to_vec(),
+    /// #     selected: vec![],
+    /// #     top: 0,
+    /// # };
+    /// # let flags = flags::MULTI_SELECT;
+    /// # editor.add_field(&NewField { flags, ..NewField::new("colours", colours) })?;
+    /// editor.select_options("colours", &[0, 2])?;
+    /// let colours = editor.fields().remove(0);
+    /// assert_eq!(colours.value, FieldValue::Many(vec!["Blue".to_string(), "Red".to_string()]));
+    /// assert_eq!(colours.selected, [0, 2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -693,6 +922,22 @@ impl DocumentEditor {
     /// fields, in the order they were given — see
     /// [`DocumentEditor::fill_field`] for why that is a report rather than a
     /// failure.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentEditor};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let document = CosDocument::open(std::fs::read(file)?)?;
+    /// let mut editor = DocumentEditor::new(Arc::new(document));
+    /// // A row of a table fills a form, or nothing of it does.
+    /// editor.set_field_values(&[("notes", "By post"), ("agree", "On"), ("colour", "blue")])?;
+    /// let is_filled = |name: &str| {
+    ///     let field = editor.fields().into_iter().find(|field| field.name == name);
+    ///     field.is_some_and(|field| !field.value.as_text().is_empty())
+    /// };
+    /// assert!(is_filled("notes") && is_filled("agree") && is_filled("colour"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_field_values(
         &mut self,
         values: &[(&str, &str)],
@@ -714,6 +959,32 @@ impl DocumentEditor {
     /// Not a private helper: a host that reads the scripts as data (which is
     /// what the field model surfaces) and computes them itself needs exactly
     /// this door, and would otherwise have to clear the flag and put it back.
+    ///
+    /// A host works out what the form would, whose total nobody types:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::form::flags;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, FillError, NewField, NewFieldKind, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 200.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let places = [("price", 120.0, Some("40"), 0), ("total", 20.0, None, flags::READ_ONLY)];
+    /// # for (name, y0, value, flags) in places {
+    /// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+    /// #     let value = value.map(str::to_string);
+    /// #     let text = NewFieldKind::Text { page: 0, rect, value, max_len: None };
+    /// #     editor.add_field(&NewField { flags, ..NewField::new(name, text) })?;
+    /// # }
+    /// let price: f64 = editor.fields()[0].value.as_text().parse()?;
+    /// let total = format!("{:.2}", price * 1.25);
+    /// assert_eq!(editor.fill_field("total", &total), Err(FillError::ValueRefused));
+    /// editor.set_calculated_values(&[("total", &total)])?;
+    /// assert_eq!(editor.fields()[1].value.as_text(), "50.00");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_calculated_values(
         &mut self,
         values: &[(&str, &str)],
@@ -797,6 +1068,31 @@ impl DocumentEditor {
     /// keeps the interpreter's only entry point next to the ordering rule it
     /// depends on.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, FieldEvent,
+    /// #     NewField, NewFieldKind, Rect, Script,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 200.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # for (name, y0) in [("chairs", 120.0), ("tables", 70.0), ("total", 20.0)] {
+    /// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+    /// #     let text = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+    /// #     editor.add_field(&NewField::new(name, text))?;
+    /// # }
+    /// let sum = r#"AFSimple_Calculate("SUM", ["chairs", "tables"]);"#.to_string();
+    /// let total = ActionPlace::Field { name: "total".to_string(), event: FieldEvent::Calculate };
+    /// editor.set_actions(&total, &[Action::JavaScript(Script::Source(sum))])?;
+    ///
+    /// editor.set_field_values(&[("chairs", "340"), ("tables", "1200")])?;
+    /// let done = editor.recalculate()?;
+    /// assert_eq!(done.changed, [("total".to_string(), "1540".to_string())]);
+    /// assert_eq!(editor.fields()[2].value.as_text(), "1540");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Any script that cannot be run refuses the **whole** pass, and nothing
@@ -807,6 +1103,32 @@ impl DocumentEditor {
     }
 
     /// The same pass, under a [`crate::script::ScriptPolicy`] the host chose.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     Action, ActionPlace, CalcError, CosDocument, DocumentBuilder, DocumentEditor,
+    /// #     FieldEvent, NewField, NewFieldKind, Rect, Script, ScriptPolicy, Trigger,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+    /// # let text = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+    /// # editor.add_field(&NewField::new("total", text))?;
+    /// # let name = "total".to_string();
+    /// # let total = ActionPlace::Field { name, event: FieldEvent::Calculate };
+    /// # let script = Script::Source("event.value = 6 * 7;".to_string());
+    /// # editor.set_actions(&total, &[Action::JavaScript(script)])?;
+    /// // A host that runs nothing is told that there was something to run.
+    /// let refused = editor.recalculate_under(ScriptPolicy::nothing());
+    /// let subject = "total".to_string();
+    /// assert_eq!(refused, Err(CalcError::Refused { trigger: Trigger::Calculate, subject }));
+    ///
+    /// let done = editor.recalculate_under(ScriptPolicy::default())?;
+    /// assert_eq!(done.changed, [("total".to_string(), "42".to_string())]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -828,6 +1150,29 @@ impl DocumentEditor {
     /// because a display string that reached `/V` would give a form whose
     /// export reads "GBP 1,234.00" where a consumer expects 1234 — see the
     /// type, and the compile-refusal proof beside it.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, FieldEvent,
+    /// #     NewField, NewFieldKind, Rect, Script, ScriptPolicy,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+    /// # let value = Some("1234.5".to_string());
+    /// # let text = NewFieldKind::Text { page: 0, rect, value, max_len: None };
+    /// # editor.add_field(&NewField::new("total", text))?;
+    /// let two_places = r#"AFNumber_Format(2, 0, 0, 0, "GBP ", true);"#.to_string();
+    /// let total = ActionPlace::Field { name: "total".to_string(), event: FieldEvent::Format };
+    /// editor.set_actions(&total, &[Action::JavaScript(Script::Source(two_places))])?;
+    ///
+    /// let shown = editor.formatted_value("total", ScriptPolicy::default())?;
+    /// assert_eq!(shown.as_ref().map(|shown| shown.text()), Some("GBP 1,234.50"));
+    /// assert_eq!(editor.fields()[0].value.as_text(), "1234.5", "its value is the number");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -851,6 +1196,31 @@ impl DocumentEditor {
     /// a keystroke action answers `CalcError::Refused`; one that carries none
     /// accepts the keystroke as offered.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, EventVerdict,
+    /// #     FieldEvent, Keystroke, NewField, NewFieldKind, Rect, Script, ScriptPolicy,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+    /// # let text = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+    /// # editor.add_field(&NewField::new("code", text))?;
+    /// let no_dashes = r#"if (event.change == "-") { event.rc = false; }"#.to_string();
+    /// let code = ActionPlace::Field { name: "code".to_string(), event: FieldEvent::Keystroke };
+    /// editor.set_actions(&code, &[Action::JavaScript(Script::Source(no_dashes))])?;
+    ///
+    /// let typed = |change: &str| {
+    ///     let key = Keystroke { change: change.to_string(), ..Keystroke::default() };
+    ///     editor.keystroke("code", &key, ScriptPolicy::everything())
+    /// };
+    /// assert_eq!(typed("7")?, EventVerdict::Accepted("7".to_string()));
+    /// assert_eq!(typed("-")?, EventVerdict::Refused);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// See [`crate::calc::keystroke`]. A script that refuses the keystroke is
@@ -870,6 +1240,33 @@ impl DocumentEditor {
     /// Nothing is written either way: this answers whether the form would
     /// take the value, and applying it is still
     /// [`DocumentEditor::fill_field`]'s job.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, FieldEvent,
+    /// #     NewField, NewFieldKind, Rect, Script, ScriptPolicy,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+    /// # let text = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+    /// # editor.add_field(&NewField::new("copies", text))?;
+    /// let few = "if (event.value > 10) { event.rc = false; }".to_string();
+    /// let copies = ActionPlace::Field { name: "copies".to_string(), event: FieldEvent::Validate };
+    /// editor.set_actions(&copies, &[Action::JavaScript(Script::Source(few))])?;
+    ///
+    /// for (value, is_taken) in [("50", false), ("5", true)] {
+    ///     let verdict = editor.validate("copies", value, ScriptPolicy::everything())?;
+    ///     assert_eq!(verdict.is_accepted(), is_taken);
+    ///     if verdict.is_accepted() {
+    ///         editor.fill_field("copies", value)?;
+    ///     }
+    /// }
+    /// assert_eq!(editor.fields()[0].value.as_text(), "5");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -891,6 +1288,20 @@ impl DocumentEditor {
     ///
     /// All of the field's widgets or none: a box that shows ticked on one page
     /// and clear on another is worse than one that refuses to be ticked.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentEditor, FieldValue};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let document = CosDocument::open(std::fs::read(file)?)?;
+    /// let mut editor = DocumentEditor::new(Arc::new(document));
+    /// assert!(editor.set_checkbox("agree", true));
+    /// let agree = editor.fields().into_iter().find(|field| field.name == "agree");
+    /// // The box of this form is drawn ticked under this name.
+    /// assert_eq!(agree.map(|agree| agree.value), Some(FieldValue::State("On".to_string())));
+    /// assert!(!editor.set_checkbox("notes", true), "that is no check box");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_checkbox(&mut self, name: &str, on: bool) -> bool {
         let _entry = self.enter("set_checkbox");
         self.transaction(|tx| {
@@ -946,6 +1357,23 @@ impl DocumentEditor {
     /// drawn, which is how two options end up looking selected at once.
     ///
     /// So this is all of the group's widgets or none of them.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentEditor, Object};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let document = CosDocument::open(std::fs::read(file)?)?;
+    /// let mut editor = DocumentEditor::new(Arc::new(document));
+    /// assert!(editor.select_radio("colour", "blue"));
+    /// let colour = editor.fields().into_iter().find(|field| field.name == "colour");
+    /// let buttons = colour.ok_or("no such field")?.widgets;
+    /// // One of the two shows that it is on, and the other that it is not.
+    /// let blue = Object::Name(editor.intern(b"blue"));
+    /// let state = |button| editor.object_at(&format!("{button}/AS"));
+    /// let on = buttons.into_iter().filter(|button| state(*button).is_ok_and(|now| now == blue));
+    /// assert_eq!(on.count(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn select_radio(&mut self, name: &str, option: &str) -> bool {
         let _entry = self.enter("select_radio");
         self.transaction(|tx| {
@@ -990,6 +1418,19 @@ impl DocumentEditor {
 
     /// Restores every field to its default value (12.7.5.3): [`DocumentEditor::reset_fields`]
     /// for all of them.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentEditor, FieldValue};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let document = CosDocument::open(std::fs::read(file)?)?;
+    /// let mut editor = DocumentEditor::new(Arc::new(document));
+    /// editor.set_field_values(&[("notes", "By post"), ("agree", "On")])?;
+    /// editor.reset_form();
+    /// let notes = editor.fields().into_iter().find(|field| field.name == "notes");
+    /// assert_eq!(notes.map(|notes| notes.value), Some(FieldValue::None));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn reset_form(&mut self) -> Vec<SkippedWidget> {
         let _entry = self.enter("reset_form");
         self.reset_fields(&FieldSelection::All)
@@ -1015,6 +1456,24 @@ impl DocumentEditor {
     /// and of a field whose `/FT` is no type of 12.7.4 there is no telling. A
     /// signature that is there goes, and with it what shows it and what says of
     /// the document that it is there, a certification of it (12.8.4) among that.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::dest::{ActionTarget, FieldSelection};
+    /// # use tinker_pdf_cos::{CosDocument, DocumentEditor};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let document = CosDocument::open(std::fs::read(file)?)?;
+    /// let mut editor = DocumentEditor::new(Arc::new(document));
+    /// editor.set_field_values(&[("notes", "By post"), ("colour", "blue")])?;
+    /// // All of the form but the notes.
+    /// let notes = ActionTarget::Field("notes".to_string());
+    /// editor.reset_fields(&FieldSelection::AllBut(vec![notes]));
+    /// let filled = editor.fields().into_iter().filter(|field| !field.value.as_text().is_empty());
+    /// assert!(filled.map(|field| field.name).any(|name| name == "notes"));
+    /// # let colour = editor.fields().into_iter().find(|field| field.name == "colour");
+    /// # assert!(!colour.ok_or("no such field")?.value.is_on());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn reset_fields(&mut self, fields: &FieldSelection) -> Vec<SkippedWidget> {
         let _entry = self.enter("reset_fields");
         self.reset(fields).skipped
@@ -1421,6 +1880,28 @@ const DEFAULT_FONT: &[u8] = b"Helv";
 pub(super) const MAX_NAME_BYTES: usize = 127;
 
 /// One button of a radio group [`DocumentEditor::add_field`] creates.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, RadioButton, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // A button a line, by the name that each choice is exported as.
+/// let choices = ["letter", "parcel", "courier"];
+/// let buttons = choices.iter().zip([70.0, 45.0, 20.0]).map(|(export, y0)| RadioButton {
+///     export: export.to_string(),
+///     page: 0,
+///     rect: Rect { x0: 20.0, y0, x1: 35.0, y1: y0 + 15.0 },
+/// });
+/// let post = NewFieldKind::Radio { buttons: buttons.collect(), selected: None };
+/// editor.add_field(&NewField::new("post", post))?;
+/// assert!(editor.select_radio("post", "parcel"));
+/// assert_eq!(editor.fields()[0].widgets.len(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct RadioButton {
     /// The button's on state — its export value, and the name `/V` holds
@@ -1434,6 +1915,35 @@ pub struct RadioButton {
 }
 
 /// An option of a choice field (12.7.4.4 Table 231).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     ChoiceOption, CosDocument, DocumentBuilder, DocumentEditor, FieldValue, NewField,
+/// #     NewFieldKind, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // Two that are exported by their codes, and one by its own text.
+/// let options = vec![
+///     ChoiceOption::new("Norway").exported_as("NO"),
+///     ChoiceOption::new("Sweden").exported_as("SE"),
+///     ChoiceOption::new("Elsewhere"),
+/// ];
+/// let country = NewFieldKind::ComboBox {
+///     page: 0,
+///     rect: Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 },
+///     options,
+///     editable: false,
+///     value: Some("SE".to_string()),
+/// };
+/// editor.add_field(&NewField::new("country", country))?;
+/// let country = editor.fields().remove(0);
+/// assert_eq!(country.value, FieldValue::Text("Sweden".to_string()));
+/// assert_eq!(country.export_of(2), Some("Elsewhere"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChoiceOption {
     /// What a user sees of it, and what the field's value is while it is the
@@ -1467,6 +1977,31 @@ impl ChoiceOption {
 ///
 /// Every initial value is written as both `/V` and `/DV`, so a reset
 /// (12.7.5.3) comes back to the value the field was created with.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, FieldKind, NewField, NewFieldKind, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let line = |y0, x1| Rect { x0: 20.0, y0, x1, y1: y0 + 15.0 };
+/// let name = NewFieldKind::Text { page: 0, rect: line(70.0, 180.0), value: None, max_len: None };
+/// let agree = NewFieldKind::Checkbox {
+///     page: 0,
+///     rect: line(45.0, 35.0),
+///     export: "Yes".to_string(),
+///     checked: false,
+/// };
+/// let sign = NewFieldKind::Signature { page: 0, rect: line(20.0, 180.0) };
+/// for (called, kind) in [("name", name), ("agree", agree), ("signature", sign)] {
+///     editor.add_field(&NewField::new(called, kind))?;
+/// }
+/// let kinds = editor.fields().into_iter().map(|field| field.kind);
+/// assert!(kinds.eq([FieldKind::Text, FieldKind::Checkbox, FieldKind::Signature]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum NewFieldKind {
@@ -1576,6 +2111,36 @@ pub enum NewFieldKind {
 }
 
 /// A field for [`DocumentEditor::add_field`] to create.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::{FieldBorder, FieldLook};
+/// # use tinker_pdf_cos::form::flags;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // Several lines in ten points, on a pale ground with a thin line round it.
+/// let rect = Rect { x0: 20.0, y0: 10.0, x1: 180.0, y1: 90.0 };
+/// let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// let notes = NewField {
+///     flags: flags::MULTILINE,
+///     font_size: 10.0,
+///     look: FieldLook {
+///         background: Some(vec![0.95]),
+///         border: Some(FieldBorder::new(vec![0.5])),
+///         ..FieldLook::default()
+///     },
+///     ..NewField::new("order.notes", kind)
+/// };
+/// editor.add_field(&notes)?;
+/// let made = editor.fields().remove(0);
+/// assert_eq!(made.name, "order.notes");
+/// assert_eq!(editor.field_look(made.widgets[0]), Some(notes.look));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewField {
     /// The fully qualified name (12.7.3.2): the partial names of the field
@@ -1649,6 +2214,28 @@ impl NewField {
 /// Every variant means the editor is exactly as it was: the field is built
 /// inside a transaction, and everything that can refuse is checked before
 /// anything is written.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     AddFieldError, CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+/// # let text = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// let mut field = NewField::new("date", text);
+/// editor.add_field(&field)?;
+/// // Another of that name is called something that nothing is.
+/// if let Err(AddFieldError::NameTaken(name)) = editor.add_field(&field) {
+///     field.name = editor.unique_field_name(&name)?;
+///     editor.add_field(&field)?;
+/// }
+/// let names = editor.fields().into_iter().map(|field| field.name);
+/// assert!(names.eq(["date", "date1"]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AddFieldError {
@@ -1787,6 +2374,31 @@ impl core::fmt::Display for AddFieldError {
 impl std::error::Error for AddFieldError {}
 
 /// Which of several fields was refused, and why ([`DocumentEditor::add_fields`]).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     AddFieldError, AddFieldRejection, CosDocument, DocumentBuilder, DocumentEditor, NewField,
+/// #     NewFieldKind, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let on = |page| NewFieldKind::Text {
+///     page,
+///     rect: Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 },
+///     value: None,
+///     max_len: None,
+/// };
+/// // The document has one page.
+/// let refused = editor.add_fields(&[NewField::new("from", on(0)), NewField::new("to", on(1))]);
+/// let Err(AddFieldRejection { field, reason }) = refused else {
+///     return Err("there is a second page".into());
+/// };
+/// assert_eq!((field.as_str(), reason), ("to", AddFieldError::NoSuchPage(1)));
+/// assert!(editor.fields().is_empty(), "and the first is not there either");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AddFieldRejection {
     /// The name it was to have.
@@ -2105,6 +2717,27 @@ impl DocumentEditor {
     /// joins or creates the non-terminal fields `a` and `a.b`, and puts `c`
     /// beneath them.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     fields, CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+    /// #     WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+    /// let line = NewFieldKind::Text { page: 0, rect, value: None, max_len: Some(40) };
+    /// let name = editor.add_field(&NewField::new("applicant.name", line))?;
+    /// editor.fill_field("applicant.name", "A. Clerk")?;
+    ///
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// let field = fields(&saved).remove(0);
+    /// assert_eq!((field.reference, field.value.as_text()), (name, "A. Clerk".to_string()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`AddFieldError`], and then nothing was written.
@@ -2115,6 +2748,27 @@ impl DocumentEditor {
 
     /// Creates several fields, each as [`DocumentEditor::add_field`] does after the one
     /// before it, or none of them.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// // A line for each day of a time sheet.
+    /// let days = ["mon", "tue", "wed"].iter().zip(1..).map(|(day, line)| {
+    ///     let y1 = 100.0 - 25.0 * f64::from(line);
+    ///     let rect = Rect { x0: 60.0, y0: y1 - 18.0, x1: 180.0, y1 };
+    ///     let hours = NewFieldKind::Text { page: 0, rect, value: None, max_len: Some(2) };
+    ///     NewField::new(format!("hours.{day}"), hours)
+    /// });
+    /// let made = editor.add_fields(&days.collect::<Vec<_>>())?;
+    /// assert_eq!(made.len(), 3);
+    /// assert_eq!(editor.fields()[1].name, "hours.tue");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -2140,6 +2794,25 @@ impl DocumentEditor {
     /// A dotted prefix is taken as [`DocumentEditor::add_field`] takes a name: `a.b.c` is
     /// numbered among what the group `a.b` has, whatever is in use outside it. `add_field`
     /// does not refuse the answer for its name until something else has it.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+    /// # let text = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+    /// for _ in 0..2 {
+    ///     let name = editor.unique_field_name("guest.name")?;
+    ///     editor.add_field(&NewField::new(name, text.clone()))?;
+    /// }
+    /// let names = editor.fields().into_iter().map(|field| field.name);
+    /// assert!(names.eq(["guest.name1", "guest.name2"]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

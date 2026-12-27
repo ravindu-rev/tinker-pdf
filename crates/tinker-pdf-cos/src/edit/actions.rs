@@ -52,6 +52,26 @@ impl DocumentEditor {
     ///
     /// What follows an action is not performed with it: `Resolver::chain` has all of them in
     /// their order, each to be performed by itself.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::dest::{ActionTarget, FieldSelection};
+    /// # use tinker_pdf_cos::edit::Performed;
+    /// # use tinker_pdf_cos::{Action, CosDocument, DocumentEditor};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(std::fs::read(file)?)?));
+    /// # editor.fill_field("notes", "By post")?;
+    /// // Two that a button may have: one that is on the document, and one for the program.
+    /// let notes = ActionTarget::Field("notes".to_string());
+    /// let reset = Action::ResetForm(FieldSelection::Only(vec![notes]));
+    /// let Performed::Applied(done) = editor.perform(reset) else {
+    ///     return Err("a reset needs nothing but the document".into());
+    /// };
+    /// assert_eq!(done.changed.len(), 1);
+    /// let print = Action::Named(b"Print".to_vec());
+    /// assert_eq!(editor.perform(print.clone()), Performed::Request(print));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn perform(&mut self, action: Action) -> Performed {
         let _entry = self.enter("perform");
         Performed::Applied(match &action {

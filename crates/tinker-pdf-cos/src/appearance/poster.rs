@@ -222,6 +222,23 @@ pub(super) fn movie(
 /// How the icon of a push button or of a screen is fitted into its box (12.5.6.19 Table 189):
 /// the icon fit dictionary (12.7.7.3.2 Table 247) that the `/MK` of its annotation has as its
 /// `/IF`.
+///
+/// ```
+/// # use tinker_pdf_cos::appearance::IconFit;
+/// # use tinker_pdf_cos::write::write_object;
+/// # use tinker_pdf_cos::{NameTable, Object};
+/// # fn dictionary(fit: &IconFit) -> String {
+/// #     let (names, mut written) = (NameTable::new(), Vec::new());
+/// #     write_object(&mut written, &Object::Dict(fit.entries(&names)), &names);
+/// #     String::from_utf8_lossy(&written).into_owned()
+/// # }
+/// // A logo stays as large as it is, in the lower left corner of its button.
+/// let logo = IconFit { grows: false, shrinks: false, share: (0.0, 0.0), ..IconFit::default() };
+/// assert_eq!(dictionary(&logo), "<</SW /N/S /P/A [0 0]>>");
+/// // A picture fills all of its own, whatever that does to it.
+/// let ground = IconFit { in_proportion: false, whole: true, ..IconFit::default() };
+/// assert_eq!(dictionary(&ground), "<</SW /A/S /A/A [0.5 0.5]/FB true>>");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IconFit {
     /// Whether an icon that is smaller than the box is scaled up: a `/SW` of `A` or `S`.

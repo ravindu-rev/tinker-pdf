@@ -5,6 +5,120 @@
 //! Four of them say what a field is, not how it behaves: [`RADIO`], [`PUSH_BUTTON`],
 //! [`COMBO`] and [`EDIT`]. A field is created as what they say by its
 //! [`NewFieldKind`](crate::edit::NewFieldKind).
+//!
+//! The text fields of an order, each with what is asked of what is typed in it:
+//!
+//! ```
+//! # use std::sync::Arc;
+//! # use tinker_pdf_cos::form::flags;
+//! # use tinker_pdf_cos::{
+//! #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+//! # };
+//! # let mut builder = DocumentBuilder::new();
+//! # builder.add_page(300.0, 300.0, |_| {});
+//! # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+//! # let mut place = 280.0;
+//! # let mut text = |max_len| {
+//! #     place -= 30.0;
+//! #     let rect = Rect { x0: 20.0, y0: place, x1: 280.0, y1: place + 20.0 };
+//! #     NewFieldKind::Text { page: 0, rect, value: None, max_len }
+//! # };
+//! let fields = [
+//!     // Four digits in four cells, and one that nobody gets past.
+//!     ("customer", text(Some(4)), flags::COMB | flags::REQUIRED),
+//!     ("code", text(None), flags::PASSWORD | flags::NO_EXPORT),
+//!     ("letter", text(None), flags::MULTILINE | flags::RICH_TEXT),
+//!     ("part", text(None), flags::DO_NOT_SCROLL | flags::DO_NOT_SPELL_CHECK),
+//!     ("drawing", text(None), flags::FILE_SELECT),
+//!     ("total", text(None), flags::READ_ONLY),
+//! ];
+//! let fields = fields.map(|(name, kind, flags)| NewField { flags, ..NewField::new(name, kind) });
+//! editor.add_fields(&fields)?;
+//! let asked = editor.fields().into_iter().filter(|field| field.flags & flags::REQUIRED != 0);
+//! assert!(asked.map(|field| field.name).eq(["customer"]));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Its lists and its buttons:
+//!
+//! ```
+//! # use std::sync::Arc;
+//! # use tinker_pdf_cos::form::flags;
+//! # use tinker_pdf_cos::appearance::ButtonFace;
+//! # use tinker_pdf_cos::{
+//! #     ChoiceOption, CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind,
+//! #     RadioButton, Rect,
+//! # };
+//! # let mut builder = DocumentBuilder::new();
+//! # builder.add_page(300.0, 300.0, |_| {});
+//! # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+//! # let rect = |y0| Rect { x0: 20.0, y0, x1: 40.0, y1: y0 + 20.0 };
+//! # let colours = NewFieldKind::ListBox {
+//! #     page: 0,
+//! #     rect: Rect { x0: 20.0, y0: 100.0, x1: 280.0, y1: 160.0 },
+//! #     options: ["Blue", "Green", "Red"].map(ChoiceOption::new).to_vec(),
+//! #     selected: vec![],
+//! #     top: 0,
+//! # };
+//! # let button = |export: &str, y0| {
+//! #     let export = export.to_string();
+//! #     RadioButton { export, page: 0, rect: rect(y0) }
+//! # };
+//! # let post = NewFieldKind::Radio {
+//! #     buttons: vec![button("letter", 60.0), button("parcel", 20.0)],
+//! #     selected: Some("letter".to_string()),
+//! # };
+//! # let face = ButtonFace::Caption("Send".to_string());
+//! # let send = NewFieldKind::PushButton { page: 0, rect: rect(180.0), face };
+//! # let send = NewField::new("send", send);
+//! // Any number of colours, in the order of their names, and one way to send them, which is
+//! // changed and never left out.
+//! let colours = NewField {
+//!     flags: flags::MULTI_SELECT | flags::SORT | flags::COMMIT_ON_SELECTION,
+//!     ..NewField::new("colours", colours)
+//! };
+//! let post = NewField {
+//!     flags: flags::NO_TOGGLE_TO_OFF | flags::RADIOS_IN_UNISON,
+//!     ..NewField::new("post", post)
+//! };
+//! editor.add_fields(&[colours, post, send])?;
+//! assert_eq!(editor.select_options("colours", &[0, 2])?, []);
+//!
+//! // Which buttons are of a group and which are pushed, two flags say: a check box has neither.
+//! let with = |flag| editor.fields().into_iter().filter(move |field| field.flags & flag != 0);
+//! assert!(with(flags::RADIO).map(|field| field.name).eq(["post"]));
+//! assert!(with(flags::PUSH_BUTTON).map(|field| field.name).eq(["send"]));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What a field's flags say, by the names that the standard has for them, and what it is:
+//!
+//! ```
+//! # use std::sync::Arc;
+//! # use tinker_pdf_cos::form::{flags, FieldKind};
+//! # use tinker_pdf_cos::{
+//! #     ChoiceOption, CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+//! # };
+//! # let mut builder = DocumentBuilder::new();
+//! # builder.add_page(300.0, 300.0, |_| {});
+//! # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+//! # let city = NewFieldKind::ComboBox {
+//! #     page: 0,
+//! #     rect: Rect { x0: 20.0, y0: 100.0, x1: 280.0, y1: 120.0 },
+//! #     options: ["Oslo", "Turku"].map(ChoiceOption::new).to_vec(),
+//! #     editable: true,
+//! #     value: None,
+//! # };
+//! # let city = NewField { flags: flags::SORT, ..NewField::new("city", city) };
+//! # editor.add_field(&city)?;
+//! let city = editor.fields().remove(0);
+//! let set = flags::named(city.kind).filter(|(_, flag)| city.flags & flag != 0);
+//! assert!(set.map(|(name, _)| name).eq(["Edit", "Sort"]));
+//! // A choice field is a combo box by one flag, and takes what is typed by another.
+//! assert_eq!(city.kind, FieldKind::ComboBox);
+//! assert_eq!(city.flags, flags::COMBO | flags::EDIT | flags::SORT);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use super::FieldKind;
 

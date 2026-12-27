@@ -23,6 +23,36 @@ const GAP: f64 = 2.0;
 
 /// What a push button shows (12.5.6.19 Table 189): a caption, `/MK`'s `/CA`, an icon, its
 /// `/I`, or both, the one beside the other as its `/TP` has it.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::{ButtonFace, CaptionPlace};
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, FormXObject, NewField, NewFieldKind,
+/// #     Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let arrow = FormXObject {
+/// #     bbox: [0.0, 0.0, 10.0, 10.0],
+/// #     matrix: None,
+/// #     group: None,
+/// #     content: b"0 0 m 10 5 l 0 10 l f",
+/// # };
+/// let arrow = editor.add_form(&arrow, Dict::new()).ok_or("not a form")?;
+/// let face = ButtonFace::Both {
+///     caption: "Next".to_string(),
+///     icon: arrow,
+///     place: CaptionPlace::Left,
+/// };
+/// let rect = Rect { x0: 20.0, y0: 20.0, x1: 100.0, y1: 44.0 };
+/// let button = NewFieldKind::PushButton { page: 0, rect, face };
+/// let button = editor.add_field(&NewField::new("next", button))?;
+/// let shown = editor.button_face(button).ok_or("no button")?;
+/// assert_eq!((shown.caption(), shown.icon()), (Some("Next"), Some(arrow)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ButtonFace {
@@ -43,6 +73,29 @@ pub enum ButtonFace {
 }
 
 /// Where a push button's caption is beside its icon (Table 189's `/TP`).
+///
+/// A button for each of the places, to choose among:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::{ButtonFace, CaptionPlace};
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, ImageData, NewField, NewFieldKind, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 200.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let dot = ImageData::Gray8 { width: 1, height: 1, data: &[90] };
+/// # let icon = editor.add_image(&dot).ok_or("not an image")?;
+/// for (place, y0) in CaptionPlace::ALL.into_iter().zip([160.0, 125.0, 90.0, 55.0, 20.0]) {
+///     let face = ButtonFace::Both { caption: format!("{place:?}"), icon, place };
+///     let rect = Rect { x0: 20.0, y0, x1: 120.0, y1: y0 + 30.0 };
+///     let button = NewFieldKind::PushButton { page: 0, rect, face };
+///     editor.add_field(&NewField::new(format!("place.{place:?}"), button))?;
+/// }
+/// assert_eq!(editor.fields().len(), 5);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CaptionPlace {
     /// Below it: `/TP 2`.

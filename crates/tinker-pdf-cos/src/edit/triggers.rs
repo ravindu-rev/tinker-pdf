@@ -21,6 +21,23 @@ use crate::trees::{self, TreeWriteError};
 
 /// What is done to a document that it can have an action for (12.6.3 Table 197). The action has
 /// to be a script.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, DocumentEvent, Script,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let event = DocumentEvent::WillPrint;
+/// let script = Script::Source("this.getField(\"printed\").value = \"yes\";".to_string());
+/// editor.set_actions(&ActionPlace::Document(event), &[Action::JavaScript(script)])?;
+/// // Where the catalog has it, among its additional actions.
+/// let key = String::from_utf8_lossy(event.key());
+/// assert!(editor.object_at(&format!("/Root/AA/{key}")).is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DocumentEvent {
     /// It is about to be closed: `/WC`.
@@ -50,6 +67,24 @@ impl DocumentEvent {
 }
 
 /// What is done to a page that it can have an action for (12.6.3 Table 195).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DestKind, Destination, DocumentBuilder, DocumentEditor,
+/// #     PageEvent,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // The first page is one that sends its reader on to the last.
+/// let opened = ActionPlace::Page { page: 0, event: PageEvent::Opened };
+/// editor.set_actions(&opened, &[Action::Named(b"LastPage".to_vec())])?;
+/// let key = String::from_utf8_lossy(PageEvent::Opened.key());
+/// assert!(editor.object_at(&format!("/Root/Pages/Kids/0/AA/{key}")).is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PageEvent {
     /// It is opened, by going to it or as the first that is shown: `/O`.
@@ -70,6 +105,30 @@ impl PageEvent {
 }
 
 /// Where a document has an action, which is what sets it off (12.6.3).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     actions_at, Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor,
+/// #     DocumentEvent, PageEvent, Script,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let script = Action::JavaScript(Script::Source("1;".to_string()));
+/// # editor.set_actions(&ActionPlace::Document(DocumentEvent::WillSave), &[script])?;
+/// # editor.set_actions(&ActionPlace::Open, &[Action::Named(b"LastPage".to_vec())])?;
+/// # let document = editor.view()?;
+/// // What a document does by itself, before anybody has touched a field of it.
+/// let places = [
+///     ActionPlace::Open,
+///     ActionPlace::Document(DocumentEvent::WillSave),
+///     ActionPlace::Page { page: 0, event: PageEvent::Opened },
+/// ];
+/// let counts = places.map(|place| actions_at(&document, &place).len());
+/// assert_eq!(counts, [1, 1, 0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ActionPlace {
@@ -106,6 +165,23 @@ pub enum ActionPlace {
 
 /// Why actions were not set ([`DocumentEditor::set_actions`]), or a script of the document was
 /// not ([`DocumentEditor::set_document_script`]). Nothing is changed then.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionError, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor,
+/// #     DocumentEvent,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // What is done as a document is closed can be a script, and nothing else.
+/// let closing = ActionPlace::Document(DocumentEvent::WillClose);
+/// let refused = editor.set_actions(&closing, &[Action::Named(b"LastPage".to_vec())]);
+/// assert_eq!(refused, Err(ActionError::NotAScript("Named".to_string())));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ActionError {
@@ -311,6 +387,32 @@ impl DocumentEditor {
     /// Nothing is performed, and a script is not looked into: whether the engine's own
     /// interpreter has what it calls is said when it is run.
     ///
+    /// A document opens at its last page:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     actions_at, Action, ActionPlace, CosDocument, DestKind, Destination, DocumentBuilder,
+    /// #     DocumentEditor, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let last = Action::GoTo(Destination::Explicit {
+    ///     page_index: Some(1),
+    ///     page_ref: editor.page_ref(1),
+    ///     kind: DestKind::Fit,
+    /// });
+    /// editor.set_actions(&ActionPlace::Open, &[last.clone()])?;
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// assert_eq!(actions_at(&saved, &ActionPlace::Open), [last]);
+    ///
+    /// editor.set_actions(&ActionPlace::Open, &[])?;
+    /// assert!(actions_at(&*editor.view()?, &ActionPlace::Open).is_empty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`ActionError`], with nothing changed.
@@ -394,6 +496,23 @@ impl DocumentEditor {
     /// The scripts that are run as the document is opened (`/Names /JavaScript`, 7.7.4), as this
     /// editor has them, in the order of their names, which is the order they are run in.
     /// [`crate::form::document_scripts`] is a document's.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// editor.set_document_script("rates", "function rate() { return 0.19; }")?;
+    /// editor.set_document_script("greeting", "app.alert(\"Welcome\");")?;
+    /// // The rate has changed, and nobody is to be greeted any more.
+    /// editor.set_document_script("rates", "function rate() { return 0.25; }")?;
+    /// assert!(editor.remove_document_script("greeting")?);
+    /// let scripts = editor.document_scripts();
+    /// assert_eq!(scripts.len(), 1);
+    /// assert_eq!(scripts[0].script.source(), Some("function rate() { return 0.25; }"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn document_scripts(&self) -> Vec<DocumentScript> {
         form::document_scripts_in(self, &mut ScriptBudget::new())

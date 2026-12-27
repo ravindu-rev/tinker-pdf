@@ -27,6 +27,24 @@ use crate::text_string::decode_text_string;
 use crate::warn::WarningKind;
 
 /// What a field does (12.7.4).
+///
+/// What a program shows of a form in place of each of its fields:
+///
+/// ```
+/// # use tinker_pdf_cos::{fields, CosDocument, FieldKind};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// let control = |kind| match kind {
+///     FieldKind::Text => "a line to type in",
+///     FieldKind::Checkbox | FieldKind::Radio => "a box to tick",
+///     FieldKind::ComboBox | FieldKind::ListBox => "a list to choose from",
+///     FieldKind::PushButton => "a button",
+///     FieldKind::Signature | FieldKind::Unknown => "nothing",
+/// };
+/// let shown: Vec<_> = fields(&document).iter().map(|field| control(field.kind)).collect();
+/// assert_eq!(shown[..2], ["a line to type in", "a box to tick"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldKind {
     /// Free text.
@@ -55,6 +73,25 @@ impl FieldKind {
 }
 
 /// A field's value.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentEditor, FieldValue};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// let mut editor = DocumentEditor::new(Arc::new(document));
+/// editor.fill_field("notes", "By post")?;
+/// editor.set_checkbox("agree", true);
+/// let value = |name: &str| editor.fields().into_iter().find(|field| field.name == name);
+/// let notes = value("notes").ok_or("no such field")?.value;
+/// assert_eq!(notes, FieldValue::Text("By post".to_string()));
+/// assert_eq!(notes.as_text(), "By post");
+/// // A button has the name of a state, which is this one's own for being on.
+/// let agree = value("agree").ok_or("no such field")?.value;
+/// assert_eq!(agree, FieldValue::State("On".to_string()));
+/// assert!(agree.is_on());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldValue {
     /// A text value, already decoded from whichever string encoding it used.
@@ -90,6 +127,24 @@ impl FieldValue {
 }
 
 /// One `/AA` script, as the file carries it (12.6.4.16).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     document_scripts, CosDocument, DocumentBuilder, DocumentEditor, Script, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.set_document_script("rates", "function rate() { return 0.25; }")?;
+/// # let document = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// // What a document runs, for somebody to look through before it is run.
+/// let scripts = document_scripts(&document).into_iter().map(|own| own.script);
+/// let scripts: Vec<Script> = scripts.collect();
+/// assert!(!scripts.iter().any(|script| script.is_oversize()), "all of them can be shown");
+/// assert_eq!(scripts[0].source(), Some("function rate() { return 0.25; }"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Script {
     /// The source text, decoded from whichever string encoding it used.
@@ -121,6 +176,30 @@ pub enum Script {
 /// then catalog. The order is fixed because the answer depends on it — which
 /// scripts came back as source and which as [`Script::Oversize`] would
 /// otherwise vary run to run, and determinism is a contract (ruling 4).
+///
+/// Everything that a document runs is read within one allowance:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     catalog_scripts_within, document_scripts_within, fields_within, CosDocument,
+/// #     DocumentBuilder, DocumentEditor, ScriptBudget, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.set_document_script("rates", "function rate() { return 0.25; }")?;
+/// # let document = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// let mut budget = ScriptBudget::new();
+/// let whole = budget.left();
+/// let fields = fields_within(&document, &mut budget);
+/// let scripts = document_scripts_within(&document, &mut budget);
+/// let actions = catalog_scripts_within(&document, &mut budget);
+/// assert_eq!((fields.len(), scripts.len(), actions.len()), (0, 1, 0));
+/// assert_eq!(budget.spent(), "function rate() { return 0.25; }".len());
+/// assert_eq!(budget.left(), whole - budget.spent());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScriptBudget {
     left: usize,
@@ -196,6 +275,33 @@ impl Script {
 ///
 /// Data, not behaviour: these are the source texts the file holds, and reading
 /// them runs nothing.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, FieldEvent, NewField,
+/// #     NewFieldKind, Rect, Script,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # for (name, y0) in [("price", 60.0), ("total", 20.0)] {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let text = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, text))?;
+/// # }
+/// # let place = ActionPlace::Field { name: "total".to_string(), event: FieldEvent::Calculate };
+/// # let sum = "AFSimple_Calculate(\"SUM\", [\"price\"]);".to_string();
+/// # editor.set_actions(&place, &[Action::JavaScript(Script::Source(sum))])?;
+/// let fields = editor.fields();
+/// assert!(fields[0].scripts.is_empty());
+/// // The second is worked out from the first, and nothing else is done to it.
+/// let scripts = &fields[1].scripts;
+/// assert_eq!(scripts.count(), 1);
+/// let calculate = scripts.calculate.as_ref().and_then(|script| script.source());
+/// assert_eq!(calculate, Some("AFSimple_Calculate(\"SUM\", [\"price\"]);"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FieldScripts {
     /// `/C` — recalculate the field's value when another field changes.
@@ -234,6 +340,71 @@ impl FieldScripts {
 }
 
 /// One terminal field.
+///
+/// The fields that are still to be filled in before a form can be sent:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::form::flags;
+/// # use tinker_pdf_cos::{
+/// #     fields, CosDocument, DocumentBuilder, DocumentEditor, Field, FieldValue, NewField,
+/// #     NewFieldKind, Rect, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 200.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let places = [
+/// #     ("name", 160.0, flags::REQUIRED, Some("A. Clerk")),
+/// #     ("email", 120.0, flags::REQUIRED, None),
+/// #     ("notes", 80.0, 0, None),
+/// #     ("number", 40.0, flags::REQUIRED | flags::READ_ONLY, None),
+/// # ];
+/// # for (name, y0, flags, value) in places {
+/// #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+/// #     let value = value.map(str::to_string);
+/// #     let text = NewFieldKind::Text { page: 0, rect, value, max_len: None };
+/// #     editor.add_field(&NewField { flags, ..NewField::new(name, text) })?;
+/// # }
+/// # let document = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// let is_open = |field: &Field| {
+///     field.is_required() && !field.is_read_only() && field.value == FieldValue::None
+/// };
+/// let open = fields(&document).into_iter().filter(is_open).map(|field| field.name);
+/// assert!(open.eq(["email"]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A country is chosen by its name, and is in what is exported of the form by its code:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     ChoiceOption, CosDocument, DocumentBuilder, DocumentEditor, FieldValue, NewField,
+/// #     NewFieldKind, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let options = [("Finland", "FI"), ("Norway", "NO"), ("Sweden", "SE")];
+/// # let options = options.map(|(name, code)| ChoiceOption::new(name).exported_as(code));
+/// # let country = NewFieldKind::ComboBox {
+/// #     page: 0,
+/// #     rect: Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 },
+/// #     options: options.to_vec(),
+/// #     editable: false,
+/// #     value: Some("Sweden".to_string()),
+/// # };
+/// # editor.add_field(&NewField::new("country", country))?;
+/// editor.fill_field("country", "Norway")?;
+/// let country = editor.fields().remove(0);
+/// assert_eq!(country.exported_value(), FieldValue::Text("NO".to_string()));
+/// assert_eq!(country.exported_default(), FieldValue::Text("SE".to_string()));
+/// // The way back, of what a user means and of what a file of data has.
+/// assert_eq!(country.option_of("Finland"), Some(0));
+/// assert_eq!(country.option_exported_as("FI"), Some(0));
+/// assert_eq!(country.export_of(0), Some("FI"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct Field {
     /// The field's own object.
@@ -1210,6 +1381,27 @@ fn field_scripts<R: Resolve + ?Sized>(doc: &R, dict: &Dict, scripts: &mut Script
 }
 
 /// A script that belongs to the document rather than to a field.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     document_scripts, CosDocument, DocumentBuilder, DocumentEditor, DocumentScript,
+/// #     WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.set_document_script("rates", "function rate() { return 0.25; }")?;
+/// # editor.set_document_script("names", "function full(a, b) { return a + b; }")?;
+/// # let document = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// // Which of the scripts of a document defines a function that a field calls.
+/// let scripts = document_scripts(&document);
+/// let defines = |script: &&DocumentScript| {
+///     script.script.source().is_some_and(|source| source.contains("function rate("))
+/// };
+/// assert_eq!(scripts.iter().find(defines).map(|script| &*script.name), Some("rates"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocumentScript {
     /// Where it came from: the name-tree key for a `/Names /JavaScript`
@@ -1338,6 +1530,25 @@ pub fn catalog_scripts_within(doc: &CosDocument, budget: &mut ScriptBudget) -> V
 /// and walking the field tree on every open would charge every document for
 /// the few that have one. So the report is a value a caller asks for, and
 /// [`ScriptSummary::describe`] is the sentence to put in front of a user.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     script_summary, CosDocument, DocumentBuilder, DocumentEditor, ScriptSummary,
+/// #     WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # assert!(script_summary(editor.document()).is_empty());
+/// # editor.set_document_script("rates", "function rate() { return 0.25; }")?;
+/// # let document = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// // A line for whoever opens the document, where there is something to say.
+/// let summary: ScriptSummary = script_summary(&document);
+/// let line = (!summary.is_empty()).then(|| summary.describe());
+/// assert!(line.is_some_and(|line| line.contains("1 document-level")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScriptSummary {
     /// Fields carrying at least one `/AA` script.

@@ -51,6 +51,17 @@ impl FlagChange {
     }
 
     /// This change and `next` after it, as one.
+    ///
+    /// ```
+    /// use tinker_pdf_cos::form::flags;
+    /// use tinker_pdf_cos::FlagChange;
+    ///
+    /// // A field is required, and by what comes after that it is read only and not required.
+    /// let required = FlagChange::By { set: flags::REQUIRED, clear: 0 };
+    /// let shown = FlagChange::By { set: flags::READ_ONLY, clear: flags::REQUIRED };
+    /// let both = required.then(shown);
+    /// assert_eq!(both.of(flags::MULTILINE), flags::MULTILINE | flags::READ_ONLY);
+    /// ```
     #[must_use]
     pub fn then(self, next: FlagChange) -> FlagChange {
         match (self, next) {
@@ -72,6 +83,33 @@ impl FlagChange {
 
 /// What an action of a field, or of one of its widgets, is done on (12.6.3 Tables 194 and
 /// 196).
+///
+/// What is done on a field, of all that can be:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     actions_at, Action, ActionPlace, CosDocument, DocumentEditor, FieldEvent, Script,
+/// # };
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(std::fs::read(file)?)?));
+/// # for event in [FieldEvent::Enter, FieldEvent::Format] {
+/// #     let place = ActionPlace::Field { name: "notes".to_string(), event };
+/// #     let script = Script::Source("event.value;".to_string());
+/// #     editor.set_actions(&place, &[Action::JavaScript(script)])?;
+/// # }
+/// let document = editor.view()?;
+/// let has_one = |event: &FieldEvent| {
+///     let place = ActionPlace::Field { name: "notes".to_string(), event: *event };
+///     !actions_at(&document, &place).is_empty()
+/// };
+/// let events: Vec<FieldEvent> = FieldEvent::ALL.into_iter().filter(has_one).collect();
+/// assert_eq!(events, [FieldEvent::Enter, FieldEvent::Format]);
+/// // The first is said by a widget, and the second by the field.
+/// assert_eq!(events[0].key(), b"E");
+/// assert!(!events[0].is_of_the_field() && events[1].is_of_the_field());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum FieldEvent {
     /// The cursor comes into a widget: `/E`.

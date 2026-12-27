@@ -124,6 +124,43 @@ pub trait RichTexts: Send + Sync {
 }
 
 /// How what a look shows is not the rich text (12.7.3.4) that it was drawn from.
+///
+/// What a user is told of a field whose text is not shown as it was written:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::{RichTextAsked, RichTextFault, RichTextSet, RichTexts};
+/// # use tinker_pdf_cos::form::flags;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect, WarningKind,
+/// # };
+/// # /// Sets nothing: what stands in it is no text.
+/// # struct Setter;
+/// # impl RichTexts for Setter {
+/// #     fn set(&self, _: &RichTextAsked<'_>) -> Result<RichTextSet, RichTextFault> {
+/// #         Err(RichTextFault::Empty)
+/// #     }
+/// # }
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.set_rich_texts(Arc::new(Setter));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 80.0 };
+/// # let text = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # editor.add_field(&NewField { flags: flags::RICH_TEXT, ..NewField::new("notes", text) })?;
+/// editor.fill_rich_text("notes", "By post", "<body><hr/></body>")?;
+/// let faults = editor.document().warnings().into_iter().filter_map(|warning| match warning.kind {
+///     WarningKind::RichText(fault) => Some(fault),
+///     _ => None,
+/// });
+/// let told = faults.map(|fault| match fault {
+///     RichTextFault::Pictures(count) => format!("{count} pictures are not shown"),
+///     RichTextFault::Styles(count) => format!("{count} styles are not"),
+///     _ => "its plain text is shown".to_string(),
+/// });
+/// assert!(told.eq(["its plain text is shown"]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RichTextFault {
     /// The text is not well-formed XML, and is read as HTML.

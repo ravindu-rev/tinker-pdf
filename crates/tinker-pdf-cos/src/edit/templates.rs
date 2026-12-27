@@ -50,6 +50,30 @@ use other::{Defaults, Source};
 use read::{Kind, Says, Template};
 
 /// A page that was made of a template ([`DocumentEditor::spawn_page`]).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Object, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+/// # let text = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # editor.add_field(&NewField::new("guest", text))?;
+/// # let page = editor.page_ref(0).ok_or("no page")?;
+/// # let tree = editor.add_name_tree(vec![(b"GUEST".to_vec(), Object::Ref(page))])?;
+/// # let names = Dict::from_entries([(editor.intern(b"Pages"), Object::Ref(tree))]);
+/// # editor.set_entry("/Root/Names", Object::Dict(names))?;
+/// // Another page for a guest, whose fields are found by what stands in front of their names.
+/// let made = editor.spawn_page(b"GUEST", 1)?;
+/// assert_eq!(editor.page_ref(1), Some(made.page));
+/// editor.fill_field(&format!("{}guest", made.prefix), "B. Clerk")?;
+/// let names = editor.fields().into_iter().map(|field| field.name);
+/// assert!(names.eq(["guest", "P2.GUEST_0.guest"]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpawnedPage {
     /// The page.
@@ -64,6 +88,18 @@ pub struct SpawnedPage {
 }
 
 /// Why no page was made of a template.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, SpawnError};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // The document has no page by this name to make others of.
+/// assert_eq!(editor.spawn_page(b"GUEST", 1), Err(SpawnError::NoSuchTemplate));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpawnError {
     /// The document has no template of this name.
@@ -303,6 +339,27 @@ struct Page {
 impl DocumentEditor {
     /// The page templates of the document as this editor has it, as
     /// [`crate::templates::page_templates`] lists a document's.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, Dict, DocumentBuilder, DocumentEditor, Object};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 160 60 re S"));
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let page = editor.page_ref(0).ok_or("no page")?;
+    /// # let tree = editor.add_name_tree(vec![(b"GUEST".to_vec(), Object::Ref(page))])?;
+    /// # let names = Dict::from_entries([(editor.intern(b"Pages"), Object::Ref(tree))]);
+    /// # editor.set_entry("/Root/Names", Object::Dict(names))?;
+    /// // A page for each of three more guests.
+    /// let template = editor.page_templates().into_iter().next().ok_or("no template")?;
+    /// assert_eq!(template.page, Some(0));
+    /// for _ in 0..3 {
+    ///     editor.spawn_page(&template.name, editor.page_count())?;
+    /// }
+    /// assert_eq!(editor.page_count(), 4);
+    /// assert_eq!(editor.page_templates().len(), 1, "what is made of one is none");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn page_templates(&self) -> Vec<PageTemplate> {
         named_pages(self, || self.page_refs())

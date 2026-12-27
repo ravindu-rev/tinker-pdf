@@ -9,6 +9,21 @@ use crate::object::{ObjRef, Object};
 use crate::resolve::Resolve;
 
 /// What a [`FieldSelection`] is of in one form.
+///
+/// ```
+/// # use tinker_pdf_cos::dest::{ActionTarget, FieldSelection};
+/// # use tinker_pdf_cos::{fields, CosDocument};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// // What a button that resets part of a form is for, one name of which is misspelled.
+/// let targets = ["notes", "color"].map(|name| ActionTarget::Field(name.to_string()));
+/// let fields = fields(&document);
+/// let selected = FieldSelection::Only(targets.to_vec()).among(&document, &fields);
+/// let names = fields.iter().zip(&selected.fields).filter(|(_, is_one)| **is_one);
+/// assert!(names.map(|(field, _)| &*field.name).eq(["notes"]));
+/// assert_eq!(selected.missing, [ActionTarget::Field("color".to_string())]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selected {
     /// Of each of the fields asked about, whether it is one of them.
@@ -26,6 +41,20 @@ impl FieldSelection {
     /// 239). That is said of a list of the fields to include, and holds for one of those to
     /// leave out as well, where a field that only groups others would otherwise be listed
     /// to no effect.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::dest::{ActionTarget, FieldSelection};
+    /// # use tinker_pdf_cos::{fields, CosDocument};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let document = CosDocument::open(std::fs::read(file)?)?;
+    /// // All the fields of a form but its notes are to be sent.
+    /// let notes = ActionTarget::Field("notes".to_string());
+    /// let fields = fields(&document);
+    /// let sent = FieldSelection::AllBut(vec![notes]).among(&document, &fields);
+    /// let names = fields.iter().zip(sent.fields).filter(|(_, is_sent)| *is_sent);
+    /// assert!(names.map(|(field, _)| &*field.name).eq(["name", "agree", "colour"]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn among<R: Resolve + ?Sized>(&self, doc: &R, fields: &[Field]) -> Selected {
         let (targets, is_listed) = match self {
