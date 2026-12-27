@@ -2,7 +2,7 @@
 <!--
 tinker-pdf reviewed golden
 family: to-svg
-clause: SVG 1.1 5.2, 5.7, 8.3, 11.3, 11.4, 14.3, 14.5
+clause: SVG 1.1 5.2, 5.7, 8.3, 11.3, 11.4, 14.3, 14.4, 14.5
 reviewer: unreviewed
 reviewed: unreviewed
 built-by: surface_goldens.rs::to-svg
@@ -11,6 +11,10 @@ built-by: surface_goldens.rs::to-svg
 <defs>
 <clipPath id="c1" clipPathUnits="userSpaceOnUse"><path d="M56 60L82 60L82 34L56 34Z"/></clipPath>
 <clipPath id="c2" clipPathUnits="userSpaceOnUse"><path d="M0 90L120 90L120 0L0 0Z"/></clipPath>
+<clipPath id="c3" clipPathUnits="userSpaceOnUse"><path d="M0 90L120 90L120 0L0 0Z"/></clipPath>
+<mask id="m4" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="90">
+<path d="M0 90L120 90L120 0L0 0Z" fill="#808080" clip-path="url(#c3)"/>
+</mask>
 </defs>
 <path d="M8 44L48 44L48 10L8 10Z" fill="#2659bf"/>
 <path d="M8 82C30 46 60 90 112 62" fill="none" stroke="#cc331a" stroke-width="2" stroke-linecap="round" stroke-miterlimit="10"/>
@@ -22,5 +26,7 @@ built-by: surface_goldens.rs::to-svg
 <g opacity="0.5">
 <path d="M60 86L104 86L104 66L60 66Z" fill="#8c1a99" clip-path="url(#c2)"/>
 </g>
+<g mask="url(#m4)">
 <path d="M92 60L112 60L112 40L92 40Z" fill="#f2991a"/>
+</g>
 </svg>

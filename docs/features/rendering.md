@@ -2720,7 +2720,33 @@ or more is written once into `<defs>` and every draw of the same bytes is a
 `<use>` carrying that draw's transform and opacity, up to the 4 096
 expansions `tinker-pdf-svg` allows, past which pictures are written in place
 so the reader never refuses a file for its references; a transparency group is a
-`<g>` with the group's alpha as `opacity`. **The markup has a budget**,
+`<g>` with the group's alpha as `opacity`.
+
+**A soft mask is a `<mask>`** of the page, by its luminosity and by its alpha.
+Its content is written in the values the mask has there, each a grey: a colour
+as its luminosity (11.6.5.2's 0.3, 0.59 and 0.11) through `/TR`, on a rectangle
+of the page in what `/BC` comes to; and for an alpha mask everything in what
+`/TR` makes of one, on what it makes of none. SVG 1.1 §14.4 weighs the channels
+of a colour by other weights than 11.6.5.2 does, and of a grey every weighted sum
+is that grey, so a viewer reads the value that a render of the page has, and none
+needs `mask-type`, which SVG 1.1 has not (`svg_out/masks.rs`). That states the
+mask exactly while each of its values is a mean of the values painted there: with
+a `/TR` that is a straight line, as an inversion is, and no blend mode or knockout
+group in what draws it. Any other mask is written as one picture of its values,
+drawn by the renderer at `SvgOptions::raster_scale`, and named
+(`SvgWarning::SoftMaskRasterised`). An element drawn under a mask is masked by
+itself, as 11.6.4.3 has it, so two that meet name the mask each in a `<g>` of
+its own, and those that lie apart share one; a group is masked as one, and what
+is in it is not. A mask that is set again is written once, and one that nothing
+is drawn under is not written. A reader draws a mask again for each `<g>` that
+names it: a mask of more than a sixteenth of what `tinker-pdf-svg` draws for a
+page is a picture, and so is every reference past the point where a page's come
+to half of it, so the reader never refuses a file for its masks. A mask's calls
+are kept until something is drawn under it, 8 192 of them, and all the masks' of a
+page in no more bytes than a retained page has
+(`tinker_pdf_render::MAX_DISPLAY_LIST_BYTES`); what is past either is a picture.
+
+**The markup has a budget**,
 `MAX_SVG_BYTES` (256 MiB) of elements or the smaller `SvgOptions::max_bytes`:
 markup grows with what a page *does* — every operator an element, every image
 `Do` a picture — so a short stream asks for as much as it likes, and an element
@@ -2744,7 +2770,7 @@ function-based shading, a CMYK ramp, a tiling pattern, a patterned stroke or
 stencil mask — is **rasterised** through the renderer at
 `SvgOptions::raster_scale`, clipped as the page clips it, and embedded as an
 image, and each is named (`SvgWarning::Rasterised`). The writer never emits a
-`<mask>`, a `<pattern>` or a `<filter>`; what would need one is the writer's
+`<pattern>` or a `<filter>`; what would need one is the writer's
 own named refusal (below). What a render of the same page reports —
 an undecodable image (drawn as the renderer's grey placeholder), a shading or
 pattern this build does not paint, an unreadable font, a hidden layer, an
@@ -3590,7 +3616,7 @@ elements, `tinker_pdf::MAX_SVG_BYTES` by default; a larger value is read as
 the cap, so it lowers the ceiling and cannot raise it). `SvgWarning` is
 `Rasterised { what: Rasterised, name }` with
 `Rasterised::{Shading, TilingPattern, PatternedStroke, PatternedStencil}` and
-the shading's or pattern's resource name, `SoftMaskRefused { group }` with the
+the shading's or pattern's resource name, `SoftMaskRasterised { group }` with the
 mask group's `ObjRef`, `BlendModeRefused { mode }`, `KnockoutRefused { form }`
 with the group form's resource name, `AppearanceKnockoutRefused { annotation }` with the
 annotation's index, `Truncated { limit }` and
@@ -4198,8 +4224,8 @@ walk as it stops a replay, and a host may stop stepping and drop the render
 | A 3D annotation whose artwork was to be drawn and is not: no stream, one that cannot be read, a format that is not read, no scene in the stream, or a picture with more pixels a side, more memory or more work than one is allowed | `RenderWarning::UndrawnArtwork { annotation, reason }`, once a render for each annotation, `reason` `NoStream`, `UnreadableStream`, `Prc`, `UnknownFormat`, `NotAScene`, `TooLarge` or `TooLong` | The normal appearance is drawn in its place, and nothing where there is none: a poster picture looks like the artwork, so the caller is told it is not (ruling 10) (`an_artwork_says_what_became_of_it`) | [design/3d.md](../design/3d.md) |
 | A 3D annotation's artwork drawn without something it has: a model whose data are broken, a texture that cannot be had, nodes in more places than are followed, a pixel with more see-through faces than there is room for, a form over a perspective view, a view not read whole | `RenderWarning::IncompleteArtwork { annotation, reason }`, once a render for each annotation and reason, `reason` `LostModel`, `BareTexture`, `TooManyPlaces`, `CrowdedPixel`, `PerspectiveOverlay` or `UnreadView` | What can be drawn is drawn (ruling 2) and what is missing is said (ruling 10). The form over a perspective view is permanent: it lies in the plane the camera stands in, which has no place on such a picture (`a_view_has_its_form_over_it`) | [design/3d.md](../design/3d.md) |
 | A markup annotation made for a view of a 3D annotation whose artwork is no longer the one the markup was made for, by the checksum it has of that (13.6.6, `/MD5`) | `RenderWarning::ChangedArtwork { annotation }`, once a render for each annotation | The markup is drawn, and what it points at may be gone: Table 313 has a reader warn of it (`a_markup_knows_the_artwork_it_was_made_for`) | [design/3d.md](../design/3d.md) |
-| A soft mask, a blend mode other than `Normal`, or a knockout group, on a page written as SVG | `SvgWarning::SoftMaskRefused { group }`, `BlendModeRefused { mode }`, `KnockoutRefused { form }`, `AppearanceKnockoutRefused { annotation }` | SVG 1.1 says the first two only with `<mask>` and `<filter>`'s `feBlend`, and the third not at all; the writer emits neither element — `tinker-pdf-svg` refuses `<filter>` — so what was masked is drawn unmasked, the blend as `Normal`, the group as an ordinary one | [design/svg.md](../design/svg.md) |
-| A shading no SVG gradient states exactly, a tiling pattern, a patterned stroke or a patterned stencil mask, on a page written as SVG | `SvgWarning::Rasterised { what, name }` | Drawn through the renderer at `SvgOptions::raster_scale` and embedded as pixels: a fallback rather than a refusal, named because the file is not vectors there. A `<pattern>` would be exact for a tiling pattern; the writer does not emit one | — |
+| A blend mode other than `Normal`, or a knockout group, on a page written as SVG | `SvgWarning::BlendModeRefused { mode }`, `KnockoutRefused { form }`, `AppearanceKnockoutRefused { annotation }` | SVG 1.1 says the first only with `<filter>`'s `feBlend`, and the second not at all; the writer emits no `<filter>` — `tinker-pdf-svg` refuses it — so the blend is drawn as `Normal`, the group as an ordinary one | [design/svg.md](../design/svg.md) |
+| A shading no SVG gradient states exactly, a tiling pattern, a patterned stroke, a patterned stencil mask, or a soft mask whose values are no mean of what is painted, on a page written as SVG | `SvgWarning::Rasterised { what, name }`, `SoftMaskRasterised { group }` | Drawn through the renderer at `SvgOptions::raster_scale` and embedded as pixels: a fallback rather than a refusal, named because the file is not vectors there. A `<pattern>` would be exact for a tiling pattern; the writer does not emit one | — |
 | A page whose recording would hold more than `MAX_DISPLAY_LIST_BYTES` (64 MiB) | `DisplayList::is_retained()` is false | Not a warning, because nothing is drawn differently: the list keeps no calls and every render and SVG is a direct one, the same output at a direct render's cost. A fan of forms makes a short file record without bound, which a direct render's one canvas never does | `bounds_ledger.rs` |
 | A page whose SVG would pass `MAX_SVG_BYTES` (256 MiB) of elements, or the smaller `SvgOptions::max_bytes` | `SvgWarning::Truncated { limit }` | Markup grows with what the page does rather than with what the file holds, so it has a budget a render's one canvas does not need; what fits is written, the document is well-formed and ends there, and the replay stops | `bounds_ledger.rs` |
 | An ICC profile whose data space and tags contradict each other, carrying no `A2B*` table that reads | `ColorSpace::Approximated`, stated on the type | `icc_census.rs` names all three shapes. Not a capability gap: a matrix over Lab components, a data space no registry defines, and one tone curve for four channels of ink. A table beside such a model is what the profile converts through; without one, the fallback is 8.6.5.5's alternate-space reading | [ROADMAP](../ROADMAP.md) |
@@ -4726,7 +4752,20 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   picture is written in place, and 4 100 draws of a large one are exactly the
   4 096 references the reader expands and four copies; three thousand squares
   under a 4 KiB budget are cut short with `Truncated`, the replay stopping
-  before the operator the page ends on. A soft mask, a blend mode, a knockout group, a mesh and
+  before the operator the page ends on. A page under a soft mask is opened again as
+  an SVG document and rendered beside the page itself
+  (`masked_pages_re_opened_render_within_the_tolerance_of_the_page`): by luminosity
+  and by alpha, with a backdrop, inverted, by part of a straight line, with a
+  picture, a ramp, a pattern and text in the mask, clipped inside and out, set under
+  one transform and drawn under another, restored and taken off, on a group, one mask
+  in another, on a turned page of its own units, and off the page. Each is within two
+  levels of 256 but for one pixel in four hundred, where a shape's edge falls, and
+  within eight there, and nothing of it is named; masks with a curve for a `/TR` or
+  a blend mode in them are named and are as near. A mask set forty times is written
+  once and named once for what lies apart, one named often is a picture past what
+  the reader expands, one past what is kept of them is a picture too
+  (`masks_past_what_is_kept_are_pictures`), and every budget that ends in one leaves
+  a whole document. A soft mask by a curve, a blend mode, a knockout group, a mesh and
   a tiling pattern on one page each produce their warning, no refused element
   is written and the reader reports none of its own refusals; the nested
   clip is read as both and the clipped image under its clip; a
@@ -4734,11 +4773,11 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   `render_page` fuzz target writes every page it reaches as SVG.
   `surface_goldens.rs`'s `to-svg` is the writer's whole output for one page —
   paths, text in an embedded face, an image, a clip, a group at half opacity
-  and a fill under a soft mask, the mask the one thing declined and named —
+  and a fill under a soft mask, nothing of it declined —
   committed as a reviewed-golden surface with its header in an XML comment,
   compared past that comment byte for byte in both builds, and listed
   unreviewed until a person reads it against SVG 1.1 5.2, 5.7, 8.3, 11.3,
-  11.4, 14.3 and 14.5.
+  11.4, 14.3, 14.4 and 14.5.
 - The retained page: `determinism.rs`'s
   `a_display_list_replays_every_fingerprinted_page_byte_for_byte` records
   every fingerprinted page once and replays it at 1× (the fingerprints'

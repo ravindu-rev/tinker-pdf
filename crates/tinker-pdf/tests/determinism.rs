@@ -4716,10 +4716,10 @@ fn svg_fingerprint(fixture: &Fixture) -> String {
 /// coordinate rounded to four places through `f64::round` and printed at its
 /// shortest, each stroke's pen measured through the transform, and what the
 /// writer rasterises — a mesh, a tiling pattern, a shading no gradient states
-/// exactly — drawn by the renderer at `raster_scale` and written through the
-/// PNG encoder into a `data:` URI. Text is written as the outlines of the
-/// fixtures' own faces, so one table serves the default and `bundled-fonts`
-/// builds.
+/// exactly, a soft mask read through a curve — drawn by the renderer at
+/// `raster_scale` and written through the PNG encoder into a `data:` URI. Text is
+/// written as the outlines of the fixtures' own faces, so one table serves the
+/// default and `bundled-fonts` builds.
 #[test]
 fn svg_output_is_stable_across_targets() {
     // A mismatch prints the replacement lines ready to paste; the length check
@@ -4759,7 +4759,7 @@ fn svg_output_is_stable_across_targets() {
         ),
         (
             "transparency",
-            "510840230ffef1ffda567ce242181acd3b4082e851c97dcdbed84b7d9cf96070",
+            "9e7157d6451e3cbb167969507f4874927030ea866ff61201791a7d6eebd0ecd0",
         ),
         (
             "tiling",
@@ -4861,7 +4861,7 @@ fn svg_output_is_stable_across_targets() {
         ),
         (
             "colour_glyphs",
-            "bba20320a6bef2b760022e8cf103cac1f6ca8f193f159b89a079a86b28d4c4fa",
+            "e4e920b0078c5e27863366c98c1e2111e3c9eb241fadc9dc4478c4221d0fbe98",
         ),
         (
             "overprint",

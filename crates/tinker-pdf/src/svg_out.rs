@@ -50,9 +50,6 @@
 //! - **A clip is a `<clipPath>`** in page space, referenced by every element
 //!   drawn under it. A clip inside a clip names its parent with `clip-path` on
 //!   the `<clipPath>` element, which is SVG 1.1 §14.3.5's intersection.
-//!   `tinker-pdf-svg` reads one clip per element and not that chain, so the
-//!   reader sees the innermost clip of a nested pair; the file is right and
-//!   the reader is one clip short, which `docs/features/rendering.md` records.
 //!   A clipped stroke written under its pen's `transform` sits inside a `<g>`
 //!   that names the clip, for the reason an image does, below.
 //! - **An image is an `<image>` with a PNG `data:` URI**, its samples as
@@ -91,19 +88,24 @@
 //!   CMYK ramp, a tiling pattern — and each is named ([`SvgWarning::Rasterised`]).
 //! - **A transparency group is a `<g>`** with the group's constant alpha as
 //!   `opacity`, which is 11.4's group compositing for the normal blend mode.
+//! - **A soft mask is a `<mask>`** in page space (`svg_out/masks.rs`): its
+//!   group's content in the greys that the mask's values are, `/BC` a rectangle
+//!   of the page under it, and `/TR` applied to each grey. SVG 1.1 §14.4 and CSS
+//!   Masking read a luminance in two ways, and of a grey they read the same. A
+//!   mask that no such content states — a `/TR` that is no straight line, a
+//!   blend mode or a knockout in the group — is one picture of its values at
+//!   [`SvgOptions::raster_scale`], and named
+//!   ([`SvgWarning::SoftMaskRasterised`]). It masks each element drawn under it,
+//!   as 11.6.4.3 has it: elements that lie apart share a `<g>` that names it.
 //!
 //! # What is refused, by name
 //!
-//! The writer never emits a `<mask>`, a `<pattern>` or a `<filter>`, the
-//! three elements `tinker-pdf-svg` refused when it was written — so a file
-//! this writes is one this repository can read back whole. The reader has
-//! since learnt `<mask>` and `<pattern>`, so the first and last items below
-//! are now this writer's own choice rather than the reader's limit. Where a
+//! The writer never emits a `<pattern>` or a `<filter>`. The first is its own
+//! choice, since `tinker-pdf-svg` reads one; the second no reader here draws,
+//! so a file this writes is one this repository can read back whole. Where a
 //! page needs one, the writer says so instead of dropping it silently
 //! (ruling 10):
 //!
-//! - a **soft mask** (SVG 1.1's `<mask>`) is declined, and what it masked is
-//!   drawn unmasked — [`SvgWarning::SoftMaskRefused`];
 //! - a **blend mode** other than `Normal` needs `<filter>`'s `feBlend`; the
 //!   element is drawn with the normal one — [`SvgWarning::BlendModeRefused`];
 //! - a **knockout group** has no SVG spelling at all; it is drawn as an
@@ -146,7 +148,7 @@ use std::sync::Arc;
 use tinker_pdf_color::{ColorSpace, Function};
 use tinker_pdf_content::{
     interpret, replay, BlendMode, Device, Glyph, GraphicsState, Group, ImageRef, LineCap, LineJoin,
-    MarkedProps, MaskGroup, Matrix, PathSegment, TextObjects, TextRenderMode,
+    MarkedProps, MaskGroup, Matrix, PathSegment, TextRenderMode,
 };
 use tinker_pdf_cos::pages as cos_pages;
 use tinker_pdf_render::{
@@ -158,6 +160,10 @@ use crate::analysis::raster_cap;
 use crate::annots::{self, AppearanceDevice};
 use crate::resources::PageResources;
 use crate::{DisplayList, LayerOptions, Page, PixelFormat, RenderWarning, Sheet};
+
+mod masks;
+
+use masks::{Drawing, Held, Keeping, MaskEntry};
 
 /// How a page is written as SVG. See [`Page::to_svg`].
 #[derive(Clone, Debug, PartialEq)]
@@ -178,7 +184,8 @@ pub struct SvgOptions {
     /// ([`ArtworkRendering::Never`](crate::three_d::ArtworkRendering::Never)).
     pub annotations: bool,
     /// Pixels per point for what is rasterised — a shading no gradient can
-    /// state exactly, a tiling pattern. 2 by default, which is 144 dpi;
+    /// state exactly, a tiling pattern, a soft mask no `<mask>` of vectors
+    /// states. 2 by default, which is 144 dpi;
     /// clamped to `0.25..=16`, and a value that is not a finite positive
     /// number is read as the default.
     pub raster_scale: f64,
@@ -287,9 +294,12 @@ pub enum SvgWarning {
         /// or a stroke was painted with, in the scope it was drawn in.
         name: String,
     },
-    /// A soft mask (11.6.5) was declined — SVG's `<mask>` is refused by
-    /// `tinker-pdf-svg` — and what it masked is drawn unmasked.
-    SoftMaskRefused {
+    /// A soft mask (11.6.5) written as one picture of its values at
+    /// [`SvgOptions::raster_scale`] rather than as vectors: one whose `/TR` is
+    /// no straight line, whose group has a blend mode or a knockout that its
+    /// values depend on, or whose content is more than a reader of the file
+    /// would expand for everything it masks.
+    SoftMaskRasterised {
         /// The mask's transparency group, the `/SMask` dictionary's `/G`, by
         /// reference; `None` for one reached without one. The group rather
         /// than the `ExtGState` that installed it, because a device is handed
@@ -474,6 +484,17 @@ struct ClipEntry {
     bounds: [f64; 4],
 }
 
+/// Some of the page's pixels, for what is rasterised.
+struct Pixels {
+    region: PixelRegion,
+    /// The whole page's size in pixels.
+    page: (u32, u32),
+    /// The page's transform to them.
+    base: Matrix,
+    /// Where the region is in SVG units, as the unit square's transform.
+    to_page: Matrix,
+}
+
 /// The page's geometry, for a rasterised paint to be drawn in.
 struct Geometry {
     sheet: Sheet,
@@ -483,6 +504,8 @@ struct Geometry {
 
 /// The device.
 struct Writer<'a> {
+    /// The page's own resources, in whose scope its content begins.
+    resources: &'a PageResources,
     glyphs: Scope<'a>,
     form_scopes: Vec<Option<Scope<'a>>>,
     /// The scope each Type 3 glyph procedure running in its font's own
@@ -494,26 +517,28 @@ struct Writer<'a> {
     /// The annotation whose appearance is being written, by its position in
     /// `/Annots`: `None` while the page's content is.
     annotation: Option<usize>,
-    /// The scope each appearance displaced, and the clips in force before it.
-    pushed: Vec<(Scope<'a>, Vec<ClipEntry>)>,
+    /// The scope each appearance displaced, and what was in force before it.
+    pushed: Vec<(Scope<'a>, Held)>,
     /// PDF default space to SVG units: displayed points, `y` down.
     base: Matrix,
     geometry: Geometry,
     raster_scale: f64,
     defs: String,
-    body: String,
+    /// What is drawn into now: the page, or the content of a soft mask.
+    now: Drawing,
+    /// The bytes of what stands aside meanwhile.
+    aside: usize,
+    /// The soft masks that were set, each once.
+    masks: Vec<MaskEntry>,
+    /// The soft mask whose group is being run.
+    keeping: Option<Keeping<'a>>,
+    /// The bytes that the kept calls of `masks` hold.
+    kept_bytes: usize,
     next_id: u32,
-    clips: Vec<ClipEntry>,
-    saved: Vec<Vec<ClipEntry>>,
-    /// What a text object adds to the clip at its `ET` (9.3.6).
-    text_clips: TextObjects<TextClip>,
-    marked: Vec<bool>,
-    hidden: u32,
-    groups: usize,
     /// Every `<g>` a group opened, for the group budget's report.
     opened: u32,
     warnings: Vec<SvgWarning>,
-    /// The most bytes `defs` and `body` may hold together.
+    /// The most bytes of elements there may be together.
     limit: usize,
     /// Whether an element was refused for the budget, after which nothing
     /// more is written and the replay is told to stop.
@@ -539,6 +564,7 @@ impl<'a> Writer<'a> {
             SvgOptions::default().raster_scale
         };
         Writer {
+            resources,
             glyphs: Scope::Borrowed(resources),
             form_scopes: Vec::new(),
             type3_scopes: Vec::new(),
@@ -553,14 +579,12 @@ impl<'a> Writer<'a> {
             },
             raster_scale,
             defs: String::new(),
-            body: String::new(),
+            now: Drawing::default(),
+            aside: 0,
+            masks: Vec::new(),
+            keeping: None,
+            kept_bytes: 0,
             next_id: 0,
-            clips: Vec::new(),
-            saved: Vec::new(),
-            text_clips: TextObjects::default(),
-            marked: Vec::new(),
-            hidden: 0,
-            groups: 0,
             opened: 0,
             warnings: Vec::new(),
             limit: budget(options),
@@ -577,12 +601,7 @@ impl<'a> Writer<'a> {
         if self.spent {
             return false;
         }
-        let total = self
-            .defs
-            .len()
-            .saturating_add(self.body.len())
-            .saturating_add(more);
-        if total > self.limit {
+        if more > self.room_left() {
             self.spent = true;
             let limit = self.limit;
             self.warn(SvgWarning::Truncated { limit });
@@ -593,8 +612,9 @@ impl<'a> Writer<'a> {
 
     /// The bytes of elements the budget has left.
     fn room_left(&self) -> usize {
+        let written = [self.defs.len(), self.now.body.len(), self.aside];
         self.limit
-            .saturating_sub(self.defs.len().saturating_add(self.body.len()))
+            .saturating_sub(written.into_iter().fold(0, usize::saturating_add))
     }
 
     /// Writes an element into the body, if the budget has room for it.
@@ -602,7 +622,7 @@ impl<'a> Writer<'a> {
         if !self.room(element.len()) {
             return false;
         }
-        self.body.push_str(element);
+        self.now.body.push_str(element);
         true
     }
 
@@ -676,15 +696,13 @@ impl<'a> Writer<'a> {
     /// make, cuts: `Renderer::push_resources` has why.
     fn push_resources(&mut self, resources: Arc<PageResources>) {
         let outer = std::mem::replace(&mut self.glyphs, Scope::Owned(resources));
-        self.pushed.push((outer, std::mem::take(&mut self.clips)));
-        self.text_clips = TextObjects::default();
+        self.pushed.push((outer, self.now.put_aside()));
     }
 
     fn pop_resources(&mut self) {
-        if let Some((outer, clips)) = self.pushed.pop() {
+        if let Some((outer, held)) = self.pushed.pop() {
             self.glyphs = outer;
-            self.clips = clips;
-            self.text_clips = TextObjects::default();
+            self.now.put_back(held);
         }
     }
 
@@ -729,13 +747,9 @@ impl<'a> Writer<'a> {
     }
 
     fn finish(mut self, width: f64, height: f64) -> Svg {
-        // A group left open by a stream the interpreter could not balance is
-        // closed, so the document is well-formed whatever the page did.
-        for _ in 0..self.groups {
-            self.body.push_str("</g>\n");
-        }
+        self.now.close();
         let (w, h) = (num(width), num(height));
-        let mut markup = String::with_capacity(self.defs.len() + self.body.len() + 256);
+        let mut markup = String::with_capacity(self.defs.len() + self.now.body.len() + 256);
         markup.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         let _ = writeln!(
             markup,
@@ -747,7 +761,7 @@ impl<'a> Writer<'a> {
             markup.push_str(&self.defs);
             markup.push_str("</defs>\n");
         }
-        markup.push_str(&self.body);
+        markup.push_str(&self.now.body);
         markup.push_str("</svg>\n");
         Svg {
             markup,
@@ -769,26 +783,17 @@ impl<'a> Writer<'a> {
     }
 
     /// The `clip-path` attribute for what is in force.
-    ///
-    /// With the clip's rule beside it when that is even-odd. SVG 1.1 reads
-    /// `clip-rule` on the `<clipPath>`'s own children, which is where
-    /// [`Writer::add_clip`] writes it; `tinker-pdf-svg` reads it on the
-    /// element that refers to the clip. It is written in both places, which
-    /// is harmless to the first reading and necessary for the second.
     fn clip_attr(&self) -> String {
-        match self.clips.last() {
-            Some(clip) if clip.even_odd => {
-                format!(" clip-path=\"url(#c{})\" clip-rule=\"evenodd\"", clip.id)
-            }
-            Some(clip) => format!(" clip-path=\"url(#c{})\"", clip.id),
-            None => String::new(),
-        }
+        let clip = self.now.clips.last();
+        clip.map_or(String::new(), |clip| {
+            format!(" clip-path=\"url(#c{})\"", clip.id)
+        })
     }
 
     /// The clip's bounding box in SVG units, or the page.
     fn clip_bounds(&self) -> [f64; 4] {
         let page = [0.0, 0.0, self.geometry.width, self.geometry.height];
-        self.clips.iter().fold(page, |acc, clip| {
+        self.now.clips.iter().fold(page, |acc, clip| {
             [
                 acc[0].max(clip.bounds[0]),
                 acc[1].max(clip.bounds[1]),
@@ -799,7 +804,8 @@ impl<'a> Writer<'a> {
     }
 
     fn note_blend(&mut self, mode: BlendMode) {
-        if mode != BlendMode::Normal {
+        // In a mask's content no mode is met that its values depend on.
+        if mode != BlendMode::Normal && self.now.tone.is_none() {
             self.warn(SvgWarning::BlendModeRefused {
                 mode: blend_name(mode),
             });
@@ -821,14 +827,15 @@ impl<'a> Writer<'a> {
         if d.is_empty() {
             return;
         }
-        let mut element = format!("<path d=\"{d}\" fill=\"{}\"", colour(state.fill_color));
+        let colour = self.colour(state.fill_color);
+        let mut element = format!("<path d=\"{d}\" fill=\"{colour}\"");
         if even_odd {
             element.push_str(" fill-rule=\"evenodd\"");
         }
         push_opacity(&mut element, "fill-opacity", state.fill_alpha);
         element.push_str(&self.clip_attr());
         element.push_str("/>\n");
-        self.put(&element);
+        self.draw(&element, path.len(), path_bounds(path, &self.base));
     }
 
     /// A stroked outline.
@@ -911,7 +918,7 @@ impl<'a> Writer<'a> {
         }
         let mut element = format!(
             "<path d=\"{d}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"",
-            colour(state.stroke_color),
+            self.colour(state.stroke_color),
             num(width)
         );
         if let Some(under) = &under {
@@ -945,6 +952,14 @@ impl<'a> Writer<'a> {
             }
         }
         push_opacity(&mut element, "stroke-opacity", state.stroke_alpha);
+        // How far the pen reaches from the path: a mitre as far as its limit
+        // allows, a cap or a corner to the end of a diagonal.
+        let reach = match state.line_join {
+            LineJoin::Miter => state.miter_limit.max(2.0),
+            LineJoin::Round | LineJoin::Bevel => 2.0,
+        };
+        let bounds = reaching(path_bounds(path, &self.base), width * reach / 2.0);
+        let segments = if cut { d.len() / 4 } else { path.len() };
         let clip = self.clip_attr();
         if under.is_some() && !clip.is_empty() {
             // Not `clip-path` on the `<path>` that carries the pen's
@@ -954,12 +969,12 @@ impl<'a> Writer<'a> {
             // and cut in the wrong place. A `<g>` with no transform names it
             // in page space, as an image's `<g>` does.
             element.push_str("/>");
-            self.put(&format!("<g{clip}>{element}</g>\n"));
+            self.draw(&format!("<g{clip}>{element}</g>\n"), segments, bounds);
             return;
         }
         element.push_str(&clip);
         element.push_str("/>\n");
-        self.put(&element);
+        self.draw(&element, segments, bounds);
     }
 
     /// A fill with `/Pattern`: a gradient where one is exact, a raster
@@ -988,7 +1003,7 @@ impl<'a> Writer<'a> {
                     push_opacity(&mut element, "fill-opacity", state.fill_alpha);
                     element.push_str(&self.clip_attr());
                     element.push_str("/>\n");
-                    self.put(&element);
+                    self.draw(&element, path.len(), path_bounds(path, &self.base));
                     return;
                 }
                 self.rasterise_fill(path, even_odd, state, Rasterised::Shading, name);
@@ -1117,13 +1132,49 @@ impl<'a> Writer<'a> {
                 definition,
                 "<stop offset=\"{}\" stop-color=\"{}\"/>",
                 num(offset),
-                colour_bytes(rgb)
+                colour_bytes(self.toned(rgb))
             );
         }
         definition.push_str(closing);
         // A gradient the budget has no room for is no gradient; the caller's
         // fallback is a raster, which the spent budget refuses in turn.
         self.define(&definition).then_some(id)
+    }
+
+    /// The pixels of the page at [`SvgOptions::raster_scale`] that `bounds`, in
+    /// SVG units, meet; `None` where they meet none.
+    fn pixels_in(&self, bounds: [f64; 4]) -> Option<Pixels> {
+        let Geometry {
+            sheet,
+            width,
+            height,
+        } = self.geometry;
+        let scale = page_scale(width, height, self.raster_scale);
+        let page = page_pixels(width, height, scale);
+        let pixel = |v: f64, limit: u32| (v * scale).clamp(0.0, f64::from(limit));
+        let (x0, y0) = (
+            pixel(bounds[0], page.0).floor(),
+            pixel(bounds[1], page.1).floor(),
+        );
+        let (x1, y1) = (
+            pixel(bounds[2], page.0).ceil(),
+            pixel(bounds[3], page.1).ceil(),
+        );
+        (x1 > x0 && y1 > y0).then(|| Pixels {
+            // Both corners are inside the page's pixels, which `page_pixels`
+            // bounds far below `u32::MAX`.
+            region: PixelRegion::new(x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32),
+            page,
+            base: sheet.base_at(scale),
+            to_page: Matrix {
+                a: (x1 - x0) / scale,
+                b: 0.0,
+                c: 0.0,
+                d: (y1 - y0) / scale,
+                e: x0 / scale,
+                f: y0 / scale,
+            },
+        })
     }
 
     /// Draws `paint` through the renderer over `bounds` (SVG units), clipped
@@ -1145,40 +1196,24 @@ impl<'a> Writer<'a> {
             bounds[2].min(clip[2]),
             bounds[3].min(clip[3]),
         ];
-        let Geometry {
-            sheet,
-            width,
-            height,
-        } = self.geometry;
-        let scale = page_scale(width, height, self.raster_scale);
-        let (full_w, full_h) = page_pixels(width, height, scale);
-        let pixel = |v: f64, limit: u32| (v * scale).clamp(0.0, f64::from(limit));
-        let (x0, y0) = (
-            pixel(bounds[0], full_w).floor(),
-            pixel(bounds[1], full_h).floor(),
-        );
-        let (x1, y1) = (
-            pixel(bounds[2], full_w).ceil(),
-            pixel(bounds[3], full_h).ceil(),
-        );
-        if !(x1 > x0 && y1 > y0) {
+        let Some(pixels) = self.pixels_in(bounds) else {
             return;
-        }
-        // Both corners are inside the page's pixels, which `page_pixels`
-        // bounds far below `u32::MAX`.
-        let region = PixelRegion::new(x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32);
-        let canvas = region_canvas_clear(region, PixelFormat::Rgba8);
-        let base = sheet.base_at(scale);
-        let mut renderer =
-            Renderer::new(canvas, base, &*self.glyphs).with_page_size(full_w, full_h);
+        };
+        let canvas = region_canvas_clear(pixels.region, PixelFormat::Rgba8);
+        let mut renderer = Renderer::new(canvas, pixels.base, &*self.glyphs)
+            .with_page_size(pixels.page.0, pixels.page.1);
         let unclipped = GraphicsState::default();
-        for clip in &self.clips {
+        for clip in &self.now.clips {
             renderer.clip_path(&clip.path, &unclipped, clip.even_odd);
         }
         paint(&mut renderer);
-        let (canvas, warnings) = renderer.finish();
+        let (mut canvas, warnings) = renderer.finish();
         for warning in warnings {
             self.warn(SvgWarning::Render(warning));
+        }
+        for pixel in canvas.data.chunks_exact_mut(4) {
+            let (r, g, b) = self.toned((pixel[0], pixel[1], pixel[2]));
+            pixel[..3].copy_from_slice(&[r, g, b]);
         }
         let Some(png) = png(canvas.width, canvas.height, canvas.stride, &canvas.data) else {
             return;
@@ -1186,19 +1221,12 @@ impl<'a> Writer<'a> {
         // The pixels' rectangle in SVG units, as the unit square's transform,
         // so a raster drawn again — the same `sh` four hundred times — is a
         // picture written once.
-        let to_page = Matrix {
-            a: (x1 - x0) / scale,
-            b: 0.0,
-            c: 0.0,
-            d: (y1 - y0) / scale,
-            e: x0 / scale,
-            f: y0 / scale,
-        };
+        let to_page = pixels.to_page;
         let Some(mut element) = self.picture(&png, None, &to_page, "") else {
             return;
         };
         element.push('\n');
-        if self.put(&element) {
+        if self.draw(&element, 0, path_bounds(&UNIT_SQUARE, &to_page)) {
             self.warn(SvgWarning::Rasterised {
                 what,
                 name: String::from_utf8_lossy(name).into_owned(),
@@ -1221,17 +1249,17 @@ impl<'a> Writer<'a> {
             return;
         }
         let mut rgba = Vec::with_capacity(pixels.saturating_mul(4));
-        let tint = state.fill_color;
+        let mut put = |[r, g, b]: [u8; 3], alpha: u8| {
+            let (r, g, b) = self.toned((r, g, b));
+            rgba.extend_from_slice(&[r, g, b, alpha]);
+        };
+        let tint = [state.fill_color.r, state.fill_color.g, state.fill_color.b];
         if let Some(two) = &image.two_colour {
             // A bilevel image is held as its two colours; its PNG is the image
             // expanded to them, a sample at a time, each with its own alpha.
             for &sample in two.samples.iter().take(pixels) {
                 let [r, g, b, alpha] = two.colours[usize::from(sample != 0)];
-                if image.stencil {
-                    rgba.extend_from_slice(&[tint.r, tint.g, tint.b, alpha]);
-                } else {
-                    rgba.extend_from_slice(&[r, g, b, alpha]);
-                }
+                put(if image.stencil { tint } else { [r, g, b] }, alpha);
             }
         } else {
             for index in 0..pixels {
@@ -1240,13 +1268,9 @@ impl<'a> Writer<'a> {
                 } else {
                     image.alpha.get(index).copied().unwrap_or(255)
                 };
-                if image.stencil {
-                    rgba.extend_from_slice(&[tint.r, tint.g, tint.b, alpha]);
-                } else {
-                    let at = index * 3;
-                    rgba.extend_from_slice(image.rgb.get(at..at + 3).unwrap_or(&[0, 0, 0]));
-                    rgba.push(alpha);
-                }
+                let own = image.rgb.get(index * 3..index * 3 + 3);
+                let own = own.map_or([0; 3], |rgb| [rgb[0], rgb[1], rgb[2]]);
+                put(if image.stencil { tint } else { own }, alpha);
             }
         }
         let Some(png) = png(w, h, w as usize * 4, &rgba) else {
@@ -1284,11 +1308,12 @@ impl<'a> Writer<'a> {
         // unit square's transform with the picture. A `<g>` with no transform
         // names it in page space instead.
         let clip = self.clip_attr();
-        if clip.is_empty() {
-            self.put(&format!("{element}\n"));
+        let element = if clip.is_empty() {
+            format!("{element}\n")
         } else {
-            self.put(&format!("<g{clip}>{element}</g>\n"));
-        }
+            format!("<g{clip}>{element}</g>\n")
+        };
+        self.draw(&element, 0, path_bounds(&UNIT_SQUARE, &to_page));
     }
 
     /// The grey rectangle the renderer draws for an image it could not read.
@@ -1298,11 +1323,13 @@ impl<'a> Writer<'a> {
         if d.is_empty() {
             return;
         }
-        let mut element = format!("<path d=\"{d}\" fill=\"#bfbfbf\"");
+        let grey = colour_bytes(self.toned((0xBF, 0xBF, 0xBF)));
+        let mut element = format!("<path d=\"{d}\" fill=\"{grey}\"");
         push_opacity(&mut element, "fill-opacity", state.fill_alpha);
         element.push_str(&self.clip_attr());
         element.push_str("/>\n");
-        self.put(&element);
+        let bounds = path_bounds(&UNIT_SQUARE, &to_page);
+        self.draw(&element, UNIT_SQUARE.len(), bounds);
     }
 }
 
@@ -1320,17 +1347,20 @@ const UNIT_SQUARE: [PathSegment; 5] = [
 
 impl Device for Writer<'_> {
     fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
+        if let Some(kept) = self.kept() {
+            return kept.show_glyph(glyph, state);
+        }
         let mode = state.text.render_mode;
         if matches!(mode, TextRenderMode::Invisible) || (!mode.paints() && !mode.clips()) {
             return;
         }
         // In a hidden layer it paints nothing, and clips as it would in one that
         // is shown (8.11.3.2).
-        if self.hidden > 0 && !mode.clips() {
+        if self.now.hidden > 0 && !mode.clips() {
             return;
         }
         if mode.clips() {
-            self.text_clips.gathered().is_asked = true;
+            self.now.text_clips.gathered().is_asked = true;
         }
         let Some(outline) = self.glyphs.outline(glyph.font_id, glyph.code) else {
             // As the renderer counts it: every glyph but one whose text is
@@ -1346,23 +1376,29 @@ impl Device for Writer<'_> {
             return;
         }
         let path = glyph_path(&outline, &glyph.transform);
-        if mode.fills() && self.hidden == 0 {
+        if mode.fills() && self.now.hidden == 0 {
             self.fill(&path, false, state);
         }
-        if mode.strokes() && self.hidden == 0 {
+        if mode.strokes() && self.now.hidden == 0 {
             self.stroke(&path, state);
         }
         if mode.clips() {
-            self.text_clips.gathered().path.extend(path);
+            self.now.text_clips.gathered().path.extend(path);
         }
     }
 
     fn begin_text(&mut self) {
-        self.text_clips.begin();
+        if let Some(kept) = self.kept() {
+            return kept.begin_text();
+        }
+        self.now.text_clips.begin();
     }
 
     fn end_text(&mut self) {
-        let TextClip { path, is_asked } = self.text_clips.end();
+        if let Some(kept) = self.kept() {
+            return kept.end_text();
+        }
+        let TextClip { path, is_asked } = self.now.text_clips.end();
         if !is_asked {
             return;
         }
@@ -1375,18 +1411,27 @@ impl Device for Writer<'_> {
     }
 
     fn fill_path(&mut self, path: &[PathSegment], state: &GraphicsState, even_odd: bool) {
-        if self.hidden == 0 {
+        if let Some(kept) = self.kept() {
+            return kept.fill_path(path, state, even_odd);
+        }
+        if self.now.hidden == 0 {
             self.fill(path, even_odd, state);
         }
     }
 
     fn stroke_path(&mut self, path: &[PathSegment], state: &GraphicsState) {
-        if self.hidden == 0 {
+        if let Some(kept) = self.kept() {
+            return kept.stroke_path(path, state);
+        }
+        if self.now.hidden == 0 {
             self.stroke(path, state);
         }
     }
 
-    fn clip_path(&mut self, path: &[PathSegment], _state: &GraphicsState, even_odd: bool) {
+    fn clip_path(&mut self, path: &[PathSegment], state: &GraphicsState, even_odd: bool) {
+        if let Some(kept) = self.kept() {
+            return kept.clip_path(path, state, even_odd);
+        }
         // As the renderer answers: `W n` with no path its rasterizer would
         // build — none at all, or one whose every point is not finite —
         // installs no clip. A path of moves alone is a clip of no area, which
@@ -1402,19 +1447,26 @@ impl Device for Writer<'_> {
     }
 
     fn save_state(&mut self) {
-        self.text_clips.save();
-        self.saved.push(self.clips.clone());
+        if let Some(kept) = self.kept() {
+            return kept.save_state();
+        }
+        self.now.text_clips.save();
+        self.now.save();
     }
 
     fn restore_state(&mut self) {
-        self.text_clips.restore();
-        if let Some(clips) = self.saved.pop() {
-            self.clips = clips;
+        if let Some(kept) = self.kept() {
+            return kept.restore_state();
         }
+        self.now.text_clips.restore();
+        self.now.restore();
     }
 
     fn draw_image(&mut self, image: &ImageRef, state: &GraphicsState) {
-        if self.hidden > 0 {
+        if let Some(kept) = self.kept() {
+            return kept.draw_image(image, state);
+        }
+        if self.now.hidden > 0 {
             return;
         }
         self.note_blend(state.blend);
@@ -1456,7 +1508,10 @@ impl Device for Writer<'_> {
     }
 
     fn draw_shading(&mut self, name: &[u8], state: &GraphicsState) {
-        if self.hidden > 0 {
+        if let Some(kept) = self.kept() {
+            return kept.draw_shading(name, state);
+        }
+        if self.now.hidden > 0 {
             return;
         }
         self.note_blend(state.blend);
@@ -1486,7 +1541,7 @@ impl Device for Writer<'_> {
             push_opacity(&mut element, "fill-opacity", state.fill_alpha);
             element.push_str(&self.clip_attr());
             element.push_str("/>\n");
-            self.put(&element);
+            self.draw(&element, UNIT_SQUARE.len(), [x0, y0, x1, y1]);
             return;
         }
         let page = [0.0, 0.0, self.geometry.width, self.geometry.height];
@@ -1499,31 +1554,40 @@ impl Device for Writer<'_> {
 
     fn begin_marked_content(
         &mut self,
-        _tag: &[u8],
+        tag: &[u8],
         visible: bool,
         hidden_layer: Option<&str>,
-        _props: Option<&MarkedProps>,
+        props: Option<&MarkedProps>,
     ) {
+        if let Some(kept) = self.kept() {
+            return kept.begin_marked_content(tag, visible, hidden_layer, props);
+        }
         if let Some(layer) = hidden_layer {
             self.warn(SvgWarning::Render(RenderWarning::HiddenOptionalContent {
                 layer: layer.to_string(),
             }));
         }
-        self.marked.push(!visible);
+        self.now.marked.push(!visible);
         if !visible {
-            self.hidden = self.hidden.saturating_add(1);
+            self.now.hidden = self.now.hidden.saturating_add(1);
         }
     }
 
     fn end_marked_content(&mut self) {
-        if self.marked.pop() == Some(true) {
-            self.hidden = self.hidden.saturating_sub(1);
+        if let Some(kept) = self.kept() {
+            return kept.end_marked_content();
+        }
+        if self.now.marked.pop() == Some(true) {
+            self.now.hidden = self.now.hidden.saturating_sub(1);
         }
     }
 
-    fn begin_form(&mut self, _id: u64, name: &[u8]) -> bool {
-        self.text_clips.enter();
-        self.saved.push(self.clips.clone());
+    fn begin_form(&mut self, id: u64, name: &[u8]) -> bool {
+        if let Some(kept) = self.kept() {
+            return kept.begin_form(id, name);
+        }
+        self.now.text_clips.enter();
+        self.now.save();
         let nested = self.glyphs.form_resources(name);
         self.form_scopes
             .push(nested.map(|scope| std::mem::replace(&mut self.glyphs, Scope::Owned(scope))));
@@ -1531,18 +1595,22 @@ impl Device for Writer<'_> {
         true
     }
 
-    fn end_form(&mut self, _id: u64) {
-        self.text_clips.leave();
+    fn end_form(&mut self, id: u64) {
+        if let Some(kept) = self.kept() {
+            return kept.end_form(id);
+        }
+        self.now.text_clips.leave();
         self.form_names.pop();
         if let Some(Some(outer)) = self.form_scopes.pop() {
             self.glyphs = outer;
         }
-        if let Some(clips) = self.saved.pop() {
-            self.clips = clips;
-        }
+        self.now.restore();
     }
 
     fn begin_type3_glyph(&mut self, font: u64) {
+        if let Some(kept) = self.kept() {
+            return kept.begin_type3_glyph(font);
+        }
         // Table 121: the procedure's names are its font's own `/Resources`,
         // asked as the renderer asks.
         let nested = self.glyphs.object_resources(font);
@@ -1551,15 +1619,21 @@ impl Device for Writer<'_> {
     }
 
     fn end_type3_glyph(&mut self) {
+        if let Some(kept) = self.kept() {
+            return kept.end_type3_glyph();
+        }
         if let Some(Some(outer)) = self.type3_scopes.pop() {
             self.glyphs = outer;
         }
     }
 
     fn begin_group(&mut self, group: Group, state: &GraphicsState) -> bool {
+        if let Some(kept) = self.kept() {
+            return kept.begin_group(group, state);
+        }
         // As the renderer answers: a group inside hidden content paints
         // nothing, so there is nothing to wrap.
-        if self.hidden > 0 {
+        if self.now.hidden > 0 {
             return false;
         }
         self.note_blend(state.blend);
@@ -1577,8 +1651,17 @@ impl Device for Writer<'_> {
                 },
             });
         }
+        self.now.close_run();
         let mut element = String::from("<g");
         push_opacity(&mut element, "opacity", state.fill_alpha);
+        // 11.6.6: the soft mask in force masks the group's result, and none is
+        // in force inside it.
+        if let Some(mask) = self.now.soft {
+            let Some(id) = self.mask_id(mask) else {
+                return false;
+            };
+            let _ = write!(element, " mask=\"url(#m{id})\"");
+        }
         element.push_str(">\n");
         // Declined when the budget has no room, so no `end_group` arrives for
         // a `<g>` that was never opened. The closing tags are outside the
@@ -1586,38 +1669,49 @@ impl Device for Writer<'_> {
         if !self.put(&element) {
             return false;
         }
-        self.groups = self.groups.saturating_add(1);
+        let soft = self.now.soft.take();
+        self.now.groups.push(soft);
         self.opened = self.opened.saturating_add(1);
         true
     }
 
     fn end_group(&mut self) {
-        if self.groups > 0 {
-            self.groups -= 1;
-            self.body.push_str("</g>\n");
+        if let Some(kept) = self.kept() {
+            return kept.end_group();
+        }
+        if let Some(soft) = self.now.groups.pop() {
+            self.now.close_run();
+            self.now.body.push_str("</g>\n");
+            self.now.soft = soft;
         }
     }
 
     fn begin_soft_mask(
         &mut self,
         mask: &MaskGroup,
-        _bbox: &[PathSegment],
-        _state: &GraphicsState,
+        bbox: &[PathSegment],
+        state: &GraphicsState,
     ) -> bool {
-        // `Form::stream` packs the group's reference as `num << 16 | gen`,
-        // and is 0 for a group reached without one.
-        let stream = mask.form.stream;
-        let group = (stream != 0).then(|| crate::ObjRef {
-            num: u32::try_from(stream >> 16).unwrap_or(u32::MAX),
-            gen: (stream & 0xFFFF) as u16,
-        });
-        self.warn(SvgWarning::SoftMaskRefused { group });
-        false
+        self.begin_mask(mask, bbox, state)
+    }
+
+    fn end_soft_mask(&mut self) {
+        self.end_mask();
+    }
+
+    fn clear_soft_mask(&mut self) {
+        if let Some(kept) = self.kept() {
+            return kept.clear_soft_mask();
+        }
+        self.now.soft = None;
     }
 
     /// The interpreter passed groups over for the page's group budget: said
     /// as the renderer says it, with the `<g>`s this write opened.
     fn group_budget_spent(&mut self) {
+        if let Some(kept) = self.kept() {
+            return kept.group_budget_spent();
+        }
         let opened = self.opened;
         self.warn(SvgWarning::Render(RenderWarning::GroupBudgetSpent {
             opened,
@@ -1627,18 +1721,27 @@ impl Device for Writer<'_> {
     /// A nested stream that named itself was written once: said as the
     /// renderer says it.
     fn recursion_refused(&mut self) {
+        if let Some(kept) = self.kept() {
+            return kept.recursion_refused();
+        }
         self.warn(SvgWarning::Render(RenderWarning::RecursiveContent));
     }
 
     /// The interpreter passed runs over for its nested-content budget: said
     /// as the renderer says it.
     fn nested_budget_spent(&mut self) {
+        if let Some(kept) = self.kept() {
+            return kept.nested_budget_spent();
+        }
         self.warn(SvgWarning::Render(RenderWarning::NestedBudgetSpent));
     }
 
     /// The interpreter passed a stream over past its depth cap: said as the
     /// renderer says it.
     fn depth_refused(&mut self) {
+        if let Some(kept) = self.kept() {
+            return kept.depth_refused();
+        }
         self.warn(SvgWarning::Render(RenderWarning::NestedTooDeep));
     }
 
@@ -1658,11 +1761,7 @@ impl Writer<'_> {
         let id = self.id();
         let d = path_data(&path, &self.base);
         let bounds = path_bounds(&path, &self.base);
-        let parent = self
-            .clips
-            .last()
-            .map(|clip| format!(" clip-path=\"url(#c{})\"", clip.id))
-            .unwrap_or_default();
+        let parent = self.clip_attr();
         let rule = if even_odd {
             " clip-rule=\"evenodd\""
         } else {
@@ -1674,7 +1773,7 @@ impl Writer<'_> {
         self.define(&format!(
             "<clipPath id=\"c{id}\" clipPathUnits=\"userSpaceOnUse\"{parent}><path d=\"{d}\"{rule}/></clipPath>\n"
         ));
-        self.clips.push(ClipEntry {
+        self.now.clips.push(ClipEntry {
             id,
             path,
             even_odd,
@@ -1713,10 +1812,6 @@ fn matrix_attr(m: &Matrix) -> String {
         num(m.e),
         num(m.f)
     )
-}
-
-fn colour(rgb: tinker_pdf_content::Rgb) -> String {
-    colour_bytes((rgb.r, rgb.g, rgb.b))
 }
 
 fn colour_bytes((r, g, b): (u8, u8, u8)) -> String {
@@ -2032,6 +2127,17 @@ fn path_bounds(path: &[PathSegment], m: &Matrix) -> [f64; 4] {
     bounds
 }
 
+/// A box widened by `by` on every side, or by nothing where that is no number.
+fn reaching(bounds: [f64; 4], by: f64) -> [f64; 4] {
+    let by = if by.is_finite() { by.abs() } else { 0.0 };
+    [
+        bounds[0] - by,
+        bounds[1] - by,
+        bounds[2] + by,
+        bounds[3] + by,
+    ]
+}
+
 /// A box widened by half a stroke's width, and a point more for its caps and
 /// joins' reach and for rounding.
 fn grow(bounds: [f64; 4], width: f64) -> [f64; 4] {
@@ -2314,7 +2420,7 @@ mod tests {
             let mut writer =
                 Writer::new(&resources, Matrix::IDENTITY, &page, &SvgOptions::default());
             writer.image(image, state);
-            (writer.defs, writer.body)
+            (writer.defs, writer.now.body)
         };
         let state = GraphicsState {
             fill_color: tinker_pdf_content::Rgb {

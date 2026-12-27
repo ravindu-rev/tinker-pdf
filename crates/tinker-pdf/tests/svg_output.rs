@@ -26,7 +26,7 @@ use tinker_pdf_svg::path::Segment;
 use tinker_pdf_svg::{Limits, Node, Paint, Scene};
 
 mod render_support;
-use render_support::curvy_font;
+use render_support::{curvy_font, curvy_font_objects, raw_pdf};
 
 /// A one-page document of `width` x `height` points around `content`, with
 /// `resources` and any objects numbered from 5.
@@ -1324,11 +1324,10 @@ fn an_exact_shading_reads_back_as_a_gradient() {
 }
 
 /// **What SVG cannot say is named, never dropped, and never written as an
-/// element the reader refuses**: a soft mask, a blend mode, a knockout group,
-/// a mesh and a tiling pattern each produce their warning, the two that are
-/// drawable are drawn as embedded pictures, and the markup holds no
-/// `<mask>`, `<pattern>` or `<filter>` — so the reader reports none of its
-/// own refusals.
+/// element the reader refuses**: a soft mask whose `/TR` is a curve, a blend mode,
+/// a knockout group, a mesh and a tiling pattern each produce their warning, the
+/// three that are drawable are drawn as embedded pictures, and the markup holds no
+/// `<pattern>` or `<filter>` — so the reader reports none of its own refusals.
 #[test]
 fn what_svg_cannot_say_is_named() {
     let mesh = stream(
@@ -1356,7 +1355,9 @@ fn what_svg_cannot_say_is_named() {
                    /K Do";
     let resources = "<< /Shading << /M 5 0 R >> /Pattern << /P 6 0 R >> \
          /XObject << /K 8 0 R >> \
-         /ExtGState << /Soft << /SMask << /S /Luminosity /G 7 0 R >> >> /Mul << /BM /Multiply >> >> >>";
+         /ExtGState << /Soft << /SMask << /S /Luminosity /G 7 0 R \
+         /TR << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 2 >> >> >> \
+         /Mul << /BM /Multiply >> >> >>";
     let svg = svg_of(pdf(
         content,
         200,
@@ -1378,7 +1379,7 @@ fn what_svg_cannot_say_is_named() {
             what: Rasterised::TilingPattern,
             name: "P".to_string(),
         },
-        SvgWarning::SoftMaskRefused {
+        SvgWarning::SoftMaskRasterised {
             group: Some(tinker_pdf::ObjRef { num: 7, gen: 0 }),
         },
         SvgWarning::BlendModeRefused { mode: "Multiply" },
@@ -1392,7 +1393,7 @@ fn what_svg_cannot_say_is_named() {
             svg.warnings
         );
     }
-    for element in ["<mask", "<pattern", "<filter", "<feBlend"] {
+    for element in ["<pattern", "<filter", "<feBlend"] {
         assert!(!svg.markup.contains(element), "no {element} is written");
     }
     let (scene, _) = read_back(&svg);
@@ -1416,6 +1417,486 @@ fn what_svg_cannot_say_is_named() {
         mesh.data.chunks_exact(4).filter(|p| p[3] == 255).count() > 100,
         "the rasterised mesh is opaque where it paints"
     );
+}
+
+// ---- soft masks -----------------------------------------------------------------
+
+/// The size of a masked page in points.
+const MASKED: (u32, u32) = (120, 90);
+
+/// What a masked page draws with: the resources beside its `/ExtGState`, and the
+/// objects from 5 on: a font (5 to 7), an image of nine colours, a form that is a
+/// group of two squares one over the other, a tiling pattern and an axial shading.
+const MASK_RESOURCES: &str = "/Font << /F0 5 0 R >> /XObject << /Im 8 0 R /Pair 9 0 R >> \
+     /Pattern << /Dots 10 0 R >> /Shading << /Ramp 11 0 R >>";
+
+/// The first object a mask's group may be.
+const FIRST_MASK: usize = 12;
+
+fn masked_objects() -> Vec<Vec<u8>> {
+    let mut objects = curvy_font_objects();
+    let form = |dict: &str, content: &str| stream(dict, content).into_bytes();
+    objects.push(form(
+        "/Type /XObject /Subtype /Image /Width 3 /Height 3 /ColorSpace /DeviceRGB \
+         /BitsPerComponent 8 /Filter /ASCIIHexDecode",
+        "ff0000 00ff00 0000ff ffff00 ffffff 000000 00ffff ff00ff 808080>",
+    ));
+    objects.push(form(
+        "/Type /XObject /Subtype /Form /BBox [0 0 120 90] /Group << /S /Transparency >>",
+        "0.9 0.2 0.1 rg 20 20 40 40 re f 0.1 0.3 0.8 rg 40 30 50 45 re f",
+    ));
+    objects.push(form(
+        "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 12 12] /XStep 12 /YStep 12 \
+         /Resources << >>",
+        "0.8 g 0 0 7 7 re f 0.2 g 7 7 5 5 re f",
+    ));
+    objects.push(
+        b"<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 120 0] /Extend [true true] \
+          /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >>"
+            .to_vec(),
+    );
+    assert_eq!(objects.len() + 5, FIRST_MASK);
+    objects
+}
+
+/// A mask on the page: the entries of its `/SMask` beside its group, what the group
+/// draws, and the space it is drawn in, which `/BC` is a colour of.
+struct PageMask {
+    entries: &'static str,
+    content: &'static str,
+    space: &'static str,
+}
+
+/// A mask whose group is of red, green and blue.
+fn mask(entries: &'static str, content: &'static str) -> PageMask {
+    PageMask {
+        entries,
+        content,
+        space: "/DeviceRGB",
+    }
+}
+
+/// A page whose content sets `masks` as `/M0`, `/M1` and so on, each drawn over the
+/// box of a group as large as the page less five points, in the page's resources.
+fn masked_page(entries: &str, content: &str, masks: &[PageMask]) -> Vec<u8> {
+    let states: String = masks
+        .iter()
+        .enumerate()
+        .map(|(i, mask)| {
+            let group = FIRST_MASK + i;
+            let entries = mask.entries;
+            format!("/M{i} << /SMask << /Type /Mask {entries} /G {group} 0 R >> >> ")
+        })
+        .collect();
+    let states = format!(
+        "/ExtGState << {states} /None << /SMask /None >> /Half << /ca 0.5 /CA 0.5 >> \
+         /Mul << /BM /Multiply >> >>"
+    );
+    let (width, height) = MASKED;
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Contents 4 0 R \
+             /Resources << {MASK_RESOURCES} {states} >> {entries} >>"
+        )
+        .into_bytes(),
+        stream("", content).into_bytes(),
+    ];
+    objects.extend(masked_objects());
+    for mask in masks {
+        let group = stream(
+            &format!(
+                "/Type /XObject /Subtype /Form /BBox [5 5 115 85] \
+                 /Group << /S /Transparency /CS {} >> \
+                 /Resources << {MASK_RESOURCES} {states} >>",
+                mask.space
+            ),
+            mask.content,
+        );
+        objects.push(group.into_bytes());
+    }
+    raw_pdf(&objects)
+}
+
+/// What stands under a mask here: two fills one over the other, a line, a picture
+/// and text, all of which reach past the mask's box.
+const UNDER: &str = "0.85 0.1 0.1 rg 0 0 70 60 re f 0.1 0.2 0.8 rg 40 30 80 60 re f \
+     0 0.5 0.2 RG 6 w 0 88 m 120 40 l S q 30 0 0 30 80 5 cm /Im Do Q \
+     0 g BT /F0 26 Tf 8 62 Td (afg) Tj ET";
+
+/// Greys and colours that a mask is made of, some half open.
+const VALUES: &str = "0.25 g 0 0 40 90 re f 0.6 g 30 0 40 90 re f 1 0.4 0 rg 60 20 30 70 re f \
+     /Half gs 0 0.7 1 rg 20 10 90 30 re f";
+
+const LUMINOSITY: &str = "/S /Luminosity";
+const ALPHA: &str = "/S /Alpha";
+
+/// How far a page written as SVG and read back may be from the page, in the levels
+/// of a channel of 256: at any pixel but those that one in [`EDGES`] is, and at
+/// those, which are where a shape's edge falls in a pixel by coordinates that were
+/// written to four places and read in units of a ninety-sixth of an inch.
+const APART: u8 = 2;
+const EDGES: usize = 400;
+const AT_AN_EDGE: u8 = 8;
+
+/// A page beside the same page written as SVG and opened as a document of its own,
+/// through this repository's reader: both at two pixels a point.
+fn there_and_back(bytes: Vec<u8>) -> (Svg, Bitmap, Bitmap) {
+    let document = Document::open(bytes).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let options = RenderOptions {
+        scale: 2.0,
+        ..RenderOptions::default()
+    };
+    let drawn = page.render(&options);
+    assert!(drawn.warnings.is_empty(), "{:?}", drawn.warnings);
+    let svg = page.to_svg(&SvgOptions::default());
+    let again = Document::open(svg.markup.clone().into_bytes()).expect("the SVG opens");
+    let read = again.page(0).expect("its page").render(&options);
+    assert_eq!((read.width, read.height), (drawn.width, drawn.height));
+    assert!(read.warnings.is_empty(), "{:?}", read.warnings);
+    (svg, drawn, read)
+}
+
+/// Holds the page to within the tolerance of itself written as SVG.
+#[track_caller]
+fn is_the_page(what: &str, bytes: Vec<u8>) -> Svg {
+    let (svg, drawn, read) = there_and_back(bytes);
+    let off: Vec<u8> = drawn
+        .data
+        .chunks_exact(drawn.components())
+        .zip(read.data.chunks_exact(read.components()))
+        .map(|(a, b)| {
+            a.iter()
+                .zip(b)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let edges = off.iter().filter(|off| **off > APART).count();
+    let worst = off.iter().copied().max().unwrap_or(0);
+    assert!(
+        edges * EDGES <= off.len() && worst <= AT_AN_EDGE,
+        "{what}: {edges} of {} pixels are past {APART}, the worst by {worst}",
+        off.len()
+    );
+    svg
+}
+
+/// **A page with a soft mask, written as SVG and opened again through the in-tree
+/// reader, renders within the stated tolerance of the page**: by luminosity and by
+/// alpha, with a backdrop, with a transfer function, set under a transform, in a
+/// form, on a group, in another mask, on a turned page; and nothing of it is named as
+/// said in another way but where the mask is no mean of what its group paints.
+#[test]
+fn masked_pages_re_opened_render_within_the_tolerance_of_the_page() {
+    let under = format!("/M0 gs {UNDER}");
+    let one = |entries, content| vec![mask(entries, content)];
+    let exact: Vec<(&str, &str, String, Vec<PageMask>)> = vec![
+        ("luminosity", "", under.clone(), one(LUMINOSITY, VALUES)),
+        (
+            "a backdrop",
+            "",
+            under.clone(),
+            one("/S /Luminosity /BC [0.7 0.5 0.9]", VALUES),
+        ),
+        (
+            "a backdrop, inverted",
+            "",
+            under.clone(),
+            one(
+                "/S /Luminosity /BC [0.2 0.3 0.1] \
+                 /TR << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>",
+                VALUES,
+            ),
+        ),
+        ("alpha", "", under.clone(), one(ALPHA, VALUES)),
+        (
+            "alpha, inverted",
+            "",
+            under.clone(),
+            one(
+                "/S /Alpha /TR << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>",
+                VALUES,
+            ),
+        ),
+        (
+            "part of a straight line",
+            "",
+            under.clone(),
+            one(
+                "/S /Luminosity /TR << /FunctionType 2 /Domain [0 1] /C0 [0.2] /C1 [0.7] /N 1 >>",
+                VALUES,
+            ),
+        ),
+        (
+            "a picture, a ramp, a pattern and text in it",
+            "",
+            under.clone(),
+            one(
+                LUMINOSITY,
+                "q 0 45 120 45 re W n /Ramp sh Q q 40 0 0 40 5 5 cm /Im Do Q \
+                 /Pattern cs /Dots scn 50 5 40 38 re f 1 g BT /F0 40 Tf 85 10 Td (g) Tj ET",
+            ),
+        ),
+        (
+            "the same by its alpha",
+            "",
+            under.clone(),
+            one(
+                ALPHA,
+                "/Half gs q 40 0 0 40 5 5 cm /Im Do Q /Pattern cs /Dots scn 50 5 40 38 re f \
+                 1 g BT /F0 40 Tf 60 45 Td (g) Tj ET /Pair Do",
+            ),
+        ),
+        (
+            "clips, one in another, inside and out",
+            "",
+            format!("10 10 90 60 re W n 30 0 60 90 re W n {under}"),
+            one(
+                LUMINOSITY,
+                "0 20 120 50 re W* n 40 0 60 90 re W n 0.8 g 0 0 120 90 re f 0.3 g 50 30 9 9 re f",
+            ),
+        ),
+        (
+            "set where the page is turned and drawn under where it isn't",
+            "",
+            format!("q 0.8 0.3 -0.3 0.8 30 0 cm /M0 gs 1.2 0 0 1.2 -9 4 cm {UNDER} Q 0.5 g 0 0 9 9 re f"),
+            one(LUMINOSITY, VALUES),
+        ),
+        (
+            "put back by a restore and taken off by /None",
+            "",
+            format!("q {under} Q 0 0.6 0.6 rg 90 60 25 25 re f /M0 gs /None gs 5 70 20 15 re f"),
+            one(LUMINOSITY, VALUES),
+        ),
+        (
+            "on a group, whose squares meet",
+            "",
+            "/M0 gs /Half gs /Pair Do 0 g 100 0 20 90 re f".to_owned(),
+            one(LUMINOSITY, VALUES),
+        ),
+        (
+            "one mask in another, and a third after it",
+            "",
+            format!("/M0 gs {UNDER} /M2 gs 0 1 0 rg 60 0 60 50 re f"),
+            vec![
+                mask(LUMINOSITY, "0.4 g 0 0 60 90 re f /M1 gs 1 g 40 0 80 90 re f"),
+                mask(LUMINOSITY, "/Ramp sh"),
+                mask(ALPHA, "/Half gs 60 10 40 40 re f"),
+            ],
+        ),
+        (
+            "a backdrop of ink",
+            "",
+            under.clone(),
+            vec![PageMask {
+                entries: "/S /Luminosity /BC [0.1 0.6 0 0.2]",
+                content: "0.2 0 0.7 0.1 k 30 0 60 90 re f 0 0 0 0 k 50 20 50 30 re f",
+                space: "/DeviceCMYK",
+            }],
+        ),
+        (
+            "a backdrop of grey",
+            "",
+            under.clone(),
+            vec![PageMask {
+                entries: "/S /Luminosity /BC [0.4]",
+                content: VALUES,
+                space: "/DeviceGray",
+            }],
+        ),
+        (
+            "a turned page of units of a point and a half",
+            "/Rotate 90 /UserUnit 1.5 /CropBox [10 5 110 80]",
+            under.clone(),
+            one("/S /Luminosity /BC [0.3 0.3 0.3]", VALUES),
+        ),
+        (
+            "a mask that is nowhere on the page",
+            "",
+            format!("1 0 0 1 500 0 cm /M0 gs 1 0 0 1 -500 0 cm {UNDER}"),
+            one(LUMINOSITY, VALUES),
+        ),
+    ];
+    for (what, entries, content, masks) in &exact {
+        let svg = is_the_page(what, masked_page(entries, content, masks));
+        assert!(svg.markup.contains("<mask "), "{what}");
+        let named: Vec<&SvgWarning> = svg
+            .warnings
+            .iter()
+            .filter(|warning| {
+                let pattern = Rasterised::TilingPattern;
+                !matches!(warning, SvgWarning::Rasterised { what, .. } if *what == pattern)
+            })
+            .collect();
+        assert!(named.is_empty(), "{what}: {named:?}");
+    }
+
+    // Where a value is no mean of what is painted, the mask is its values.
+    let group = Some(tinker_pdf::ObjRef {
+        num: FIRST_MASK as u32,
+        gen: 0,
+    });
+    for (what, mask) in [
+        (
+            "a curve",
+            mask(
+                "/S /Luminosity /TR << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 2.2 >>",
+                VALUES,
+            ),
+        ),
+        (
+            "a curve over the alpha",
+            mask(
+                "/S /Alpha /TR << /FunctionType 2 /Domain [0 1] /C0 [0.1] /C1 [0.9] /N 3 >>",
+                VALUES,
+            ),
+        ),
+        (
+            "a blend mode",
+            mask(
+                LUMINOSITY,
+                "0.6 g 0 0 70 90 re f /Mul gs 0.7 0.2 0.9 rg 30 0 80 90 re f",
+            ),
+        ),
+    ] {
+        let svg = is_the_page(what, masked_page("", &under, &[mask]));
+        let named = SvgWarning::SoftMaskRasterised { group };
+        assert_eq!(svg.warnings, [named], "{what}");
+        assert_eq!(svg.markup.matches("<image ").count(), 2, "{what}");
+    }
+}
+
+/// A mask that is set again is written once, elements that lie apart share a `<g>`
+/// that names it, and two that meet have one each, since each is masked by itself.
+#[test]
+fn a_mask_is_written_once_and_named_for_what_lies_apart() {
+    let mask = || mask(LUMINOSITY, VALUES);
+    let count = |svg: &Svg, what: &str| svg.markup.matches(what).count();
+    let mut content = String::new();
+    for i in 0..40 {
+        let (x, y) = (i % 10 * 12, i / 10 * 20);
+        content.push_str(&format!("q /M0 gs 0.{} g {x} {y} 10 18 re f Q\n", i % 9));
+    }
+    let svg = is_the_page("forty squares", masked_page("", &content, &[mask()]));
+    assert_eq!(count(&svg, "<mask "), 1);
+    assert_eq!(count(&svg, "<g mask="), 1);
+    let over = "/M0 gs 1 0 0 rg 10 10 50 50 re f 0 0 1 rg 40 40 50 40 re f 0 g 95 5 9 9 re f";
+    let svg = is_the_page("two that meet", masked_page("", over, &[mask()]));
+    assert_eq!((count(&svg, "<mask "), count(&svg, "<g mask=")), (1, 2));
+    // The same group by another transform is another mask, and one that nothing is
+    // drawn under is not written.
+    let moved = "q /M0 gs 0 0 40 40 re f Q q 1 0 0 1 30 0 cm /M0 gs 0 50 40 40 re f Q \
+         /M1 gs /None gs 90 0 9 9 re f";
+    let svg = is_the_page("two places", masked_page("", moved, &[mask(), mask()]));
+    assert_eq!(count(&svg, "<mask "), 2);
+}
+
+/// **A reader draws a mask for each element that names it**, so a page that comes to
+/// more than this repository's reads has the rest of its references to a picture of
+/// the mask; and a mask whose content is a page's worth by itself is a picture from
+/// the first. Either way the file is one the reader takes.
+#[test]
+fn a_mask_named_often_stops_being_expanded() {
+    // Six hundred squares to a fill, five segments to each, ten times over.
+    let mut ragged = String::new();
+    for grey in 0..10 {
+        ragged.push_str(&format!("0.{grey} g\n"));
+        for i in 0..600 {
+            let (x, y) = ((i * 37 + grey * 5) % 113, (i * 53 + grey * 7) % 83);
+            ragged.push_str(&format!("{x} {y} 3 2 re\n"));
+        }
+        ragged.push_str("f\n");
+    }
+    let ragged: &'static str = Box::leak(ragged.into_boxed_str());
+    // Each square meets the one before it.
+    let squares: String = (0..20)
+        .map(|i| format!("0.{} g {} {} 30 30 re f\n", i % 9, i * 7 % 90, i * 5 % 60))
+        .collect();
+    let content = format!("/M0 gs\n{squares}");
+    let mask_of_many = mask(LUMINOSITY, ragged);
+    let svg = is_the_page("named often", masked_page("", &content, &[mask_of_many]));
+    assert_eq!(
+        svg.markup.matches("<mask ").count(),
+        2,
+        "of vectors, and a picture"
+    );
+    let rasterised = |svg: &Svg| {
+        let is = |warning: &&SvgWarning| matches!(warning, SvgWarning::SoftMaskRasterised { .. });
+        svg.warnings.iter().filter(is).count()
+    };
+    assert_eq!(rasterised(&svg), 1);
+
+    // More calls than are kept, so that it is drawn as they come.
+    let long: String = (0..9_000)
+        .map(|i| {
+            format!(
+                "0.{} g {} {} 5 5 re f\n",
+                i % 9 + 1,
+                i * 37 % 113,
+                i * 53 % 83
+            )
+        })
+        .collect();
+    let long: &'static str = Box::leak(long.into_boxed_str());
+    let longer = mask("/S /Luminosity /BC [0.5 0.5 0.5]", long);
+    let page = masked_page("", &format!("/M0 gs {UNDER}"), &[longer]);
+    let svg = is_the_page("nine thousand squares", page);
+    assert_eq!(svg.markup.matches("<mask ").count(), 1);
+    assert_eq!(rasterised(&svg), 1);
+}
+
+/// The calls that a page's masks are kept as are bounded by the bytes they hold,
+/// whether or not anything is drawn under a mask: one set past that is drawn as it
+/// comes, so what its content would state is a picture, and is right.
+#[test]
+fn masks_past_what_is_kept_are_pictures() {
+    let squares: String = (0..20_000)
+        .map(|i| format!("{} {} 1 1 re\n", i * 37 % 113, i * 53 % 83))
+        .collect();
+    let squares: &'static str = Box::leak((squares + "f").into_boxed_str());
+    // Each time by another transform, so that each is a mask of its own.
+    let set: String = (0..13)
+        .map(|i| format!("q 1 0 0 1 {i} 0 cm /M0 gs Q\n"))
+        .collect();
+    let masks = || [mask(LUMINOSITY, squares), mask(LUMINOSITY, VALUES)];
+    let group = |num| SvgWarning::SoftMaskRasterised {
+        group: Some(tinker_pdf::ObjRef { num, gen: 0 }),
+    };
+    let svg = is_the_page(
+        "past what is kept",
+        masked_page("", &format!("{set}/M1 gs {UNDER}"), &masks()),
+    );
+    let own = u32::try_from(FIRST_MASK + 1).expect("an object's number");
+    assert!(svg.warnings.contains(&group(own)), "{:?}", svg.warnings);
+    // Before that it is what draws it, and those nothing is under are nothing.
+    let svg = is_the_page(
+        "within it",
+        masked_page("", &format!("/M0 gs /M1 gs {UNDER}"), &masks()),
+    );
+    assert_eq!(svg.warnings, []);
+}
+
+/// A budget that ends in a mask, or among what it masks, leaves a document the reader
+/// takes, with all it says of itself.
+#[test]
+fn a_budget_that_ends_in_a_mask_leaves_a_whole_document() {
+    let bytes = masked_page("", &format!("/M0 gs {UNDER}"), &[mask(LUMINOSITY, VALUES)]);
+    let document = Document::open(bytes).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let whole = page.to_svg(&SvgOptions::default()).markup.len();
+    for limit in (0..whole).step_by(97) {
+        let mut options = SvgOptions::default();
+        options.max_bytes = limit;
+        let svg = page.to_svg(&options);
+        assert!(
+            svg.warnings.contains(&SvgWarning::Truncated { limit }) || svg.markup.len() == whole
+        );
+        read_back(&svg);
+    }
 }
 
 /// **A knockout group that is an annotation's appearance is named by its annotation**

@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use tinker_pdf::ocr::{add_text_layer, import};
 use tinker_pdf::{
     Bitmap, Document, DocumentBuilder, ImageData, RenderOptions, RenderWarning, SvgOptions,
-    SvgWarning, WordBoxOptions, WriteMode, WriteOptions,
+    WordBoxOptions, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::appearance::redaction_overlay;
 use tinker_pdf_cos::{Dict, FormXObject, ObjRef, Rect, StampPlacement};
@@ -242,7 +242,7 @@ const SURFACES: &[Surface] = &[
     },
     Surface {
         name: "to-svg",
-        clause: "SVG 1.1 5.2, 5.7, 8.3, 11.3, 11.4, 14.3, 14.5",
+        clause: "SVG 1.1 5.2, 5.7, 8.3, 11.3, 11.4, 14.3, 14.4, 14.5",
         golden: Kind::Svg { write: to_svg },
     },
     Surface {
@@ -1033,9 +1033,9 @@ fn to_svg_fixture() -> Vec<u8> {
 /// SVG 1.1 as `Page::to_svg` writes a page onto it: paths and the text's
 /// glyph outlines as path data (8.3) with their fill and stroke properties
 /// (11.3, 11.4), the image as an `image` (5.7), the clip as a `clipPath`
-/// (14.3) and the group as a `g` (5.2) at the group's opacity (14.5). The
-/// soft mask is the one thing the page asks for that the writer declines, so
-/// what it masks is written unmasked and named, and nothing else is.
+/// (14.3), the group as a `g` (5.2) at the group's opacity (14.5) and the soft
+/// mask as a `mask` (14.4) round what is drawn under it. The page asks for
+/// nothing that the writer declines.
 fn to_svg() -> String {
     let document = converted(
         "to svg",
@@ -1045,13 +1045,7 @@ fn to_svg() -> String {
         .page(0)
         .expect("the page")
         .to_svg(&SvgOptions::default());
-    assert_eq!(
-        svg.warnings,
-        vec![SvgWarning::SoftMaskRefused {
-            group: Some(ObjRef { num: 10, gen: 0 }),
-        }],
-        "the soft mask is the one thing the writer declines"
-    );
+    assert_eq!(svg.warnings, Vec::new(), "nothing of the page is declined");
     svg.markup
 }
 
