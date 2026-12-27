@@ -22,6 +22,27 @@ use crate::resolve::Resolve;
 use crate::text_string::encode_text_string;
 
 /// What a file is associated with ([`DocumentEditor::associate_file`]).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, FileHolder, FileRelationship,
+/// #     NewAssociatedFile,
+/// # };
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // What the second page was made from, and what the document says to a machine.
+/// use FileRelationship::{Data, Source};
+/// let page = NewAssociatedFile::new("page.md", "text/markdown", Source, b"# Page".to_vec());
+/// editor.associate_file(&FileHolder::Page(1), &page)?;
+/// let data = NewAssociatedFile::new("data.xml", "text/xml", Data, b"<a/>".to_vec());
+/// editor.associate_file(&FileHolder::Document, &data)?;
+/// assert!(editor.object_at("/Root/Pages/Kids/1/AF/0").is_ok());
+/// assert!(editor.object_at("/Root/AF/0").is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FileHolder {
@@ -37,6 +58,23 @@ pub enum FileHolder {
 
 /// Why a file was not associated with something ([`DocumentEditor::associate_file`]), or was not
 /// taken from it ([`DocumentEditor::remove_associated_file`]). Nothing is changed then.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     AssociateError, CosDocument, DocumentBuilder, DocumentEditor, FileHolder,
+/// #     FileRelationship, NewAssociatedFile,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let file = NewAssociatedFile::new("a.csv", "text/csv", FileRelationship::Data, vec![]);
+/// // A document of PDF 1.7 has no associated files, unless it is one of PDF/A-3.
+/// let refused = editor.associate_file(&FileHolder::Document, &file);
+/// assert_eq!(refused, Err(AssociateError::Version((1, 7))));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AssociateError {
@@ -101,6 +139,29 @@ impl DocumentEditor {
     /// An image or a form that several pages draw has the file wherever it is drawn. The file is
     /// not one of the document's own (`/Names /EmbeddedFiles`), which
     /// [`DocumentEditor::attach_file`] adds to.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::embedded::embedded_stream;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, Detached, DocumentBuilder, DocumentEditor, FileHolder, FileRelationship,
+    /// #     NewAssociatedFile, Object,
+    /// # };
+    /// # let mut builder = DocumentBuilder::with_version(2, 0);
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let rows = b"month,total\nMay,120\n".to_vec();
+    /// let is = FileRelationship::Data;
+    /// let table = NewAssociatedFile::new("sales.csv", "text/csv", is, rows.clone());
+    /// let file = editor.associate_file(&FileHolder::Page(0), &table)?;
+    /// let Some(Object::Dict(file)) = editor.get(file) else { return Err("not written".into()) };
+    /// let stream = embedded_stream(&editor, &file).ok_or("no bytes")?;
+    /// assert_eq!(editor.stream_bytes(stream), Some(rows));
+    ///
+    /// assert_eq!(editor.remove_associated_file(&FileHolder::Page(0), 0)?, Detached::Deleted);
+    /// assert!(editor.object_at("/Root/Pages/Kids/0/AF").is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

@@ -934,9 +934,9 @@ impl DocumentEditor {
     /// let shown = editor.import_shown_pages(&source, &[0]).ok_or("no such page")?;
     /// let form = editor.get(shown[0]).ok_or("no form")?;
     /// let matrix = form.as_dict().and_then(|form| form.get_array(editor.intern(b"Matrix")));
-    /// let matrix: Vec<f64> = matrix.iter().copied().flatten().filter_map(Object::as_number).collect();
+    /// let matrix = matrix.ok_or("no matrix")?.iter().filter_map(Object::as_number);
     /// // A page of 200 by 100 that is shown turned stands 200 high, its corner at the origin.
-    /// assert_eq!(matrix, [0.0, -1.0, 1.0, 0.0, 0.0, 200.0]);
+    /// assert!(matrix.eq([0.0, -1.0, 1.0, 0.0, 0.0, 200.0]));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn import_shown_pages(

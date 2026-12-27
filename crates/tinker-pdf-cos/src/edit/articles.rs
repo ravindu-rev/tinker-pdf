@@ -10,6 +10,22 @@ use crate::resolve::Resolve;
 use crate::text_string::encode_text_string;
 
 /// Why no article threads were written. Nothing was changed.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     ArticleError, ArticleThread, Bead, CosDocument, DocumentBuilder, DocumentEditor, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let rect = Rect { x0: 10.0, y0: 10.0, x1: 90.0, y1: 90.0 };
+/// let beads = vec![Bead { page: 0, rect }, Bead { page: 4, rect }];
+/// let refused = editor.set_article_threads(&[ArticleThread { beads, ..Default::default() }]);
+/// // The second of its beads is on a page that is not there.
+/// assert_eq!(refused, Err(ArticleError::NoSuchPage { thread: 0, bead: 1, page: 4 }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ArticleError {
@@ -81,6 +97,29 @@ impl DocumentEditor {
     ///
     /// What is read by [`crate::articles::article_threads`] reads back as it was
     /// given.
+    ///
+    /// A text in two columns of the first page that goes on on the second:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     article_threads, ArticleThread, Bead, CosDocument, DocumentBuilder, DocumentEditor,
+    /// #     Metadata, Rect, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let column = |page, x0| Bead { page, rect: Rect { x0, y0: 10.0, x1: x0 + 80.0, y1: 90.0 } };
+    /// let harbour = ArticleThread {
+    ///     info: Metadata { title: Some("The harbour".to_string()), ..Metadata::default() },
+    ///     beads: vec![column(0, 10.0), column(0, 110.0), column(1, 10.0)],
+    /// };
+    /// editor.set_article_threads(&[harbour.clone()])?;
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// assert_eq!(article_threads(&saved), [harbour]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

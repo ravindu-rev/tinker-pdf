@@ -21,6 +21,32 @@ use crate::write::StreamData;
 
 /// A file to embed in the document (7.11.4), filed under `name` in the
 /// catalog's `/Names /EmbeddedFiles` tree.
+///
+/// The table that a chart in a report is drawn from goes with the report:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     attachments, CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let table = EmbeddedFile {
+///     name: "sales".to_string(),
+///     filename: "sales.csv".to_string(),
+///     description: Some("The numbers of the chart on page 1".to_string()),
+///     mime_type: Some("text/csv".to_string()),
+///     data: b"month,total\nMay,120\n".to_vec(),
+///     ..EmbeddedFile::default()
+/// };
+/// editor.attach_file(&table)?;
+/// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// let listed = attachments(&saved);
+/// assert_eq!(listed[0].filename, "sales.csv");
+/// assert_eq!(listed[0].size, Some(20));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EmbeddedFile {
     /// The key it is filed under, which is what a viewer's attachment panel
@@ -46,6 +72,28 @@ pub struct EmbeddedFile {
 
 /// Why a call that attaches, reads back, replaces or detaches a file did not, and wrote
 /// nothing.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     AttachError, CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let notes = EmbeddedFile { name: "notes".to_string(), ..EmbeddedFile::default() };
+/// let mut file = EmbeddedFile { name: "notes".to_string(), ..notes };
+/// editor.attach_file(&file)?;
+/// // Another of that name goes in under the next that is free.
+/// let mut number = 2;
+/// while let Err(AttachError::NameTaken(_)) = editor.attach_file(&file) {
+///     file.name = format!("notes {number}");
+///     number += 1;
+/// }
+/// assert_eq!(file.name, "notes 2");
+/// assert!(editor.attached_file("notes 2").is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachError {
     /// The trailer has no `/Root` naming a catalog.
@@ -114,6 +162,25 @@ impl core::fmt::Display for AttachError {
 impl std::error::Error for AttachError {}
 
 /// What became of a file that [`DocumentEditor::detach_file`] took out of the document's.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, Detached, DocumentBuilder, DocumentEditor, EmbeddedFile, Object,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # for name in ["a", "b"] {
+/// #     editor.attach_file(&EmbeddedFile { name: name.to_string(), ..Default::default() })?;
+/// # }
+/// // The first of the document's files is one of its first page's as well (14.13).
+/// let specification = editor.entry_at("/Root/Names/EmbeddedFiles/Names/1")?;
+/// editor.set_entry("/Root/Pages/Kids/0/AF", Object::Array(vec![specification]))?;
+/// assert_eq!(editor.detach_file("a")?, Detached::HeldElsewhere);
+/// assert_eq!(editor.detach_file("b")?, Detached::Deleted);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use = "a file that something else has is still in the document"]
 pub enum Detached {
@@ -202,6 +269,31 @@ impl DocumentEditor {
     /// catalog's `/AF` as well. The facade's `wrapper::wrap` makes a whole wrapper
     /// with it.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     encrypted_payload, CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile,
+    /// #     PayloadEncryption,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let cover = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let sealed = b"%PDF-2.0 and the rest".to_vec();
+    /// // A page that says what is needed to open the document that goes with it.
+    /// let mut editor = DocumentEditor::new(cover);
+    /// let payload = EmbeddedFile {
+    ///     name: "contract.pdf".to_string(),
+    ///     filename: "contract.pdf".to_string(),
+    ///     data: sealed,
+    ///     ..EmbeddedFile::default()
+    /// };
+    /// editor.attach_encrypted_payload(&payload, &PayloadEncryption::new("VendorCrypt"))?;
+    /// let carried = encrypted_payload(&editor).ok_or("nothing is carried")?;
+    /// assert_eq!(carried.filename, "contract.pdf");
+    /// assert_eq!(carried.subtype.as_deref(), Some("VendorCrypt"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Those of [`DocumentEditor::attach_file`].
@@ -272,6 +364,37 @@ impl DocumentEditor {
     /// Returns the stream. Nothing refers to it yet, and a save that collects garbage leaves
     /// out one that nothing then does ([`crate::WriteOptions::garbage_collect`]).
     ///
+    /// A file at a place on a page, by an annotation that has a file specification of its own:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, EmbeddedFile, Name, Object,
+    /// #     PdfString,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let name = |name: &[u8]| editor.intern(name);
+    /// # let mut specification = Dict::from_entries([
+    /// #     (Name::TYPE, Object::Name(name(b"Filespec"))),
+    /// #     (name(b"F"), Object::String(PdfString::literal(b"notes.txt".to_vec()))),
+    /// # ]);
+    /// # let mut pin = Dict::from_entries([
+    /// #     (Name::SUBTYPE, Object::Name(name(b"FileAttachment"))),
+    /// #     (name(b"Rect"), Object::Array([10, 60, 30, 80].map(Object::Int).to_vec())),
+    /// # ]);
+    /// let data = b"Measured on the 3rd.".to_vec();
+    /// let stream = editor.embed_file(&EmbeddedFile { data, ..EmbeddedFile::default() })?;
+    /// let file = Dict::from_entries([(editor.intern(b"F"), Object::Ref(stream))]);
+    /// specification.insert(editor.intern(b"EF"), Object::Dict(file));
+    /// pin.insert(editor.intern(b"FS"), Object::Dict(specification));
+    /// editor.add_annotation(0, pin).ok_or("no page")?;
+    /// let there = editor.entry_at("/Root/Pages/Kids/0/Annots/0/FS/EF/F")?;
+    /// assert_eq!(there, Object::Ref(stream));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`AttachError::MimeType`] and [`AttachError::Date`], and then nothing was written.
@@ -330,6 +453,24 @@ impl DocumentEditor {
     ///
     /// Returns the file's stream, a new one or the one that stays.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # editor.attach_file(&EmbeddedFile {
+    /// #     name: "sales".to_string(),
+    /// #     data: b"month,total\nMay,120\n".to_vec(),
+    /// #     ..EmbeddedFile::default()
+    /// # })?;
+    /// let mut table = editor.attached_file("sales")?;
+    /// table.data.extend_from_slice(b"June,140\n");
+    /// editor.replace_attached_file(&table)?;
+    /// assert!(editor.attached_file("sales")?.data.ends_with(b"June,140\n"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`AttachError`], and then **nothing was written**: no file is filed under the name,
@@ -375,6 +516,32 @@ impl DocumentEditor {
     /// A place in the document that says to go to the file, by a `/GoToE` action or a
     /// collection's `/D`, is left saying so.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     attachments, CosDocument, Detached, DocumentBuilder, DocumentEditor, EmbeddedFile,
+    /// #     WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let draft = EmbeddedFile {
+    ///     name: "draft.txt".to_string(),
+    ///     filename: "draft.txt".to_string(),
+    ///     data: b"not to be sent".to_vec(),
+    ///     ..EmbeddedFile::default()
+    /// };
+    /// editor.attach_file(&draft)?;
+    /// let sent = Arc::new(CosDocument::open(editor.save(&WriteOptions::default()))?);
+    ///
+    /// let mut editor = DocumentEditor::new(sent);
+    /// assert_eq!(editor.detach_file("draft.txt")?, Detached::Deleted);
+    /// let saved = editor.save(&WriteOptions::default());
+    /// assert!(!saved.windows(8).any(|bytes| bytes == b"not to b"));
+    /// assert!(attachments(&CosDocument::open(saved)?).is_empty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`AttachError`], and then **nothing was written**: no file is filed under the name,
@@ -389,6 +556,30 @@ impl DocumentEditor {
     /// Takes each of the files that are filed under `names` out of the document's as
     /// [`DocumentEditor::detach_file`] does, the document and its tree being read once
     /// however many they are. Returns what became of each, in the order of the names.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     attachments, CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # for name in ["a.csv", "b.exe", "c.exe"] {
+    /// #     let (name, filename) = (name.to_string(), name.to_string());
+    /// #     editor.attach_file(&EmbeddedFile { name, filename, ..Default::default() })?;
+    /// # }
+    /// let programs = ["b.exe", "c.exe"];
+    /// let gone = editor.detach_files(&programs)?;
+    /// assert_eq!(gone.len(), 2);
+    /// let view = editor.view()?;
+    /// assert_eq!(attachments(&view).len(), 1);
+    ///
+    /// // One that is not there, and all of them stay.
+    /// assert!(editor.detach_files(&["a.csv", "b.exe"]).is_err());
+    /// assert!(editor.attached_file("a.csv").is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -488,6 +679,32 @@ impl DocumentEditor {
     /// Deletes the files that the annotation `r` attached when it was `was`, to a place on
     /// its page by its `/FS` (12.5.6.15) or to itself by its `/AF` (14.13), and that it does
     /// not now, where nothing else in the document has them.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentEditor, Object};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/annotations.pdf");
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(std::fs::read(file)?)?));
+    /// # let mut place = None;
+    /// # for page in 0..editor.page_count() {
+    /// #     for at in 0..20 {
+    /// #         let path = format!("/Root/Pages/Kids/{page}/Annots/{at}");
+    /// #         if editor.object_at(&format!("{path}/FS")).is_ok() {
+    /// #             place = Some((page, at, path));
+    /// #         }
+    /// #     }
+    /// # }
+    /// # let (page, at, path) = place.ok_or("no file is attached")?;
+    /// // An annotation that attaches a file, `path` the place it is listed at.
+    /// let pin = editor.annotation_object(page, at).ok_or("no annotation")?;
+    /// let stream = editor.entry_at(&format!("{path}/FS/EF/F"))?.as_objref().ok_or("no file")?;
+    /// let Some(Object::Dict(was)) = editor.get(pin) else { return Err("no dictionary".into()) };
+    /// editor.remove_entry(&format!("{path}/FS"))?;
+    /// assert!(editor.stream_bytes(stream).is_some(), "it is still in the document");
+    /// editor.leave_files(pin, &was);
+    /// assert!(editor.stream_bytes(stream).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn leave_files(&mut self, r: ObjRef, was: &Dict) {
         let _entry = self.enter("leave_files");
         let Some((r, now)) = self.dictionary_at(r) else {

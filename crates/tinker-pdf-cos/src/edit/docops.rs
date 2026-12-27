@@ -36,6 +36,25 @@ struct OutlineWriter {
 /// One run of page labels (12.4.2, Table 159): the pages from `first_page` up
 /// to the next range's first page are labelled `prefix` followed by a number
 /// in `style`, counting from `start`.
+///
+/// A preface numbered in Roman numerals, and then the text from 1:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::outline::LabelStyle;
+/// # use tinker_pdf_cos::{
+/// #     page_labels, CosDocument, DocumentBuilder, DocumentEditor, PageLabelRange,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..5 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let run = |first_page, style| PageLabelRange { first_page, style, prefix: None, start: 1 };
+/// editor.set_page_labels(&[run(0, LabelStyle::RomanLower), run(2, LabelStyle::Decimal)])?;
+/// assert_eq!(page_labels(&*editor.view()?, 5), ["i", "ii", "1", "2", "3"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageLabelRange {
     /// The zero-based index of the range's first page — the key it is filed
@@ -52,6 +71,30 @@ pub struct PageLabelRange {
 }
 
 /// Why [`DocumentEditor::set_page_labels`] wrote nothing.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::outline::LabelStyle;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, PageLabelError, PageLabelRange,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let mut run = PageLabelRange {
+///     first_page: 1,
+///     style: LabelStyle::Decimal,
+///     prefix: None,
+///     start: 1,
+/// };
+/// // The page before the first run would have no label.
+/// assert_eq!(editor.set_page_labels(&[run.clone()]), Err(PageLabelError::NoFirstPage));
+/// run.first_page = 0;
+/// assert_eq!(editor.set_page_labels(&[run]), Ok(()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PageLabelError {
     /// The trailer has no `/Root` naming a catalog to hang the tree on.
@@ -301,6 +344,31 @@ impl DocumentEditor {
     /// The prefix is a text string, encoded for the version the document
     /// declares.
     ///
+    /// A cover that has a name and no number, and appendices whose pages are `A-1` and on:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::outline::LabelStyle;
+    /// # use tinker_pdf_cos::{
+    /// #     page_labels, CosDocument, DocumentBuilder, DocumentEditor, PageLabelRange,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..4 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let run = |first_page, style, prefix: &str| PageLabelRange {
+    ///     first_page,
+    ///     style,
+    ///     prefix: Some(prefix.to_string()),
+    ///     start: 1,
+    /// };
+    /// let runs = [run(0, LabelStyle::None, "Cover"), run(1, LabelStyle::Decimal, "A-")];
+    /// editor.set_page_labels(&runs)?;
+    /// assert_eq!(page_labels(&*editor.view()?, 4), ["Cover", "A-1", "A-2", "A-3"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`PageLabelError`], and then **nothing was written**: no range at page
@@ -380,6 +448,31 @@ impl DocumentEditor {
     /// it was, and the pages that come in have no label until they are given
     /// one ([`DocumentEditor::set_page_labels`]). A document with no labels
     /// has none to keep, and is left alone.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::outline::LabelStyle;
+    /// # use tinker_pdf_cos::{
+    /// #     page_labels, CosDocument, DocumentBuilder, DocumentEditor, PageLabelRange,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let numbers = PageLabelRange {
+    /// #     first_page: 0,
+    /// #     style: LabelStyle::Decimal,
+    /// #     prefix: None,
+    /// #     start: 1,
+    /// # };
+    /// # editor.set_page_labels(&[numbers])?;
+    /// // A blank page behind the first, and the others are the pages they were.
+    /// editor.shift_page_labels(1, 1)?;
+    /// editor.insert_page(1, 200.0, 100.0).ok_or("not inserted")?;
+    /// assert_eq!(page_labels(&*editor.view()?, 4), ["1", "", "2", "3"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -469,6 +562,35 @@ impl DocumentEditor {
     /// could not read back — deeper than [`limits::MAX_NEST_DEPTH`], a level
     /// longer than [`limits::MAX_TREE_ENTRIES`], or a target or a style that
     /// cannot be written — or a document with no catalog.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     outline, CosDocument, DestKind, DocumentBuilder, DocumentEditor, OutlineEntry,
+    /// #     OutlineItem, Target, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let entry = |title: &str, index, children| OutlineEntry {
+    ///     title: title.to_string(),
+    ///     target: Some(Target::Page { index, view: DestKind::Fit }),
+    ///     open: true,
+    ///     children,
+    ///     ..OutlineEntry::default()
+    /// };
+    /// let figures = vec![entry("Sales", 1, vec![]), entry("Costs", 2, vec![])];
+    /// assert!(editor.set_outline(&[entry("The year in figures", 0, figures)]));
+    ///
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// let read = outline(&saved);
+    /// let items = OutlineItem::flatten(&read).into_iter();
+    /// let titles = items.map(|(depth, item)| (depth, item.title.as_str()));
+    /// assert!(titles.eq([(0, "The year in figures"), (1, "Sales"), (1, "Costs")]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_outline(&mut self, entries: &[OutlineEntry]) -> bool {
         let _entry = self.enter("set_outline");
         if !outline_is_writable(entries) {
@@ -593,6 +715,27 @@ impl DocumentEditor {
     ///
     /// Returns false, writing nothing, when `prefs` is not
     /// [`ViewerPreferences::is_writable`] or there is no catalog.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     viewer_preferences, CosDocument, DocumentBuilder, DocumentEditor, PrintScaling,
+    /// #     ViewerPreferences, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// // Its title over its window, and its pages printed at the size they are.
+    /// let wished = ViewerPreferences {
+    ///     display_doc_title: Some(true),
+    ///     print_scaling: Some(PrintScaling::None),
+    ///     ..ViewerPreferences::default()
+    /// };
+    /// assert!(editor.set_viewer_preferences(&wished));
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// assert_eq!(viewer_preferences(&saved), wished);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_viewer_preferences(&mut self, prefs: &ViewerPreferences) -> bool {
         let _entry = self.enter("set_viewer_preferences");
         if !prefs.is_writable() {
@@ -608,6 +751,23 @@ impl DocumentEditor {
     ///
     /// Returns false, writing nothing, for a text that has not the shape of a tag
     /// ([`is_language_tag`]) and where there is no catalog.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::settings::{language, mark_info};
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, MarkInfo};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// // What a program that reads a page out goes by.
+    /// assert!(editor.set_language(Some("pt-BR")));
+    /// assert!(!editor.set_language(Some("in Portuguese")), "that is no language tag");
+    /// let tagged = MarkInfo { marked: Some(true), ..MarkInfo::default() };
+    /// assert!(editor.set_mark_info(&tagged));
+    /// assert_eq!(language(&editor).as_deref(), Some("pt-BR"));
+    /// assert_eq!(mark_info(&editor), tagged);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_language(&mut self, language: Option<&str>) -> bool {
         let _entry = self.enter("set_language");
         if !language.is_none_or(is_language_tag) {
@@ -622,6 +782,23 @@ impl DocumentEditor {
     /// `None` has it state none, which is [`PageMode::UseNone`] to a viewer.
     ///
     /// Returns false, writing nothing, where there is no catalog.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::settings::{page_layout, page_mode};
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, PageArrangement, PageMode,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// // A book opens with its outline beside it and two pages next to each other.
+    /// assert!(editor.set_page_mode(Some(PageMode::UseOutlines)));
+    /// assert!(editor.set_page_layout(Some(PageArrangement::TwoPageRight)));
+    /// assert_eq!(page_mode(&editor), Some(PageMode::UseOutlines));
+    /// assert_eq!(page_layout(&editor), Some(PageArrangement::TwoPageRight));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_page_mode(&mut self, mode: Option<PageMode>) -> bool {
         let _entry = self.enter("set_page_mode");
         let mode = mode.map(|mode| self.name_object(mode.name().as_bytes()));

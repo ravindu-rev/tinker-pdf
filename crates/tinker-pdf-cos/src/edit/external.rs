@@ -10,6 +10,19 @@ use crate::resolve::Resolve;
 use crate::write::StreamData;
 
 /// Why [`DocumentEditor::internalise_stream`] leaves a stream as it is.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, InternaliseError};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // The content of the page is in the document already.
+/// let page = editor.page_ref(0).ok_or("no page")?;
+/// let content = editor.page_contents(page)[0];
+/// assert_eq!(editor.check_internalise(content), Err(InternaliseError::NotExternal));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum InternaliseError {
@@ -48,6 +61,33 @@ impl DocumentEditor {
     ///
     /// A cross-reference stream or an object stream is not among them, whatever it
     /// says: it is how the file was written, and a save writes its own.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, Object, PdfString, StreamData,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let page = editor.page_ref(0).ok_or("no page")?;
+    /// # let name = Object::String(PdfString::literal(b"page.txt".to_vec()));
+    /// # let dict = Dict::from_entries([(editor.intern(b"F"), name)]);
+    /// # editor.put_stream(editor.page_contents(page)[0], StreamData { dict, data: vec![] });
+    /// # let read = |name: &[u8]| (name == b"page.txt").then(|| b"0 0 100 50 re f".to_vec());
+    /// // Every file the document draws from is asked for by its name, and taken in.
+    /// for stream in editor.external_streams(true) {
+    ///     editor.check_internalise(stream)?;
+    ///     let file = editor.external_specification(stream);
+    ///     let name = file.as_ref().and_then(|file| file.as_string()).ok_or("no plain name")?;
+    ///     let data = read(&name.bytes).ok_or("no such file")?;
+    ///     editor.internalise_stream(stream, data)?;
+    /// }
+    /// assert!(editor.external_streams(true).is_empty());
+    /// let content = editor.page_contents(page)[0];
+    /// assert_eq!(editor.stream_bytes(content).as_deref(), Some(&b"0 0 100 50 re f"[..]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn external_streams(&self, reached: bool) -> Vec<ObjRef> {
         let reached = reached.then(|| self.reached(&Resolve::trailer(self), &BTreeMap::new()));

@@ -23,6 +23,24 @@ use crate::resolve::Resolve;
 use crate::text_string::{decode_text_string, encode_text_string, parse_date, Date};
 
 /// Why a call that writes a portfolio did not, and wrote nothing.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::collection::{Portfolio, PortfolioFolder};
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, PortfolioError,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let mut everything = PortfolioFolder::new("All files");
+/// everything.folders = vec![PortfolioFolder::new("Plans"), PortfolioFolder::new("plans")];
+/// let folders = Portfolio { folders: Some(everything), ..Portfolio::default() };
+/// let refused = editor.set_portfolio(Some(&folders));
+/// assert_eq!(refused, Err(PortfolioError::FolderTwice("plans".to_string())));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PortfolioError {
@@ -182,6 +200,41 @@ impl DocumentEditor {
     /// colours it is shown in or the picture of a folder, stays. The numbers that a root
     /// folder says are free (`/Free`) are of the folders that were there, and go.
     ///
+    /// Two files are listed with what each cost, the dearest first:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::collection::{
+    /// #     portfolio, portfolio_files, Portfolio, PortfolioDetail, PortfolioField,
+    /// #     PortfolioFieldKind, PortfolioSort, PortfolioValue,
+    /// # };
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let list = Portfolio {
+    ///     fields: vec![
+    ///         PortfolioField::new("file", "File", PortfolioFieldKind::FileName),
+    ///         PortfolioField::new("cost", "Cost", PortfolioFieldKind::Number),
+    ///     ],
+    ///     sort: vec![PortfolioSort { field: "cost".to_string(), ascending: false }],
+    ///     ..Portfolio::default()
+    /// };
+    /// editor.set_portfolio(Some(&list))?;
+    /// for (name, cost) in [("chairs.pdf", 340.0), ("tables.pdf", 1200.0)] {
+    ///     let name = name.to_string();
+    ///     let file = EmbeddedFile { filename: name.clone(), name, ..EmbeddedFile::default() };
+    ///     editor.attach_file(&file)?;
+    ///     let cost = PortfolioDetail::new("cost", PortfolioValue::Number(cost));
+    ///     editor.set_portfolio_details(&file.name, &[cost])?;
+    /// }
+    /// assert_eq!(portfolio(&editor), Some(list));
+    /// let listed = &portfolio_files(&editor)[1];
+    /// assert_eq!(listed.name, "tables.pdf");
+    /// assert_eq!(listed.details[0].value, Some(PortfolioValue::Number(1200.0)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`PortfolioError`], and then **nothing was written**.
@@ -289,6 +342,29 @@ impl DocumentEditor {
     ///
     /// The file that is opened first stays that. An action that goes to the file by its name
     /// (12.6.4.4) is left with the name it had.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::collection::{portfolio_files, Portfolio, PortfolioFolder};
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # editor.attach_file(&EmbeddedFile {
+    /// #     name: "plan.pdf".to_string(),
+    /// #     filename: "plan.pdf".to_string(),
+    /// #     ..EmbeddedFile::default()
+    /// # })?;
+    /// let mut everything = PortfolioFolder::new("All files");
+    /// everything.folders = vec![PortfolioFolder { id: Some(3), ..PortfolioFolder::new("Plans") }];
+    /// let folders = Portfolio { folders: Some(everything), ..Portfolio::default() };
+    /// editor.set_portfolio(Some(&folders))?;
+    /// let filed = editor.move_portfolio_file("plan.pdf", Some(3))?;
+    /// assert_eq!(filed, PortfolioFolder::file_name(3, "plan.pdf"));
+    /// let file = portfolio_files(&editor).remove(0);
+    /// assert_eq!((file.name.as_str(), file.path), ("plan.pdf", vec!["Plans".to_string()]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

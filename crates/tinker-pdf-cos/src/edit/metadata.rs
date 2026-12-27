@@ -34,6 +34,25 @@ use crate::write::StreamData;
 /// [`DocumentEditor::set_xmp_metadata`] it is the `/Info` dictionary. The
 /// editor keeps neither in step with the other: `docs/features/editing.md`
 /// ("`/Info` and XMP are not kept in step") says why.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, MetadataSync};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let packet = |title: &str| format!("<x:xmpmeta xmlns:x='adobe:ns:meta/'>{title}</x:xmpmeta>");
+/// assert_eq!(editor.set_title("Report"), MetadataSync::Alone);
+/// let _ = editor.set_xmp_metadata(packet("Report").as_bytes());
+/// // The packet still says what the title was, so it is written again as well.
+/// if editor.set_title("Report for May") == MetadataSync::OtherHalfUnchanged {
+///     let _ = editor.set_xmp_metadata(packet("Report for May").as_bytes());
+/// }
+/// # let metadata = editor.entry_at("/Root/Metadata")?.as_objref().ok_or("no packet")?;
+/// # let written = editor.stream_bytes(metadata).ok_or("no packet")?;
+/// assert!(String::from_utf8(written)?.contains("Report for May"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[must_use = "an /Info entry and an XMP packet that disagree are a document that says two things"]
 pub enum MetadataSync {
@@ -85,6 +104,28 @@ impl DocumentEditor {
     /// Sets `/Info /Title` (14.3.3 Table 349), creating `/Info` when there is
     /// none. See [`MetadataSync`] for what the result says about the XMP
     /// packet.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     metadata, CosDocument, DocumentBuilder, DocumentEditor, MetadataSync, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let said = [
+    ///     editor.set_title("The year in figures"),
+    ///     editor.set_author("A. Clerk"),
+    ///     editor.set_subject("Sales"),
+    ///     editor.set_keywords("sales, figures"),
+    /// ];
+    /// // There is no packet of metadata that would say something else.
+    /// assert_eq!(said, [MetadataSync::Alone; 4]);
+    /// let read = metadata(&CosDocument::open(editor.save(&WriteOptions::default()))?);
+    /// assert_eq!(read.title.as_deref(), Some("The year in figures"));
+    /// assert_eq!(read.author.as_deref(), Some("A. Clerk"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_title(&mut self, title: &str) -> MetadataSync {
         let _entry = self.enter("set_title");
         self.info_text(b"Title", title)
@@ -110,6 +151,36 @@ impl DocumentEditor {
 
     /// Sets `/Info /Creator`: the application the original document was
     /// authored in.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     metadata, CosDocument, Date, DocumentBuilder, DocumentEditor, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// // Written in one program, made a PDF by another, and changed two hours later.
+    /// let made = Date {
+    ///     year: 2025,
+    ///     month: 3,
+    ///     day: 14,
+    ///     hour: 9,
+    ///     minute: 30,
+    ///     second: 0,
+    ///     utc_offset_minutes: Some(60),
+    /// };
+    /// let _ = editor.set_creator("Notebook 4");
+    /// let _ = editor.set_producer("Report maker 1.2");
+    /// let _ = editor.set_creation_date(made).ok_or("no such date")?;
+    /// let _ = editor.set_modification_date(Date { hour: 11, ..made }).ok_or("no such date")?;
+    /// assert!(editor.set_modification_date(Date { hour: 25, ..made }).is_none());
+    ///
+    /// let read = metadata(&CosDocument::open(editor.save(&WriteOptions::default()))?);
+    /// assert_eq!(read.creator.as_deref(), Some("Notebook 4"));
+    /// assert_eq!(read.creation_date.as_deref(), Some("D:20250314093000+01'00'"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_creator(&mut self, creator: &str) -> MetadataSync {
         let _entry = self.enter("set_creator");
         self.info_text(b"Creator", creator)
@@ -140,6 +211,21 @@ impl DocumentEditor {
 
     /// Sets `/Info /Trapped` (14.3.3 Table 349), which is a name rather than
     /// a text string.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     metadata, CosDocument, DocumentBuilder, DocumentEditor, Trapped, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// // The overlaps of the inks are drawn already, so a printer is not to add any.
+    /// let _ = editor.set_trapped(Trapped::True);
+    /// let read = metadata(&CosDocument::open(editor.save(&WriteOptions::default()))?);
+    /// assert_eq!(read.trapped, Some(Trapped::True));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_trapped(&mut self, trapped: Trapped) -> MetadataSync {
         let _entry = self.enter("set_trapped");
         let key = self.intern(b"Trapped");
@@ -164,6 +250,27 @@ impl DocumentEditor {
     /// `None`, writing nothing, when there is no catalog. Otherwise the
     /// [`MetadataSync`] says whether `/Info` holds entries the packet was not
     /// checked against.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     xmp_metadata, CosDocument, DocumentBuilder, DocumentEditor, MetadataSync,
+    /// #     WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.set_info(b"Title", "Report");
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let packet = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'></x:xmpmeta>";
+    /// // The document has a title that the packet should say too.
+    /// let said = editor.set_xmp_metadata(packet);
+    /// assert_eq!(said, Some(MetadataSync::OtherHalfUnchanged));
+    /// let options = WriteOptions { compress: true, ..WriteOptions::default() };
+    /// let saved = editor.save(&options);
+    /// assert!(saved.windows(packet.len()).any(|bytes| bytes == packet), "as it was given");
+    /// assert_eq!(xmp_metadata(&CosDocument::open(saved)?).as_deref(), Some(&packet[..]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_xmp_metadata(&mut self, packet: &[u8]) -> Option<MetadataSync> {
         let _entry = self.enter("set_xmp_metadata");
         let key = self.intern(b"Metadata");
