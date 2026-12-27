@@ -4,7 +4,7 @@ package io.github.ravindu_rev.tinkerpdf;
 
 /**
  * What translating a document written in another language into the EPUB
- * reader's tree had to do (tier 5's Markdown and FB2 rows), reported as
+ * reader's tree had to do, reported as
  * <code>ArchiveWarning::Translation</code> with a count.
  */
 public enum TranslationDefect {

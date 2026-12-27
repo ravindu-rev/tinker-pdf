@@ -19,7 +19,7 @@ public sealed interface OcfWarning extends Value {
 
     /**
      * §4.2.3 forbids a container from holding two files at one path, and this
-     * one does (gap 31, milestone 4).
+     * one does.
      */
     record DuplicatePath() implements OcfWarning {
         @Override

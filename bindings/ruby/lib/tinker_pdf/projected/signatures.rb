@@ -127,7 +127,7 @@ module TinkerPdf
   # NotAnOffset:: A start or a length was not a non-negative integer that fits a file offset.
   # DoesNotStartAtZero:: The first span does not start at byte zero, so the file's header is outside the signature.
   # SpansOverlap:: The second span starts before the first one ends.
-  # PastEndOfFile:: A span runs past the end of the file. Seen in the corpus on a document edited after signing, where the `/ByteRange` still describes the longer file it was written against.
+  # PastEndOfFile:: A span runs past the end of the file, as on a document edited after signing, where the `/ByteRange` still describes the longer file it was written against.
   # GapIsNotContents:: The gap between the spans is not a hexadecimal string, so it is not where `/Contents` sits — whatever the dictionary says.
   # EndsMidFile:: Coverage stops before the end of the file at a place that is not a revision boundary, leaving unsigned bytes that no update explains.
   # Unread:: The document's signatures say more than the 256 MiB that are read of what they say, all of them together, and this one says some of what is not read. Any number of signatures may have one text, or state the same gap: what one says counts for it, whoever else says it.
@@ -324,6 +324,8 @@ module TinkerPdf
   # Page:: A page dictionary or its content.
   # Catalog:: The document catalog.
   # Other:: Anything else, including an object this build could not classify. Not permitted at any level, deliberately: an unclassified change is a change, and treating it as harmless is the failure that matters.
+  # ValidationData:: The document security store (ISO 32000-2 12.8.4.3), or an object that it has, added or added to: what signatures are validated by later on. Every level permits it, and so does every lock.
+  # TemplateInstance:: A page that was made of a template of the signed revision (12.7.6) and is drawn as that is, with what it draws and its copies of the template's annotations, or a part of the tree of the pages that only gained such pages. Certification levels 2 and 3 permit it.
   Touched = Values.arms(
     1325, 'Touched',
     FormField: [0, { name: '?t', kind: '#872;' }],
@@ -332,7 +334,9 @@ module TinkerPdf
     FormPlumbing: [3, {}],
     Page: [4, {}],
     Catalog: [5, {}],
-    Other: [6, {}]
+    Other: [6, {}],
+    ValidationData: [7, {}],
+    TemplateInstance: [8, {}]
   )
 
   # Why a check did not produce an answer.
@@ -377,7 +381,7 @@ module TinkerPdf
 
   # Something accepted that a caller should be told about.
   #
-  # Sha1Digest:: The document digest is SHA-1, which is not collision-resistant. Twelve of the corpus's seventeen signatures are, so it is read — and said.
+  # Sha1Digest:: The document digest is SHA-1, which is not collision-resistant. Many a signature has one, so it is read — and said.
   # Sha1Signature:: The signature algorithm digests with SHA-1 — `sha1WithRSAEncryption`, `ecdsa-with-SHA1` or `id-dsa-with-sha1`. The curve or the modulus may be fine; what the signer committed to is a 160-bit digest either way.
   # ShortRsaKey:: The signer's RSA modulus is under 2 048 bits.
   # CoversOnlyARevision:: The signature covers an earlier revision, so later ones are outside it.

@@ -2,10 +2,7 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/**
- * Everything this crate tolerated, as data rather than a log line (ruling
- * 10).
- */
+/** What reading a ZIP tolerated, as data rather than a log line (ruling 10). */
 public sealed interface ZipWarning extends Value {
     /**
      * No end-of-central-directory record was found anywhere in the last

@@ -168,6 +168,8 @@ static void free_page_objects(void *of) { tpdf_page_objects_free((TpdfPageObject
 
 static void free_page_ranges(void *of) { tpdf_page_ranges_free((TpdfPageRanges *)of); }
 
+static void free_page_writer(void *of) { tpdf_page_writer_free((TpdfPageWriter *)of); }
+
 static void free_palm_database(void *of) { tpdf_palm_database_free((TpdfPalmDatabase *)of); }
 
 static void free_part_name(void *of) { tpdf_part_name_free((TpdfPartName *)of); }
@@ -43019,6 +43021,167 @@ static void redaction_script(void) {
   show(keep(m537));
 }
 
+static void structure_edits_script(void) {
+  TpdfEditor *the_editor = given_edit(given_open(file("testdata/formats/book.epub")));
+  (void)the_editor;
+  TpdfValue *m1 = NULL;
+  check(tpdf_element_role_new(c_text(text_from("Sect", 4)), &m1));
+  const TpdfValue *the_role = keep(m1);
+  (void)the_role;
+  const TpdfValue *m2 = keep(tpdf_value_new_nothing());
+  TpdfValue *m3 = NULL;
+  check(tpdf_element_place_last_in((is_there(m2) ? m2 : NULL), &m3));
+  TpdfValue *m4 = NULL;
+  check(tpdf_structure_edit_add(the_editor, keep(m3), the_role, &m4));
+  const TpdfValue *the_section = keep(m4);
+  (void)the_section;
+  show(the_section);
+  const TpdfValue *m5 = keep(copy(the_section));
+  TpdfValue *m6 = NULL;
+  check(tpdf_element_place_last_in((is_there(m5) ? m5 : NULL), &m6));
+  TpdfValue *m7 = NULL;
+  check(tpdf_element_role_new(c_text(text_from("P", 1)), &m7));
+  TpdfValue *m8 = NULL;
+  check(tpdf_structure_edit_add(the_editor, keep(m6), keep(m7), &m8));
+  const TpdfValue *the_paragraph = keep(m8);
+  (void)the_paragraph;
+  show(the_paragraph);
+  TpdfValue *m9 = NULL;
+  check(tpdf_element_role_new(c_text(text_from("H2", 2)), &m9));
+  check(tpdf_structure_edit_set_role(the_editor, the_paragraph, keep(m9)));
+  (void)NULL;
+  show_object(0);
+  const TpdfValue *m11 = keep(tpdf_value_new_nothing());
+  TpdfValue *m12 = NULL;
+  check(tpdf_element_place_last_in((is_there(m11) ? m11 : NULL), &m12));
+  TpdfValue *m13 = NULL;
+  check(tpdf_element_role_new(c_text(text_from("Nothing", 7)), &m13));
+  TpdfValue *m14 = NULL;
+  refused(tpdf_structure_edit_add(the_editor, keep(m12), keep(m13), &m14));
+  (void)keep(m14);
+  const TpdfValue *m15 = keep(tpdf_value_new_nothing());
+  TpdfValue *m16 = NULL;
+  check(tpdf_element_place_last_in((is_there(m15) ? m15 : NULL), &m16));
+  TpdfValue *m17 = NULL;
+  check(tpdf_element_role_new(c_text(text_from("TR", 2)), &m17));
+  TpdfValue *m18 = NULL;
+  refused(tpdf_structure_edit_add(the_editor, keep(m16), keep(m17), &m18));
+  (void)keep(m18);
+  TpdfValue *m19 = tpdf_value_new_record(1526, 0);
+  tpdf_value_push(m19, copy(the_paragraph));
+  tpdf_value_push(m19, tpdf_value_new_uint(0));
+  const TpdfValue *m20 = keep(m19);
+  refused(tpdf_structure_edit_move_to(the_editor, the_section, m20));
+  (void)NULL;
+  TpdfValue *m22 = tpdf_value_new_record(1526, 0);
+  tpdf_value_push(m22, NULL);
+  tpdf_value_push(m22, tpdf_value_new_uint(0));
+  const TpdfValue *m23 = keep(m22);
+  check(tpdf_structure_edit_move_to(the_editor, the_paragraph, m23));
+  (void)NULL;
+  show_object(0);
+  check(tpdf_structure_edit_remove(the_editor, the_section, TPDF_REMOVED_KIDS_KEPT));
+  (void)NULL;
+  show_object(0);
+  TpdfStructureTree *m26 = NULL;
+  check(tpdf_document_structure(given_open(given_saved(the_editor)), &m26));
+  later(m26, free_structure_tree);
+  uint64_t m27 = 0;
+  check(tpdf_structure_tree_element_count(m26, &m27));
+  show(keep(tpdf_value_new_uint(m27)));
+  const TpdfValue *m28 = keep(tpdf_value_new_nothing());
+  TpdfValue *m29 = NULL;
+  check(tpdf_element_place_last_in((is_there(m28) ? m28 : NULL), &m29));
+  TpdfValue *m30 = NULL;
+  refused(tpdf_structure_edit_add(given_edit(given_open(file("testdata/simple-text.pdf"))), keep(m29), the_role, &m30));
+  (void)keep(m30);
+}
+
+static void writers_script(void) {
+  TpdfDocument *the_doc = given_open(file("testdata/simple-text.pdf"));
+  (void)the_doc;
+  TpdfValue *m1 = NULL;
+  check(tpdf_output_format_all(&m1));
+  show(keep(m1));
+  TpdfValue *m2 = NULL;
+  check(tpdf_output_format_named(c_text(text_from("PNG", 3)), &m2));
+  show(keep(m2));
+  TpdfValue *m3 = NULL;
+  check(tpdf_output_format_named(c_text(text_from("docx", 4)), &m3));
+  show(keep(m3));
+  TpdfValue *m4 = NULL;
+  check(tpdf_output_options_default(&m4));
+  const TpdfValue *m5 = keep(m4);
+  const TpdfValue *the_asked = m5;
+  (void)the_asked;
+  TpdfPageWriter *m6 = NULL;
+  check(tpdf_page_writer_new(the_doc, c_text(text_from("png", 3)), the_asked, &m6));
+  later(m6, free_page_writer);
+  TpdfPageWriter *the_pictures = m6;
+  (void)the_pictures;
+  TpdfValue *m7 = NULL;
+  check(tpdf_page_writer_format(the_pictures, &m7));
+  show(keep(m7));
+  TpdfValue *m8 = NULL;
+  check(tpdf_page_writer_page(the_pictures, 0, &m8));
+  show(keep(m8));
+  TpdfValue *m9 = NULL;
+  check(tpdf_page_writer_finish(the_pictures, &m9));
+  show(keep(m9));
+  TpdfPageWriter *m10 = NULL;
+  check(tpdf_page_writer_new(the_doc, c_text(text_from("text-json", 9)), the_asked, &m10));
+  later(m10, free_page_writer);
+  TpdfPageWriter *the_text = m10;
+  (void)the_text;
+  TpdfValue *m11 = NULL;
+  check(tpdf_page_writer_page(the_text, 0, &m11));
+  show(keep(m11));
+  TpdfValue *m12 = NULL;
+  refused(tpdf_page_writer_page(the_text, 99, &m12));
+  (void)keep(m12);
+  TpdfValue *m13 = NULL;
+  check(tpdf_page_writer_finish(the_text, &m13));
+  show(keep(m13));
+  TpdfPageWriter *m14 = NULL;
+  check(tpdf_page_writer_new(the_doc, c_text(text_from("pdf", 3)), the_asked, &m14));
+  later(m14, free_page_writer);
+  TpdfPageWriter *the_whole = m14;
+  (void)the_whole;
+  TpdfValue *m15 = NULL;
+  refused(tpdf_page_writer_finish(the_whole, &m15));
+  (void)keep(m15);
+  TpdfPageWriter *m16 = NULL;
+  refused(tpdf_page_writer_new(the_doc, c_text(text_from("docx", 4)), the_asked, &m16));
+  later(m16, free_page_writer);
+  (void)m16;
+}
+
+static void accessible_html_script(void) {
+  TpdfDocument *the_book = given_open(file("testdata/formats/book.epub"));
+  (void)the_book;
+  TpdfValue *m1 = NULL;
+  check(tpdf_accessible_html_options_default(&m1));
+  const TpdfValue *m2 = keep(m1);
+  TpdfValue *m3 = NULL;
+  check(tpdf_document_accessible_html(the_book, m2, &m3));
+  show(keep(m3));
+  TpdfValue *m4 = NULL;
+  check(tpdf_accessible_html_options_default(&m4));
+  tpdf_value_set(m4, 0, tpdf_value_new_bool(0));
+  tpdf_value_set(m4, 1, tpdf_value_new_bool(0));
+  const TpdfValue *m5 = keep(m4);
+  TpdfValue *m6 = NULL;
+  check(tpdf_document_accessible_html(the_book, m5, &m6));
+  show(keep(m6));
+  TpdfValue *m7 = NULL;
+  check(tpdf_accessible_html_options_default(&m7));
+  const TpdfValue *m8 = keep(m7);
+  TpdfValue *m9 = NULL;
+  refused(tpdf_document_accessible_html(given_open(file("testdata/simple-text.pdf")), m8, &m9));
+  (void)keep(m9);
+  show(keep(tpdf_value_new_uint(tpdf_max_accessible_picture_bytes())));
+}
+
 static void patterns_script(void) {
   TpdfValue *m1 = NULL;
   check(tpdf_pattern_options_default(&m1));
@@ -43632,6 +43795,9 @@ const Script SCRIPTS[] = {
   {"validation", validation_script},
   {"search", search_script},
   {"redaction", redaction_script},
+  {"structure-edits", structure_edits_script},
+  {"writers", writers_script},
+  {"accessible-html", accessible_html_script},
   {"patterns", patterns_script},
   {"render-parts", render_parts_script},
   {"barcodes", barcodes_script},

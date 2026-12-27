@@ -404,7 +404,10 @@ public sealed partial record SanitiseReportValue(IReadOnlyList<RemovedEntryValue
     }
 }
 
-/// <summary>The closed set of repairs the lexer and object parser can perform.</summary>
+/// <summary>
+/// What was wrong with a document that was read all the same, and how it was
+/// read.
+/// </summary>
 public abstract partial record WarningKind : IValue
 {
     private WarningKind() { }
@@ -787,12 +790,9 @@ public abstract partial record WarningKind : IValue
     /// <summary>
     /// 9.7.5.2: a name was used where a predefined CMap was expected and the
     /// registry does not define it. Nothing was substituted, so the font maps
-    /// no codes at all — which is the point. The alternative, and what this
-    /// engine used to do, is to guess a codespace and hand back the code as
-    /// its own CID: text that lays out and reads as gibberish, indexed by a
-    /// CMap nobody wrote, reported by nothing.
+    /// no codes at all.
     /// </summary>
-    /// <param name="Value">9.7.5.2: a name was used where a predefined CMap was expected and the registry does not define it. Nothing was substituted, so the font maps no codes at all — which is the point. The alternative, and what this engine used to do, is to guess a codespace and hand back the code as its own CID: text that lays out and reads as gibberish, indexed by a CMap nobody wrote, reported by nothing.</param>
+    /// <param name="Value">9.7.5.2: a name was used where a predefined CMap was expected and the registry does not define it. Nothing was substituted, so the font maps no codes at all.</param>
     public sealed record PredefinedCMapUnknown(byte[] Value) : WarningKind;
 
     /// <summary>
@@ -957,7 +957,7 @@ public abstract partial record WarningKind : IValue
     }
 }
 
-/// <summary>Every leniency this crate performs, as data rather than a log line.</summary>
+/// <summary>What decoding tolerated, as data rather than a log line.</summary>
 public enum InflateWarning
 {
     /// <summary>

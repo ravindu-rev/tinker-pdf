@@ -162,7 +162,7 @@ module TinkerPdf
   # TrailerRootMissing:: Table 15: no `/Root`.
   # TrailerSizeMissing:: Table 15: no `/Size`.
   # RootNotACatalog:: 7.7.2: `/Root` does not resolve to a `/Type /Catalog` dictionary.
-  # EncryptWithoutId:: Table 15: `/Encrypt` is present and `/ID` is not. The one defect an outside reader found in this engine's output and no test here did.
+  # EncryptWithoutId:: Table 15: `/Encrypt` is present and `/ID` is not.
   # IdMalformed:: Table 15: `/ID` is present but is not two non-empty strings.
   # SizeTooSmall:: Table 15: `/Size` is not greater than the highest object number.
   # FreeHeadMissing:: 7.5.4: object zero is not present as the head of the free list.
@@ -205,7 +205,7 @@ module TinkerPdf
   # LinkWithoutTarget:: 12.5.6.5: a link annotation names neither `/Dest` nor `/A`.
   # LinearizedParameterWrong:: F.3.3: a parameter dictionary that is not what it declares — `/L` against the file's own length, `/N` against the pages, `/O` against the first page's object, `/T` against the main table's first entry.
   # HintStreamUnreadable:: F.3/F.4: the primary hint stream cannot be read at all — no stream at `/H`, no `/S`, or a table that runs out mid-field.
-  # HintValueWrong:: F.3/F.4: a hint table states a number the file's own object extents contradict. This is the one the writer got wrong in five separate ways while every test passed, because nothing had ever read it back.
+  # HintValueWrong:: F.3/F.4: a hint table states a number the file's own object extents contradict.
   # StreamLengthUnresolved:: 7.3.8.2: `/Length` is absent, or indirect and unresolvable.
   # StreamLengthNotExact:: 7.3.8.1: the declared length does not reach `endstream`.
   # StreamDoesNotDecode:: 7.4: the filter chain refused the data.

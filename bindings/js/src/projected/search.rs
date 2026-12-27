@@ -250,7 +250,7 @@ export type PatternErrorKind =
   | "too_deep"
   /** A `(` has no `)`. */
   | "unclosed_group"
-  /** A `` has no ``. */
+  /** A `[` has no `]`. */
   | "unclosed_class"
   /** A `)`, `]` or `}` with nothing open, or a `{` that begins no repetition. */
   | "unescaped"

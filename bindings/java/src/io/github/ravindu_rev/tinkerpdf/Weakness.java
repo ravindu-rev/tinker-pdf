@@ -5,9 +5,8 @@ package io.github.ravindu_rev.tinkerpdf;
 /** Something accepted that a caller should be told about. */
 public sealed interface Weakness extends Value {
     /**
-     * The document digest is SHA-1, which is not collision-resistant.
-     * Twelve of the corpus's seventeen signatures are, so it is read — and
-     * said.
+     * The document digest is SHA-1, which is not collision-resistant. Many a
+     * signature has one, so it is read — and said.
      */
     record Sha1Digest() implements Weakness {
         @Override

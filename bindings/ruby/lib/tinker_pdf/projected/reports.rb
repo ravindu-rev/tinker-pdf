@@ -43,38 +43,38 @@ module TinkerPdf
   # What synthesising a document from an archive tolerated (ruling 10).
   #
   # Zip:: What the archive reader tolerated, carried verbatim.
-  # Tar:: What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 2): a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks.
-  # SevenZip:: What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 3): a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for.
-  # Rar:: What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 4): a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32.
+  # Tar:: What the **tar** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks.
+  # SevenZip:: What the **7z** reader tolerated, carried verbatim: a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for.
+  # Rar:: What the **RAR** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32.
   # PlaceholderPage:: An entry that is an image became a placeholder page. **The page count and every page number after it are unchanged**, which is the whole reason the entry was not dropped.
   # DegradedImage:: The image reached the page and something about it was degraded: a raster short by whole rows, a dropped ancillary chunk, a file that stopped before its end marker.
-  # ComicInfo:: A `ComicInfo.xml` is present and did not become the document's `/Info` (tier 4, W-ARCHIVE milestone 1).
-  # XpsPage:: A synthesised **fixed page** is a placeholder rather than the picture the package holds (gap 30, milestone 3).
-  # XpsElement:: One **element** of a fixed page is not the picture its markup describes (gap 30, milestone 6).
-  # Ocf:: What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31, milestone 4).
-  # Package:: What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document (gap 31, milestone 4).
-  # UnwritableTextRun:: A shaped text run could not be written into a page's content stream, so the words it carried are on no page (milestone 6 of `docs/design/shaping.md`).
-  # SpinePage:: A synthesised **spine page** is a placeholder rather than the chapter it stands for (gap 31, milestone 4).
-  # UnimplementedFeature:: A §5.6.2 manifest property naming behaviour this build does not have, with the number of manifest items carrying it (gap 31, milestone 4).
-  # UnusableOption:: A number the **caller** passed in `crate::OpenOptions` could not be used, and the default was laid out instead (gap 31, milestone 4).
-  # FontsAttachedAfterPagination:: A font provider was attached **after** the book was paginated (gap 31, milestone 4).
-  # Markup:: A content document's markup could not be read to the end, or had no element in it at all (gap 31, milestone 8).
-  # Svg:: What an SVG content document asked for that this build did not draw (Tier 4's SVG lane, milestone 7).
+  # ComicInfo:: A `ComicInfo.xml` is present and did not become the document's `/Info`.
+  # XpsPage:: A synthesised **fixed page** is a placeholder rather than the picture the package holds.
+  # XpsElement:: One **element** of a fixed page is not the picture its markup describes.
+  # Ocf:: What OCF 3.3 §4.3.2 tolerated about a book's container.
+  # Package:: What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document.
+  # UnwritableTextRun:: A shaped text run could not be written into a page's content stream, so the words it carried are on no page.
+  # SpinePage:: A synthesised **spine page** is a placeholder rather than the chapter it stands for.
+  # UnimplementedFeature:: A §5.6.2 manifest property naming behaviour this build does not have, with the number of manifest items carrying it.
+  # UnusableOption:: A number the **caller** passed in `crate::OpenOptions` could not be used, and the default was laid out instead.
+  # FontsAttachedAfterPagination:: A font provider was attached **after** the book was paginated.
+  # Markup:: A content document's markup could not be read to the end, or had no element in it at all.
+  # Svg:: What an SVG content document asked for that this build did not draw.
   # SvgImageUnresolved:: An `<image>` inside an SVG content document whose reference this build did not resolve into a picture, with the number of them on that page.
   # ImageNotDrawn:: An `<img>` in an XHTML content document that **did not become a box on the page**, or an `<object>` that did not and that has nothing in it to be shown instead, with the number of them in that document that failed the same way.
   # BackgroundImageNotDrawn:: A `background-image` (`css-backgrounds-3` §2.2) that did not reach the page: its `url()` named nothing the container holds, or bytes that are no picture this build reads.
-  # StylesheetUnresolved:: A `<link rel="stylesheet">`, or an `@import` of one of the document's sheets, that produced no sheet, so the document was set **without rules its author wrote** (tier 5's formats row).
+  # StylesheetUnresolved:: A `<link rel="stylesheet">`, or an `@import` of one of the document's sheets, that produced no sheet, so the document was set **without rules its author wrote**.
   # StylesheetRefused:: A stylesheet of the document, linked or a `<style>` element's, past one of the style reader's bounds: longer than one sheet may be, or one that spends what is left of the rules, declarations or tokens a document may have. None of its rules apply.
   # HostResourceRefused:: A resource the document named outside itself was not taken from the host that answers for them (`crate::OpenOptions::resources`): its bytes were past a bound, or it was one name more than a document may ask for.
-  # Translation:: What translating a Markdown or FB2 document into the reader's tree had to do (tier 5's formats rows), with how many times.
-  # UnimplementedProperty:: A CSS property this build does not implement, and **how many elements it reached** (gap 31, milestone 8).
-  # Layout:: What `tinker-pdf-layout` could not honour, deduplicated with a count (gap 31, milestone 8).
-  # UnrepresentedCharacters:: Characters that could not be given a code in any font this document carries, and are therefore on no page (gap 31, milestone 8).
-  # UncoveredCharacters:: Characters drawn in a face that has no glyph for them, so the page shows a notdef where the text is (gap 31, milestone 9).
-  # FontFace:: An `@font-face` did not become a usable face, with the family it named and why (gap 31, milestone 9); or a variable face was drawn at its default where a run asked for an instance of it (`crate::epub::typeface::FaceDefect::InstanceRefused`, `crate::epub::typeface::FaceDefect::InstancesSpent`).
-  # FixedLayoutWithoutViewport:: A spine item is EPUB 3.3 §8.2's `pre-paginated` and states no §8.2.2.6 viewport, so its page is the caller's box (gap 31, milestone 12).
-  # FixedLayoutContentClipped:: A pre-paginated content document's content did not fit its initial containing block and was **clipped** (gap 31, milestone 12).
-  # OutlineUnwritable:: The book has a table of contents and this build could not write it as an outline (gap 31, milestone 8).
+  # Translation:: What translating a Markdown or FB2 document into the reader's tree had to do, with how many times.
+  # UnimplementedProperty:: A CSS property this build does not implement, and **how many elements it reached**.
+  # Layout:: What `tinker-pdf-layout` could not honour, deduplicated with a count.
+  # UnrepresentedCharacters:: Characters that could not be given a code in any font this document carries, and are therefore on no page.
+  # UncoveredCharacters:: Characters drawn in a face that has no glyph for them, so the page shows a notdef where the text is.
+  # FontFace:: An `@font-face` did not become a usable face, with the family it named and why; or a variable face was drawn at its default where a run asked for an instance of it (`crate::epub::typeface::FaceDefect::InstanceRefused`, `crate::epub::typeface::FaceDefect::InstancesSpent`).
+  # FixedLayoutWithoutViewport:: A spine item is EPUB 3.3 §8.2's `pre-paginated` and states no §8.2.2.6 viewport, so its page is the caller's box.
+  # FixedLayoutContentClipped:: A pre-paginated content document's content did not fit its initial containing block and was **clipped**.
+  # OutlineUnwritable:: The book has a table of contents and this build could not write it as an outline.
   # LanguageTagIgnored:: Language declarations this build did not carry into the structure tree as `/Lang` (ISO 32000-1 14.9.2), because they are not shaped like a language tag — `en_US`, a stray space, a script name with no language before it.
   # ElementNamesUnmapped:: Element names this build wrote as their standard structure type rather than as themselves, because the document's `/RoleMap` (ISO 32000-1 14.7.3) already held `MAX_DICT_ENTRIES` names — the most entries of one dictionary this engine's reader keeps, so a mapping past it would be written and then dropped on read, and its elements would read as types no standard defines.
   # FramesLeftOut:: An animated GIF or WebP that was opened by itself, of which each frame is a page, has more frames than there are pages. A bound came first: on the pages of a document (`MAX_CBZ_PAGES`), on its size (`MAX_SYNTHESISED_PDF`), on the samples of an animation's frames together (`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`), or on those of one picture, where the canvas that the frames are put on is past it. The pages before the bound are all there, so the document is one that stops short.
@@ -122,9 +122,9 @@ module TinkerPdf
     PagesApart: [37, { value: '#1484;' }]
   )
 
-  # What this crate could not honour, said out loud.
+  # What laying a page out could not honour, said out loud.
   #
-  # FLOAT_BROKEN_ACROSS_PAGES:: A float whose box did not fit the page it began on and was broken across the boundary. Milestone 10.
+  # FLOAT_BROKEN_ACROSS_PAGES:: A float whose box did not fit the page it began on and was broken across the boundary.
   # POSITIONED_IN_LINE:: An absolutely positioned or fixed box written inside a line and placed at the top left of its inline formatting context. Nothing says this: one stands on the line that it is written in, or under it (CSS 2.2 §10.3.7 and §10.6.4).
   # LINE_OVERFLOWED:: A line whose content does not fit and had nowhere to break — the word is longer than the line and `overflow-wrap` is `normal`, which is what the specification says to do and is still worth reporting.
   # BREAK_FORCED_PAST_THE_RULES:: A block taller than a whole page, which had to be broken somewhere no rule permits. CSS 2.2 §13.3.3's own escape: *"if the above does not provide enough break points, rules B and D are dropped"*, and then A and C.
@@ -284,9 +284,9 @@ module TinkerPdf
   #
   # UnsupportedFormat:: An image format this build does not read, named rather than collapsed.
   # EntryRefused:: The archive would not hand the entry's bytes over: encrypted, a checksum failure, a truncation, a compression method not read here.
-  # TarEntryRefused:: The **tar** would not hand the entry's bytes over: a sparse file, a multi-volume continuation, an entry that holds no file data, or an archive that ends before the entry does (tier 4, W-ARCHIVE milestone 2).
-  # SevenZipEntryRefused:: The **7z** would not hand the entry's bytes over: a block that would not decompress, a coder this build does not read, an entry whose recorded CRC-32 does not match (tier 4, W-ARCHIVE milestone 3).
-  # RarEntryRefused:: The **RAR** would not hand the entry's bytes over (tier 4, W-ARCHIVE milestone 4).
+  # TarEntryRefused:: The **tar** would not hand the entry's bytes over: a sparse file, a multi-volume continuation, an entry that holds no file data, or an archive that ends before the entry does.
+  # SevenZipEntryRefused:: The **7z** would not hand the entry's bytes over: a block that would not decompress, a coder this build does not read, an entry whose recorded CRC-32 does not match.
+  # RarEntryRefused:: The **RAR** would not hand the entry's bytes over.
   # Undecodable:: The bytes are a JPEG, a PNG, a TIFF or a JPEG 2000 file and could not be made into an image — an unreadable header, a colour type outside Table 11.1, a JPEG 2000 header this build's decoder refuses, a raster past the ceiling.
   PageDefect = Values.arms(
     350, 'PageDefect',
@@ -469,7 +469,7 @@ module TinkerPdf
     GlyphDeltaWork: [40, { glyph: 'u16' }]
   )
 
-  # Everything this crate tolerated, as data rather than a log line (ruling 10).
+  # What reading XML tolerated, as data rather than a log line (ruling 10).
   #
   # UTF16_WITHOUT_BYTE_ORDER_MARK:: UTF-16 with no byte order mark, recognised from Appendix F's `3C 00` / `00 3C` shape. §4.3.3 makes the mark mandatory for a UTF-16 entity, so this reader is inferring rather than reading.
   # ENCODING_DECLARATION_IGNORED:: The declaration's `encoding` names a different encoding from the one the bytes are in. The bytes win — a byte order mark is evidence and a declaration is a claim — and this says the claim was set aside.
@@ -488,8 +488,7 @@ module TinkerPdf
     UNMAPPED_BYTE: 6
   )
 
-  # Why one element of a fixed page is not the picture the markup describes
-  # (gap 30, milestone 6).
+  # Why one element of a fixed page is not the picture the markup describes.
   #
   # GEOMETRY_UNREADABLE:: A `Data` that is absent or will not parse as 11.2's geometry. **Not painted.**
   # TRANSFORM_UNREADABLE:: A `RenderTransform` or `Transform` that is not 14.4.1's six numbers. **The element and its descendants are refused.**
@@ -501,7 +500,7 @@ module TinkerPdf
   # COLOUR_PROFILE_UNRESOLVED:: A `ContextColor` (15.2.5) whose ICC profile part is missing, is not a profile, or names a data colour space ICC.1 does not.
   # COLOUR_PROFILE_CHANNELS:: A `ContextColor` whose `nCLR` profile cannot be placed as a `/DeviceN` space: more than `profiles::MAX_XPS_DEVICE_N_CHANNELS` channels — ECMA-388 15.2.5 names `2CLR` through `8CLR` — or no transform this build can evaluate.
   # BRUSH_UNREADABLE:: A colour or a gradient that is not 15's syntax. **Painted grey.**
-  # BRUSH_APPROXIMATED:: The brush reached the page and not exactly: a `ContextColor` gradient stop whose profile this build cannot evaluate, painted in 8.6.5.5's alternate reading, or a `ColorInterpolationMode` 18.3.1.2 does not name, blended as the default. Stops whose alphas differ, `ScRgbLinear` interpolation and a stop whose profile evaluates are **drawn** since 3 October 2026, and are not approximations.
+  # BRUSH_APPROXIMATED:: The brush reached the page and not exactly: a `ContextColor` gradient stop whose profile this build cannot evaluate, painted in 8.6.5.5's alternate reading, or a `ColorInterpolationMode` 18.3.1.2 does not name, blended as the default. Stops whose alphas differ, `ScRgbLinear` interpolation and a stop whose profile evaluates are **drawn**, and are not approximations.
   # RESOURCE_DICTIONARY_UNRESOLVED:: A `ResourceDictionary` whose `Source` names no part this package holds, or names one that cannot be read (14.2.4).
   # RESOURCE_DICTIONARY_UNREADABLE:: A `ResourceDictionary` part that is there and whose root is not 14.2.4's `ResourceDictionary` in either dialect.
   # GLYPHS_FONT_UNRESOLVED:: A `Glyphs` whose `FontUri` names no part of this package, or a part that will not read. **Not painted** — a run whose font is unknown has no glyph indices to draw and no widths to place them at.
@@ -514,7 +513,7 @@ module TinkerPdf
   # IMAGE_UNRESOLVED:: An `ImageSource` that resolves to no part in the package, or to one the package does not hold.
   # IMAGE_FORMAT_UNSUPPORTED:: A part neither the content type nor the magic bytes identify as one of 9.1.5's four formats -- PNG, JPEG, TIFF and 9.1.5.1's JPEG XR all decode and draw now, so this is the answer only for a part nobody has identified, which is not one to guess at. The refusal is at the **element** so the rest of the page still draws -- a report whose every page failed because one picture did would be worse than the missing picture.
   # IMAGE_UNREADABLE:: The part is a format this build draws and its bytes will not decode.
-  # IMAGE_PROFILE_UNSUPPORTED:: 9.1.5's `{ColorConvertedBitmap ...}`, which names an ICC profile. The profile is a non-goal of gap 30, and the syntax has nowhere to put an sRGB fallback -- so the picture is refused rather than drawn in colours the file did not ask for.
+  # IMAGE_PROFILE_UNSUPPORTED:: 9.1.5's `{ColorConvertedBitmap ...}`, which names an ICC profile. The profile is not read, and the syntax has nowhere to put an sRGB fallback -- so the picture is refused rather than drawn in colours the file did not ask for.
   # IMAGE_MEDIA_TYPE_MISMATCH:: 7.2.3.5's content type and the part's magic bytes name **two different** formats of 9.1.5's four, and the bytes decided.
   # ELEMENT_UNKNOWN:: Markup this build does not draw: an element from another vocabulary, a property element nothing here reads, a dictionary entry with no `x:Key`.
   XpsElementDefect = Values.constants(
@@ -551,10 +550,10 @@ module TinkerPdf
   # SOURCE_UNRESOLVED:: A `PageContent` whose `Source` did not resolve to a part in the package.
   # DOCUMENT_UNRESOLVED:: A `DocumentReference` whose `Source` did not resolve, or whose document part would not read. One placeholder page stands for it, for the same reason: a document that vanished silently takes an unknown number of pages with it.
   # UNREADABLE:: The fixed page part will not read, or its root element is not a `FixedPage` in either dialect's namespace.
-  # CONTENT_UNREADABLE:: The root element read and states a size, and the markup **under** it does not read (gap 30, milestone 6).
+  # CONTENT_UNREADABLE:: The root element read and states a size, and the markup **under** it does not read.
   # SIZE_UNUSABLE:: `Width` or `Height` is absent, unparseable or outside what a page can be, so the page took the book's own size instead of a size the file stated.
-  # MEDIA_TYPE_MISMATCH:: The reference named a part the package holds and **its media type is not the one Table D-4 fixes for it** (gap 30, milestone 4).
-  # PAGE_BOX_UNUSABLE:: A `ContentBox` or `BleedBox` was stated and would not read as four usable numbers, so the page carries no `/CropBox` or `/BleedBox` (gap 30, milestone 4).
+  # MEDIA_TYPE_MISMATCH:: The reference named a part the package holds and **its media type is not the one Table D-4 fixes for it**.
+  # PAGE_BOX_UNUSABLE:: A `ContentBox` or `BleedBox` was stated and would not read as four usable numbers, so the page carries no `/CropBox` or `/BleedBox`.
   XpsPageDefect = Values.constants(
     SOURCE_UNRESOLVED: 0,
     DOCUMENT_UNRESOLVED: 1,
@@ -617,8 +616,7 @@ module TinkerPdf
     DanglingExtendedHeader: [6, { index: 'z' }]
   )
 
-  # Everything this crate tolerated, as data rather than a log line (ruling
-  # 10).
+  # What reading a ZIP tolerated, as data rather than a log line (ruling 10).
   #
   # NoEndOfCentralDirectory:: No end-of-central-directory record was found anywhere in the last 64 KiB plus the record's own length, which is as far as a comment can legally push it.
   # CentralDirectoryUnreadable:: The record was found and the directory it named was not there: an offset past the archive, or one that does not land on `PK\x01\x02`. A self-extracting archive with a stub in front of it lands here, since every offset in it is short by the length of the stub.
@@ -671,7 +669,7 @@ module TinkerPdf
   # PAGE_WIDTH:: The page width is not finite, is not positive, or is past `MAX_PAGE_SIDE`.
   # PAGE_HEIGHT:: The page height, likewise.
   # FONT_SIZE:: The base font size is not finite, is not positive, or is larger than the page it would be set on.
-  # MARGIN:: The margin a creation call asked for is not finite, is negative, or leaves the page no content area (tier 5's formats row, `crate::FromHtml`). A book's margin is `PAGE_MARGIN` and is never the caller's, so no book reports this.
+  # MARGIN:: The margin a creation call asked for is not finite, is negative, or leaves the page no content area (`crate::FromHtml`). A book's margin is `PAGE_MARGIN` and is never the caller's, so no book reports this.
   # ADDRESS:: `crate::OpenOptions::address` is neither a path below the root its provider serves nor an absolute URL a reference can be resolved against, so the document was read as lying at the root.
   BookOptionDefect = Values.constants(
     PAGE_WIDTH: 0,
@@ -707,7 +705,7 @@ module TinkerPdf
   )
 
   # What translating a document written in another language into the EPUB
-  # reader's tree had to do (tier 5's Markdown and FB2 rows), reported as
+  # reader's tree had to do, reported as
   # `ArchiveWarning::Translation` with a count.
   #
   # NOT_UTF8:: Markdown bytes that are not UTF-8, each malformed sequence read as U+FFFD.

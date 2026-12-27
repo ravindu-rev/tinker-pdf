@@ -1051,7 +1051,7 @@ public sealed partial record RenderOptions(double Scale, double Magnification, P
     }
 }
 
-/// <summary>The facade's RenderWarning.</summary>
+/// <summary>Something the renderer could not do exactly, reported rather than hidden.</summary>
 public abstract partial record RenderWarning : IValue
 {
     private RenderWarning() { }

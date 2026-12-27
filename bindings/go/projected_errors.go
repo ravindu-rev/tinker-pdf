@@ -242,6 +242,12 @@ func readError(r *blockReader) any {
 		return readXmpError(r)
 	case 1494:
 		return readAssociateError(r)
+	case 1523:
+		return readArm[AccessibleHtmlError](r, 1523)
+	case 1529:
+		return readStructureEditError(r)
+	case 1530:
+		return readOutputError(r)
 	}
 	return nil
 }

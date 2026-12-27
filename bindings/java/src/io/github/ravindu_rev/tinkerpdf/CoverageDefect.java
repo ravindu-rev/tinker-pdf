@@ -61,9 +61,9 @@ public sealed interface CoverageDefect extends Value {
     }
 
     /**
-     * A span runs past the end of the file. Seen in the corpus on a document
-     * edited after signing, where the <code>/ByteRange</code> still describes the longer
-     * file it was written against.
+     * A span runs past the end of the file, as on a document edited after
+     * signing, where the <code>/ByteRange</code> still describes the longer file it was
+     * written against.
      *
      * @param end Where the coverage claims to end.
      * @param file How long the file actually is.

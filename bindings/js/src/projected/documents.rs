@@ -210,10 +210,7 @@ export type DefectKind =
   | { kind: "trailer_size_missing" }
   /** 7.7.2: `/Root` does not resolve to a `/Type /Catalog` dictionary. */
   | { kind: "root_not_a_catalog" }
-  /**
-   * Table 15: `/Encrypt` is present and `/ID` is not. The one defect an
-   * outside reader found in this engine's output and no test here did.
-   */
+  /** Table 15: `/Encrypt` is present and `/ID` is not. */
   | { kind: "encrypt_without_id" }
   /** Table 15: `/ID` is present but is not two non-empty strings. */
   | { kind: "id_malformed" }
@@ -334,8 +331,7 @@ export type DefectKind =
   | { kind: "hint_stream_unreadable" }
   /**
    * F.3/F.4: a hint table states a number the file's own object extents
-   * contradict. This is the one the writer got wrong in five separate ways
-   * while every test passed, because nothing had ever read it back.
+   * contradict.
    */
   | { kind: "hint_value_wrong"; entry: string }
   /** 7.3.8.2: `/Length` is absent, or indirect and unresolvable. */

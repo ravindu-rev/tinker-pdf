@@ -2,7 +2,7 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/** Every leniency this crate performs, as data rather than a log line. */
+/** What decoding tolerated, as data rather than a log line. */
 public enum InflateWarning {
     /**
      * The zlib header was absent or invalid; the same bytes were decoded as

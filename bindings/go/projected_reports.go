@@ -78,13 +78,13 @@ func (v ArchiveWarningZip) write(w *blockWriter) {
 	w.value(v.Value)
 }
 
-// ArchiveWarningTar: What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-// milestone 2): a header that did not checksum and ended the walk, a name
-// that is not UTF-8, an archive with no end-of-archive blocks.
+// ArchiveWarningTar: What the **tar** reader tolerated, carried verbatim: a header that did
+// not checksum and ended the walk, a name that is not UTF-8, an archive
+// with no end-of-archive blocks.
 type ArchiveWarningTar struct {
-	// Value: What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-	// milestone 2): a header that did not checksum and ended the walk, a name
-	// that is not UTF-8, an archive with no end-of-archive blocks.
+	// Value: What the **tar** reader tolerated, carried verbatim: a header that did
+	// not checksum and ended the walk, a name that is not UTF-8, an archive
+	// with no end-of-archive blocks.
 	Value TarWarning
 }
 
@@ -95,13 +95,13 @@ func (v ArchiveWarningTar) write(w *blockWriter) {
 	w.value(v.Value)
 }
 
-// ArchiveWarningSevenZip: What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-// milestone 3): a name that is not valid UTF-16, a header property this
-// build does not act on, an entry the archive recorded no CRC-32 for.
+// ArchiveWarningSevenZip: What the **7z** reader tolerated, carried verbatim: a name that is not
+// valid UTF-16, a header property this build does not act on, an entry the
+// archive recorded no CRC-32 for.
 type ArchiveWarningSevenZip struct {
-	// Value: What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-	// milestone 3): a name that is not valid UTF-16, a header property this
-	// build does not act on, an entry the archive recorded no CRC-32 for.
+	// Value: What the **7z** reader tolerated, carried verbatim: a name that is not
+	// valid UTF-16, a header property this build does not act on, an entry the
+	// archive recorded no CRC-32 for.
 	Value SevenZipWarning
 }
 
@@ -112,13 +112,13 @@ func (v ArchiveWarningSevenZip) write(w *blockWriter) {
 	w.value(v.Value)
 }
 
-// ArchiveWarningRar: What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-// milestone 4): a header that did not checksum and ended the walk, a name
-// that is not UTF-8, an entry with no recorded CRC-32.
+// ArchiveWarningRar: What the **RAR** reader tolerated, carried verbatim: a header that did
+// not checksum and ended the walk, a name that is not UTF-8, an entry with
+// no recorded CRC-32.
 type ArchiveWarningRar struct {
-	// Value: What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-	// milestone 4): a header that did not checksum and ended the walk, a name
-	// that is not UTF-8, an entry with no recorded CRC-32.
+	// Value: What the **RAR** reader tolerated, carried verbatim: a header that did
+	// not checksum and ended the walk, a name that is not UTF-8, an entry with
+	// no recorded CRC-32.
 	Value RarWarning
 }
 
@@ -162,11 +162,9 @@ func (v ArchiveWarningDegradedImage) write(w *blockWriter) {
 	w.uint(uint64(v.Page))
 }
 
-// ArchiveWarningComicInfo: A `ComicInfo.xml` is present and did not become the document's `/Info`
-// (tier 4, W-ARCHIVE milestone 1).
+// ArchiveWarningComicInfo: A `ComicInfo.xml` is present and did not become the document's `/Info`.
 type ArchiveWarningComicInfo struct {
-	// Value: A `ComicInfo.xml` is present and did not become the document's `/Info`
-	// (tier 4, W-ARCHIVE milestone 1).
+	// Value: A `ComicInfo.xml` is present and did not become the document's `/Info`.
 	Value ComicInfoDefect
 }
 
@@ -178,7 +176,7 @@ func (v ArchiveWarningComicInfo) write(w *blockWriter) {
 }
 
 // ArchiveWarningXpsPage: A synthesised **fixed page** is a placeholder rather than the picture
-// the package holds (gap 30, milestone 3).
+// the package holds.
 type ArchiveWarningXpsPage struct {
 	// Page: Zero-based page index.
 	Page uint32
@@ -194,8 +192,7 @@ func (v ArchiveWarningXpsPage) write(w *blockWriter) {
 	w.arm(360, int(v.Defect))
 }
 
-// ArchiveWarningXpsElement: One **element** of a fixed page is not the picture its markup describes
-// (gap 30, milestone 6).
+// ArchiveWarningXpsElement: One **element** of a fixed page is not the picture its markup describes.
 type ArchiveWarningXpsElement struct {
 	// Page: Zero-based page index.
 	Page uint32
@@ -211,11 +208,9 @@ func (v ArchiveWarningXpsElement) write(w *blockWriter) {
 	w.arm(359, int(v.Defect))
 }
 
-// ArchiveWarningOcf: What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31,
-// milestone 4).
+// ArchiveWarningOcf: What OCF 3.3 §4.3.2 tolerated about a book's container.
 type ArchiveWarningOcf struct {
-	// Value: What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31,
-	// milestone 4).
+	// Value: What OCF 3.3 §4.3.2 tolerated about a book's container.
 	Value OcfWarning
 }
 
@@ -227,10 +222,10 @@ func (v ArchiveWarningOcf) write(w *blockWriter) {
 }
 
 // ArchiveWarningPackage: What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
-// document (gap 31, milestone 4).
+// document.
 type ArchiveWarningPackage struct {
 	// Value: What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
-	// document (gap 31, milestone 4).
+	// document.
 	Value EpubPackagePackageDefect
 }
 
@@ -242,8 +237,7 @@ func (v ArchiveWarningPackage) write(w *blockWriter) {
 }
 
 // ArchiveWarningUnwritableTextRun: A shaped text run could not be written into a page's content stream,
-// so the words it carried are on no page (milestone 6 of
-// `docs/design/shaping.md`).
+// so the words it carried are on no page.
 type ArchiveWarningUnwritableTextRun struct {
 	// Runs: How many shaped runs were refused.
 	Runs uint64
@@ -257,7 +251,7 @@ func (v ArchiveWarningUnwritableTextRun) write(w *blockWriter) {
 }
 
 // ArchiveWarningSpinePage: A synthesised **spine page** is a placeholder rather than the chapter it
-// stands for (gap 31, milestone 4).
+// stands for.
 type ArchiveWarningSpinePage struct {
 	// Page: Zero-based page index.
 	Page uint32
@@ -274,7 +268,7 @@ func (v ArchiveWarningSpinePage) write(w *blockWriter) {
 }
 
 // ArchiveWarningUnimplementedFeature: A §5.6.2 manifest property naming behaviour this build does not have,
-// with the number of manifest items carrying it (gap 31, milestone 4).
+// with the number of manifest items carrying it.
 type ArchiveWarningUnimplementedFeature struct {
 	// Property: Which property.
 	Property Property
@@ -291,10 +285,10 @@ func (v ArchiveWarningUnimplementedFeature) write(w *blockWriter) {
 }
 
 // ArchiveWarningUnusableOption: A number the **caller** passed in `crate::OpenOptions` could not be
-// used, and the default was laid out instead (gap 31, milestone 4).
+// used, and the default was laid out instead.
 type ArchiveWarningUnusableOption struct {
 	// Value: A number the **caller** passed in `crate::OpenOptions` could not be
-	// used, and the default was laid out instead (gap 31, milestone 4).
+	// used, and the default was laid out instead.
 	Value BookOptionDefect
 }
 
@@ -305,8 +299,7 @@ func (v ArchiveWarningUnusableOption) write(w *blockWriter) {
 	w.arm(399, int(v.Value))
 }
 
-// ArchiveWarningFontsAttachedAfterPagination: A font provider was attached **after** the book was paginated (gap 31,
-// milestone 4).
+// ArchiveWarningFontsAttachedAfterPagination: A font provider was attached **after** the book was paginated.
 type ArchiveWarningFontsAttachedAfterPagination struct{}
 
 func (ArchiveWarningFontsAttachedAfterPagination) isArchiveWarning() {}
@@ -316,7 +309,7 @@ func (v ArchiveWarningFontsAttachedAfterPagination) write(w *blockWriter) {
 }
 
 // ArchiveWarningMarkup: A content document's markup could not be read to the end, or had no
-// element in it at all (gap 31, milestone 8).
+// element in it at all.
 type ArchiveWarningMarkup struct {
 	// Item: The container path of the content document.
 	Item string
@@ -332,8 +325,7 @@ func (v ArchiveWarningMarkup) write(w *blockWriter) {
 	w.arm(430, int(v.Defect))
 }
 
-// ArchiveWarningSvg: What an SVG content document asked for that this build did not draw
-// (Tier 4's SVG lane, milestone 7).
+// ArchiveWarningSvg: What an SVG content document asked for that this build did not draw.
 type ArchiveWarningSvg struct {
 	// Item: The container path of the SVG content document.
 	Item string
@@ -413,7 +405,7 @@ func (v ArchiveWarningBackgroundImageNotDrawn) write(w *blockWriter) {
 
 // ArchiveWarningStylesheetUnresolved: A `<link rel="stylesheet">`, or an `@import` of one of the document's
 // sheets, that produced no sheet, so the document was set **without rules
-// its author wrote** (tier 5's formats row).
+// its author wrote**.
 type ArchiveWarningStylesheetUnresolved struct {
 	// Item: The content document that links the sheets.
 	Item string
@@ -468,7 +460,7 @@ func (v ArchiveWarningHostResourceRefused) write(w *blockWriter) {
 }
 
 // ArchiveWarningTranslation: What translating a Markdown or FB2 document into the reader's tree had
-// to do (tier 5's formats rows), with how many times.
+// to do, with how many times.
 type ArchiveWarningTranslation struct {
 	// Item: The document translated (empty for one opened from bytes alone).
 	Item string
@@ -488,7 +480,7 @@ func (v ArchiveWarningTranslation) write(w *blockWriter) {
 }
 
 // ArchiveWarningUnimplementedProperty: A CSS property this build does not implement, and **how many elements
-// it reached** (gap 31, milestone 8).
+// it reached**.
 type ArchiveWarningUnimplementedProperty struct {
 	// Property: The property's name, as a specification spells it.
 	Property string
@@ -504,8 +496,7 @@ func (v ArchiveWarningUnimplementedProperty) write(w *blockWriter) {
 	w.uint(v.Elements)
 }
 
-// ArchiveWarningLayout: What `tinker-pdf-layout` could not honour, deduplicated with a count
-// (gap 31, milestone 8).
+// ArchiveWarningLayout: What `tinker-pdf-layout` could not honour, deduplicated with a count.
 type ArchiveWarningLayout struct {
 	// Warning: Which one.
 	Warning BoxLayoutWarning
@@ -522,7 +513,7 @@ func (v ArchiveWarningLayout) write(w *blockWriter) {
 }
 
 // ArchiveWarningUnrepresentedCharacters: Characters that could not be given a code in any font this document
-// carries, and are therefore on no page (gap 31, milestone 8).
+// carries, and are therefore on no page.
 type ArchiveWarningUnrepresentedCharacters struct {
 	// Characters: How many characters.
 	Characters uint64
@@ -536,7 +527,7 @@ func (v ArchiveWarningUnrepresentedCharacters) write(w *blockWriter) {
 }
 
 // ArchiveWarningUncoveredCharacters: Characters drawn in a face that has no glyph for them, so the page shows
-// a notdef where the text is (gap 31, milestone 9).
+// a notdef where the text is.
 type ArchiveWarningUncoveredCharacters struct {
 	// Characters: How many characters.
 	Characters uint64
@@ -550,7 +541,7 @@ func (v ArchiveWarningUncoveredCharacters) write(w *blockWriter) {
 }
 
 // ArchiveWarningFontFace: An `@font-face` did not become a usable face, with the family it named
-// and why (gap 31, milestone 9); or a variable face was drawn at its
+// and why; or a variable face was drawn at its
 // default where a run asked for an instance of it
 // (`crate::epub::typeface::FaceDefect::InstanceRefused`,
 // `crate::epub::typeface::FaceDefect::InstancesSpent`).
@@ -574,8 +565,7 @@ func (v ArchiveWarningFontFace) write(w *blockWriter) {
 }
 
 // ArchiveWarningFixedLayoutWithoutViewport: A spine item is EPUB 3.3 §8.2's `pre-paginated` and states no
-// §8.2.2.6 viewport, so its page is the caller's box (gap 31, milestone
-// 12).
+// §8.2.2.6 viewport, so its page is the caller's box.
 type ArchiveWarningFixedLayoutWithoutViewport struct {
 	// Item: The container path of the content document.
 	Item string
@@ -589,7 +579,7 @@ func (v ArchiveWarningFixedLayoutWithoutViewport) write(w *blockWriter) {
 }
 
 // ArchiveWarningFixedLayoutContentClipped: A pre-paginated content document's content did not fit its initial
-// containing block and was **clipped** (gap 31, milestone 12).
+// containing block and was **clipped**.
 type ArchiveWarningFixedLayoutContentClipped struct {
 	// Item: The container path of the content document.
 	Item string
@@ -606,7 +596,7 @@ func (v ArchiveWarningFixedLayoutContentClipped) write(w *blockWriter) {
 }
 
 // ArchiveWarningOutlineUnwritable: The book has a table of contents and this build could not write it as
-// an outline (gap 31, milestone 8).
+// an outline.
 type ArchiveWarningOutlineUnwritable struct{}
 
 func (ArchiveWarningOutlineUnwritable) isArchiveWarning() {}
@@ -868,13 +858,13 @@ func readArchiveWarning(r *blockReader) ArchiveWarning {
 	panic(r.unknown("ArchiveWarning", arm))
 }
 
-// BoxLayoutWarning: What this crate could not honour, said out loud.
+// BoxLayoutWarning: What laying a page out could not honour, said out loud.
 type BoxLayoutWarning int
 
 // The arms of BoxLayoutWarning.
 const (
 	// BoxLayoutWarningFloatBrokenAcrossPages: A float whose box did not fit the page it began on and was broken
-	// across the boundary. Milestone 10.
+	// across the boundary.
 	BoxLayoutWarningFloatBrokenAcrossPages BoxLayoutWarning = 0
 	// BoxLayoutWarningPositionedInLine: An absolutely positioned or fixed box written inside a line and placed at the top left
 	// of its inline formatting context. Nothing says this: one stands on the line that it is
@@ -1501,13 +1491,11 @@ func (v PageDefectEntryRefused) write(w *blockWriter) {
 
 // PageDefectTarEntryRefused: The **tar** would not hand the entry's bytes over: a sparse file, a
 // multi-volume continuation, an entry that holds no file data, or an
-// archive that ends before the entry does (tier 4, W-ARCHIVE milestone
-// 2).
+// archive that ends before the entry does.
 type PageDefectTarEntryRefused struct {
 	// Value: The **tar** would not hand the entry's bytes over: a sparse file, a
 	// multi-volume continuation, an entry that holds no file data, or an
-	// archive that ends before the entry does (tier 4, W-ARCHIVE milestone
-	// 2).
+	// archive that ends before the entry does.
 	Value TarEntryError
 }
 
@@ -1520,11 +1508,11 @@ func (v PageDefectTarEntryRefused) write(w *blockWriter) {
 
 // PageDefectSevenZipEntryRefused: The **7z** would not hand the entry's bytes over: a block that would
 // not decompress, a coder this build does not read, an entry whose
-// recorded CRC-32 does not match (tier 4, W-ARCHIVE milestone 3).
+// recorded CRC-32 does not match.
 type PageDefectSevenZipEntryRefused struct {
 	// Value: The **7z** would not hand the entry's bytes over: a block that would
 	// not decompress, a coder this build does not read, an entry whose
-	// recorded CRC-32 does not match (tier 4, W-ARCHIVE milestone 3).
+	// recorded CRC-32 does not match.
 	Value SevenZipEntryError
 }
 
@@ -1535,11 +1523,9 @@ func (v PageDefectSevenZipEntryRefused) write(w *blockWriter) {
 	w.value(v.Value)
 }
 
-// PageDefectRarEntryRefused: The **RAR** would not hand the entry's bytes over (tier 4, W-ARCHIVE
-// milestone 4).
+// PageDefectRarEntryRefused: The **RAR** would not hand the entry's bytes over.
 type PageDefectRarEntryRefused struct {
-	// Value: The **RAR** would not hand the entry's bytes over (tier 4, W-ARCHIVE
-	// milestone 4).
+	// Value: The **RAR** would not hand the entry's bytes over.
 	Value RarEntryError
 }
 
@@ -2713,7 +2699,7 @@ func readVariationError(r *blockReader) VariationError {
 	panic(r.unknown("VariationError", arm))
 }
 
-// XmlWarning: Everything this crate tolerated, as data rather than a log line (ruling 10).
+// XmlWarning: What reading XML tolerated, as data rather than a log line (ruling 10).
 type XmlWarning int
 
 // The arms of XmlWarning.
@@ -2753,8 +2739,7 @@ const (
 	XmlWarningUnmappedByte XmlWarning = 6
 )
 
-// XpsElementDefect: Why one element of a fixed page is not the picture the markup describes
-// (gap 30, milestone 6).
+// XpsElementDefect: Why one element of a fixed page is not the picture the markup describes.
 type XpsElementDefect int
 
 // The arms of XpsElementDefect.
@@ -2794,8 +2779,8 @@ const (
 	// stop whose profile this build cannot evaluate, painted in 8.6.5.5's
 	// alternate reading, or a `ColorInterpolationMode` 18.3.1.2 does not name,
 	// blended as the default. Stops whose alphas differ, `ScRgbLinear`
-	// interpolation and a stop whose profile evaluates are **drawn** since
-	// 3 October 2026, and are not approximations.
+	// interpolation and a stop whose profile evaluates are **drawn**, and are
+	// not approximations.
 	XpsElementDefectBrushApproximated XpsElementDefect = 10
 	// XpsElementDefectResourceDictionaryUnresolved: A `ResourceDictionary` whose `Source` names no part this package holds,
 	// or names one that cannot be read (14.2.4).
@@ -2850,9 +2835,9 @@ const (
 	// XpsElementDefectImageUnreadable: The part is a format this build draws and its bytes will not decode.
 	XpsElementDefectImageUnreadable XpsElementDefect = 22
 	// XpsElementDefectImageProfileUnsupported: 9.1.5's `{ColorConvertedBitmap ...}`, which names an ICC profile. The
-	// profile is a non-goal of gap 30, and the syntax has nowhere to put an
-	// sRGB fallback -- so the picture is refused rather than drawn in colours
-	// the file did not ask for.
+	// profile is not read, and the syntax has nowhere to put an sRGB fallback
+	// -- so the picture is refused rather than drawn in colours the file did
+	// not ask for.
 	XpsElementDefectImageProfileUnsupported XpsElementDefect = 23
 	// XpsElementDefectImageMediaTypeMismatch: 7.2.3.5's content type and the part's magic bytes name **two different**
 	// formats of 9.1.5's four, and the bytes decided.
@@ -2879,18 +2864,17 @@ const (
 	// `FixedPage` in either dialect's namespace.
 	XpsPageDefectUnreadable XpsPageDefect = 2
 	// XpsPageDefectContentUnreadable: The root element read and states a size, and the markup **under** it
-	// does not read (gap 30, milestone 6).
+	// does not read.
 	XpsPageDefectContentUnreadable XpsPageDefect = 3
 	// XpsPageDefectSizeUnusable: `Width` or `Height` is absent, unparseable or outside what a page can
 	// be, so the page took the book's own size instead of a size the file
 	// stated.
 	XpsPageDefectSizeUnusable XpsPageDefect = 4
 	// XpsPageDefectMediaTypeMismatch: The reference named a part the package holds and **its media type is
-	// not the one Table D-4 fixes for it** (gap 30, milestone 4).
+	// not the one Table D-4 fixes for it**.
 	XpsPageDefectMediaTypeMismatch XpsPageDefect = 5
 	// XpsPageDefectPageBoxUnusable: A `ContentBox` or `BleedBox` was stated and would not read as four
-	// usable numbers, so the page carries no `/CropBox` or `/BleedBox` (gap
-	// 30, milestone 4).
+	// usable numbers, so the page carries no `/CropBox` or `/BleedBox`.
 	XpsPageDefectPageBoxUnusable XpsPageDefect = 6
 )
 
@@ -3223,8 +3207,7 @@ func readTarWarning(r *blockReader) TarWarning {
 	panic(r.unknown("TarWarning", arm))
 }
 
-// ZipWarning: Everything this crate tolerated, as data rather than a log line (ruling
-// 10).
+// ZipWarning: What reading a ZIP tolerated, as data rather than a log line (ruling 10).
 //
 // It is one of ZipWarningNoEndOfCentralDirectory, ZipWarningCentralDirectoryUnreadable, ZipWarningRecoveredFromLocalHeaders, ZipWarningEntryCountDisagrees, ZipWarningLocalHeaderDisagrees, ZipWarningDataDescriptorDisagrees, ZipWarningCompressedSizeDisagrees, ZipWarningNameNotUtf8, ZipWarningNameTruncated, ZipWarningInflate.
 type ZipWarning interface {
@@ -3507,9 +3490,8 @@ const (
 	// page it would be set on.
 	BookOptionDefectFontSize BookOptionDefect = 2
 	// BookOptionDefectMargin: The margin a creation call asked for is not finite, is negative, or
-	// leaves the page no content area (tier 5's formats row,
-	// `crate::FromHtml`). A book's margin is `PAGE_MARGIN` and is never
-	// the caller's, so no book reports this.
+	// leaves the page no content area (`crate::FromHtml`). A book's margin
+	// is `PAGE_MARGIN` and is never the caller's, so no book reports this.
 	BookOptionDefectMargin BookOptionDefect = 3
 	// BookOptionDefectAddress: `crate::OpenOptions::address` is neither a path below the root its
 	// provider serves nor an absolute URL a reference can be resolved
@@ -3652,7 +3634,7 @@ func readSpineDefect(r *blockReader) SpineDefect {
 }
 
 // TranslationDefect: What translating a document written in another language into the EPUB
-// reader's tree had to do (tier 5's Markdown and FB2 rows), reported as
+// reader's tree had to do, reported as
 // `ArchiveWarning::Translation` with a count.
 type TranslationDefect int
 

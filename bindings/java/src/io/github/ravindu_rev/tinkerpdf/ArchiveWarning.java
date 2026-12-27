@@ -18,11 +18,11 @@ public sealed interface ArchiveWarning extends Value {
     }
 
     /**
-     * What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-     * milestone 2): a header that did not checksum and ended the walk, a name
-     * that is not UTF-8, an archive with no end-of-archive blocks.
+     * What the **tar** reader tolerated, carried verbatim: a header that did
+     * not checksum and ended the walk, a name that is not UTF-8, an archive
+     * with no end-of-archive blocks.
      *
-     * @param value What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 2): a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks.
+     * @param value What the **tar** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks.
      */
     record Tar(TarWarning value) implements ArchiveWarning {
         @Override
@@ -33,11 +33,11 @@ public sealed interface ArchiveWarning extends Value {
     }
 
     /**
-     * What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-     * milestone 3): a name that is not valid UTF-16, a header property this
-     * build does not act on, an entry the archive recorded no CRC-32 for.
+     * What the **7z** reader tolerated, carried verbatim: a name that is not
+     * valid UTF-16, a header property this build does not act on, an entry the
+     * archive recorded no CRC-32 for.
      *
-     * @param value What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 3): a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for.
+     * @param value What the **7z** reader tolerated, carried verbatim: a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for.
      */
     record SevenZip(SevenZipWarning value) implements ArchiveWarning {
         @Override
@@ -48,11 +48,11 @@ public sealed interface ArchiveWarning extends Value {
     }
 
     /**
-     * What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-     * milestone 4): a header that did not checksum and ended the walk, a name
-     * that is not UTF-8, an entry with no recorded CRC-32.
+     * What the **RAR** reader tolerated, carried verbatim: a header that did
+     * not checksum and ended the walk, a name that is not UTF-8, an entry with
+     * no recorded CRC-32.
      *
-     * @param value What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 4): a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32.
+     * @param value What the **RAR** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32.
      */
     record Rar(RarWarning value) implements ArchiveWarning {
         @Override
@@ -95,10 +95,9 @@ public sealed interface ArchiveWarning extends Value {
     }
 
     /**
-     * A <code>ComicInfo.xml</code> is present and did not become the document's <code>/Info</code>
-     * (tier 4, W-ARCHIVE milestone 1).
+     * A <code>ComicInfo.xml</code> is present and did not become the document's <code>/Info</code>.
      *
-     * @param value A <code>ComicInfo.xml</code> is present and did not become the document's <code>/Info</code> (tier 4, W-ARCHIVE milestone 1).
+     * @param value A <code>ComicInfo.xml</code> is present and did not become the document's <code>/Info</code>.
      */
     record ComicInfo(ComicInfoDefect value) implements ArchiveWarning {
         @Override
@@ -110,7 +109,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * A synthesised **fixed page** is a placeholder rather than the picture
-     * the package holds (gap 30, milestone 3).
+     * the package holds.
      *
      * @param page Zero-based page index.
      * @param defect Why.
@@ -125,8 +124,7 @@ public sealed interface ArchiveWarning extends Value {
     }
 
     /**
-     * One **element** of a fixed page is not the picture its markup describes
-     * (gap 30, milestone 6).
+     * One **element** of a fixed page is not the picture its markup describes.
      *
      * @param page Zero-based page index.
      * @param defect Why.
@@ -141,10 +139,9 @@ public sealed interface ArchiveWarning extends Value {
     }
 
     /**
-     * What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31,
-     * milestone 4).
+     * What OCF 3.3 §4.3.2 tolerated about a book's container.
      *
-     * @param value What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31, milestone 4).
+     * @param value What OCF 3.3 §4.3.2 tolerated about a book's container.
      */
     record Ocf(OcfWarning value) implements ArchiveWarning {
         @Override
@@ -156,9 +153,9 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
-     * document (gap 31, milestone 4).
+     * document.
      *
-     * @param value What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document (gap 31, milestone 4).
+     * @param value What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document.
      */
     record Package(EpubPackagePackageDefect value) implements ArchiveWarning {
         @Override
@@ -170,8 +167,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * A shaped text run could not be written into a page's content stream,
-     * so the words it carried are on no page (milestone 6 of
-     * <code>docs/design/shaping.md</code>).
+     * so the words it carried are on no page.
      *
      * @param runs How many shaped runs were refused.
      */
@@ -185,7 +181,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * A synthesised **spine page** is a placeholder rather than the chapter it
-     * stands for (gap 31, milestone 4).
+     * stands for.
      *
      * @param page Zero-based page index.
      * @param defect Why.
@@ -201,7 +197,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * A §5.6.2 manifest property naming behaviour this build does not have,
-     * with the number of manifest items carrying it (gap 31, milestone 4).
+     * with the number of manifest items carrying it.
      *
      * @param property Which property.
      * @param items How many manifest items carry it.
@@ -217,9 +213,9 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * A number the **caller** passed in <code>crate::OpenOptions</code> could not be
-     * used, and the default was laid out instead (gap 31, milestone 4).
+     * used, and the default was laid out instead.
      *
-     * @param value A number the **caller** passed in <code>crate::OpenOptions</code> could not be used, and the default was laid out instead (gap 31, milestone 4).
+     * @param value A number the **caller** passed in <code>crate::OpenOptions</code> could not be used, and the default was laid out instead.
      */
     record UnusableOption(BookOptionDefect value) implements ArchiveWarning {
         @Override
@@ -229,10 +225,7 @@ public sealed interface ArchiveWarning extends Value {
         }
     }
 
-    /**
-     * A font provider was attached **after** the book was paginated (gap 31,
-     * milestone 4).
-     */
+    /** A font provider was attached **after** the book was paginated. */
     record FontsAttachedAfterPagination() implements ArchiveWarning {
         @Override
         public void write(BlockWriter w) {
@@ -242,7 +235,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * A content document's markup could not be read to the end, or had no
-     * element in it at all (gap 31, milestone 8).
+     * element in it at all.
      *
      * @param item The container path of the content document.
      * @param defect Which failure.
@@ -257,8 +250,7 @@ public sealed interface ArchiveWarning extends Value {
     }
 
     /**
-     * What an SVG content document asked for that this build did not draw
-     * (Tier 4's SVG lane, milestone 7).
+     * What an SVG content document asked for that this build did not draw.
      *
      * @param item The container path of the SVG content document.
      * @param warning What it asked for.
@@ -330,7 +322,7 @@ public sealed interface ArchiveWarning extends Value {
     /**
      * A <code>&lt;link rel="stylesheet"&gt;</code>, or an <code>&#64;import</code> of one of the document's
      * sheets, that produced no sheet, so the document was set **without rules
-     * its author wrote** (tier 5's formats row).
+     * its author wrote**.
      *
      * @param item The content document that links the sheets.
      * @param sheets How many of its <code>&lt;link&gt;</code> elements and <code>&#64;import</code>s did not resolve.
@@ -382,7 +374,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * What translating a Markdown or FB2 document into the reader's tree had
-     * to do (tier 5's formats rows), with how many times.
+     * to do, with how many times.
      *
      * @param item The document translated (empty for one opened from bytes alone).
      * @param defect What was done.
@@ -400,7 +392,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * A CSS property this build does not implement, and **how many elements
-     * it reached** (gap 31, milestone 8).
+     * it reached**.
      *
      * @param property The property's name, as a specification spells it.
      * @param elements How many elements it reached.
@@ -415,8 +407,7 @@ public sealed interface ArchiveWarning extends Value {
     }
 
     /**
-     * What <code>tinker-pdf-layout</code> could not honour, deduplicated with a count
-     * (gap 31, milestone 8).
+     * What <code>tinker-pdf-layout</code> could not honour, deduplicated with a count.
      *
      * @param warning Which one.
      * @param count How many times it fired.
@@ -432,7 +423,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * Characters that could not be given a code in any font this document
-     * carries, and are therefore on no page (gap 31, milestone 8).
+     * carries, and are therefore on no page.
      *
      * @param characters How many characters.
      */
@@ -446,7 +437,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * Characters drawn in a face that has no glyph for them, so the page shows
-     * a notdef where the text is (gap 31, milestone 9).
+     * a notdef where the text is.
      *
      * @param characters How many characters.
      */
@@ -460,7 +451,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * An <code>&#64;font-face</code> did not become a usable face, with the family it named
-     * and why (gap 31, milestone 9); or a variable face was drawn at its
+     * and why; or a variable face was drawn at its
      * default where a run asked for an instance of it
      * (<code>crate::epub::typeface::FaceDefect::InstanceRefused</code>,
      * <code>crate::epub::typeface::FaceDefect::InstancesSpent</code>).
@@ -481,8 +472,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * A spine item is EPUB 3.3 §8.2's <code>pre-paginated</code> and states no
-     * §8.2.2.6 viewport, so its page is the caller's box (gap 31, milestone
-     * 12).
+     * §8.2.2.6 viewport, so its page is the caller's box.
      *
      * @param item The container path of the content document.
      */
@@ -496,7 +486,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * A pre-paginated content document's content did not fit its initial
-     * containing block and was **clipped** (gap 31, milestone 12).
+     * containing block and was **clipped**.
      *
      * @param item The container path of the content document.
      * @param characters How many characters did not fit.
@@ -512,7 +502,7 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * The book has a table of contents and this build could not write it as
-     * an outline (gap 31, milestone 8).
+     * an outline.
      */
     record OutlineUnwritable() implements ArchiveWarning {
         @Override

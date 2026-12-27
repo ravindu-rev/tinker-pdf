@@ -20,7 +20,7 @@ public enum XpsPageDefect {
     UNREADABLE,
     /**
      * The root element read and states a size, and the markup **under** it
-     * does not read (gap 30, milestone 6).
+     * does not read.
      */
     CONTENT_UNREADABLE,
     /**
@@ -31,13 +31,12 @@ public enum XpsPageDefect {
     SIZE_UNUSABLE,
     /**
      * The reference named a part the package holds and **its media type is
-     * not the one Table D-4 fixes for it** (gap 30, milestone 4).
+     * not the one Table D-4 fixes for it**.
      */
     MEDIA_TYPE_MISMATCH,
     /**
      * A <code>ContentBox</code> or <code>BleedBox</code> was stated and would not read as four
-     * usable numbers, so the page carries no <code>/CropBox</code> or <code>/BleedBox</code> (gap
-     * 30, milestone 4).
+     * usable numbers, so the page carries no <code>/CropBox</code> or <code>/BleedBox</code>.
      */
     PAGE_BOX_UNUSABLE;
 }

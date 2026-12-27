@@ -227,7 +227,7 @@ public final class TinkerPdf {
         ARCHIVE_REFUSAL_NO_IMAGES,
         /** <code>ArchiveRefusal::TooLarge</code>: A bound was spent: <code>MAX_CBZ_PAGES</code>, <code>MAX_SYNTHESISED_PDF</code>, <code>crate::xps::MAX_XPS_PARTS</code>, <code>crate::xps::MAX_XPS_PAGES</code>, or one of the archive reader's own. */
         ARCHIVE_REFUSAL_TOO_LARGE,
-        /** <code>ArchiveRefusal::UnreadablePackage</code>: An OPC package that claims to be an XPS and whose own structure will not read (gap 30, milestone 3). */
+        /** <code>ArchiveRefusal::UnreadablePackage</code>: An OPC package that claims to be an XPS and whose own structure will not read. */
         ARCHIVE_REFUSAL_UNREADABLE_PACKAGE,
         /** <code>ArchiveRefusal::Interleaved</code>: An interleaved package whose pieces (OPC 7.2.4's <code>…/[0].piece</code> items) do not assemble into a part: a piece number missing or repeated, no <code>.last</code> piece or one that is not the highest, a number with a leading zero, or a part stored both whole and in pieces. */
         ARCHIVE_REFUSAL_INTERLEAVED,
@@ -237,19 +237,19 @@ public final class TinkerPdf {
         ARCHIVE_REFUSAL_AMBIGUOUS_PART_NAMES,
         /** <code>ArchiveRefusal::NoFixedPages</code>: An XPS whose fixed payload names no page: a <code>FixedDocumentSequence</code> that will not read or names no document, or a document set that names no <code>PageContent</code> between them. */
         ARCHIVE_REFUSAL_NO_FIXED_PAGES,
-        /** <code>ArchiveRefusal::UnreadableContainer</code>: An OCF container whose own <code>META-INF</code> will not read (gap 31, milestone 3). */
+        /** <code>ArchiveRefusal::UnreadableContainer</code>: An OCF container whose own <code>META-INF</code> will not read. */
         ARCHIVE_REFUSAL_UNREADABLE_CONTAINER,
-        /** <code>ArchiveRefusal::RootfileMissing</code>: A container naming a package document the book does not hold (gap 31, milestone 3). */
+        /** <code>ArchiveRefusal::RootfileMissing</code>: A container naming a package document the book does not hold. */
         ARCHIVE_REFUSAL_ROOTFILE_MISSING,
         /** <code>ArchiveRefusal::EncryptedResources</code>: A book that has no page to read because it is encrypted rather than obfuscated: its package document is, or content documents of its spine are and no other can be read. */
         ARCHIVE_REFUSAL_ENCRYPTED_RESOURCES,
-        /** <code>ArchiveRefusal::UnpaginatedBook</code>: An EPUB: recognised, read as far as its container goes, and not laid out (gap 31, milestone 3). */
+        /** <code>ArchiveRefusal::UnpaginatedBook</code>: An EPUB: recognised, read as far as its container goes, and not laid out. */
         ARCHIVE_REFUSAL_UNPAGINATED_BOOK,
-        /** <code>ArchiveRefusal::UnreadablePackageDocument</code>: A book whose package document will not read (gap 31, milestone 4). */
+        /** <code>ArchiveRefusal::UnreadablePackageDocument</code>: A book whose package document will not read. */
         ARCHIVE_REFUSAL_UNREADABLE_PACKAGE_DOCUMENT,
-        /** <code>ArchiveRefusal::UnsupportedPackageVersion</code>: A package document declaring a version this build does not read (gap 31, milestone 4). */
+        /** <code>ArchiveRefusal::UnsupportedPackageVersion</code>: A package document declaring a version this build does not read. */
         ARCHIVE_REFUSAL_UNSUPPORTED_PACKAGE_VERSION,
-        /** <code>ArchiveRefusal::EmptySpine</code>: A package document whose spine holds no <code>itemref</code> (gap 31, milestone 4). */
+        /** <code>ArchiveRefusal::EmptySpine</code>: A package document whose spine holds no <code>itemref</code>. */
         ARCHIVE_REFUSAL_EMPTY_SPINE,
         /** <code>ComicInfoDefect::TooLarge</code>: Past <code>MAX_COMIC_INFO_BYTES</code>, so the parse was never attempted. */
         COMIC_INFO_DEFECT_TOO_LARGE,
@@ -427,7 +427,7 @@ public final class TinkerPdf {
         ZIP_ENTRY_ERROR_OVERSIZED_STREAM,
         /** <code>cbz::ZipEntryError::SizeMismatch</code>: What came out is not the length that was declared. */
         ZIP_ENTRY_ERROR_SIZE_MISMATCH,
-        /** <code>cbz::ZipEntryError::ChecksumMismatch</code>: The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that will ever be made on bytes gap 29's design passes through untouched. */
+        /** <code>cbz::ZipEntryError::ChecksumMismatch</code>: The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that is ever made of bytes that are passed through untouched. */
         ZIP_ENTRY_ERROR_CHECKSUM_MISMATCH,
         /** <code>cbz::ZipEntryError::EntryTooLarge</code>: The entry's declared size is at or past <code>Limits::max_entry_bytes</code>, so it was refused before anything was inflated. Per-entry, and not the archive's total. */
         ZIP_ENTRY_ERROR_ENTRY_TOO_LARGE,
@@ -1349,6 +1349,48 @@ public final class TinkerPdf {
         ASSOCIATE_ERROR_TOO_MANY,
         /** <code>AssociateError::NoSuchFile</code>: The holder has no file at this place. */
         ASSOCIATE_ERROR_NO_SUCH_FILE,
+        /** <code>AccessibleHtmlError::NotTagged</code>: It has no structure tree: nothing says what its text is, so there is nothing to write. <code>Document::export</code> infers what it can of such a document. */
+        ACCESSIBLE_HTML_ERROR_NOT_TAGGED,
+        /** <code>structure_edit::StructureEditError::NoStructure</code>: The document has no structure tree, or one whose root is no object of its own, which no element could name (14.7.2). */
+        STRUCTURE_EDIT_ERROR_NO_STRUCTURE,
+        /** <code>structure_edit::StructureEditError::NotInTree</code>: This is no element of the tree: it is nothing of the kind, or what it says that it is in does not have it, which <code>crate::structure::repair</code> mends. */
+        STRUCTURE_EDIT_ERROR_NOT_IN_TREE,
+        /** <code>structure_edit::StructureEditError::Cycle</code>: The element would be in itself. */
+        STRUCTURE_EDIT_ERROR_CYCLE,
+        /** <code>structure_edit::StructureEditError::TooDeep</code>: Elements would be deeper in one another than are read. */
+        STRUCTURE_EDIT_ERROR_TOO_DEEP,
+        /** <code>structure_edit::StructureEditError::TooMany</code>: An element would have more kids than are read of one, or has more in it than is read. */
+        STRUCTURE_EDIT_ERROR_TOO_MANY,
+        /** <code>structure_edit::StructureEditError::NoNamespace</code>: The document has no namespace of this URI. */
+        STRUCTURE_EDIT_ERROR_NO_NAMESPACE,
+        /** <code>structure_edit::StructureEditError::NoRole</code>: Nothing says what an element of this type is: it is none that the standard has, and the document maps it to none. */
+        STRUCTURE_EDIT_ERROR_NO_ROLE,
+        /** <code>structure_edit::StructureEditError::NotAdmitted</code>: The tree would have an element where its type does not belong, or without one that it belongs with: what <code>crate::Document::validate_pdfua</code> would find. */
+        STRUCTURE_EDIT_ERROR_NOT_ADMITTED,
+        /** <code>structure_edit::StructureEditError::ContentNotAdmitted</code>: Content would be in the root of the tree, or in an element of this standard type, which has elements in it and nothing else. */
+        STRUCTURE_EDIT_ERROR_CONTENT_NOT_ADMITTED,
+        /** <code>structure_edit::StructureEditError::HasContent</code>: Something in the element is content. */
+        STRUCTURE_EDIT_ERROR_HAS_CONTENT,
+        /** <code>OutputError::UnknownFormat</code>: No format is called so (<code>OutputFormat::all</code>). */
+        OUTPUT_ERROR_UNKNOWN_FORMAT,
+        /** <code>OutputError::NoSuchPage</code>: The document has no such page. */
+        OUTPUT_ERROR_NO_SUCH_PAGE,
+        /** <code>OutputError::NotAPicture</code>: The page is no picture that the format has. */
+        OUTPUT_ERROR_NOT_A_PICTURE,
+        /** <code>OutputError::PageAgain</code>: The page was written before, and each page of the file is told from the others by its number in the document. */
+        OUTPUT_ERROR_PAGE_AGAIN,
+        /** <code>OutputError::NoPages</code>: No page was written, and a file of the format has one. */
+        OUTPUT_ERROR_NO_PAGES,
+        /** <code>OutputError::NotTheWhole</code>: The format is of a whole document, and other pages were written than all that there are, in their order. */
+        OUTPUT_ERROR_NOT_THE_WHOLE,
+        /** <code>OutputError::AccessibleHtml</code>: The document has no semantic HTML. */
+        OUTPUT_ERROR_ACCESSIBLE_HTML,
+        /** <code>OutputError::NotArchival</code>: The document is not the PDF/A that was asked for. */
+        OUTPUT_ERROR_NOT_ARCHIVAL,
+        /** <code>OutputError::Pwg</code>: A stream of PWG Raster has no such page. */
+        OUTPUT_ERROR_PWG,
+        /** <code>OutputError::Resolutions</code>: A page is drawn in square pixels, and <code>OutputOptions::pwg</code> says that they are not. */
+        OUTPUT_ERROR_RESOLUTIONS,
         // </projected statuses>
     }
 

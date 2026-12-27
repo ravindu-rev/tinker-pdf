@@ -198,7 +198,7 @@ export type OcfWarning =
   | { kind: "mimetype"; value: MimetypeDefect }
   /**
    * §4.2.3 forbids a container from holding two files at one path, and this
-   * one does (gap 31, milestone 4).
+   * one does.
    */
   | { kind: "duplicate_path" };
 /** Why a reference is not a container path. */
@@ -352,7 +352,7 @@ export interface EpubPackageItem {
 }
 /**
  * Which of §5.5.3.1's three required elements a package document is missing,
- * and the other two things this milestone tolerates.
+ * and what else about one is tolerated.
  */
 export type EpubPackagePackageDefect =
   /** §5.5.3.1: no `dc:title`. */

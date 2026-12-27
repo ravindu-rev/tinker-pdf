@@ -297,7 +297,10 @@ export interface SanitiseReport {
   /** Objects deleted. */
   deleted: DeletedObject[];
 }
-/** The closed set of repairs the lexer and object parser can perform. */
+/**
+ * What was wrong with a document that was read all the same, and how it was
+ * read.
+ */
 export type WarningKind =
   /** 7.6: something the security handler tolerated reaching its answer. */
   | { kind: "security_handler"; value: HandlerNote }
@@ -592,10 +595,7 @@ export type WarningKind =
   /**
    * 9.7.5.2: a name was used where a predefined CMap was expected and the
    * registry does not define it. Nothing was substituted, so the font maps
-   * no codes at all — which is the point. The alternative, and what this
-   * engine used to do, is to guess a codespace and hand back the code as
-   * its own CID: text that lays out and reads as gibberish, indexed by a
-   * CMap nobody wrote, reported by nothing.
+   * no codes at all.
    */
   | { kind: "predefined_c_map_unknown"; value: Uint8Array }
   /**
@@ -712,7 +712,7 @@ export type WarningKind =
    * and those from there on were not read.
    */
   | { kind: "font_widths_truncated" };
-/** Every leniency this crate performs, as data rather than a log line. */
+/** What decoding tolerated, as data rather than a log line. */
 export type InflateWarning =
   /**
    * The zlib header was absent or invalid; the same bytes were decoded as

@@ -1463,16 +1463,16 @@ func (v ZipEntryErrorSizeMismatch) write(w *blockWriter) {
 }
 
 // ZipEntryErrorChecksumMismatch: The CRC-32 of the data is not the one the archive recorded. **The
-// entry is refused, not warned about**: this is the only check that will
-// ever be made on bytes gap 29's design passes through untouched.
+// entry is refused, not warned about**: this is the only check that is ever
+// made of bytes that are passed through untouched.
 type ZipEntryErrorChecksumMismatch struct {
 	// Declared: The CRC-32 of the data is not the one the archive recorded. **The
-	// entry is refused, not warned about**: this is the only check that will
-	// ever be made on bytes gap 29's design passes through untouched.
+	// entry is refused, not warned about**: this is the only check that is ever
+	// made of bytes that are passed through untouched.
 	Declared uint32
 	// Computed: The CRC-32 of the data is not the one the archive recorded. **The
-	// entry is refused, not warned about**: this is the only check that will
-	// ever be made on bytes gap 29's design passes through untouched.
+	// entry is refused, not warned about**: this is the only check that is ever
+	// made of bytes that are passed through untouched.
 	Computed uint32
 }
 

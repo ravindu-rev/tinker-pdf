@@ -1,0 +1,16 @@
+# The structure tree of a document edited: an element added, moved, given another type, taken out.
+let editor = edit(open(@testdata/formats/book.epub))
+let role = structure_edit::ElementRole::new("Sect")
+let section = structure_edit::add(editor, structure_edit::ElementPlace::last_in(none), role)
+show section
+let paragraph = structure_edit::add(editor, structure_edit::ElementPlace::last_in(section), structure_edit::ElementRole::new("P"))
+show paragraph
+show structure_edit::set_role(editor, paragraph, structure_edit::ElementRole::new("H2"))
+fails structure_edit::add(editor, structure_edit::ElementPlace::last_in(none), structure_edit::ElementRole::new("Nothing"))
+fails structure_edit::add(editor, structure_edit::ElementPlace::last_in(none), structure_edit::ElementRole::new("TR"))
+fails structure_edit::move_to(editor, section, structure_edit::ElementPlace { parent: paragraph, at: 0 })
+show structure_edit::move_to(editor, paragraph, structure_edit::ElementPlace { parent: none, at: 0 })
+show structure_edit::remove(editor, section, structure_edit::RemovedKids::Kept)
+show open(saved(editor)).structure()!.element_count()
+fails structure_edit::add(edit(open(@testdata/simple-text.pdf)), structure_edit::ElementPlace::last_in(none), role)
+rest

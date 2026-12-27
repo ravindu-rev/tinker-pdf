@@ -94,12 +94,13 @@ pub type TpdfSanitiseReportValue = TpdfValue;
 
 /// `WarningKind`.
 ///
-/// The closed set of repairs the lexer and object parser can perform.
+/// What was wrong with a document that was read all the same, and how it was
+/// read.
 pub type TpdfWarningKind = TpdfValue;
 
 /// `cbz::InflateWarning`.
 ///
-/// Every leniency this crate performs, as data rather than a log line.
+/// What decoding tolerated, as data rather than a log line.
 pub type TpdfInflateWarning = TpdfValue;
 
 /// The facade's default of `Sanitise`, to set the fields of.

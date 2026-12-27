@@ -1,0 +1,18 @@
+# Pages of a document in whichever format is asked for by its name.
+let doc = open(@testdata/simple-text.pdf)
+show OutputFormat::all()
+show OutputFormat::named("PNG")
+show OutputFormat::named("docx")
+let asked = OutputOptions::default()
+let pictures = PageWriter::new(doc, "png", asked)
+show pictures.format()
+show pictures.page(0)
+show pictures.finish()
+let text = PageWriter::new(doc, "text-json", asked)
+show text.page(0)
+fails text.page(99)
+show text.finish()
+let whole = PageWriter::new(doc, "pdf", asked)
+fails whole.finish()
+fails PageWriter::new(doc, "docx", asked)
+rest

@@ -233,9 +233,9 @@ public abstract partial record CoverageDefect : IValue
     public sealed record SpansOverlap() : CoverageDefect;
 
     /// <summary>
-    /// A span runs past the end of the file. Seen in the corpus on a document
-    /// edited after signing, where the <c>/ByteRange</c> still describes the longer
-    /// file it was written against.
+    /// A span runs past the end of the file, as on a document edited after
+    /// signing, where the <c>/ByteRange</c> still describes the longer file it was
+    /// written against.
     /// </summary>
     /// <param name="End">Where the coverage claims to end.</param>
     /// <param name="File">How long the file actually is.</param>
@@ -657,6 +657,21 @@ public abstract partial record Touched : IValue
     /// </summary>
     public sealed record Other() : Touched;
 
+    /// <summary>
+    /// The document security store (ISO 32000-2 12.8.4.3), or an object that it
+    /// has, added or added to: what signatures are validated by later on. Every
+    /// level permits it, and so does every lock.
+    /// </summary>
+    public sealed record ValidationData() : Touched;
+
+    /// <summary>
+    /// A page that was made of a template of the signed revision (12.7.6) and is
+    /// drawn as that is, with what it draws and its copies of the template's
+    /// annotations, or a part of the tree of the pages that only gained such
+    /// pages. Certification levels 2 and 3 permit it.
+    /// </summary>
+    public sealed record TemplateInstance() : Touched;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -768,9 +783,8 @@ public abstract partial record WeaknessValue : IValue
     private WeaknessValue() { }
 
     /// <summary>
-    /// The document digest is SHA-1, which is not collision-resistant.
-    /// Twelve of the corpus's seventeen signatures are, so it is read — and
-    /// said.
+    /// The document digest is SHA-1, which is not collision-resistant. Many a
+    /// signature has one, so it is read — and said.
     /// </summary>
     public sealed record Sha1Digest() : WeaknessValue;
 
@@ -1488,6 +1502,8 @@ internal static partial class Codec
             4 => r.Done<Touched>(fields - 0, new Touched.Page()),
             5 => r.Done<Touched>(fields - 0, new Touched.Catalog()),
             6 => r.Done<Touched>(fields - 0, new Touched.Other()),
+            7 => r.Done<Touched>(fields - 0, new Touched.ValidationData()),
+            8 => r.Done<Touched>(fields - 0, new Touched.TemplateInstance()),
             _ => throw r.Unknown("Touched", arm),
         };
     }
@@ -1518,6 +1534,12 @@ internal static partial class Codec
                 break;
             case Touched.Other arm:
                 w.Record(1325, 6, 0);
+                break;
+            case Touched.ValidationData arm:
+                w.Record(1325, 7, 0);
+                break;
+            case Touched.TemplateInstance arm:
+                w.Record(1325, 8, 0);
                 break;
         }
     }

@@ -2,10 +2,7 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/**
- * Why one element of a fixed page is not the picture the markup describes
- * (gap 30, milestone 6).
- */
+/** Why one element of a fixed page is not the picture the markup describes. */
 public enum XpsElementDefect {
     /**
      * A <code>Data</code> that is absent or will not parse as 11.2's geometry. **Not
@@ -59,8 +56,8 @@ public enum XpsElementDefect {
      * stop whose profile this build cannot evaluate, painted in 8.6.5.5's
      * alternate reading, or a <code>ColorInterpolationMode</code> 18.3.1.2 does not name,
      * blended as the default. Stops whose alphas differ, <code>ScRgbLinear</code>
-     * interpolation and a stop whose profile evaluates are **drawn** since
-     * 3 October 2026, and are not approximations.
+     * interpolation and a stop whose profile evaluates are **drawn**, and are
+     * not approximations.
      */
     BRUSH_APPROXIMATED,
     /**
@@ -137,9 +134,9 @@ public enum XpsElementDefect {
     IMAGE_UNREADABLE,
     /**
      * 9.1.5's <code>{ColorConvertedBitmap ...}</code>, which names an ICC profile. The
-     * profile is a non-goal of gap 30, and the syntax has nowhere to put an
-     * sRGB fallback -- so the picture is refused rather than drawn in colours
-     * the file did not ask for.
+     * profile is not read, and the syntax has nowhere to put an sRGB fallback
+     * -- so the picture is refused rather than drawn in colours the file did
+     * not ask for.
      */
     IMAGE_PROFILE_UNSUPPORTED,
     /**

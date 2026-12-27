@@ -72,6 +72,9 @@ var projected = []struct {
 	{"validation", validationScript},
 	{"search", searchScript},
 	{"redaction", redactionScript},
+	{"structure-edits", structureEditsScript},
+	{"writers", writersScript},
+	{"accessible-html", accessibleHtmlScript},
 	{"patterns", patternsScript},
 	{"render-parts", renderPartsScript},
 	{"barcodes", barcodesScript},
@@ -15871,6 +15874,125 @@ func redactionScript(out *shown) {
 	{
 		v := got(RedactPrivacyActCodes())
 		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+}
+
+func structureEditsScript(out *shown) {
+	editor_ := givenEdit(givenOpen(file("testdata/formats/book.epub")))
+	_ = editor_
+	defer editor_.Close()
+	role_ := got(ElementRoleNew("Sect"))
+	_ = role_
+	section_ := got(StructureEditAdd(editor_, got(ElementPlaceLastIn(nil)), role_))
+	_ = section_
+	{
+		v := section_
+		out.line(got(ShowValue(v)))
+	}
+	paragraph_ := got(StructureEditAdd(editor_, got(ElementPlaceLastIn(ptr(section_))), got(ElementRoleNew("P"))))
+	_ = paragraph_
+	{
+		v := paragraph_
+		out.line(got(ShowValue(v)))
+	}
+	done(StructureEditSetRole(editor_, paragraph_, got(ElementRoleNew("H2"))))
+	out.line("none")
+	out.fails(func() error {
+		_, err := StructureEditAdd(editor_, got(ElementPlaceLastIn(nil)), got(ElementRoleNew("Nothing")))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(StructureEditError))) })
+	out.fails(func() error {
+		_, err := StructureEditAdd(editor_, got(ElementPlaceLastIn(nil)), got(ElementRoleNew("TR")))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(StructureEditError))) })
+	out.fails(func() error {
+		return StructureEditMoveTo(editor_, section_, ElementPlace{Parent: ptr(paragraph_), At: uint64(0)})
+	}, func(v any) string { return got(ShowValue(v.(StructureEditError))) })
+	done(StructureEditMoveTo(editor_, paragraph_, ElementPlace{Parent: nil, At: uint64(0)}))
+	out.line("none")
+	done(StructureEditRemove(editor_, section_, RemovedKidsKept))
+	out.line("none")
+	{
+		v := got(got(givenOpen(givenSaved(editor_)).Structure()).ElementCount())
+		out.line(showUint(v))
+	}
+	out.fails(func() error {
+		_, err := StructureEditAdd(givenEdit(givenOpen(file("testdata/simple-text.pdf"))), got(ElementPlaceLastIn(nil)), role_)
+		return err
+	}, func(v any) string { return got(ShowValue(v.(StructureEditError))) })
+}
+
+func writersScript(out *shown) {
+	doc_ := givenOpen(file("testdata/simple-text.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	{
+		v := got(OutputFormatAll())
+		out.line(showList(v, func(v OutputFormat) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(OutputFormatNamed("PNG"))
+		out.line(showOption(v, func(v OutputFormat) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(OutputFormatNamed("docx"))
+		out.line(showOption(v, func(v OutputFormat) string { return got(ShowValue(v)) }))
+	}
+	asked_ := got(DefaultOutputOptions())
+	_ = asked_
+	pictures_ := got(PageWriterNew(doc_, "png", asked_))
+	_ = pictures_
+	defer pictures_.Close()
+	{
+		v := got(pictures_.Format())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(pictures_.Page(uint32(0)))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(pictures_.Finish())
+		out.line(got(ShowValue(v)))
+	}
+	text_ := got(PageWriterNew(doc_, "text-json", asked_))
+	_ = text_
+	defer text_.Close()
+	{
+		v := got(text_.Page(uint32(0)))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := text_.Page(uint32(99)); return err }, func(v any) string { return got(ShowValue(v.(OutputError))) })
+	{
+		v := got(text_.Finish())
+		out.line(got(ShowValue(v)))
+	}
+	whole_ := got(PageWriterNew(doc_, "pdf", asked_))
+	_ = whole_
+	defer whole_.Close()
+	out.fails(func() error { _, err := whole_.Finish(); return err }, func(v any) string { return got(ShowValue(v.(OutputError))) })
+	out.fails(func() error { _, err := PageWriterNew(doc_, "docx", asked_); return err }, func(v any) string { return got(ShowValue(v.(OutputError))) })
+}
+
+func accessibleHtmlScript(out *shown) {
+	book_ := givenOpen(file("testdata/formats/book.epub"))
+	_ = book_
+	defer book_.Close()
+	{
+		v := got(book_.AccessibleHtml(got(DefaultAccessibleHtmlOptions())))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(book_.AccessibleHtml(with(got(DefaultAccessibleHtmlOptions()), func(v *AccessibleHtmlOptions) { v.Styles = false; v.PageMarks = false })))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error {
+		_, err := givenOpen(file("testdata/simple-text.pdf")).AccessibleHtml(got(DefaultAccessibleHtmlOptions()))
+		return err
+	}, func(v any) string { return showArm(1523, int(v.(AccessibleHtmlError))) })
+	{
+		v := MaxAccessiblePictureBytes()
+		out.line(showUint(v))
 	}
 }
 

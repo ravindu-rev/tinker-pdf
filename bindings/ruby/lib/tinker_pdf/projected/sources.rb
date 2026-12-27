@@ -51,18 +51,18 @@ module TinkerPdf
   # ZIP64_OUT_OF_BOUNDS:: A Zip64 field declares a size or offset the archive cannot contain.
   # NO_IMAGES:: A valid archive holding not one image entry.
   # TOO_LARGE:: A bound was spent: `MAX_CBZ_PAGES`, `MAX_SYNTHESISED_PDF`, `crate::xps::MAX_XPS_PARTS`, `crate::xps::MAX_XPS_PAGES`, or one of the archive reader's own.
-  # UNREADABLE_PACKAGE:: An OPC package that claims to be an XPS and whose own structure will not read (gap 30, milestone 3).
+  # UNREADABLE_PACKAGE:: An OPC package that claims to be an XPS and whose own structure will not read.
   # INTERLEAVED:: An interleaved package whose pieces (OPC 7.2.4's `…/[0].piece` items) do not assemble into a part: a piece number missing or repeated, no `.last` piece or one that is not the highest, a number with a leading zero, or a part stored both whole and in pieces.
   # INVALID_PART_NAME:: A package holding an item that is not a part name (OPC 6.2.2.2) and is not the content-types item.
   # AMBIGUOUS_PART_NAMES:: A package holding two part names equal under OPC 6.2.2.3's ASCII case folding, or one name derivable from another — `/a` beside `/A`, or `/segment1` beside `/segment1/segment2`.
   # NO_FIXED_PAGES:: An XPS whose fixed payload names no page: a `FixedDocumentSequence` that will not read or names no document, or a document set that names no `PageContent` between them.
-  # UNREADABLE_CONTAINER:: An OCF container whose own `META-INF` will not read (gap 31, milestone 3).
-  # ROOTFILE_MISSING:: A container naming a package document the book does not hold (gap 31, milestone 3).
+  # UNREADABLE_CONTAINER:: An OCF container whose own `META-INF` will not read.
+  # ROOTFILE_MISSING:: A container naming a package document the book does not hold.
   # ENCRYPTED_RESOURCES:: A book that has no page to read because it is encrypted rather than obfuscated: its package document is, or content documents of its spine are and no other can be read.
-  # UNPAGINATED_BOOK:: An EPUB: recognised, read as far as its container goes, and not laid out (gap 31, milestone 3).
-  # UNREADABLE_PACKAGE_DOCUMENT:: A book whose package document will not read (gap 31, milestone 4).
-  # UNSUPPORTED_PACKAGE_VERSION:: A package document declaring a version this build does not read (gap 31, milestone 4).
-  # EMPTY_SPINE:: A package document whose spine holds no `itemref` (gap 31, milestone 4).
+  # UNPAGINATED_BOOK:: An EPUB: recognised, read as far as its container goes, and not laid out.
+  # UNREADABLE_PACKAGE_DOCUMENT:: A book whose package document will not read.
+  # UNSUPPORTED_PACKAGE_VERSION:: A package document declaring a version this build does not read.
+  # EMPTY_SPINE:: A package document whose spine holds no `itemref`.
   # NOT_A_MAIL:: Bytes opened as a mail that are none: what they begin with is no field of a message's header (RFC 5322 2.2), a name and a colon.
   ArchiveRefusal = Values.constants(
     NOT_A_ZIP: 0,

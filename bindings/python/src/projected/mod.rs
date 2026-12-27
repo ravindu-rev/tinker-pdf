@@ -2,6 +2,7 @@
 
 use pyo3::prelude::*;
 
+pub mod accessible_html;
 pub mod actions;
 pub mod annotations;
 pub mod artwork;
@@ -58,11 +59,13 @@ pub mod signatures;
 pub mod sources;
 pub mod spelling;
 pub mod stamping;
+pub mod structure_edits;
 pub mod tagged_writing;
 pub mod text;
 pub mod tints;
 pub mod validation;
 pub mod warnings;
+pub mod writers;
 pub mod xmp;
 pub mod xps_fonts;
 pub mod xps_package;
@@ -129,6 +132,9 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     outputs::register(module)?;
     validation::register(module)?;
     search::register(module)?;
+    structure_edits::register(module)?;
+    writers::register(module)?;
+    accessible_html::register(module)?;
     patterns::register(module)?;
     render_parts::register(module)?;
     barcodes::register(module)?;

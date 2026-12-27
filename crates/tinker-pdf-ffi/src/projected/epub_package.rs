@@ -187,7 +187,7 @@ pub unsafe extern "C" fn tpdf_epub_package_package_free(
 /// `epub::package::PackageDefect`.
 ///
 /// Which of §5.5.3.1's three required elements a package document is missing,
-/// and the other two things this milestone tolerates.
+/// and what else about one is tolerated.
 pub type TpdfEpubPackagePackageDefect = TpdfValue;
 
 /// `epub::package::PackageVersion`.

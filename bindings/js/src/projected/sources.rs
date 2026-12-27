@@ -48,7 +48,7 @@ export type ArchiveRefusal =
   | "too_large"
   /**
    * An OPC package that claims to be an XPS and whose own structure will not
-   * read (gap 30, milestone 3).
+   * read.
    */
   | "unreadable_package"
   /**
@@ -75,15 +75,9 @@ export type ArchiveRefusal =
    * `PageContent` between them.
    */
   | "no_fixed_pages"
-  /**
-   * An OCF container whose own `META-INF` will not read (gap 31, milestone
-   * 3).
-   */
+  /** An OCF container whose own `META-INF` will not read. */
   | "unreadable_container"
-  /**
-   * A container naming a package document the book does not hold (gap 31,
-   * milestone 3).
-   */
+  /** A container naming a package document the book does not hold. */
   | "rootfile_missing"
   /**
    * A book that has no page to read because it is encrypted rather than
@@ -91,19 +85,13 @@ export type ArchiveRefusal =
    * no other can be read.
    */
   | "encrypted_resources"
-  /**
-   * An EPUB: recognised, read as far as its container goes, and not laid out
-   * (gap 31, milestone 3).
-   */
+  /** An EPUB: recognised, read as far as its container goes, and not laid out. */
   | "unpaginated_book"
-  /** A book whose package document will not read (gap 31, milestone 4). */
+  /** A book whose package document will not read. */
   | "unreadable_package_document"
-  /**
-   * A package document declaring a version this build does not read (gap 31,
-   * milestone 4).
-   */
+  /** A package document declaring a version this build does not read. */
   | "unsupported_package_version"
-  /** A package document whose spine holds no `itemref` (gap 31, milestone 4). */
+  /** A package document whose spine holds no `itemref`. */
   | "empty_spine"
   /**
    * Bytes opened as a mail that are none: what they begin with is no field of a

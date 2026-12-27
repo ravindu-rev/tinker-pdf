@@ -80,6 +80,31 @@ public sealed interface Touched extends Value {
         }
     }
 
+    /**
+     * The document security store (ISO 32000-2 12.8.4.3), or an object that it
+     * has, added or added to: what signatures are validated by later on. Every
+     * level permits it, and so does every lock.
+     */
+    record ValidationData() implements Touched {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(1325, 7, 0);
+        }
+    }
+
+    /**
+     * A page that was made of a template of the signed revision (12.7.6) and is
+     * drawn as that is, with what it draws and its copies of the template's
+     * annotations, or a part of the tree of the pages that only gained such
+     * pages. Certification levels 2 and 3 permit it.
+     */
+    record TemplateInstance() implements Touched {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(1325, 8, 0);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static Touched read(BlockReader r) {
         int arm = r.record(1325);
@@ -91,6 +116,8 @@ public sealed interface Touched extends Value {
             case 4 -> r.done(r.more(0), new Page());
             case 5 -> r.done(r.more(0), new Catalog());
             case 6 -> r.done(r.more(0), new Other());
+            case 7 -> r.done(r.more(0), new ValidationData());
+            case 8 -> r.done(r.more(0), new TemplateInstance());
             default -> throw BlockReader.unknown("Touched", arm);
         };
     }

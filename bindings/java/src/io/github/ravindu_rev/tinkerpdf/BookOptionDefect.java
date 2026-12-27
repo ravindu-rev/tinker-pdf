@@ -18,9 +18,8 @@ public enum BookOptionDefect {
     FONT_SIZE,
     /**
      * The margin a creation call asked for is not finite, is negative, or
-     * leaves the page no content area (tier 5's formats row,
-     * <code>crate::FromHtml</code>). A book's margin is <code>PAGE_MARGIN</code> and is never
-     * the caller's, so no book reports this.
+     * leaves the page no content area (<code>crate::FromHtml</code>). A book's margin
+     * is <code>PAGE_MARGIN</code> and is never the caller's, so no book reports this.
      */
     MARGIN,
     /**

@@ -2,7 +2,7 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/** The facade's {@code RenderWarning}. */
+/** Something the renderer could not do exactly, reported rather than hidden. */
 public sealed interface RenderWarning extends Value {
     /**
      * One of 11.3.5.3's four non-separable blend modes was applied inside a

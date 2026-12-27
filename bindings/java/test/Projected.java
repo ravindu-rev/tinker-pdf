@@ -70,6 +70,9 @@ final class Projected {
         each.accept("validation", Projected::validationScript);
         each.accept("search", Projected::searchScript);
         each.accept("redaction", Projected::redactionScript);
+        each.accept("structure-edits", Projected::structureEditsScript);
+        each.accept("writers", Projected::writersScript);
+        each.accept("accessible-html", Projected::accessibleHtmlScript);
         each.accept("patterns", Projected::patternsScript);
         each.accept("render-parts", Projected::renderPartsScript);
         each.accept("barcodes", Projected::barcodesScript);
@@ -5353,6 +5356,53 @@ final class Projected {
         shown.line(Shown.unsigned(Redact.MAX_FORM_COPY_BYTES));
         shown.line(Shown.unsigned(Redact.MAX_PLACEMENTS));
         shown.line(Shown.list(Redact.PRIVACY_ACT_CODES, v0 -> Shown.text(v0)));
+    }
+
+    private static void structureEditsScript(Shown shown) {
+        Editor editor_ = Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/formats/book.epub")));
+        ElementRole role_ = ElementRole.new_("Sect");
+        ObjRef section_ = StructureEdit.add(editor_, ElementPlace.lastIn(null), role_);
+        shown.line(section_.show());
+        ObjRef paragraph_ = StructureEdit.add(editor_, ElementPlace.lastIn(section_), ElementRole.new_("P"));
+        shown.line(paragraph_.show());
+        StructureEdit.setRole(editor_, paragraph_, ElementRole.new_("H2"));
+        shown.line("none");
+        shown.fails(() -> StructureEdit.add(editor_, ElementPlace.lastIn(null), ElementRole.new_("Nothing")), e -> ((StructureEditError) e).show());
+        shown.fails(() -> StructureEdit.add(editor_, ElementPlace.lastIn(null), ElementRole.new_("TR")), e -> ((StructureEditError) e).show());
+        shown.fails(() -> StructureEdit.moveTo(editor_, section_, new ElementPlace(paragraph_, 0L)), e -> ((StructureEditError) e).show());
+        StructureEdit.moveTo(editor_, paragraph_, new ElementPlace(null, 0L));
+        shown.line("none");
+        StructureEdit.remove(editor_, section_, RemovedKids.KEPT);
+        shown.line("none");
+        shown.line(Shown.unsigned(Shown.givenOpen(Shown.givenSaved(editor_)).structure().elementCount()));
+        shown.fails(() -> StructureEdit.add(Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/simple-text.pdf"))), ElementPlace.lastIn(null), role_), e -> ((StructureEditError) e).show());
+    }
+
+    private static void writersScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        shown.line(Shown.list(OutputFormat.all(), v0 -> v0.show()));
+        shown.line(Shown.option(OutputFormat.named("PNG"), v0 -> v0.show()));
+        shown.line(Shown.option(OutputFormat.named("docx"), v0 -> v0.show()));
+        OutputOptions asked_ = OutputOptions.defaults();
+        PageWriter pictures_ = PageWriter.new_(doc_, "png", asked_);
+        shown.line(pictures_.format().show());
+        shown.line(pictures_.page(0L).show());
+        shown.line(pictures_.finish().show());
+        PageWriter text_ = PageWriter.new_(doc_, "text-json", asked_);
+        shown.line(text_.page(0L).show());
+        shown.fails(() -> text_.page(99L), e -> ((OutputError) e).show());
+        shown.line(text_.finish().show());
+        PageWriter whole_ = PageWriter.new_(doc_, "pdf", asked_);
+        shown.fails(() -> whole_.finish(), e -> ((OutputError) e).show());
+        shown.fails(() -> PageWriter.new_(doc_, "docx", asked_), e -> ((OutputError) e).show());
+    }
+
+    private static void accessibleHtmlScript(Shown shown) {
+        Document book_ = Shown.givenOpen(Shown.file("testdata/formats/book.epub"));
+        shown.line(book_.accessibleHtml(AccessibleHtmlOptions.defaults()).show());
+        shown.line(book_.accessibleHtml(AccessibleHtmlOptions.defaults().withStyles(false).withPageMarks(false)).show());
+        shown.fails(() -> Shown.givenOpen(Shown.file("testdata/simple-text.pdf")).accessibleHtml(AccessibleHtmlOptions.defaults()), e -> Shown.arm(1523, ((AccessibleHtmlError) e)));
+        shown.line(Shown.unsigned(Facade.MAX_ACCESSIBLE_PICTURE_BYTES));
     }
 
     private static void patternsScript(Shown shown) {

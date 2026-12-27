@@ -306,6 +306,12 @@ public final class Facade {
      */
     public static final long MAX_SEARCHED_ATTACHMENTS = Native.callLong(NativeSearch.tpdf_max_searched_attachments);
 
+    /**
+     * The most bytes that the pictures of one document may have together
+     * (<code>AccessibleHtmlOptions::max_picture_bytes</code>).
+     */
+    public static final long MAX_ACCESSIBLE_PICTURE_BYTES = Native.callLong(NativeAccessibleHtml.tpdf_max_accessible_picture_bytes);
+
     /** Describes this build. */
     public static BuildInfo buildInfo() {
         try (Crossing call = new Crossing()) {

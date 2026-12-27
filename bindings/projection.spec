@@ -873,6 +873,22 @@ cross IndexedWord::* MAX_DOCUMENT_WORDS create_links LinkOutcome::* Query::* Que
 cross HitWord::* MAX_PROXIMITY MAX_EDIT_DISTANCE TextPage::search_pattern TextPage::search_pattern_counted
 script search redaction
 
+area structure_edits
+step SU-12.24
+cross structure_edit::*
+script structure-edits
+
+area writers
+step SU-12.24
+cross PageWriter::* OutputFormat::* OutputOptions OutputPart OutputWarning::* OutputError::*
+script writers
+
+area accessible_html
+step SU-12.24
+cross Document::accessible_html AccessibleHtml AccessibleHtmlOptions AccessibleHtmlWarning AccessibleHtmlError
+cross MAX_ACCESSIBLE_PICTURE_BYTES
+script accessible-html
+
 area patterns
 step SU-12.21
 cross Document::patterns Page::patterns patterns::*

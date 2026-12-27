@@ -38,7 +38,7 @@ public enum ArchiveRefusal
     TooLarge = 6,
     /// <summary>
     /// An OPC package that claims to be an XPS and whose own structure will not
-    /// read (gap 30, milestone 3).
+    /// read.
     /// </summary>
     UnreadablePackage = 7,
     /// <summary>
@@ -65,15 +65,9 @@ public enum ArchiveRefusal
     /// <c>PageContent</c> between them.
     /// </summary>
     NoFixedPages = 11,
-    /// <summary>
-    /// An OCF container whose own <c>META-INF</c> will not read (gap 31, milestone
-    /// 3).
-    /// </summary>
+    /// <summary>An OCF container whose own <c>META-INF</c> will not read.</summary>
     UnreadableContainer = 12,
-    /// <summary>
-    /// A container naming a package document the book does not hold (gap 31,
-    /// milestone 3).
-    /// </summary>
+    /// <summary>A container naming a package document the book does not hold.</summary>
     RootfileMissing = 13,
     /// <summary>
     /// A book that has no page to read because it is encrypted rather than
@@ -81,19 +75,13 @@ public enum ArchiveRefusal
     /// no other can be read.
     /// </summary>
     EncryptedResources = 14,
-    /// <summary>
-    /// An EPUB: recognised, read as far as its container goes, and not laid out
-    /// (gap 31, milestone 3).
-    /// </summary>
+    /// <summary>An EPUB: recognised, read as far as its container goes, and not laid out.</summary>
     UnpaginatedBook = 15,
-    /// <summary>A book whose package document will not read (gap 31, milestone 4).</summary>
+    /// <summary>A book whose package document will not read.</summary>
     UnreadablePackageDocument = 16,
-    /// <summary>
-    /// A package document declaring a version this build does not read (gap 31,
-    /// milestone 4).
-    /// </summary>
+    /// <summary>A package document declaring a version this build does not read.</summary>
     UnsupportedPackageVersion = 17,
-    /// <summary>A package document whose spine holds no <c>itemref</c> (gap 31, milestone 4).</summary>
+    /// <summary>A package document whose spine holds no <c>itemref</c>.</summary>
     EmptySpine = 18,
     /// <summary>
     /// Bytes opened as a mail that are none: what they begin with is no field of a

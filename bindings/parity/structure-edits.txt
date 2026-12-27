@@ -1,0 +1,10 @@
+31.0{31, 0}
+31.0{32, 0}
+none
+["nothing says what a \x22Nothing\x22 is", 1529.6{1527.0{"Nothing", none}}]
+["a TR does not belong in a StructTreeRoot", 1529.7{1234.114{"TR", "StructTreeRoot"}}]
+["31 0 R would be in itself", 1529.2{31.0{31, 0}}]
+none
+none
+12
+["the document has no structure tree", 1529.0{}]

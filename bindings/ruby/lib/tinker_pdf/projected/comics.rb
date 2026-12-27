@@ -440,7 +440,7 @@ module TinkerPdf
   # UnsupportedFeature:: A method-12 or method-93 stream asking for a feature of its own format that the decoder handed to `Archive::read_coded` refuses by name — see `MethodFeature`.
   # OversizedStream:: The stream had more to give than the entry's declared uncompressed size. The declaration is what bounded the decode, so the excess is evidence the declaration was a lie rather than a size to allocate for.
   # SizeMismatch:: What came out is not the length that was declared.
-  # ChecksumMismatch:: The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that will ever be made on bytes gap 29's design passes through untouched.
+  # ChecksumMismatch:: The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that is ever made of bytes that are passed through untouched.
   # EntryTooLarge:: The entry's declared size is at or past `Limits::max_entry_bytes`, so it was refused before anything was inflated. Per-entry, and not the archive's total.
   # ArchiveBudgetSpent:: `Limits::max_inflated_total` is spent. The archive's total, which a per-entry cap is not.
   ZipEntryError = Values.arms(

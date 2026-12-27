@@ -287,6 +287,8 @@ pub type TpdfProofUnavailable = TpdfValue;
 pub type TpdfRenderOptions = TpdfValue;
 
 /// `RenderWarning`.
+///
+/// Something the renderer could not do exactly, reported rather than hidden.
 pub type TpdfRenderWarning = TpdfValue;
 
 /// `Screening`.

@@ -66,6 +66,9 @@ export const SCRIPTS = {
   "validation": validation_script,
   "search": search_script,
   "redaction": redaction_script,
+  "structure-edits": structure_edits_script,
+  "writers": writers_script,
+  "accessible-html": accessible_html_script,
   "patterns": patterns_script,
   "render-parts": render_parts_script,
   "barcodes": barcodes_script,
@@ -5158,6 +5161,50 @@ function redaction_script(pdf, shown) {
   shown.line(pdf.showValue(pdf.redactMaxFormCopyBytes(), "z"));
   shown.line(pdf.showValue(pdf.redactMaxPlacements(), "z"));
   shown.line(pdf.showValue(pdf.redactPrivacyActCodes(), "[t"));
+}
+
+function structure_edits_script(pdf, shown) {
+  const editor_ = shown.givenEdit(shown.givenOpen(shown.file("testdata/formats/book.epub")));
+  const role_ = pdf.elementRoleNew("Sect");
+  const section_ = pdf.structureEditAdd(editor_, pdf.elementPlaceLastIn(undefined), role_);
+  shown.line(pdf.showValue(section_, "#31;"));
+  const paragraph_ = pdf.structureEditAdd(editor_, pdf.elementPlaceLastIn(section_), pdf.elementRoleNew("P"));
+  shown.line(pdf.showValue(paragraph_, "#31;"));
+  shown.line(pdf.showValue(pdf.structureEditSetRole(editor_, paragraph_, pdf.elementRoleNew("H2")), "n"));
+  shown.fails(() => pdf.structureEditAdd(editor_, pdf.elementPlaceLastIn(undefined), pdf.elementRoleNew("Nothing")), "#1529;");
+  shown.fails(() => pdf.structureEditAdd(editor_, pdf.elementPlaceLastIn(undefined), pdf.elementRoleNew("TR")), "#1529;");
+  shown.fails(() => pdf.structureEditMoveTo(editor_, section_, { parent: paragraph_, at: 0 }), "#1529;");
+  shown.line(pdf.showValue(pdf.structureEditMoveTo(editor_, paragraph_, { parent: undefined, at: 0 }), "n"));
+  shown.line(pdf.showValue(pdf.structureEditRemove(editor_, section_, "kept"), "n"));
+  shown.line(pdf.showValue(shown.givenOpen(shown.givenSaved(editor_)).structure().elementCount(), "z"));
+  shown.fails(() => pdf.structureEditAdd(shown.givenEdit(shown.givenOpen(shown.file("testdata/simple-text.pdf"))), pdf.elementPlaceLastIn(undefined), role_), "#1529;");
+}
+
+function writers_script(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/simple-text.pdf"));
+  shown.line(pdf.showValue(pdf.outputFormatAll(), "[#1531;"));
+  shown.line(pdf.showValue(pdf.outputFormatNamed("PNG"), "?#1531;"));
+  shown.line(pdf.showValue(pdf.outputFormatNamed("docx"), "?#1531;"));
+  const asked_ = {};
+  const pictures_ = pdf.PdfPageWriter.new(doc_, "png", asked_);
+  shown.line(pdf.showValue(pictures_.format(), "#1531;"));
+  shown.line(pdf.showValue(pictures_.page(0), "#1533;"));
+  shown.line(pdf.showValue(pictures_.finish(), "#1533;"));
+  const text_ = pdf.PdfPageWriter.new(doc_, "text-json", asked_);
+  shown.line(pdf.showValue(text_.page(0), "#1533;"));
+  shown.fails(() => text_.page(99), "#1530;");
+  shown.line(pdf.showValue(text_.finish(), "#1533;"));
+  const whole_ = pdf.PdfPageWriter.new(doc_, "pdf", asked_);
+  shown.fails(() => whole_.finish(), "#1530;");
+  shown.fails(() => pdf.PdfPageWriter.new(doc_, "docx", asked_), "#1530;");
+}
+
+function accessible_html_script(pdf, shown) {
+  const book_ = shown.givenOpen(shown.file("testdata/formats/book.epub"));
+  shown.line(pdf.showValue(book_.accessibleHtml({}), "#1522;"));
+  shown.line(pdf.showValue(book_.accessibleHtml({ styles: false, pageMarks: false }), "#1522;"));
+  shown.fails(() => shown.givenOpen(shown.file("testdata/simple-text.pdf")).accessibleHtml({}), "#1523;");
+  shown.line(pdf.showValue(pdf.maxAccessiblePictureBytes(), "z"));
 }
 
 function patterns_script(pdf, shown) {

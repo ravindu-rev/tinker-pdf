@@ -701,7 +701,8 @@ func DefaultSanitiseReportValue() (answer SanitiseReportValue, err error) {
 	return takeValue(out, readSanitiseReportValue)
 }
 
-// WarningKind: The closed set of repairs the lexer and object parser can perform.
+// WarningKind: What was wrong with a document that was read all the same, and how it was
+// read.
 //
 // It is one of WarningKindSecurityHandler, WarningKindPageTreeCycle, WarningKindPageTreeTruncated, WarningKindMediaBoxMissing, WarningKindPageCountMismatch, WarningKindContentTruncated, WarningKindTreeCycle, WarningKindTreeTruncated, WarningKindTreeOddEntries, WarningKindOutlineCycle, WarningKindOutlineTruncated, WarningKindPageLabelsTruncated, WarningKindArticleBroken, WarningKindBeadUnplaced, WarningKindPortfolioBroken, WarningKindFieldTreeTruncated, WarningKindActionCycle, WarningKindActionsTruncated, WarningKindUnterminatedString, WarningKindUnterminatedHexString, WarningKindNonHexInHexString, WarningKindBadNameEscape, WarningKindNameTruncated, WarningKindIntOverflowClamped, WarningKindRealOverflowClamped, WarningKindDoubledSign, WarningKindExponentNumber, WarningKindMalformedNumberPrefix, WarningKindStreamKeywordBadEol, WarningKindStreamWithoutDict, WarningKindStreamLengthMissing, WarningKindDepthCapHit, WarningKindArrayCapHit, WarningKindDictCapHit, WarningKindUnterminatedArray, WarningKindUnterminatedDict, WarningKindMismatchedClose, WarningKindDictKeyNotName, WarningKindMissingDictValue, WarningKindDuplicateDictKey, WarningKindUnexpectedKeyword, WarningKindUnexpectedToken, WarningKindMissingEndobj, WarningKindWarningCapReached, WarningKindHeaderNotAtStart, WarningKindHeaderMissing, WarningKindStartxrefMissing, WarningKindStartxrefUnusable, WarningKindXrefUnreadable, WarningKindXrefSubsectionMalformed, WarningKindXrefEntryMalformed, WarningKindXrefTrailerMissing, WarningKindXrefStreamWidthsBad, WarningKindXrefStreamIndexBad, WarningKindXrefStreamTruncated, WarningKindXrefStreamUnknownType, WarningKindXrefPrevCycle, WarningKindXrefPrevBad, WarningKindXrefChainCapHit, WarningKindHybridXrefStmUnreadable, WarningKindObjectHeaderMismatch, WarningKindObjectRepaired, WarningKindObjectMissing, WarningKindObjectCycle, WarningKindLoadDepthCapHit, WarningKindResolveDepthCapHit, WarningKindObjStmNotAStream, WarningKindObjStmHeaderBad, WarningKindObjStmPairsTruncated, WarningKindObjStmEntryOutOfRange, WarningKindObjStmIndexMismatch, WarningKindObjStmEntryIsStream, WarningKindStreamLengthRecovered, WarningKindStreamEndstreamMissing, WarningKindStreamLengthNotAnInteger, WarningKindFilterUnknown, WarningKindFilterParamsBad, WarningKindImageCodecNotDecoded, WarningKindFilter, WarningKindCMap, WarningKindPredefinedCMapUnknown, WarningKindPredefinedCMapApproximate, WarningKindMultipleMasterInstance, WarningKindType42Program, WarningKindCalculatorTokenRefused, WarningKindTrailerSynthesized, WarningKindRootSynthesized, WarningKindRootMissing, WarningKindDocumentRescanned, WarningKindLinearizedLengthMismatch, WarningKindLinearizedParametersUnusable, WarningKindLinearizedHintsUnusable, WarningKindLinearizedPageHintRejected, WarningKindWholeFileFetched, WarningKindFieldCharacterUnrepresentable, WarningKindRichText, WarningKindEmbeddedFileChecksum, WarningKindEmbeddedFileSize, WarningKindFontWidthsTruncated.
 type WarningKind interface {
@@ -1503,17 +1504,11 @@ func (v WarningKindCMap) write(w *blockWriter) {
 
 // WarningKindPredefinedCMapUnknown: 9.7.5.2: a name was used where a predefined CMap was expected and the
 // registry does not define it. Nothing was substituted, so the font maps
-// no codes at all — which is the point. The alternative, and what this
-// engine used to do, is to guess a codespace and hand back the code as
-// its own CID: text that lays out and reads as gibberish, indexed by a
-// CMap nobody wrote, reported by nothing.
+// no codes at all.
 type WarningKindPredefinedCMapUnknown struct {
 	// Value: 9.7.5.2: a name was used where a predefined CMap was expected and the
 	// registry does not define it. Nothing was substituted, so the font maps
-	// no codes at all — which is the point. The alternative, and what this
-	// engine used to do, is to guess a codespace and hand back the code as
-	// its own CID: text that lays out and reads as gibberish, indexed by a
-	// CMap nobody wrote, reported by nothing.
+	// no codes at all.
 	Value []byte
 }
 
@@ -2194,7 +2189,7 @@ func readWarningKind(r *blockReader) WarningKind {
 	panic(r.unknown("WarningKind", arm))
 }
 
-// InflateWarning: Every leniency this crate performs, as data rather than a log line.
+// InflateWarning: What decoding tolerated, as data rather than a log line.
 type InflateWarning int
 
 // The arms of InflateWarning.

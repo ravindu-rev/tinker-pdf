@@ -421,7 +421,7 @@ typedef enum TpdfStatus {
   // the archive reader's own.
   TPDF_STATUS_ARCHIVE_REFUSAL_TOO_LARGE = 112,
   // `ArchiveRefusal::UnreadablePackage`: An OPC package that claims to be an XPS and whose own structure will not
-  // read (gap 30, milestone 3).
+  // read.
   TPDF_STATUS_ARCHIVE_REFUSAL_UNREADABLE_PACKAGE = 113,
   // `ArchiveRefusal::Interleaved`: An interleaved package whose pieces (OPC 7.2.4's `…/[0].piece` items)
   // do not assemble into a part: a piece number missing or repeated, no
@@ -439,25 +439,21 @@ typedef enum TpdfStatus {
   // will not read or names no document, or a document set that names no
   // `PageContent` between them.
   TPDF_STATUS_ARCHIVE_REFUSAL_NO_FIXED_PAGES = 117,
-  // `ArchiveRefusal::UnreadableContainer`: An OCF container whose own `META-INF` will not read (gap 31, milestone
-  // 3).
+  // `ArchiveRefusal::UnreadableContainer`: An OCF container whose own `META-INF` will not read.
   TPDF_STATUS_ARCHIVE_REFUSAL_UNREADABLE_CONTAINER = 118,
-  // `ArchiveRefusal::RootfileMissing`: A container naming a package document the book does not hold (gap 31,
-  // milestone 3).
+  // `ArchiveRefusal::RootfileMissing`: A container naming a package document the book does not hold.
   TPDF_STATUS_ARCHIVE_REFUSAL_ROOTFILE_MISSING = 119,
   // `ArchiveRefusal::EncryptedResources`: A book that has no page to read because it is encrypted rather than
   // obfuscated: its package document is, or content documents of its spine are and
   // no other can be read.
   TPDF_STATUS_ARCHIVE_REFUSAL_ENCRYPTED_RESOURCES = 120,
-  // `ArchiveRefusal::UnpaginatedBook`: An EPUB: recognised, read as far as its container goes, and not laid out
-  // (gap 31, milestone 3).
+  // `ArchiveRefusal::UnpaginatedBook`: An EPUB: recognised, read as far as its container goes, and not laid out.
   TPDF_STATUS_ARCHIVE_REFUSAL_UNPAGINATED_BOOK = 121,
-  // `ArchiveRefusal::UnreadablePackageDocument`: A book whose package document will not read (gap 31, milestone 4).
+  // `ArchiveRefusal::UnreadablePackageDocument`: A book whose package document will not read.
   TPDF_STATUS_ARCHIVE_REFUSAL_UNREADABLE_PACKAGE_DOCUMENT = 122,
-  // `ArchiveRefusal::UnsupportedPackageVersion`: A package document declaring a version this build does not read (gap 31,
-  // milestone 4).
+  // `ArchiveRefusal::UnsupportedPackageVersion`: A package document declaring a version this build does not read.
   TPDF_STATUS_ARCHIVE_REFUSAL_UNSUPPORTED_PACKAGE_VERSION = 123,
-  // `ArchiveRefusal::EmptySpine`: A package document whose spine holds no `itemref` (gap 31, milestone 4).
+  // `ArchiveRefusal::EmptySpine`: A package document whose spine holds no `itemref`.
   TPDF_STATUS_ARCHIVE_REFUSAL_EMPTY_SPINE = 124,
   // `ComicInfoDefect::TooLarge`: Past `MAX_COMIC_INFO_BYTES`, so the parse was never attempted.
   TPDF_STATUS_COMIC_INFO_DEFECT_TOO_LARGE = 125,
@@ -722,8 +718,8 @@ typedef enum TpdfStatus {
   // `cbz::ZipEntryError::SizeMismatch`: What came out is not the length that was declared.
   TPDF_STATUS_ZIP_ENTRY_ERROR_SIZE_MISMATCH = 212,
   // `cbz::ZipEntryError::ChecksumMismatch`: The CRC-32 of the data is not the one the archive recorded. **The
-  // entry is refused, not warned about**: this is the only check that will
-  // ever be made on bytes gap 29's design passes through untouched.
+  // entry is refused, not warned about**: this is the only check that is ever
+  // made of bytes that are passed through untouched.
   TPDF_STATUS_ZIP_ENTRY_ERROR_CHECKSUM_MISMATCH = 213,
   // `cbz::ZipEntryError::EntryTooLarge`: The entry's declared size is at or past `Limits::max_entry_bytes`, so
   // it was refused before anything was inflated. Per-entry, and not the
@@ -1958,6 +1954,56 @@ typedef enum TpdfStatus {
   TPDF_STATUS_ASSOCIATE_ERROR_TOO_MANY = 672,
   // `AssociateError::NoSuchFile`: The holder has no file at this place.
   TPDF_STATUS_ASSOCIATE_ERROR_NO_SUCH_FILE = 673,
+  // `AccessibleHtmlError::NotTagged`: It has no structure tree: nothing says what its text is, so there is nothing to
+  // write. `Document::export` infers what it can of such a document.
+  TPDF_STATUS_ACCESSIBLE_HTML_ERROR_NOT_TAGGED = 674,
+  // `structure_edit::StructureEditError::NoStructure`: The document has no structure tree, or one whose root is no object of its own, which no
+  // element could name (14.7.2).
+  TPDF_STATUS_STRUCTURE_EDIT_ERROR_NO_STRUCTURE = 675,
+  // `structure_edit::StructureEditError::NotInTree`: This is no element of the tree: it is nothing of the kind, or what it says that it is
+  // in does not have it, which `crate::structure::repair` mends.
+  TPDF_STATUS_STRUCTURE_EDIT_ERROR_NOT_IN_TREE = 676,
+  // `structure_edit::StructureEditError::Cycle`: The element would be in itself.
+  TPDF_STATUS_STRUCTURE_EDIT_ERROR_CYCLE = 677,
+  // `structure_edit::StructureEditError::TooDeep`: Elements would be deeper in one another than are read.
+  TPDF_STATUS_STRUCTURE_EDIT_ERROR_TOO_DEEP = 678,
+  // `structure_edit::StructureEditError::TooMany`: An element would have more kids than are read of one, or has more in it than is read.
+  TPDF_STATUS_STRUCTURE_EDIT_ERROR_TOO_MANY = 679,
+  // `structure_edit::StructureEditError::NoNamespace`: The document has no namespace of this URI.
+  TPDF_STATUS_STRUCTURE_EDIT_ERROR_NO_NAMESPACE = 680,
+  // `structure_edit::StructureEditError::NoRole`: Nothing says what an element of this type is: it is none that the standard has, and the
+  // document maps it to none.
+  TPDF_STATUS_STRUCTURE_EDIT_ERROR_NO_ROLE = 681,
+  // `structure_edit::StructureEditError::NotAdmitted`: The tree would have an element where its type does not belong, or without one that it
+  // belongs with: what `crate::Document::validate_pdfua` would find.
+  TPDF_STATUS_STRUCTURE_EDIT_ERROR_NOT_ADMITTED = 682,
+  // `structure_edit::StructureEditError::ContentNotAdmitted`: Content would be in the root of the tree, or in an element of this standard type, which
+  // has elements in it and nothing else.
+  TPDF_STATUS_STRUCTURE_EDIT_ERROR_CONTENT_NOT_ADMITTED = 683,
+  // `structure_edit::StructureEditError::HasContent`: Something in the element is content.
+  TPDF_STATUS_STRUCTURE_EDIT_ERROR_HAS_CONTENT = 684,
+  // `OutputError::UnknownFormat`: No format is called so (`OutputFormat::all`).
+  TPDF_STATUS_OUTPUT_ERROR_UNKNOWN_FORMAT = 685,
+  // `OutputError::NoSuchPage`: The document has no such page.
+  TPDF_STATUS_OUTPUT_ERROR_NO_SUCH_PAGE = 686,
+  // `OutputError::NotAPicture`: The page is no picture that the format has.
+  TPDF_STATUS_OUTPUT_ERROR_NOT_A_PICTURE = 687,
+  // `OutputError::PageAgain`: The page was written before, and each page of the file is told from the others by
+  // its number in the document.
+  TPDF_STATUS_OUTPUT_ERROR_PAGE_AGAIN = 688,
+  // `OutputError::NoPages`: No page was written, and a file of the format has one.
+  TPDF_STATUS_OUTPUT_ERROR_NO_PAGES = 689,
+  // `OutputError::NotTheWhole`: The format is of a whole document, and other pages were written than all that there
+  // are, in their order.
+  TPDF_STATUS_OUTPUT_ERROR_NOT_THE_WHOLE = 690,
+  // `OutputError::AccessibleHtml`: The document has no semantic HTML.
+  TPDF_STATUS_OUTPUT_ERROR_ACCESSIBLE_HTML = 691,
+  // `OutputError::NotArchival`: The document is not the PDF/A that was asked for.
+  TPDF_STATUS_OUTPUT_ERROR_NOT_ARCHIVAL = 692,
+  // `OutputError::Pwg`: A stream of PWG Raster has no such page.
+  TPDF_STATUS_OUTPUT_ERROR_PWG = 693,
+  // `OutputError::Resolutions`: A page is drawn in square pixels, and `OutputOptions::pwg` says that they are not.
+  TPDF_STATUS_OUTPUT_ERROR_RESOLUTIONS = 694,
 } TpdfStatus;
 
 // How far a password got.
@@ -3400,6 +3446,14 @@ typedef struct TpdfPageObjects TpdfPageObjects;
 // [`tpdf_page_ranges_free`].
 typedef struct TpdfPageRanges TpdfPageRanges;
 
+// `PageWriter`.
+//
+// Writes pages of a document in one format, a page at a time.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_page_writer_free`].
+typedef struct TpdfPageWriter TpdfPageWriter;
+
 // `mobi::PalmDatabase`.
 //
 // A Palm database: a file of records, each a run of bytes with a number for a name.
@@ -4436,6 +4490,16 @@ typedef struct TpdfTransparencyGroup {
   // `/K`, non-zero for knockout.
   int32_t knockout;
 } TpdfTransparencyGroup;
+
+// `AccessibleHtml`.
+//
+// A tagged document as HTML (`Document::accessible_html`).
+typedef TpdfValue TpdfAccessibleHtml;
+
+// `AccessibleHtmlOptions`.
+//
+// How `Document::accessible_html` writes a document.
+typedef TpdfValue TpdfAccessibleHtmlOptions;
 
 // `form_actions::Applied`.
 //
@@ -6969,6 +7033,16 @@ typedef TpdfValue TpdfImageMask;
 // carries it: `PageImage::opacity`.
 typedef TpdfValue TpdfImageOpacity;
 
+// `structure_edit::ElementRole`.
+//
+// What an element is: its type (14.8.4), and the namespace that has the type.
+typedef TpdfValue TpdfElementRole;
+
+// `structure_edit::ElementPlace`.
+//
+// Where in the tree an element goes (`add`, `move_to`).
+typedef TpdfValue TpdfElementPlace;
+
 // `ListAttributes`.
 //
 // What a list (`/L`) says of how its items are numbered, and an item (`/LI`)
@@ -7318,8 +7392,24 @@ typedef TpdfValue TpdfCMapWarning;
 
 // `WarningKind`.
 //
-// The closed set of repairs the lexer and object parser can perform.
+// What was wrong with a document that was read all the same, and how it was
+// read.
 typedef TpdfValue TpdfWarningKind;
+
+// `OutputOptions`.
+//
+// What the formats are written with: the options of the call that each one has.
+typedef TpdfValue TpdfOutputOptions;
+
+// `OutputPart`.
+//
+// What a page adds to the files that a `PageWriter` writes, or their end does.
+typedef TpdfValue TpdfOutputPart;
+
+// `OutputFormat`.
+//
+// A format that pages of a document are written in (`PageWriter::new`).
+typedef TpdfValue TpdfOutputFormat;
 
 // `xmp::XmpForm`.
 //
@@ -9898,6 +9988,45 @@ enum TpdfStatus tpdf_page_builder_set_fill_pattern(struct TpdfPageBuilder *page,
 enum TpdfStatus tpdf_page_builder_set_stroke_pattern(struct TpdfPageBuilder *page,
                                                      const uint8_t *resource,
                                                      size_t resource_len);
+
+// The facade's default of `AccessibleHtml`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_accessible_html_default(TpdfAccessibleHtml **out);
+
+// The facade's default of `AccessibleHtmlOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_accessible_html_options_default(TpdfAccessibleHtmlOptions **out);
+
+// `Document::accessible_html`.
+//
+// The document as semantic HTML, from its structure tree
+// (`docs/features/writing.md`, "Accessible HTML"): headings, paragraphs, lists,
+// tables with their header cells, links, figures with their pictures and what
+// they show, fields with what is in them, and formulas as MathML, each as the tree
+// has it and in its order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_accessible_html(const struct TpdfDocument *document,
+                                              const TpdfAccessibleHtmlOptions *options,
+                                              TpdfAccessibleHtml **out);
+
+// `MAX_ACCESSIBLE_PICTURE_BYTES`.
+//
+// The most bytes that the pictures of one document may have together
+// (`AccessibleHtmlOptions::max_picture_bytes`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_max_accessible_picture_bytes(void);
 
 // Releases a `form_batch::FormTable`. Null is fine.
 //
@@ -39363,6 +39492,79 @@ enum TpdfStatus tpdf_stamps_page_size(const struct TpdfStamps *stamps,
                                       uint32_t index,
                                       TpdfValue **out);
 
+// The facade's default of `structure_edit::ElementRole`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_element_role_default(TpdfElementRole **out);
+
+// `structure_edit::ElementPlace::last_in`.
+//
+// After all that `parent` has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_element_place_last_in(const TpdfObjRef *parent, TpdfElementPlace **out);
+
+// `structure_edit::ElementRole::new`.
+//
+// The type `kind`, of no namespace.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_element_role_new(const char *kind, TpdfElementRole **out);
+
+// `structure_edit::add`.
+//
+// Adds an element with nothing in it, of the type `role`, at `place`. Returns it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_structure_edit_add(struct TpdfEditor *editor,
+                                        const TpdfElementPlace *place,
+                                        const TpdfElementRole *role,
+                                        TpdfObjRef **out);
+
+// `structure_edit::move_to`.
+//
+// Moves `element`, with all that is in it, to `place`. Its content is its own there as it was:
+// the page it is on and its language are said of the element where they were said only of what
+// it was in, and something else is said of where it goes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_structure_edit_move_to(struct TpdfEditor *editor,
+                                            const TpdfObjRef *element,
+                                            const TpdfElementPlace *place);
+
+// `structure_edit::remove`.
+//
+// Takes `element` out of the tree, and does with what is in it as `kids` says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_structure_edit_remove(struct TpdfEditor *editor,
+                                           const TpdfObjRef *element,
+                                           int kids);
+
+// `structure_edit::set_role`.
+//
+// Gives `element` the type `role`. What is in it stays, and so do its attributes, of which
+// those of a type that it no longer is say nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_structure_edit_set_role(struct TpdfEditor *editor,
+                                             const TpdfObjRef *element,
+                                             const TpdfElementRole *role);
+
 // Releases a `NamespaceId`. Null is fine.
 //
 // # Safety
@@ -43452,6 +43654,90 @@ enum TpdfStatus tpdf_warning_kind_is_a_repair(const TpdfWarningKind *warning_kin
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_inflate_warning_as_str(int inflate_warning, char **out, size_t *out_len);
+
+// Releases a `PageWriter`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_page_writer_free(struct TpdfPageWriter *page_writer);
+
+// The facade's default of `OutputOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_output_options_default(TpdfOutputOptions **out);
+
+// The facade's default of `OutputPart`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_output_part_default(TpdfOutputPart **out);
+
+// `OutputFormat::all`.
+//
+// Every format there is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_output_format_all(TpdfValue **out);
+
+// `OutputFormat::named`.
+//
+// The format called `name`, in capitals or not; `None` where none is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_output_format_named(const char *name, TpdfOutputFormat **out);
+
+// `PageWriter::finish`.
+//
+// Ends the file that all the pages are in, and hands over the rest of it: nothing for
+// a format whose pages are files of their own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_writer_finish(struct TpdfPageWriter *page_writer, TpdfOutputPart **out);
+
+// `PageWriter::format`.
+//
+// The format that it writes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_writer_format(const struct TpdfPageWriter *page_writer,
+                                        TpdfOutputFormat **out);
+
+// `PageWriter::new`.
+//
+// A writer of pages of `document` in the format called `format`
+// (`OutputFormat::named`), which has written none yet.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_writer_new(const struct TpdfDocument *document,
+                                     const char *format,
+                                     const TpdfOutputOptions *options,
+                                     struct TpdfPageWriter **out);
+
+// `PageWriter::page`.
+//
+// Writes the page `page`, from 0, after those that were written: whichever is wanted
+// next, and as often as it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_writer_page(struct TpdfPageWriter *page_writer,
+                                      uint32_t page,
+                                      TpdfOutputPart **out);
 
 // Releases a `xmp::XmpPacket`. Null is fine.
 //

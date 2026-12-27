@@ -383,7 +383,7 @@ public enum PatternErrorKind
     TooDeep = 1,
     /// <summary>A <c>(</c> has no <c>)</c>.</summary>
     UnclosedGroup = 2,
-    /// <summary>A <c></c> has no <c></c>.</summary>
+    /// <summary>A <c>[</c> has no <c>]</c>.</summary>
     UnclosedClass = 3,
     /// <summary>A <c>)</c>, <c>]</c> or <c>}</c> with nothing open, or a <c>{</c> that begins no repetition.</summary>
     Unescaped = 4,

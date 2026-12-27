@@ -289,10 +289,7 @@ public abstract partial record DefectKind : IValue
     /// <summary>7.7.2: <c>/Root</c> does not resolve to a <c>/Type /Catalog</c> dictionary.</summary>
     public sealed record RootNotACatalog() : DefectKind;
 
-    /// <summary>
-    /// Table 15: <c>/Encrypt</c> is present and <c>/ID</c> is not. The one defect an
-    /// outside reader found in this engine's output and no test here did.
-    /// </summary>
+    /// <summary>Table 15: <c>/Encrypt</c> is present and <c>/ID</c> is not.</summary>
     public sealed record EncryptWithoutId() : DefectKind;
 
     /// <summary>Table 15: <c>/ID</c> is present but is not two non-empty strings.</summary>
@@ -485,8 +482,7 @@ public abstract partial record DefectKind : IValue
 
     /// <summary>
     /// F.3/F.4: a hint table states a number the file's own object extents
-    /// contradict. This is the one the writer got wrong in five separate ways
-    /// while every test passed, because nothing had ever read it back.
+    /// contradict.
     /// </summary>
     /// <param name="Entry">What the number describes.</param>
     public sealed record HintValueWrong(string Entry) : DefectKind;

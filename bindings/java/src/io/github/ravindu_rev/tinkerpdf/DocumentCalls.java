@@ -1352,6 +1352,21 @@ abstract class DocumentCalls extends Held {
     }
 
     /**
+     * The document as semantic HTML, from its structure tree
+     * (<code>docs/features/writing.md</code>, "Accessible HTML"): headings, paragraphs, lists,
+     * tables with their header cells, links, figures with their pictures and what
+     * they show, fields with what is in them, and formulas as MathML, each as the tree
+     * has it and in its order.
+     */
+    public AccessibleHtml accessibleHtml(AccessibleHtmlOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAccessibleHtml.tpdf_document_accessible_html, call.lend(this), call.value(options::write), out);
+            return call.take(out, AccessibleHtml::read);
+        }
+    }
+
+    /**
      * The values of <code>options</code> that the pages have, page by page in the order they are read in:
      * for each what it is, and where it stands.
      */

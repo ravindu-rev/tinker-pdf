@@ -426,7 +426,7 @@ module TinkerPdf
   # hairlines:: The hairline fix-up of a print render (`Hairlines`): the least width a line has on the paper, which a press does not hold thinner. `None`, the default, draws every line as the page has it.
   RenderOptions = Values.struct(172, 'RenderOptions', scale: 'r', magnification: 'r', format: '#162;', cancel: '?#108;', annotations: 'b', content: 'b', widgets: 'b', other_annotations: 'b', artwork: '#198;', region: '?#163;', allow_cmyk: 'b', simulate_overprint: 'b', proof: '?#180;', proof_intent: '?#141;', destination: '?#131;', antialias: 'b', graphics_bits: 'u8', text_bits: 'u8', hard_edge: '#129;', thinnest_line: '?r', subpixel: '?#189;', text_contrast: 'u8', stem_darkening: 'b', hinting: '#130;', transparent: 'b', premultiplied: 'b', stats: 'b', usage: '?#194;', layers: '#143;', parallelism: '#154;', forced_colours: '?#125;', cull: '#117;', black: '#103;', layout_only: 'b', no_interpolation: 'b', cull_to: '?[#163;', no_cache: 'b', hairlines: '?#1432;')
 
-  # The facade's RenderWarning.
+  # Something the renderer could not do exactly, reported rather than hidden.
   #
   # ApproximatedGroupBlend:: One of 11.3.5.3's four non-separable blend modes was applied inside a `/DeviceCMYK` transparency group.
   # UnsupportedImage:: An image used a codec that is not built in; a placeholder was drawn.

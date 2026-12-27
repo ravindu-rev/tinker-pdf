@@ -135,11 +135,11 @@ public sealed interface ZipEntryError extends Value {
 
     /**
      * The CRC-32 of the data is not the one the archive recorded. **The
-     * entry is refused, not warned about**: this is the only check that will
-     * ever be made on bytes gap 29's design passes through untouched.
+     * entry is refused, not warned about**: this is the only check that is ever
+     * made of bytes that are passed through untouched.
      *
-     * @param declared The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that will ever be made on bytes gap 29's design passes through untouched.
-     * @param computed The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that will ever be made on bytes gap 29's design passes through untouched.
+     * @param declared The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that is ever made of bytes that are passed through untouched.
+     * @param computed The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that is ever made of bytes that are passed through untouched.
      */
     record ChecksumMismatch(long declared, long computed) implements ZipEntryError {
         @Override

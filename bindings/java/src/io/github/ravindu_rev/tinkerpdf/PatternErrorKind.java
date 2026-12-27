@@ -10,7 +10,7 @@ public enum PatternErrorKind {
     TOO_DEEP,
     /** A <code>(</code> has no <code>)</code>. */
     UNCLOSED_GROUP,
-    /** A <code></code> has no <code></code>. */
+    /** A <code>[</code> has no <code>]</code>. */
     UNCLOSED_CLASS,
     /** A <code>)</code>, <code>]</code> or <code>}</code> with nothing open, or a <code>{</code> that begins no repetition. */
     UNESCAPED,

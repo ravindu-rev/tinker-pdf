@@ -4,7 +4,7 @@ package io.github.ravindu_rev.tinkerpdf;
 
 /**
  * Which of §5.5.3.1's three required elements a package document is missing,
- * and the other two things this milestone tolerates.
+ * and what else about one is tolerated.
  */
 public enum EpubPackagePackageDefect {
     /** §5.5.3.1: no <code>dc:title</code>. */

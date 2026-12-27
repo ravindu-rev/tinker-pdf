@@ -5104,6 +5104,50 @@ def redaction_script(shown):
     shown.line(tinker_pdf.show_value(tinker_pdf.redact.PRIVACY_ACT_CODES, "[t"))
 
 
+def structure_edits_script(shown):
+    the_editor = shown.given_edit(shown.given_open(shown.file("testdata/formats/book.epub")))
+    the_role = tinker_pdf.ElementRole.new("Sect")
+    the_section = tinker_pdf.structure_edit.add(the_editor, tinker_pdf.ElementPlace.last_in(None), the_role)
+    shown.line(tinker_pdf.show_value(the_section, "#31;"))
+    the_paragraph = tinker_pdf.structure_edit.add(the_editor, tinker_pdf.ElementPlace.last_in(the_section), tinker_pdf.ElementRole.new("P"))
+    shown.line(tinker_pdf.show_value(the_paragraph, "#31;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.structure_edit.set_role(the_editor, the_paragraph, tinker_pdf.ElementRole.new("H2")), "n"))
+    shown.fails(lambda: tinker_pdf.structure_edit.add(the_editor, tinker_pdf.ElementPlace.last_in(None), tinker_pdf.ElementRole.new("Nothing")), "#1529;")
+    shown.fails(lambda: tinker_pdf.structure_edit.add(the_editor, tinker_pdf.ElementPlace.last_in(None), tinker_pdf.ElementRole.new("TR")), "#1529;")
+    shown.fails(lambda: tinker_pdf.structure_edit.move_to(the_editor, the_section, tinker_pdf.ElementPlace(parent=the_paragraph, at=0)), "#1529;")
+    shown.line(tinker_pdf.show_value(tinker_pdf.structure_edit.move_to(the_editor, the_paragraph, tinker_pdf.ElementPlace(parent=None, at=0)), "n"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.structure_edit.remove(the_editor, the_section, "kept"), "n"))
+    shown.line(tinker_pdf.show_value(shown.given_open(shown.given_saved(the_editor)).structure().element_count(), "z"))
+    shown.fails(lambda: tinker_pdf.structure_edit.add(shown.given_edit(shown.given_open(shown.file("testdata/simple-text.pdf"))), tinker_pdf.ElementPlace.last_in(None), the_role), "#1529;")
+
+
+def writers_script(shown):
+    the_doc = shown.given_open(shown.file("testdata/simple-text.pdf"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.OutputFormat.all(), "[#1531;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.OutputFormat.named("PNG"), "?#1531;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.OutputFormat.named("docx"), "?#1531;"))
+    the_asked = tinker_pdf.OutputOptions()
+    the_pictures = tinker_pdf.PageWriter.new(the_doc, "png", the_asked)
+    shown.line(tinker_pdf.show_value(the_pictures.format(), "#1531;"))
+    shown.line(tinker_pdf.show_value(the_pictures.page(0), "#1533;"))
+    shown.line(tinker_pdf.show_value(the_pictures.finish(), "#1533;"))
+    the_text = tinker_pdf.PageWriter.new(the_doc, "text-json", the_asked)
+    shown.line(tinker_pdf.show_value(the_text.page(0), "#1533;"))
+    shown.fails(lambda: the_text.page(99), "#1530;")
+    shown.line(tinker_pdf.show_value(the_text.finish(), "#1533;"))
+    the_whole = tinker_pdf.PageWriter.new(the_doc, "pdf", the_asked)
+    shown.fails(lambda: the_whole.finish(), "#1530;")
+    shown.fails(lambda: tinker_pdf.PageWriter.new(the_doc, "docx", the_asked), "#1530;")
+
+
+def accessible_html_script(shown):
+    the_book = shown.given_open(shown.file("testdata/formats/book.epub"))
+    shown.line(tinker_pdf.show_value(the_book.accessible_html(tinker_pdf.AccessibleHtmlOptions()), "#1522;"))
+    shown.line(tinker_pdf.show_value(the_book.accessible_html(tinker_pdf.AccessibleHtmlOptions(styles=False, page_marks=False)), "#1522;"))
+    shown.fails(lambda: shown.given_open(shown.file("testdata/simple-text.pdf")).accessible_html(tinker_pdf.AccessibleHtmlOptions()), "#1523;")
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_ACCESSIBLE_PICTURE_BYTES, "z"))
+
+
 def patterns_script(shown):
     the_every = tinker_pdf.PatternOptions()
     shown.line(tinker_pdf.show_value(the_every, "#1519;"))
@@ -5254,6 +5298,9 @@ SCRIPTS = {
     "validation": validation_script,
     "search": search_script,
     "redaction": redaction_script,
+    "structure-edits": structure_edits_script,
+    "writers": writers_script,
+    "accessible-html": accessible_html_script,
     "patterns": patterns_script,
     "render-parts": render_parts_script,
     "barcodes": barcodes_script,

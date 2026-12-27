@@ -22,21 +22,21 @@ export type ArchiveWarning =
   /** What the archive reader tolerated, carried verbatim. */
   | { kind: "zip"; value: ZipWarning }
   /**
-   * What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-   * milestone 2): a header that did not checksum and ended the walk, a name
-   * that is not UTF-8, an archive with no end-of-archive blocks.
+   * What the **tar** reader tolerated, carried verbatim: a header that did
+   * not checksum and ended the walk, a name that is not UTF-8, an archive
+   * with no end-of-archive blocks.
    */
   | { kind: "tar"; value: TarWarning }
   /**
-   * What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-   * milestone 3): a name that is not valid UTF-16, a header property this
-   * build does not act on, an entry the archive recorded no CRC-32 for.
+   * What the **7z** reader tolerated, carried verbatim: a name that is not
+   * valid UTF-16, a header property this build does not act on, an entry the
+   * archive recorded no CRC-32 for.
    */
   | { kind: "seven_zip"; value: SevenZipWarning }
   /**
-   * What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-   * milestone 4): a header that did not checksum and ended the walk, a name
-   * that is not UTF-8, an entry with no recorded CRC-32.
+   * What the **RAR** reader tolerated, carried verbatim: a header that did
+   * not checksum and ended the walk, a name that is not UTF-8, an entry with
+   * no recorded CRC-32.
    */
   | { kind: "rar"; value: RarWarning }
   /**
@@ -51,66 +51,50 @@ export type ArchiveWarning =
    * stopped before its end marker.
    */
   | { kind: "degraded_image"; page: number }
-  /**
-   * A `ComicInfo.xml` is present and did not become the document's `/Info`
-   * (tier 4, W-ARCHIVE milestone 1).
-   */
+  /** A `ComicInfo.xml` is present and did not become the document's `/Info`. */
   | { kind: "comic_info"; value: ComicInfoDefect }
   /**
    * A synthesised **fixed page** is a placeholder rather than the picture
-   * the package holds (gap 30, milestone 3).
+   * the package holds.
    */
   | { kind: "xps_page"; page: number; defect: XpsPageDefect }
-  /**
-   * One **element** of a fixed page is not the picture its markup describes
-   * (gap 30, milestone 6).
-   */
+  /** One **element** of a fixed page is not the picture its markup describes. */
   | { kind: "xps_element"; page: number; defect: XpsElementDefect }
-  /**
-   * What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31,
-   * milestone 4).
-   */
+  /** What OCF 3.3 §4.3.2 tolerated about a book's container. */
   | { kind: "ocf"; value: OcfWarning }
   /**
    * What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
-   * document (gap 31, milestone 4).
+   * document.
    */
   | { kind: "package"; value: EpubPackagePackageDefect }
   /**
    * A shaped text run could not be written into a page's content stream,
-   * so the words it carried are on no page (milestone 6 of
-   * `docs/design/shaping.md`).
+   * so the words it carried are on no page.
    */
   | { kind: "unwritable_text_run"; runs: number }
   /**
    * A synthesised **spine page** is a placeholder rather than the chapter it
-   * stands for (gap 31, milestone 4).
+   * stands for.
    */
   | { kind: "spine_page"; page: number; defect: SpineDefect }
   /**
    * A §5.6.2 manifest property naming behaviour this build does not have,
-   * with the number of manifest items carrying it (gap 31, milestone 4).
+   * with the number of manifest items carrying it.
    */
   | { kind: "unimplemented_feature"; property: Property; items: number }
   /**
    * A number the **caller** passed in `crate::OpenOptions` could not be
-   * used, and the default was laid out instead (gap 31, milestone 4).
+   * used, and the default was laid out instead.
    */
   | { kind: "unusable_option"; value: BookOptionDefect }
-  /**
-   * A font provider was attached **after** the book was paginated (gap 31,
-   * milestone 4).
-   */
+  /** A font provider was attached **after** the book was paginated. */
   | { kind: "fonts_attached_after_pagination" }
   /**
    * A content document's markup could not be read to the end, or had no
-   * element in it at all (gap 31, milestone 8).
+   * element in it at all.
    */
   | { kind: "markup"; item: string; defect: MarkupDefect }
-  /**
-   * What an SVG content document asked for that this build did not draw
-   * (Tier 4's SVG lane, milestone 7).
-   */
+  /** What an SVG content document asked for that this build did not draw. */
   | { kind: "svg"; item: string; warning: SvgReadWarning }
   /**
    * An `<image>` inside an SVG content document whose reference this build
@@ -133,7 +117,7 @@ export type ArchiveWarning =
   /**
    * A `<link rel="stylesheet">`, or an `@import` of one of the document's
    * sheets, that produced no sheet, so the document was set **without rules
-   * its author wrote** (tier 5's formats row).
+   * its author wrote**.
    */
   | { kind: "stylesheet_unresolved"; item: string; sheets: number }
   /**
@@ -152,32 +136,29 @@ export type ArchiveWarning =
   | { kind: "host_resource_refused"; name: ResourceName; refusal: HostRefusal }
   /**
    * What translating a Markdown or FB2 document into the reader's tree had
-   * to do (tier 5's formats rows), with how many times.
+   * to do, with how many times.
    */
   | { kind: "translation"; item: string; defect: TranslationDefect; count: number }
   /**
    * A CSS property this build does not implement, and **how many elements
-   * it reached** (gap 31, milestone 8).
+   * it reached**.
    */
   | { kind: "unimplemented_property"; property: string; elements: number }
-  /**
-   * What `tinker-pdf-layout` could not honour, deduplicated with a count
-   * (gap 31, milestone 8).
-   */
+  /** What `tinker-pdf-layout` could not honour, deduplicated with a count. */
   | { kind: "layout"; warning: BoxLayoutWarning; count: number }
   /**
    * Characters that could not be given a code in any font this document
-   * carries, and are therefore on no page (gap 31, milestone 8).
+   * carries, and are therefore on no page.
    */
   | { kind: "unrepresented_characters"; characters: number }
   /**
    * Characters drawn in a face that has no glyph for them, so the page shows
-   * a notdef where the text is (gap 31, milestone 9).
+   * a notdef where the text is.
    */
   | { kind: "uncovered_characters"; characters: number }
   /**
    * An `@font-face` did not become a usable face, with the family it named
-   * and why (gap 31, milestone 9); or a variable face was drawn at its
+   * and why; or a variable face was drawn at its
    * default where a run asked for an instance of it
    * (`crate::epub::typeface::FaceDefect::InstanceRefused`,
    * `crate::epub::typeface::FaceDefect::InstancesSpent`).
@@ -185,18 +166,17 @@ export type ArchiveWarning =
   | { kind: "font_face"; family: string; defect: FaceDefect; rules: number }
   /**
    * A spine item is EPUB 3.3 §8.2's `pre-paginated` and states no
-   * §8.2.2.6 viewport, so its page is the caller's box (gap 31, milestone
-   * 12).
+   * §8.2.2.6 viewport, so its page is the caller's box.
    */
   | { kind: "fixed_layout_without_viewport"; item: string }
   /**
    * A pre-paginated content document's content did not fit its initial
-   * containing block and was **clipped** (gap 31, milestone 12).
+   * containing block and was **clipped**.
    */
   | { kind: "fixed_layout_content_clipped"; item: string; characters: number }
   /**
    * The book has a table of contents and this build could not write it as
-   * an outline (gap 31, milestone 8).
+   * an outline.
    */
   | { kind: "outline_unwritable" }
   /**
@@ -237,11 +217,11 @@ export type ArchiveWarning =
    * `ArchiveRefusal::TooLarge` where they are opened whole.
    */
   | { kind: "pages_apart"; value: ArchiveTotal };
-/** What this crate could not honour, said out loud. */
+/** What laying a page out could not honour, said out loud. */
 export type BoxLayoutWarning =
   /**
    * A float whose box did not fit the page it began on and was broken
-   * across the boundary. Milestone 10.
+   * across the boundary.
    */
   | "float_broken_across_pages"
   /**
@@ -476,20 +456,16 @@ export type PageDefect =
   /**
    * The **tar** would not hand the entry's bytes over: a sparse file, a
    * multi-volume continuation, an entry that holds no file data, or an
-   * archive that ends before the entry does (tier 4, W-ARCHIVE milestone
-   * 2).
+   * archive that ends before the entry does.
    */
   | { kind: "tar_entry_refused"; value: TarEntryError }
   /**
    * The **7z** would not hand the entry's bytes over: a block that would
    * not decompress, a coder this build does not read, an entry whose
-   * recorded CRC-32 does not match (tier 4, W-ARCHIVE milestone 3).
+   * recorded CRC-32 does not match.
    */
   | { kind: "seven_zip_entry_refused"; value: SevenZipEntryError }
-  /**
-   * The **RAR** would not hand the entry's bytes over (tier 4, W-ARCHIVE
-   * milestone 4).
-   */
+  /** The **RAR** would not hand the entry's bytes over. */
   | { kind: "rar_entry_refused"; value: RarEntryError }
   /**
    * The bytes are a JPEG, a PNG, a TIFF or a JPEG 2000 file and could not
@@ -762,7 +738,7 @@ export type VariationError =
    * tables times their points.
    */
   | { kind: "glyph_delta_work"; glyph: number };
-/** Everything this crate tolerated, as data rather than a log line (ruling 10). */
+/** What reading XML tolerated, as data rather than a log line (ruling 10). */
 export type XmlWarning =
   /**
    * UTF-16 with no byte order mark, recognised from Appendix F's `3C 00` /
@@ -811,10 +787,7 @@ export type XmlWarning =
    * forty-five; windows-1253's 0xAA is one.
    */
   | "unmapped_byte";
-/**
- * Why one element of a fixed page is not the picture the markup describes
- * (gap 30, milestone 6).
- */
+/** Why one element of a fixed page is not the picture the markup describes. */
 export type XpsElementDefect =
   /**
    * A `Data` that is absent or will not parse as 11.2's geometry. **Not
@@ -868,8 +841,8 @@ export type XpsElementDefect =
    * stop whose profile this build cannot evaluate, painted in 8.6.5.5's
    * alternate reading, or a `ColorInterpolationMode` 18.3.1.2 does not name,
    * blended as the default. Stops whose alphas differ, `ScRgbLinear`
-   * interpolation and a stop whose profile evaluates are **drawn** since
-   * 3 October 2026, and are not approximations.
+   * interpolation and a stop whose profile evaluates are **drawn**, and are
+   * not approximations.
    */
   | "brush_approximated"
   /**
@@ -946,9 +919,9 @@ export type XpsElementDefect =
   | "image_unreadable"
   /**
    * 9.1.5's `{ColorConvertedBitmap ...}`, which names an ICC profile. The
-   * profile is a non-goal of gap 30, and the syntax has nowhere to put an
-   * sRGB fallback -- so the picture is refused rather than drawn in colours
-   * the file did not ask for.
+   * profile is not read, and the syntax has nowhere to put an sRGB fallback
+   * -- so the picture is refused rather than drawn in colours the file did
+   * not ask for.
    */
   | "image_profile_unsupported"
   /**
@@ -980,7 +953,7 @@ export type XpsPageDefect =
   | "unreadable"
   /**
    * The root element read and states a size, and the markup **under** it
-   * does not read (gap 30, milestone 6).
+   * does not read.
    */
   | "content_unreadable"
   /**
@@ -991,13 +964,12 @@ export type XpsPageDefect =
   | "size_unusable"
   /**
    * The reference named a part the package holds and **its media type is
-   * not the one Table D-4 fixes for it** (gap 30, milestone 4).
+   * not the one Table D-4 fixes for it**.
    */
   | "media_type_mismatch"
   /**
    * A `ContentBox` or `BleedBox` was stated and would not read as four
-   * usable numbers, so the page carries no `/CropBox` or `/BleedBox` (gap
-   * 30, milestone 4).
+   * usable numbers, so the page carries no `/CropBox` or `/BleedBox`.
    */
   | "page_box_unusable";
 /** What reading an archive tolerated (ruling 10). */
@@ -1059,10 +1031,7 @@ export type TarWarning =
    * ends after it. Its name and size are dropped.
    */
   | { kind: "dangling_extended_header"; index: number };
-/**
- * Everything this crate tolerated, as data rather than a log line (ruling
- * 10).
- */
+/** What reading a ZIP tolerated, as data rather than a log line (ruling 10). */
 export type ZipWarning =
   /**
    * No end-of-central-directory record was found anywhere in the last
@@ -1196,9 +1165,8 @@ export type BookOptionDefect =
   | "font_size"
   /**
    * The margin a creation call asked for is not finite, is negative, or
-   * leaves the page no content area (tier 5's formats row,
-   * `crate::FromHtml`). A book's margin is `PAGE_MARGIN` and is never
-   * the caller's, so no book reports this.
+   * leaves the page no content area (`crate::FromHtml`). A book's margin
+   * is `PAGE_MARGIN` and is never the caller's, so no book reports this.
    */
   | "margin"
   /**
@@ -1242,7 +1210,7 @@ export type SpineDefect =
   | { kind: "encrypted" };
 /**
  * What translating a document written in another language into the EPUB
- * reader's tree had to do (tier 5's Markdown and FB2 rows), reported as
+ * reader's tree had to do, reported as
  * `ArchiveWarning::Translation` with a count.
  */
 export type TranslationDefect =

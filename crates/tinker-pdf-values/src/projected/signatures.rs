@@ -785,6 +785,8 @@ impl Take for tinker_pdf::Touched {
             tinker_pdf::Touched::Page => (4, vec![]),
             tinker_pdf::Touched::Catalog => (5, vec![]),
             tinker_pdf::Touched::Other => (6, vec![]),
+            tinker_pdf::Touched::ValidationData => (7, vec![]),
+            tinker_pdf::Touched::TemplateInstance => (8, vec![]),
         };
         Node::Record {
             of: 1325,
@@ -828,6 +830,14 @@ impl<'a> Make<'a> for tinker_pdf::Touched {
             6 => {
                 over(fields, 0)?;
                 tinker_pdf::Touched::Other
+            }
+            7 => {
+                over(fields, 0)?;
+                tinker_pdf::Touched::ValidationData
+            }
+            8 => {
+                over(fields, 0)?;
+                tinker_pdf::Touched::TemplateInstance
             }
             other => return Err(no_arm(other, "a Touched")),
         })

@@ -259,7 +259,7 @@ module TinkerPdf
   # TOO_LONG:: The pattern is longer than `MAX_PATTERN_BYTES`.
   # TOO_DEEP:: A group is opened inside `MAX_PATTERN_NESTING` open groups.
   # UNCLOSED_GROUP:: A `(` has no `)`.
-  # UNCLOSED_CLASS:: A `` has no ``.
+  # UNCLOSED_CLASS:: A `[` has no `]`.
   # UNESCAPED:: A `)`, `]` or `}` with nothing open, or a `{` that begins no repetition.
   # CLASS_SYNTAX:: Inside a class, an unescaped `[`, a `\b` or `\B`, or a `-` joining a shorthand or a range.
   # REVERSED_RANGE:: A range whose end is below its start.

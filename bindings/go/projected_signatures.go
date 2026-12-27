@@ -447,9 +447,9 @@ func (v CoverageDefectSpansOverlap) write(w *blockWriter) {
 	w.record(1222, 4, 0)
 }
 
-// CoverageDefectPastEndOfFile: A span runs past the end of the file. Seen in the corpus on a document
-// edited after signing, where the `/ByteRange` still describes the longer
-// file it was written against.
+// CoverageDefectPastEndOfFile: A span runs past the end of the file, as on a document edited after
+// signing, where the `/ByteRange` still describes the longer file it was
+// written against.
 type CoverageDefectPastEndOfFile struct {
 	// End: Where the coverage claims to end.
 	End uint64
@@ -1139,7 +1139,7 @@ func readTimestampVerdict(r *blockReader) TimestampVerdict {
 
 // Touched: What the changed object turned out to be.
 //
-// It is one of TouchedFormField, TouchedSignatureValue, TouchedAnnotation, TouchedFormPlumbing, TouchedPage, TouchedCatalog, TouchedOther.
+// It is one of TouchedFormField, TouchedSignatureValue, TouchedAnnotation, TouchedFormPlumbing, TouchedPage, TouchedCatalog, TouchedOther, TouchedValidationData, TouchedTemplateInstance.
 type Touched interface {
 	Value
 	isTouched()
@@ -1222,6 +1222,29 @@ func (v TouchedOther) write(w *blockWriter) {
 	w.record(1325, 6, 0)
 }
 
+// TouchedValidationData: The document security store (ISO 32000-2 12.8.4.3), or an object that it
+// has, added or added to: what signatures are validated by later on. Every
+// level permits it, and so does every lock.
+type TouchedValidationData struct{}
+
+func (TouchedValidationData) isTouched() {}
+
+func (v TouchedValidationData) write(w *blockWriter) {
+	w.record(1325, 7, 0)
+}
+
+// TouchedTemplateInstance: A page that was made of a template of the signed revision (12.7.6) and is
+// drawn as that is, with what it draws and its copies of the template's
+// annotations, or a part of the tree of the pages that only gained such
+// pages. Certification levels 2 and 3 permit it.
+type TouchedTemplateInstance struct{}
+
+func (TouchedTemplateInstance) isTouched() {}
+
+func (v TouchedTemplateInstance) write(w *blockWriter) {
+	w.record(1325, 8, 0)
+}
+
 func readTouched(r *blockReader) Touched {
 	arm, fields := r.arms(1325)
 	switch arm {
@@ -1251,6 +1274,14 @@ func readTouched(r *blockReader) Touched {
 		return v
 	case 6:
 		v := TouchedOther{}
+		r.skip(fields - 0)
+		return v
+	case 7:
+		v := TouchedValidationData{}
+		r.skip(fields - 0)
+		return v
+	case 8:
+		v := TouchedTemplateInstance{}
 		r.skip(fields - 0)
 		return v
 	}
@@ -1501,9 +1532,8 @@ type WeaknessValue interface {
 	isWeaknessValue()
 }
 
-// WeaknessValueSha1Digest: The document digest is SHA-1, which is not collision-resistant.
-// Twelve of the corpus's seventeen signatures are, so it is read — and
-// said.
+// WeaknessValueSha1Digest: The document digest is SHA-1, which is not collision-resistant. Many a
+// signature has one, so it is read — and said.
 type WeaknessValueSha1Digest struct{}
 
 func (WeaknessValueSha1Digest) isWeaknessValue() {}

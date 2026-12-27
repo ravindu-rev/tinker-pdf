@@ -552,8 +552,8 @@ export type ZipEntryError =
   | { kind: "size_mismatch"; declared: bigint; produced: bigint }
   /**
    * The CRC-32 of the data is not the one the archive recorded. **The
-   * entry is refused, not warned about**: this is the only check that will
-   * ever be made on bytes gap 29's design passes through untouched.
+   * entry is refused, not warned about**: this is the only check that is ever
+   * made of bytes that are passed through untouched.
    */
   | { kind: "checksum_mismatch"; declared: number; computed: number }
   /**

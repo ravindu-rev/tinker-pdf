@@ -1,0 +1,11 @@
+[1531.0{"png", "png", "image/png", true}, 1531.0{"pbm", "pbm", "image/x-portable-bitmap", true}, 1531.0{"pgm", "pgm", "image/x-portable-graymap", true}, 1531.0{"ppm", "ppm", "image/x-portable-pixmap", true}, 1531.0{"pam", "pam", "image/x-portable-arbitrarymap", true}, 1531.0{"pkm", "pkm", "image/x-portable-arbitrarymap", true}, 1531.0{"pwg", "pwg", "image/pwg-raster", false}, 1531.0{"svg", "svg", "image/svg+xml", true}, 1531.0{"trace", "xml", "application/xml", false}, 1531.0{"command-stream", "tpcmd", "app... <1467:6f9126b7a0ee483a>
+1531.0{"png", "png", "image/png", true}
+none
+1531.0{"png", "png", "image/png", true}
+1533.0{0, <3242:2c4c0134fdc9c2dd>, [1534.0{173.7{}}], none}
+1533.0{0, <0:cbf29ce484222325>, [], none}
+1533.0{0, <3506:88954ff4482fe1b5>, [], none}
+["the document has no page 100", 1530.1{99}]
+1533.0{0, <4:690753d13508e2b7>, [], none}
+["a file of the format has a page, and none came", 1530.4{}]
+["no format is called \x22docx\x22", 1530.0{"docx"}]

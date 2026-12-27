@@ -2,7 +2,10 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/** The closed set of repairs the lexer and object parser can perform. */
+/**
+ * What was wrong with a document that was read all the same, and how it was
+ * read.
+ */
 public sealed interface WarningKind extends Value {
     /**
      * 7.6: something the security handler tolerated reaching its answer.
@@ -795,12 +798,9 @@ public sealed interface WarningKind extends Value {
     /**
      * 9.7.5.2: a name was used where a predefined CMap was expected and the
      * registry does not define it. Nothing was substituted, so the font maps
-     * no codes at all — which is the point. The alternative, and what this
-     * engine used to do, is to guess a codespace and hand back the code as
-     * its own CID: text that lays out and reads as gibberish, indexed by a
-     * CMap nobody wrote, reported by nothing.
+     * no codes at all.
      *
-     * @param value 9.7.5.2: a name was used where a predefined CMap was expected and the registry does not define it. Nothing was substituted, so the font maps no codes at all — which is the point. The alternative, and what this engine used to do, is to guess a codespace and hand back the code as its own CID: text that lays out and reads as gibberish, indexed by a CMap nobody wrote, reported by nothing.
+     * @param value 9.7.5.2: a name was used where a predefined CMap was expected and the registry does not define it. Nothing was substituted, so the font maps no codes at all.
      */
     record PredefinedCMapUnknown(byte[] value) implements WarningKind {
         @Override

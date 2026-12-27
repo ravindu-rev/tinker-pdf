@@ -34,7 +34,7 @@ const (
 	// the archive reader's own.
 	ArchiveRefusalTooLarge ArchiveRefusal = 6
 	// ArchiveRefusalUnreadablePackage: An OPC package that claims to be an XPS and whose own structure will not
-	// read (gap 30, milestone 3).
+	// read.
 	ArchiveRefusalUnreadablePackage ArchiveRefusal = 7
 	// ArchiveRefusalInterleaved: An interleaved package whose pieces (OPC 7.2.4's `…/[0].piece` items)
 	// do not assemble into a part: a piece number missing or repeated, no
@@ -52,25 +52,21 @@ const (
 	// will not read or names no document, or a document set that names no
 	// `PageContent` between them.
 	ArchiveRefusalNoFixedPages ArchiveRefusal = 11
-	// ArchiveRefusalUnreadableContainer: An OCF container whose own `META-INF` will not read (gap 31, milestone
-	// 3).
+	// ArchiveRefusalUnreadableContainer: An OCF container whose own `META-INF` will not read.
 	ArchiveRefusalUnreadableContainer ArchiveRefusal = 12
-	// ArchiveRefusalRootfileMissing: A container naming a package document the book does not hold (gap 31,
-	// milestone 3).
+	// ArchiveRefusalRootfileMissing: A container naming a package document the book does not hold.
 	ArchiveRefusalRootfileMissing ArchiveRefusal = 13
 	// ArchiveRefusalEncryptedResources: A book that has no page to read because it is encrypted rather than
 	// obfuscated: its package document is, or content documents of its spine are and
 	// no other can be read.
 	ArchiveRefusalEncryptedResources ArchiveRefusal = 14
-	// ArchiveRefusalUnpaginatedBook: An EPUB: recognised, read as far as its container goes, and not laid out
-	// (gap 31, milestone 3).
+	// ArchiveRefusalUnpaginatedBook: An EPUB: recognised, read as far as its container goes, and not laid out.
 	ArchiveRefusalUnpaginatedBook ArchiveRefusal = 15
-	// ArchiveRefusalUnreadablePackageDocument: A book whose package document will not read (gap 31, milestone 4).
+	// ArchiveRefusalUnreadablePackageDocument: A book whose package document will not read.
 	ArchiveRefusalUnreadablePackageDocument ArchiveRefusal = 16
-	// ArchiveRefusalUnsupportedPackageVersion: A package document declaring a version this build does not read (gap 31,
-	// milestone 4).
+	// ArchiveRefusalUnsupportedPackageVersion: A package document declaring a version this build does not read.
 	ArchiveRefusalUnsupportedPackageVersion ArchiveRefusal = 17
-	// ArchiveRefusalEmptySpine: A package document whose spine holds no `itemref` (gap 31, milestone 4).
+	// ArchiveRefusalEmptySpine: A package document whose spine holds no `itemref`.
 	ArchiveRefusalEmptySpine ArchiveRefusal = 18
 	// ArchiveRefusalNotAMail: Bytes opened as a mail that are none: what they begin with is no field of a
 	// message's header (RFC 5322 2.2), a name and a colon.

@@ -1,0 +1,7 @@
+# A tagged document as the HTML that says what its structure says.
+let book = open(@testdata/formats/book.epub)
+show book.accessible_html(AccessibleHtmlOptions::default())
+show book.accessible_html(AccessibleHtmlOptions { styles: false, page_marks: false, .. })
+fails open(@testdata/simple-text.pdf).accessible_html(AccessibleHtmlOptions::default())
+show MAX_ACCESSIBLE_PICTURE_BYTES
+rest

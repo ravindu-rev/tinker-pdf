@@ -86,7 +86,7 @@ pub type TpdfArchiveWarning = TpdfValue;
 
 /// `BoxLayoutWarning`.
 ///
-/// What this crate could not honour, said out loud.
+/// What laying a page out could not honour, said out loud.
 pub type TpdfBoxLayoutWarning = TpdfValue;
 
 /// `Cff2Error`.
@@ -182,13 +182,12 @@ pub type TpdfVariationError = TpdfValue;
 
 /// `XmlWarning`.
 ///
-/// Everything this crate tolerated, as data rather than a log line (ruling 10).
+/// What reading XML tolerated, as data rather than a log line (ruling 10).
 pub type TpdfXmlWarning = TpdfValue;
 
 /// `XpsElementDefect`.
 ///
-/// Why one element of a fixed page is not the picture the markup describes
-/// (gap 30, milestone 6).
+/// Why one element of a fixed page is not the picture the markup describes.
 pub type TpdfXpsElementDefect = TpdfValue;
 
 /// `XpsPageDefect`.
@@ -213,8 +212,7 @@ pub type TpdfTarWarning = TpdfValue;
 
 /// `cbz::ZipWarning`.
 ///
-/// Everything this crate tolerated, as data rather than a log line (ruling
-/// 10).
+/// What reading a ZIP tolerated, as data rather than a log line (ruling 10).
 pub type TpdfZipWarning = TpdfValue;
 
 /// `epub::BookCost`.
@@ -243,7 +241,7 @@ pub type TpdfSpineDefect = TpdfValue;
 /// `standalone::TranslationDefect`.
 ///
 /// What translating a document written in another language into the EPUB
-/// reader's tree had to do (tier 5's Markdown and FB2 rows), reported as
+/// reader's tree had to do, reported as
 /// `ArchiveWarning::Translation` with a count.
 pub type TpdfTranslationDefect = TpdfValue;
 

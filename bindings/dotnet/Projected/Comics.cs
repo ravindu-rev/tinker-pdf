@@ -1034,11 +1034,11 @@ public abstract partial record ZipEntryError : IValue
 
     /// <summary>
     /// The CRC-32 of the data is not the one the archive recorded. **The
-    /// entry is refused, not warned about**: this is the only check that will
-    /// ever be made on bytes gap 29's design passes through untouched.
+    /// entry is refused, not warned about**: this is the only check that is ever
+    /// made of bytes that are passed through untouched.
     /// </summary>
-    /// <param name="Declared">The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that will ever be made on bytes gap 29's design passes through untouched.</param>
-    /// <param name="Computed">The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that will ever be made on bytes gap 29's design passes through untouched.</param>
+    /// <param name="Declared">The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that is ever made of bytes that are passed through untouched.</param>
+    /// <param name="Computed">The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that is ever made of bytes that are passed through untouched.</param>
     public sealed record ChecksumMismatch(uint Declared, uint Computed) : ZipEntryError;
 
     /// <summary>

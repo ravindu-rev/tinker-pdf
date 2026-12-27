@@ -212,7 +212,8 @@ module TinkerPdf
   # deleted:: Objects deleted.
   SanitiseReportValue = Values.struct(45, 'SanitiseReportValue', removed: '[#42;', deleted: '[#14;')
 
-  # The closed set of repairs the lexer and object parser can perform.
+  # What was wrong with a document that was read all the same, and how it was
+  # read.
   #
   # SecurityHandler:: 7.6: something the security handler tolerated reaching its answer.
   # PageTreeCycle:: 7.7.3.2: a page-tree node was reached twice; the branch was cut.
@@ -294,7 +295,7 @@ module TinkerPdf
   # ImageCodecNotDecoded:: An image codec terminated the chain: the bytes come back still encoded.
   # Filter:: One leniency performed by `tinker_pdf_filters` while decoding.
   # CMap:: 9.7.5.3: one leniency performed while reading a CMap — a section that did not close, or a `usecmap` parent that was refused. The object is the CMap stream it was read from.
-  # PredefinedCMapUnknown:: 9.7.5.2: a name was used where a predefined CMap was expected and the registry does not define it. Nothing was substituted, so the font maps no codes at all — which is the point. The alternative, and what this engine used to do, is to guess a codespace and hand back the code as its own CID: text that lays out and reads as gibberish, indexed by a CMap nobody wrote, reported by nothing.
+  # PredefinedCMapUnknown:: 9.7.5.2: a name was used where a predefined CMap was expected and the registry does not define it. Nothing was substituted, so the font maps no codes at all.
   # PredefinedCMapApproximate:: 9.7.5.2: the registry defines this CMap and **this build did not compile its table in** (`cmap-predefined` off). Its codespace ranges are known, so strings still split at the right widths and the advances are right; the code-to-CID mapping is not, and no CID is invented for it. Distinct from `WarningKind::PredefinedCMapUnknown` because "we left it out" and "no such CMap" are different problems with different fixes.
   # MultipleMasterInstance:: 9.6.2.3: a font embeds a whole multiple-master Type 1 program where the clause asks an `/MMType1` font for a snapshot of one instance, and the program was drawn at the instance this names (`docs/design/type42-and-multiple-master.md`). Reported once a font, the `Warning`'s object the font's dictionary where it has one.
   # Type42Program:: 9.9: a font's embedded program is a Type 42 program — a TrueType face wrapped in a PostScript font dictionary, Adobe's TN #5012, which Table 124 gives no key — found under the key this names and drawn as the face it wraps (`docs/design/type42-and-multiple-master.md`). Reported once a font, the `Warning`'s object the font's dictionary where it has one.
@@ -416,7 +417,7 @@ module TinkerPdf
     FontWidthsTruncated: [98, {}]
   )
 
-  # Every leniency this crate performs, as data rather than a log line.
+  # What decoding tolerated, as data rather than a log line.
   #
   # RAW_DEFLATE_FALLBACK:: The zlib header was absent or invalid; the same bytes were decoded as raw deflate (RFC 1951 with no wrapper).
   # FDICT_IGNORED:: FDICT was set. Preset dictionaries do not occur in PDFs; the dictionary id was skipped and decoding attempted anyway.

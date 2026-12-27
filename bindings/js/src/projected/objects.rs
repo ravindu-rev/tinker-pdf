@@ -1827,6 +1827,9 @@ pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
             crossing::holding::<crate::projected::outputs::PdfPwgRaster>(object).map(JsValue::from)
         }
         1492 => crossing::holding::<crate::projected::xmp::PdfXmpPacket>(object).map(JsValue::from),
+        1535 => {
+            crossing::holding::<crate::projected::writers::PdfPageWriter>(object).map(JsValue::from)
+        }
         _ => Err(crossing::no_class()),
     }
 }

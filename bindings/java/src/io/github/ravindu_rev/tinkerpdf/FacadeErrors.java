@@ -127,6 +127,9 @@ final class FacadeErrors {
             case 1483 -> JsonFormError.read(r);
             case 1489 -> XmpError.read(r);
             case 1494 -> AssociateError.read(r);
+            case 1523 -> r.arm(1523, AccessibleHtmlError.values());
+            case 1529 -> StructureEditError.read(r);
+            case 1530 -> OutputError.read(r);
             default -> null;
         };
     }

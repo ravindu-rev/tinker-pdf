@@ -736,7 +736,7 @@ public enum Status
     ArchiveRefusalTooLarge = 112,
     /// <summary>
     /// <c>ArchiveRefusal::UnreadablePackage</c>: An OPC package that claims to be an XPS and whose own structure will not
-    /// read (gap 30, milestone 3).
+    /// read.
     /// </summary>
     ArchiveRefusalUnreadablePackage = 113,
     /// <summary>
@@ -764,13 +764,11 @@ public enum Status
     /// </summary>
     ArchiveRefusalNoFixedPages = 117,
     /// <summary>
-    /// <c>ArchiveRefusal::UnreadableContainer</c>: An OCF container whose own <c>META-INF</c> will not read (gap 31, milestone
-    /// 3).
+    /// <c>ArchiveRefusal::UnreadableContainer</c>: An OCF container whose own <c>META-INF</c> will not read.
     /// </summary>
     ArchiveRefusalUnreadableContainer = 118,
     /// <summary>
-    /// <c>ArchiveRefusal::RootfileMissing</c>: A container naming a package document the book does not hold (gap 31,
-    /// milestone 3).
+    /// <c>ArchiveRefusal::RootfileMissing</c>: A container naming a package document the book does not hold.
     /// </summary>
     ArchiveRefusalRootfileMissing = 119,
     /// <summary>
@@ -780,21 +778,19 @@ public enum Status
     /// </summary>
     ArchiveRefusalEncryptedResources = 120,
     /// <summary>
-    /// <c>ArchiveRefusal::UnpaginatedBook</c>: An EPUB: recognised, read as far as its container goes, and not laid out
-    /// (gap 31, milestone 3).
+    /// <c>ArchiveRefusal::UnpaginatedBook</c>: An EPUB: recognised, read as far as its container goes, and not laid out.
     /// </summary>
     ArchiveRefusalUnpaginatedBook = 121,
     /// <summary>
-    /// <c>ArchiveRefusal::UnreadablePackageDocument</c>: A book whose package document will not read (gap 31, milestone 4).
+    /// <c>ArchiveRefusal::UnreadablePackageDocument</c>: A book whose package document will not read.
     /// </summary>
     ArchiveRefusalUnreadablePackageDocument = 122,
     /// <summary>
-    /// <c>ArchiveRefusal::UnsupportedPackageVersion</c>: A package document declaring a version this build does not read (gap 31,
-    /// milestone 4).
+    /// <c>ArchiveRefusal::UnsupportedPackageVersion</c>: A package document declaring a version this build does not read.
     /// </summary>
     ArchiveRefusalUnsupportedPackageVersion = 123,
     /// <summary>
-    /// <c>ArchiveRefusal::EmptySpine</c>: A package document whose spine holds no <c>itemref</c> (gap 31, milestone 4).
+    /// <c>ArchiveRefusal::EmptySpine</c>: A package document whose spine holds no <c>itemref</c>.
     /// </summary>
     ArchiveRefusalEmptySpine = 124,
     /// <summary>
@@ -1237,8 +1233,8 @@ public enum Status
     ZipEntryErrorSizeMismatch = 212,
     /// <summary>
     /// <c>cbz::ZipEntryError::ChecksumMismatch</c>: The CRC-32 of the data is not the one the archive recorded. **The
-    /// entry is refused, not warned about**: this is the only check that will
-    /// ever be made on bytes gap 29's design passes through untouched.
+    /// entry is refused, not warned about**: this is the only check that is ever
+    /// made of bytes that are passed through untouched.
     /// </summary>
     ZipEntryErrorChecksumMismatch = 213,
     /// <summary>
@@ -3394,6 +3390,98 @@ public enum Status
     /// <c>AssociateError::NoSuchFile</c>: The holder has no file at this place.
     /// </summary>
     AssociateErrorNoSuchFile = 673,
+    /// <summary>
+    /// <c>AccessibleHtmlError::NotTagged</c>: It has no structure tree: nothing says what its text is, so there is nothing to
+    /// write. <c>Document::export</c> infers what it can of such a document.
+    /// </summary>
+    AccessibleHtmlErrorNotTagged = 674,
+    /// <summary>
+    /// <c>structure_edit::StructureEditError::NoStructure</c>: The document has no structure tree, or one whose root is no object of its own, which no
+    /// element could name (14.7.2).
+    /// </summary>
+    StructureEditErrorNoStructure = 675,
+    /// <summary>
+    /// <c>structure_edit::StructureEditError::NotInTree</c>: This is no element of the tree: it is nothing of the kind, or what it says that it is
+    /// in does not have it, which <c>crate::structure::repair</c> mends.
+    /// </summary>
+    StructureEditErrorNotInTree = 676,
+    /// <summary>
+    /// <c>structure_edit::StructureEditError::Cycle</c>: The element would be in itself.
+    /// </summary>
+    StructureEditErrorCycle = 677,
+    /// <summary>
+    /// <c>structure_edit::StructureEditError::TooDeep</c>: Elements would be deeper in one another than are read.
+    /// </summary>
+    StructureEditErrorTooDeep = 678,
+    /// <summary>
+    /// <c>structure_edit::StructureEditError::TooMany</c>: An element would have more kids than are read of one, or has more in it than is read.
+    /// </summary>
+    StructureEditErrorTooMany = 679,
+    /// <summary>
+    /// <c>structure_edit::StructureEditError::NoNamespace</c>: The document has no namespace of this URI.
+    /// </summary>
+    StructureEditErrorNoNamespace = 680,
+    /// <summary>
+    /// <c>structure_edit::StructureEditError::NoRole</c>: Nothing says what an element of this type is: it is none that the standard has, and the
+    /// document maps it to none.
+    /// </summary>
+    StructureEditErrorNoRole = 681,
+    /// <summary>
+    /// <c>structure_edit::StructureEditError::NotAdmitted</c>: The tree would have an element where its type does not belong, or without one that it
+    /// belongs with: what <c>crate::Document::validate_pdfua</c> would find.
+    /// </summary>
+    StructureEditErrorNotAdmitted = 682,
+    /// <summary>
+    /// <c>structure_edit::StructureEditError::ContentNotAdmitted</c>: Content would be in the root of the tree, or in an element of this standard type, which
+    /// has elements in it and nothing else.
+    /// </summary>
+    StructureEditErrorContentNotAdmitted = 683,
+    /// <summary>
+    /// <c>structure_edit::StructureEditError::HasContent</c>: Something in the element is content.
+    /// </summary>
+    StructureEditErrorHasContent = 684,
+    /// <summary>
+    /// <c>OutputError::UnknownFormat</c>: No format is called so (<c>OutputFormat::all</c>).
+    /// </summary>
+    OutputErrorUnknownFormat = 685,
+    /// <summary>
+    /// <c>OutputError::NoSuchPage</c>: The document has no such page.
+    /// </summary>
+    OutputErrorNoSuchPage = 686,
+    /// <summary>
+    /// <c>OutputError::NotAPicture</c>: The page is no picture that the format has.
+    /// </summary>
+    OutputErrorNotAPicture = 687,
+    /// <summary>
+    /// <c>OutputError::PageAgain</c>: The page was written before, and each page of the file is told from the others by
+    /// its number in the document.
+    /// </summary>
+    OutputErrorPageAgain = 688,
+    /// <summary>
+    /// <c>OutputError::NoPages</c>: No page was written, and a file of the format has one.
+    /// </summary>
+    OutputErrorNoPages = 689,
+    /// <summary>
+    /// <c>OutputError::NotTheWhole</c>: The format is of a whole document, and other pages were written than all that there
+    /// are, in their order.
+    /// </summary>
+    OutputErrorNotTheWhole = 690,
+    /// <summary>
+    /// <c>OutputError::AccessibleHtml</c>: The document has no semantic HTML.
+    /// </summary>
+    OutputErrorAccessibleHtml = 691,
+    /// <summary>
+    /// <c>OutputError::NotArchival</c>: The document is not the PDF/A that was asked for.
+    /// </summary>
+    OutputErrorNotArchival = 692,
+    /// <summary>
+    /// <c>OutputError::Pwg</c>: A stream of PWG Raster has no such page.
+    /// </summary>
+    OutputErrorPwg = 693,
+    /// <summary>
+    /// <c>OutputError::Resolutions</c>: A page is drawn in square pixels, and <c>OutputOptions::pwg</c> says that they are not.
+    /// </summary>
+    OutputErrorResolutions = 694,
     // </projected statuses>
 }
 

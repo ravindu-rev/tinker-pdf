@@ -229,10 +229,7 @@ public sealed interface DefectKind extends Value {
         }
     }
 
-    /**
-     * Table 15: <code>/Encrypt</code> is present and <code>/ID</code> is not. The one defect an
-     * outside reader found in this engine's output and no test here did.
-     */
+    /** Table 15: <code>/Encrypt</code> is present and <code>/ID</code> is not. */
     record EncryptWithoutId() implements DefectKind {
         @Override
         public void write(BlockWriter w) {
@@ -726,8 +723,7 @@ public sealed interface DefectKind extends Value {
 
     /**
      * F.3/F.4: a hint table states a number the file's own object extents
-     * contradict. This is the one the writer got wrong in five separate ways
-     * while every test passed, because nothing had ever read it back.
+     * contradict.
      *
      * @param entry What the number describes.
      */

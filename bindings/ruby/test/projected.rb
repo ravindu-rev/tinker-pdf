@@ -68,6 +68,9 @@ module Projected
     'validation' => :validation_script,
     'search' => :search_script,
     'redaction' => :redaction_script,
+    'structure-edits' => :structure_edits_script,
+    'writers' => :writers_script,
+    'accessible-html' => :accessible_html_script,
     'patterns' => :patterns_script,
     'render-parts' => :render_parts_script,
     'barcodes' => :barcodes_script,
@@ -5153,6 +5156,50 @@ module Projected
     shown.line(TinkerPdf::Values.show(TinkerPdf::Redact::MAX_FORM_COPY_BYTES, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Redact::MAX_PLACEMENTS, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Redact::PRIVACY_ACT_CODES, '[t'))
+  end
+
+  def self.structure_edits_script(shown)
+    the_editor = Shown.given_edit(Shown.given_open(Shown.file('testdata/formats/book.epub')))
+    the_role = TinkerPdf::ElementRole.new_value("Sect")
+    the_section = TinkerPdf::StructureEdit.add(the_editor, TinkerPdf::ElementPlace.last_in(nil), the_role)
+    shown.line(TinkerPdf::Values.show(the_section, '#31;'))
+    the_paragraph = TinkerPdf::StructureEdit.add(the_editor, TinkerPdf::ElementPlace.last_in(the_section), TinkerPdf::ElementRole.new_value("P"))
+    shown.line(TinkerPdf::Values.show(the_paragraph, '#31;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::StructureEdit.set_role(the_editor, the_paragraph, TinkerPdf::ElementRole.new_value("H2")), 'n'))
+    shown.fails('#1529;') { TinkerPdf::StructureEdit.add(the_editor, TinkerPdf::ElementPlace.last_in(nil), TinkerPdf::ElementRole.new_value("Nothing")) }
+    shown.fails('#1529;') { TinkerPdf::StructureEdit.add(the_editor, TinkerPdf::ElementPlace.last_in(nil), TinkerPdf::ElementRole.new_value("TR")) }
+    shown.fails('#1529;') { TinkerPdf::StructureEdit.move_to(the_editor, the_section, TinkerPdf::ElementPlace.new(parent: the_paragraph, at: 0)) }
+    shown.line(TinkerPdf::Values.show(TinkerPdf::StructureEdit.move_to(the_editor, the_paragraph, TinkerPdf::ElementPlace.new(parent: nil, at: 0)), 'n'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::StructureEdit.remove(the_editor, the_section, TinkerPdf::RemovedKids::KEPT), 'n'))
+    shown.line(TinkerPdf::Values.show(Shown.given_open(Shown.given_saved(the_editor)).structure.element_count, 'z'))
+    shown.fails('#1529;') { TinkerPdf::StructureEdit.add(Shown.given_edit(Shown.given_open(Shown.file('testdata/simple-text.pdf'))), TinkerPdf::ElementPlace.last_in(nil), the_role) }
+  end
+
+  def self.writers_script(shown)
+    the_doc = Shown.given_open(Shown.file('testdata/simple-text.pdf'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::OutputFormat.all, '[#1531;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::OutputFormat.named("PNG"), '?#1531;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::OutputFormat.named("docx"), '?#1531;'))
+    the_asked = TinkerPdf::OutputOptions.default
+    the_pictures = TinkerPdf::PageWriter.new(the_doc, "png", the_asked)
+    shown.line(TinkerPdf::Values.show(the_pictures.format, '#1531;'))
+    shown.line(TinkerPdf::Values.show(the_pictures.page(0), '#1533;'))
+    shown.line(TinkerPdf::Values.show(the_pictures.finish, '#1533;'))
+    the_text = TinkerPdf::PageWriter.new(the_doc, "text-json", the_asked)
+    shown.line(TinkerPdf::Values.show(the_text.page(0), '#1533;'))
+    shown.fails('#1530;') { the_text.page(99) }
+    shown.line(TinkerPdf::Values.show(the_text.finish, '#1533;'))
+    the_whole = TinkerPdf::PageWriter.new(the_doc, "pdf", the_asked)
+    shown.fails('#1530;') { the_whole.finish }
+    shown.fails('#1530;') { TinkerPdf::PageWriter.new(the_doc, "docx", the_asked) }
+  end
+
+  def self.accessible_html_script(shown)
+    the_book = Shown.given_open(Shown.file('testdata/formats/book.epub'))
+    shown.line(TinkerPdf::Values.show(the_book.accessible_html(TinkerPdf::AccessibleHtmlOptions.default), '#1522;'))
+    shown.line(TinkerPdf::Values.show(the_book.accessible_html(TinkerPdf::AccessibleHtmlOptions.default.tap { |v| v.styles = false; v.page_marks = false }), '#1522;'))
+    shown.fails('#1523;') { Shown.given_open(Shown.file('testdata/simple-text.pdf')).accessible_html(TinkerPdf::AccessibleHtmlOptions.default) }
+    shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_ACCESSIBLE_PICTURE_BYTES, 'z'))
   end
 
   def self.patterns_script(shown)

@@ -658,8 +658,7 @@ func (v DefectKindRootNotACatalog) write(w *blockWriter) {
 	w.record(13, 21, 0)
 }
 
-// DefectKindEncryptWithoutId: Table 15: `/Encrypt` is present and `/ID` is not. The one defect an
-// outside reader found in this engine's output and no test here did.
+// DefectKindEncryptWithoutId: Table 15: `/Encrypt` is present and `/ID` is not.
 type DefectKindEncryptWithoutId struct{}
 
 func (DefectKindEncryptWithoutId) isDefectKind() {}
@@ -1170,8 +1169,7 @@ func (v DefectKindHintStreamUnreadable) write(w *blockWriter) {
 }
 
 // DefectKindHintValueWrong: F.3/F.4: a hint table states a number the file's own object extents
-// contradict. This is the one the writer got wrong in five separate ways
-// while every test passed, because nothing had ever read it back.
+// contradict.
 type DefectKindHintValueWrong struct {
 	// Entry: What the number describes.
 	Entry string

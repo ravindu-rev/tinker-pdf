@@ -504,7 +504,7 @@ pub enum TpdfStatus {
     /// the archive reader's own.
     ArchiveRefusalTooLarge = 112,
     /// `ArchiveRefusal::UnreadablePackage`: An OPC package that claims to be an XPS and whose own structure will not
-    /// read (gap 30, milestone 3).
+    /// read.
     ArchiveRefusalUnreadablePackage = 113,
     /// `ArchiveRefusal::Interleaved`: An interleaved package whose pieces (OPC 7.2.4's `…/[0].piece` items)
     /// do not assemble into a part: a piece number missing or repeated, no
@@ -522,25 +522,21 @@ pub enum TpdfStatus {
     /// will not read or names no document, or a document set that names no
     /// `PageContent` between them.
     ArchiveRefusalNoFixedPages = 117,
-    /// `ArchiveRefusal::UnreadableContainer`: An OCF container whose own `META-INF` will not read (gap 31, milestone
-    /// 3).
+    /// `ArchiveRefusal::UnreadableContainer`: An OCF container whose own `META-INF` will not read.
     ArchiveRefusalUnreadableContainer = 118,
-    /// `ArchiveRefusal::RootfileMissing`: A container naming a package document the book does not hold (gap 31,
-    /// milestone 3).
+    /// `ArchiveRefusal::RootfileMissing`: A container naming a package document the book does not hold.
     ArchiveRefusalRootfileMissing = 119,
     /// `ArchiveRefusal::EncryptedResources`: A book that has no page to read because it is encrypted rather than
     /// obfuscated: its package document is, or content documents of its spine are and
     /// no other can be read.
     ArchiveRefusalEncryptedResources = 120,
-    /// `ArchiveRefusal::UnpaginatedBook`: An EPUB: recognised, read as far as its container goes, and not laid out
-    /// (gap 31, milestone 3).
+    /// `ArchiveRefusal::UnpaginatedBook`: An EPUB: recognised, read as far as its container goes, and not laid out.
     ArchiveRefusalUnpaginatedBook = 121,
-    /// `ArchiveRefusal::UnreadablePackageDocument`: A book whose package document will not read (gap 31, milestone 4).
+    /// `ArchiveRefusal::UnreadablePackageDocument`: A book whose package document will not read.
     ArchiveRefusalUnreadablePackageDocument = 122,
-    /// `ArchiveRefusal::UnsupportedPackageVersion`: A package document declaring a version this build does not read (gap 31,
-    /// milestone 4).
+    /// `ArchiveRefusal::UnsupportedPackageVersion`: A package document declaring a version this build does not read.
     ArchiveRefusalUnsupportedPackageVersion = 123,
-    /// `ArchiveRefusal::EmptySpine`: A package document whose spine holds no `itemref` (gap 31, milestone 4).
+    /// `ArchiveRefusal::EmptySpine`: A package document whose spine holds no `itemref`.
     ArchiveRefusalEmptySpine = 124,
     /// `ComicInfoDefect::TooLarge`: Past `MAX_COMIC_INFO_BYTES`, so the parse was never attempted.
     ComicInfoDefectTooLarge = 125,
@@ -805,8 +801,8 @@ pub enum TpdfStatus {
     /// `cbz::ZipEntryError::SizeMismatch`: What came out is not the length that was declared.
     ZipEntryErrorSizeMismatch = 212,
     /// `cbz::ZipEntryError::ChecksumMismatch`: The CRC-32 of the data is not the one the archive recorded. **The
-    /// entry is refused, not warned about**: this is the only check that will
-    /// ever be made on bytes gap 29's design passes through untouched.
+    /// entry is refused, not warned about**: this is the only check that is ever
+    /// made of bytes that are passed through untouched.
     ZipEntryErrorChecksumMismatch = 213,
     /// `cbz::ZipEntryError::EntryTooLarge`: The entry's declared size is at or past `Limits::max_entry_bytes`, so
     /// it was refused before anything was inflated. Per-entry, and not the
@@ -2041,6 +2037,56 @@ pub enum TpdfStatus {
     AssociateErrorTooMany = 672,
     /// `AssociateError::NoSuchFile`: The holder has no file at this place.
     AssociateErrorNoSuchFile = 673,
+    /// `AccessibleHtmlError::NotTagged`: It has no structure tree: nothing says what its text is, so there is nothing to
+    /// write. `Document::export` infers what it can of such a document.
+    AccessibleHtmlErrorNotTagged = 674,
+    /// `structure_edit::StructureEditError::NoStructure`: The document has no structure tree, or one whose root is no object of its own, which no
+    /// element could name (14.7.2).
+    StructureEditErrorNoStructure = 675,
+    /// `structure_edit::StructureEditError::NotInTree`: This is no element of the tree: it is nothing of the kind, or what it says that it is
+    /// in does not have it, which `crate::structure::repair` mends.
+    StructureEditErrorNotInTree = 676,
+    /// `structure_edit::StructureEditError::Cycle`: The element would be in itself.
+    StructureEditErrorCycle = 677,
+    /// `structure_edit::StructureEditError::TooDeep`: Elements would be deeper in one another than are read.
+    StructureEditErrorTooDeep = 678,
+    /// `structure_edit::StructureEditError::TooMany`: An element would have more kids than are read of one, or has more in it than is read.
+    StructureEditErrorTooMany = 679,
+    /// `structure_edit::StructureEditError::NoNamespace`: The document has no namespace of this URI.
+    StructureEditErrorNoNamespace = 680,
+    /// `structure_edit::StructureEditError::NoRole`: Nothing says what an element of this type is: it is none that the standard has, and the
+    /// document maps it to none.
+    StructureEditErrorNoRole = 681,
+    /// `structure_edit::StructureEditError::NotAdmitted`: The tree would have an element where its type does not belong, or without one that it
+    /// belongs with: what `crate::Document::validate_pdfua` would find.
+    StructureEditErrorNotAdmitted = 682,
+    /// `structure_edit::StructureEditError::ContentNotAdmitted`: Content would be in the root of the tree, or in an element of this standard type, which
+    /// has elements in it and nothing else.
+    StructureEditErrorContentNotAdmitted = 683,
+    /// `structure_edit::StructureEditError::HasContent`: Something in the element is content.
+    StructureEditErrorHasContent = 684,
+    /// `OutputError::UnknownFormat`: No format is called so (`OutputFormat::all`).
+    OutputErrorUnknownFormat = 685,
+    /// `OutputError::NoSuchPage`: The document has no such page.
+    OutputErrorNoSuchPage = 686,
+    /// `OutputError::NotAPicture`: The page is no picture that the format has.
+    OutputErrorNotAPicture = 687,
+    /// `OutputError::PageAgain`: The page was written before, and each page of the file is told from the others by
+    /// its number in the document.
+    OutputErrorPageAgain = 688,
+    /// `OutputError::NoPages`: No page was written, and a file of the format has one.
+    OutputErrorNoPages = 689,
+    /// `OutputError::NotTheWhole`: The format is of a whole document, and other pages were written than all that there
+    /// are, in their order.
+    OutputErrorNotTheWhole = 690,
+    /// `OutputError::AccessibleHtml`: The document has no semantic HTML.
+    OutputErrorAccessibleHtml = 691,
+    /// `OutputError::NotArchival`: The document is not the PDF/A that was asked for.
+    OutputErrorNotArchival = 692,
+    /// `OutputError::Pwg`: A stream of PWG Raster has no such page.
+    OutputErrorPwg = 693,
+    /// `OutputError::Resolutions`: A page is drawn in square pixels, and `OutputOptions::pwg` says that they are not.
+    OutputErrorResolutions = 694,
     // </projected statuses>
 }
 

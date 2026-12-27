@@ -752,6 +752,7 @@ export interface RenderOptions {
    */
   hairlines?: Hairlines;
 }
+/** Something the renderer could not do exactly, reported rather than hidden. */
 export type RenderWarning =
   /**
    * One of 11.3.5.3's four non-separable blend modes was applied inside a

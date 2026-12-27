@@ -1692,7 +1692,7 @@ func DefaultRenderOptions() (answer RenderOptions, err error) {
 	return takeValue(out, readRenderOptions)
 }
 
-// RenderWarning: the facade's RenderWarning.
+// RenderWarning: Something the renderer could not do exactly, reported rather than hidden.
 //
 // It is one of RenderWarningApproximatedGroupBlend, RenderWarningUnsupportedImage, RenderWarningDamagedImage, RenderWarningReducedImage, RenderWarningRepairedColorSpace, RenderWarningPageScaledDown, RenderWarningEmptyTextClip, RenderWarningUnreadableFont, RenderWarningUnsupportedShading, RenderWarningUnsupportedPattern, RenderWarningHiddenOptionalContent, RenderWarningGroupBudgetSpent, RenderWarningRecursiveContent, RenderWarningNestedBudgetSpent, RenderWarningNestedTooDeep, RenderWarningCancelled, RenderWarningDeviceParametersSpent, RenderWarningUnsupportedHalftone, RenderWarningRegionClamped, RenderWarningUnreadableLayerConfiguration, RenderWarningLockedLayer, RenderWarningPlatesCapped, RenderWarningProofUnavailable, RenderWarningUnhintedFont, RenderWarningScriptNotDrawn, RenderWarningUndrawnArtwork, RenderWarningIncompleteArtwork, RenderWarningChangedArtwork, RenderWarningLabGroup.
 type RenderWarning interface {

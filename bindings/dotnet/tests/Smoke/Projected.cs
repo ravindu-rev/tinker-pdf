@@ -72,6 +72,9 @@ internal static class Projected
         ("validation", RunValidationScript),
         ("search", RunSearchScript),
         ("redaction", RunRedactionScript),
+        ("structure-edits", RunStructureEditsScript),
+        ("writers", RunWritersScript),
+        ("accessible-html", RunAccessibleHtmlScript),
         ("patterns", RunPatternsScript),
         ("render-parts", RunRenderPartsScript),
         ("barcodes", RunBarcodesScript),
@@ -5879,6 +5882,56 @@ internal static class Projected
         shown.Line(Shown.Uint(Redact.MaxFormCopyBytes));
         shown.Line(Shown.Uint(Redact.MaxPlacements));
         shown.Line(Shown.List(Redact.PrivacyActCodes, v => Shown.Text(v)));
+    }
+
+    private static void RunStructureEditsScript(Shown shown)
+    {
+        using var @editor = Shown.GivenEdit(Shown.GivenOpen(Shown.File("testdata/formats/book.epub")));
+        var @role = ElementRole.New("Sect");
+        var @section = StructureEdit.Add(@editor, ElementPlace.LastIn((ObjRef?)null), @role);
+        shown.Line(Value.Show(@section));
+        var @paragraph = StructureEdit.Add(@editor, ElementPlace.LastIn(@section), ElementRole.New("P"));
+        shown.Line(Value.Show(@paragraph));
+        StructureEdit.SetRole(@editor, @paragraph, ElementRole.New("H2"));
+        shown.Line("none");
+        shown.Fails(() => { _ = StructureEdit.Add(@editor, ElementPlace.LastIn((ObjRef?)null), ElementRole.New("Nothing")); }, e => Value.Show(((StructureEditError)e)));
+        shown.Fails(() => { _ = StructureEdit.Add(@editor, ElementPlace.LastIn((ObjRef?)null), ElementRole.New("TR")); }, e => Value.Show(((StructureEditError)e)));
+        shown.Fails(() => { StructureEdit.MoveTo(@editor, @section, new ElementPlace(@paragraph, 0UL)); }, e => Value.Show(((StructureEditError)e)));
+        StructureEdit.MoveTo(@editor, @paragraph, new ElementPlace((ObjRef?)null, 0UL));
+        shown.Line("none");
+        StructureEdit.Remove(@editor, @section, RemovedKids.Kept);
+        shown.Line("none");
+        shown.Line(Shown.Uint(Shown.GivenOpen(Shown.GivenSaved(@editor)).Structure()!.ElementCount()));
+        shown.Fails(() => { _ = StructureEdit.Add(Shown.GivenEdit(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"))), ElementPlace.LastIn((ObjRef?)null), @role); }, e => Value.Show(((StructureEditError)e)));
+    }
+
+    private static void RunWritersScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        shown.Line(Shown.List(OutputFormat.All(), v => Value.Show(v)));
+        shown.Line(Shown.Option(OutputFormat.Named("PNG"), v => Value.Show(v)));
+        shown.Line(Shown.Option(OutputFormat.Named("docx"), v => Value.Show(v)));
+        var @asked = OutputOptions.Default;
+        using var @pictures = PageWriter.New(@doc, "png", @asked);
+        shown.Line(Value.Show(@pictures.Format()));
+        shown.Line(Value.Show(@pictures.Page(0u)));
+        shown.Line(Value.Show(@pictures.Finish()));
+        using var @text = PageWriter.New(@doc, "text-json", @asked);
+        shown.Line(Value.Show(@text.Page(0u)));
+        shown.Fails(() => { _ = @text.Page(99u); }, e => Value.Show(((OutputError)e)));
+        shown.Line(Value.Show(@text.Finish()));
+        using var @whole = PageWriter.New(@doc, "pdf", @asked);
+        shown.Fails(() => { _ = @whole.Finish(); }, e => Value.Show(((OutputError)e)));
+        shown.Fails(() => { _ = PageWriter.New(@doc, "docx", @asked); }, e => Value.Show(((OutputError)e)));
+    }
+
+    private static void RunAccessibleHtmlScript(Shown shown)
+    {
+        using var @book = Shown.GivenOpen(Shown.File("testdata/formats/book.epub"));
+        shown.Line(Value.Show(@book.AccessibleHtml(AccessibleHtmlOptions.Default)));
+        shown.Line(Value.Show(@book.AccessibleHtml((AccessibleHtmlOptions.Default with { Styles = false, PageMarks = false }))));
+        shown.Fails(() => { _ = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf")).AccessibleHtml(AccessibleHtmlOptions.Default); }, e => Shown.Arm(1523, (int)((AccessibleHtmlError)e)));
+        shown.Line(Shown.Uint(Facade.MaxAccessiblePictureBytes));
     }
 
     private static void RunPatternsScript(Shown shown)

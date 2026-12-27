@@ -370,7 +370,7 @@ public abstract partial record OcfWarning : IValue
 
     /// <summary>
     /// §4.2.3 forbids a container from holding two files at one path, and this
-    /// one does (gap 31, milestone 4).
+    /// one does.
     /// </summary>
     public sealed record DuplicatePath() : OcfWarning;
 
@@ -752,7 +752,7 @@ public sealed partial class EpubPackagePackage : IDisposable
 
 /// <summary>
 /// Which of §5.5.3.1's three required elements a package document is missing,
-/// and the other two things this milestone tolerates.
+/// and what else about one is tolerated.
 /// </summary>
 public enum EpubPackagePackageDefect
 {

@@ -232,7 +232,7 @@ module TinkerPdf
   # What reading an OCF container tolerated (ruling 10).
   #
   # Mimetype:: §4.3.2, per clause.
-  # DuplicatePath:: §4.2.3 forbids a container from holding two files at one path, and this one does (gap 31, milestone 4).
+  # DuplicatePath:: §4.2.3 forbids a container from holding two files at one path, and this one does.
   OcfWarning = Values.arms(
     411, 'OcfWarning',
     Mimetype: [0, { value: '#407;' }],
@@ -358,7 +358,7 @@ module TinkerPdf
   EpubPackagePackage = Values.object(419, free: :tpdf_epub_package_package_free)
 
   # Which of §5.5.3.1's three required elements a package document is missing,
-  # and the other two things this milestone tolerates.
+  # and what else about one is tolerated.
   #
   # NO_TITLE:: §5.5.3.1: no `dc:title`.
   # NO_LANGUAGE:: §5.5.3.1: no `dc:language`.

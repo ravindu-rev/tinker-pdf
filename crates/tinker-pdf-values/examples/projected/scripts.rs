@@ -70,6 +70,9 @@ pub const SCRIPTS: &[Script] = &[
     ("validation", validation_script),
     ("search", search_script),
     ("redaction", redaction_script),
+    ("structure-edits", structure_edits_script),
+    ("writers", writers_script),
+    ("accessible-html", accessible_html_script),
     ("patterns", patterns_script),
     ("render-parts", render_parts_script),
     ("barcodes", barcodes_script),
@@ -51723,6 +51726,374 @@ fn redaction_script(out: &mut Shown) {
     }));
     out.show(&answer(|cx| {
         Ok(Take::take(tinker_pdf::redact::PRIVACY_ACT_CODES, cx))
+    }));
+}
+
+fn structure_edits_script(out: &mut Shown) {
+    let the_editor = &answer(|cx| {
+        Ok(Take::take(
+            edit(&answer(|cx| {
+                Ok(Take::take(
+                    open(&Node::Bytes(file("testdata/formats/book.epub"))),
+                    cx,
+                ))
+            })),
+            cx,
+        ))
+    });
+    let the_role = &answer(|cx| {
+        let a0: &str = moved(Node::Text("Sect".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::structure_edit::ElementRole::new(a0),
+            cx,
+        ))
+    });
+    let the_section = &answer(|cx| {
+        let a1_of = answer(|cx| {
+            let a0: Option<tinker_pdf::ObjRef> = moved(Node::Nothing, cx);
+            Ok(Take::take(
+                tinker_pdf::structure_edit::ElementPlace::last_in(a0),
+                cx,
+            ))
+        });
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::structure_edit::ElementPlace = moved(a1_of, cx);
+        let a2: tinker_pdf::structure_edit::ElementRole = made(the_role, cx);
+        Ok(Take::take(
+            tinker_pdf::structure_edit::add(&mut a0, &a1, &a2)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(the_section);
+    let the_paragraph = &answer(|cx| {
+        let a1_of = answer(|cx| {
+            let a0: Option<tinker_pdf::ObjRef> = moved(copy(the_section), cx);
+            Ok(Take::take(
+                tinker_pdf::structure_edit::ElementPlace::last_in(a0),
+                cx,
+            ))
+        });
+        let a2_of = answer(|cx| {
+            let a0: &str = moved(Node::Text("P".to_owned()), cx);
+            Ok(Take::take(
+                tinker_pdf::structure_edit::ElementRole::new(a0),
+                cx,
+            ))
+        });
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::structure_edit::ElementPlace = moved(a1_of, cx);
+        let a2: tinker_pdf::structure_edit::ElementRole = moved(a2_of, cx);
+        Ok(Take::take(
+            tinker_pdf::structure_edit::add(&mut a0, &a1, &a2)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(the_paragraph);
+    out.show(&answer(|cx| {
+        let a2_of = answer(|cx| {
+            let a0: &str = moved(Node::Text("H2".to_owned()), cx);
+            Ok(Take::take(
+                tinker_pdf::structure_edit::ElementRole::new(a0),
+                cx,
+            ))
+        });
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::ObjRef = made(the_paragraph, cx);
+        let a2: tinker_pdf::structure_edit::ElementRole = moved(a2_of, cx);
+        tinker_pdf::structure_edit::set_role(&mut a0, a1, &a2)
+            .map_err(|error| refused(error, cx))?;
+        Ok(Take::take((), cx))
+    }));
+    out.fails(|cx| {
+        let a1_of = answer(|cx| {
+            let a0: Option<tinker_pdf::ObjRef> = moved(Node::Nothing, cx);
+            Ok(Take::take(
+                tinker_pdf::structure_edit::ElementPlace::last_in(a0),
+                cx,
+            ))
+        });
+        let a2_of = answer(|cx| {
+            let a0: &str = moved(Node::Text("Nothing".to_owned()), cx);
+            Ok(Take::take(
+                tinker_pdf::structure_edit::ElementRole::new(a0),
+                cx,
+            ))
+        });
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::structure_edit::ElementPlace = moved(a1_of, cx);
+        let a2: tinker_pdf::structure_edit::ElementRole = moved(a2_of, cx);
+        Ok(Take::take(
+            tinker_pdf::structure_edit::add(&mut a0, &a1, &a2)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.fails(|cx| {
+        let a1_of = answer(|cx| {
+            let a0: Option<tinker_pdf::ObjRef> = moved(Node::Nothing, cx);
+            Ok(Take::take(
+                tinker_pdf::structure_edit::ElementPlace::last_in(a0),
+                cx,
+            ))
+        });
+        let a2_of = answer(|cx| {
+            let a0: &str = moved(Node::Text("TR".to_owned()), cx);
+            Ok(Take::take(
+                tinker_pdf::structure_edit::ElementRole::new(a0),
+                cx,
+            ))
+        });
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::structure_edit::ElementPlace = moved(a1_of, cx);
+        let a2: tinker_pdf::structure_edit::ElementRole = moved(a2_of, cx);
+        Ok(Take::take(
+            tinker_pdf::structure_edit::add(&mut a0, &a1, &a2)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.fails(|cx| {
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::ObjRef = made(the_section, cx);
+        let a2: tinker_pdf::structure_edit::ElementPlace = moved(
+            record(1526, 0, vec![copy(the_paragraph), Node::Uint(0)]),
+            cx,
+        );
+        tinker_pdf::structure_edit::move_to(&mut a0, a1, &a2)
+            .map_err(|error| refused(error, cx))?;
+        Ok(Take::take((), cx))
+    });
+    out.show(&answer(|cx| {
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::ObjRef = made(the_paragraph, cx);
+        let a2: tinker_pdf::structure_edit::ElementPlace =
+            moved(record(1526, 0, vec![Node::Nothing, Node::Uint(0)]), cx);
+        tinker_pdf::structure_edit::move_to(&mut a0, a1, &a2)
+            .map_err(|error| refused(error, cx))?;
+        Ok(Take::take((), cx))
+    }));
+    out.show(&answer(|cx| {
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::ObjRef = made(the_section, cx);
+        let a2: tinker_pdf::structure_edit::RemovedKids = moved(Node::Arm { of: 1528, arm: 0 }, cx);
+        tinker_pdf::structure_edit::remove(&mut a0, a1, a2).map_err(|error| refused(error, cx))?;
+        Ok(Take::take((), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| {
+            let on_of = answer(|cx| {
+                Ok(Take::take(
+                    open(&answer(|cx| Ok(Take::take(saved(the_editor), cx)))),
+                    cx,
+                ))
+            });
+            let on = cloned::<tinker_pdf::Document>(&on_of);
+            Ok(Take::take(tinker_pdf::Document::structure(&on), cx))
+        });
+        let on = cloned::<tinker_pdf::StructureTree>(held(&on_of));
+        Ok(Take::take(
+            tinker_pdf::StructureTree::element_count(&on),
+            cx,
+        ))
+    }));
+    out.fails(|cx| {
+        let a0_of = answer(|cx| {
+            Ok(Take::take(
+                edit(&answer(|cx| {
+                    Ok(Take::take(
+                        open(&Node::Bytes(file("testdata/simple-text.pdf"))),
+                        cx,
+                    ))
+                })),
+                cx,
+            ))
+        });
+        let a1_of = answer(|cx| {
+            let a0: Option<tinker_pdf::ObjRef> = moved(Node::Nothing, cx);
+            Ok(Take::take(
+                tinker_pdf::structure_edit::ElementPlace::last_in(a0),
+                cx,
+            ))
+        });
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(&a0_of);
+        cx.names_of(&a0);
+        let a1: tinker_pdf::structure_edit::ElementPlace = moved(a1_of, cx);
+        let a2: tinker_pdf::structure_edit::ElementRole = made(the_role, cx);
+        Ok(Take::take(
+            tinker_pdf::structure_edit::add(&mut a0, &a1, &a2)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+}
+
+fn writers_script(out: &mut Shown) {
+    let the_doc = &answer(|cx| {
+        Ok(Take::take(
+            open(&Node::Bytes(file("testdata/simple-text.pdf"))),
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::OutputFormat::all(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0: &str = moved(Node::Text("PNG".to_owned()), cx);
+        Ok(Take::take(tinker_pdf::OutputFormat::named(a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0: &str = moved(Node::Text("docx".to_owned()), cx);
+        Ok(Take::take(tinker_pdf::OutputFormat::named(a0), cx))
+    }));
+    let the_asked = &defaulted::<tinker_pdf::OutputOptions>(vec![]);
+    let the_pictures = &answer(|cx| {
+        let a0 = cloned::<tinker_pdf::Document>(the_doc);
+        cx.names_of(&a0);
+        let a1: &str = moved(Node::Text("png".to_owned()), cx);
+        let a2: tinker_pdf::OutputOptions = made(the_asked, cx);
+        Ok(Take::take(
+            tinker_pdf::PageWriter::new(&a0, a1, &a2).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::PageWriter>(the_pictures);
+        Ok(Take::take(tinker_pdf::PageWriter::format(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let mut on = hold::<tinker_pdf::PageWriter>(the_pictures);
+        let a0: u32 = moved(Node::Uint(0), cx);
+        Ok(Take::take(
+            tinker_pdf::PageWriter::page(&mut on, a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = taken::<tinker_pdf::PageWriter>(the_pictures);
+        Ok(Take::take(
+            tinker_pdf::PageWriter::finish(on).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    let the_text = &answer(|cx| {
+        let a0 = cloned::<tinker_pdf::Document>(the_doc);
+        cx.names_of(&a0);
+        let a1: &str = moved(Node::Text("text-json".to_owned()), cx);
+        let a2: tinker_pdf::OutputOptions = made(the_asked, cx);
+        Ok(Take::take(
+            tinker_pdf::PageWriter::new(&a0, a1, &a2).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let mut on = hold::<tinker_pdf::PageWriter>(the_text);
+        let a0: u32 = moved(Node::Uint(0), cx);
+        Ok(Take::take(
+            tinker_pdf::PageWriter::page(&mut on, a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.fails(|cx| {
+        let mut on = hold::<tinker_pdf::PageWriter>(the_text);
+        let a0: u32 = moved(Node::Uint(99), cx);
+        Ok(Take::take(
+            tinker_pdf::PageWriter::page(&mut on, a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = taken::<tinker_pdf::PageWriter>(the_text);
+        Ok(Take::take(
+            tinker_pdf::PageWriter::finish(on).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    let the_whole = &answer(|cx| {
+        let a0 = cloned::<tinker_pdf::Document>(the_doc);
+        cx.names_of(&a0);
+        let a1: &str = moved(Node::Text("pdf".to_owned()), cx);
+        let a2: tinker_pdf::OutputOptions = made(the_asked, cx);
+        Ok(Take::take(
+            tinker_pdf::PageWriter::new(&a0, a1, &a2).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.fails(|cx| {
+        let on = taken::<tinker_pdf::PageWriter>(the_whole);
+        Ok(Take::take(
+            tinker_pdf::PageWriter::finish(on).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.fails(|cx| {
+        let a0 = cloned::<tinker_pdf::Document>(the_doc);
+        cx.names_of(&a0);
+        let a1: &str = moved(Node::Text("docx".to_owned()), cx);
+        let a2: tinker_pdf::OutputOptions = made(the_asked, cx);
+        Ok(Take::take(
+            tinker_pdf::PageWriter::new(&a0, a1, &a2).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+}
+
+fn accessible_html_script(out: &mut Shown) {
+    let the_book = &answer(|cx| {
+        Ok(Take::take(
+            open(&Node::Bytes(file("testdata/formats/book.epub"))),
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_book);
+        let a0: tinker_pdf::AccessibleHtmlOptions =
+            moved(defaulted::<tinker_pdf::AccessibleHtmlOptions>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::Document::accessible_html(&on, &a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_book);
+        let a0: tinker_pdf::AccessibleHtmlOptions = moved(
+            defaulted::<tinker_pdf::AccessibleHtmlOptions>(vec![
+                (0, Node::Bool(false)),
+                (1, Node::Bool(false)),
+            ]),
+            cx,
+        );
+        Ok(Take::take(
+            tinker_pdf::Document::accessible_html(&on, &a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.fails(|cx| {
+        let on_of = answer(|cx| {
+            Ok(Take::take(
+                open(&Node::Bytes(file("testdata/simple-text.pdf"))),
+                cx,
+            ))
+        });
+        let on = cloned::<tinker_pdf::Document>(&on_of);
+        let a0: tinker_pdf::AccessibleHtmlOptions =
+            moved(defaulted::<tinker_pdf::AccessibleHtmlOptions>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::Document::accessible_html(&on, &a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::MAX_ACCESSIBLE_PICTURE_BYTES, cx))
     }));
 }
 

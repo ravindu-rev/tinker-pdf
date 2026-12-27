@@ -2,7 +2,7 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/** Everything this crate tolerated, as data rather than a log line (ruling 10). */
+/** What reading XML tolerated, as data rather than a log line (ruling 10). */
 public enum XmlWarning {
     /**
      * UTF-16 with no byte order mark, recognised from Appendix F's <code>3C 00</code> /

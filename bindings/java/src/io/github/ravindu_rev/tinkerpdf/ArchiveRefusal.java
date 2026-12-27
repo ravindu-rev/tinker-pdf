@@ -33,7 +33,7 @@ public enum ArchiveRefusal {
     TOO_LARGE,
     /**
      * An OPC package that claims to be an XPS and whose own structure will not
-     * read (gap 30, milestone 3).
+     * read.
      */
     UNREADABLE_PACKAGE,
     /**
@@ -60,15 +60,9 @@ public enum ArchiveRefusal {
      * <code>PageContent</code> between them.
      */
     NO_FIXED_PAGES,
-    /**
-     * An OCF container whose own <code>META-INF</code> will not read (gap 31, milestone
-     * 3).
-     */
+    /** An OCF container whose own <code>META-INF</code> will not read. */
     UNREADABLE_CONTAINER,
-    /**
-     * A container naming a package document the book does not hold (gap 31,
-     * milestone 3).
-     */
+    /** A container naming a package document the book does not hold. */
     ROOTFILE_MISSING,
     /**
      * A book that has no page to read because it is encrypted rather than
@@ -76,19 +70,13 @@ public enum ArchiveRefusal {
      * no other can be read.
      */
     ENCRYPTED_RESOURCES,
-    /**
-     * An EPUB: recognised, read as far as its container goes, and not laid out
-     * (gap 31, milestone 3).
-     */
+    /** An EPUB: recognised, read as far as its container goes, and not laid out. */
     UNPAGINATED_BOOK,
-    /** A book whose package document will not read (gap 31, milestone 4). */
+    /** A book whose package document will not read. */
     UNREADABLE_PACKAGE_DOCUMENT,
-    /**
-     * A package document declaring a version this build does not read (gap 31,
-     * milestone 4).
-     */
+    /** A package document declaring a version this build does not read. */
     UNSUPPORTED_PACKAGE_VERSION,
-    /** A package document whose spine holds no <code>itemref</code> (gap 31, milestone 4). */
+    /** A package document whose spine holds no <code>itemref</code>. */
     EMPTY_SPINE,
     /**
      * Bytes opened as a mail that are none: what they begin with is no field of a

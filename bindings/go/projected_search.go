@@ -705,7 +705,7 @@ const (
 	PatternErrorKindTooDeep PatternErrorKind = 1
 	// PatternErrorKindUnclosedGroup: A `(` has no `)`.
 	PatternErrorKindUnclosedGroup PatternErrorKind = 2
-	// PatternErrorKindUnclosedClass: A `` has no ``.
+	// PatternErrorKindUnclosedClass: A `[` has no `]`.
 	PatternErrorKindUnclosedClass PatternErrorKind = 3
 	// PatternErrorKindUnescaped: A `)`, `]` or `}` with nothing open, or a `{` that begins no repetition.
 	PatternErrorKindUnescaped PatternErrorKind = 4

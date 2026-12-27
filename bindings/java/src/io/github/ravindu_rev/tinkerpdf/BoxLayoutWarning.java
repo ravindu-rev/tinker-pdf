@@ -2,11 +2,11 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/** What this crate could not honour, said out loud. */
+/** What laying a page out could not honour, said out loud. */
 public enum BoxLayoutWarning {
     /**
      * A float whose box did not fit the page it began on and was broken
-     * across the boundary. Milestone 10.
+     * across the boundary.
      */
     FLOAT_BROKEN_ACROSS_PAGES,
     /**

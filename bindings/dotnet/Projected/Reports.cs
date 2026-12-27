@@ -123,27 +123,27 @@ public abstract partial record ArchiveWarning : IValue
     public sealed record Zip(ZipWarning Value) : ArchiveWarning;
 
     /// <summary>
-    /// What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-    /// milestone 2): a header that did not checksum and ended the walk, a name
-    /// that is not UTF-8, an archive with no end-of-archive blocks.
+    /// What the **tar** reader tolerated, carried verbatim: a header that did
+    /// not checksum and ended the walk, a name that is not UTF-8, an archive
+    /// with no end-of-archive blocks.
     /// </summary>
-    /// <param name="Value">What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 2): a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks.</param>
+    /// <param name="Value">What the **tar** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks.</param>
     public sealed record Tar(TarWarning Value) : ArchiveWarning;
 
     /// <summary>
-    /// What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-    /// milestone 3): a name that is not valid UTF-16, a header property this
-    /// build does not act on, an entry the archive recorded no CRC-32 for.
+    /// What the **7z** reader tolerated, carried verbatim: a name that is not
+    /// valid UTF-16, a header property this build does not act on, an entry the
+    /// archive recorded no CRC-32 for.
     /// </summary>
-    /// <param name="Value">What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 3): a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for.</param>
+    /// <param name="Value">What the **7z** reader tolerated, carried verbatim: a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for.</param>
     public sealed record SevenZip(SevenZipWarning Value) : ArchiveWarning;
 
     /// <summary>
-    /// What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-    /// milestone 4): a header that did not checksum and ended the walk, a name
-    /// that is not UTF-8, an entry with no recorded CRC-32.
+    /// What the **RAR** reader tolerated, carried verbatim: a header that did
+    /// not checksum and ended the walk, a name that is not UTF-8, an entry with
+    /// no recorded CRC-32.
     /// </summary>
-    /// <param name="Value">What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 4): a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32.</param>
+    /// <param name="Value">What the **RAR** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32.</param>
     public sealed record Rar(RarWarning Value) : ArchiveWarning;
 
     /// <summary>
@@ -163,54 +163,44 @@ public abstract partial record ArchiveWarning : IValue
     /// <param name="Page">Zero-based page index.</param>
     public sealed record DegradedImage(uint Page) : ArchiveWarning;
 
-    /// <summary>
-    /// A <c>ComicInfo.xml</c> is present and did not become the document's <c>/Info</c>
-    /// (tier 4, W-ARCHIVE milestone 1).
-    /// </summary>
-    /// <param name="Value">A <c>ComicInfo.xml</c> is present and did not become the document's <c>/Info</c> (tier 4, W-ARCHIVE milestone 1).</param>
+    /// <summary>A <c>ComicInfo.xml</c> is present and did not become the document's <c>/Info</c>.</summary>
+    /// <param name="Value">A <c>ComicInfo.xml</c> is present and did not become the document's <c>/Info</c>.</param>
     public sealed record ComicInfo(ComicInfoDefect Value) : ArchiveWarning;
 
     /// <summary>
     /// A synthesised **fixed page** is a placeholder rather than the picture
-    /// the package holds (gap 30, milestone 3).
+    /// the package holds.
     /// </summary>
     /// <param name="Page">Zero-based page index.</param>
     /// <param name="Defect">Why.</param>
     public sealed record XpsPage(uint Page, XpsPageDefect Defect) : ArchiveWarning;
 
-    /// <summary>
-    /// One **element** of a fixed page is not the picture its markup describes
-    /// (gap 30, milestone 6).
-    /// </summary>
+    /// <summary>One **element** of a fixed page is not the picture its markup describes.</summary>
     /// <param name="Page">Zero-based page index.</param>
     /// <param name="Defect">Why.</param>
     public sealed record XpsElement(uint Page, XpsElementDefect Defect) : ArchiveWarning;
 
-    /// <summary>
-    /// What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31,
-    /// milestone 4).
-    /// </summary>
-    /// <param name="Value">What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31, milestone 4).</param>
+    /// <summary>What OCF 3.3 §4.3.2 tolerated about a book's container.</summary>
+    /// <param name="Value">What OCF 3.3 §4.3.2 tolerated about a book's container.</param>
     public sealed record Ocf(OcfWarning Value) : ArchiveWarning;
 
     /// <summary>
     /// What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
-    /// document (gap 31, milestone 4).
+    /// document.
     /// </summary>
-    /// <param name="Value">What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document (gap 31, milestone 4).</param>
+    /// <param name="Value">What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document.</param>
     public sealed record Package(EpubPackagePackageDefect Value) : ArchiveWarning;
 
     /// <summary>
     /// A shaped text run could not be written into a page's content stream,
-    /// so the words it carried are on no page (milestone 6 of
-    /// <c>docs/design/shaping.md</c>).
+    /// so the words it carried are on no page.
     /// </summary>
     /// <param name="Runs">How many shaped runs were refused.</param>
     public sealed record UnwritableTextRun(ulong Runs) : ArchiveWarning;
 
     /// <summary>
     /// A synthesised **spine page** is a placeholder rather than the chapter it
-    /// stands for (gap 31, milestone 4).
+    /// stands for.
     /// </summary>
     /// <param name="Page">Zero-based page index.</param>
     /// <param name="Defect">Why.</param>
@@ -218,7 +208,7 @@ public abstract partial record ArchiveWarning : IValue
 
     /// <summary>
     /// A §5.6.2 manifest property naming behaviour this build does not have,
-    /// with the number of manifest items carrying it (gap 31, milestone 4).
+    /// with the number of manifest items carrying it.
     /// </summary>
     /// <param name="Property">Which property.</param>
     /// <param name="Items">How many manifest items carry it.</param>
@@ -226,29 +216,23 @@ public abstract partial record ArchiveWarning : IValue
 
     /// <summary>
     /// A number the **caller** passed in <c>crate::OpenOptions</c> could not be
-    /// used, and the default was laid out instead (gap 31, milestone 4).
+    /// used, and the default was laid out instead.
     /// </summary>
-    /// <param name="Value">A number the **caller** passed in <c>crate::OpenOptions</c> could not be used, and the default was laid out instead (gap 31, milestone 4).</param>
+    /// <param name="Value">A number the **caller** passed in <c>crate::OpenOptions</c> could not be used, and the default was laid out instead.</param>
     public sealed record UnusableOption(BookOptionDefect Value) : ArchiveWarning;
 
-    /// <summary>
-    /// A font provider was attached **after** the book was paginated (gap 31,
-    /// milestone 4).
-    /// </summary>
+    /// <summary>A font provider was attached **after** the book was paginated.</summary>
     public sealed record FontsAttachedAfterPagination() : ArchiveWarning;
 
     /// <summary>
     /// A content document's markup could not be read to the end, or had no
-    /// element in it at all (gap 31, milestone 8).
+    /// element in it at all.
     /// </summary>
     /// <param name="Item">The container path of the content document.</param>
     /// <param name="Defect">Which failure.</param>
     public sealed record Markup(string Item, MarkupDefect Defect) : ArchiveWarning;
 
-    /// <summary>
-    /// What an SVG content document asked for that this build did not draw
-    /// (Tier 4's SVG lane, milestone 7).
-    /// </summary>
+    /// <summary>What an SVG content document asked for that this build did not draw.</summary>
     /// <param name="Item">The container path of the SVG content document.</param>
     /// <param name="Warning">What it asked for.</param>
     public sealed record Svg(string Item, SvgReadWarning Warning) : ArchiveWarning;
@@ -285,7 +269,7 @@ public abstract partial record ArchiveWarning : IValue
     /// <summary>
     /// A <c>&lt;link rel="stylesheet"&gt;</c>, or an <c>@import</c> of one of the document's
     /// sheets, that produced no sheet, so the document was set **without rules
-    /// its author wrote** (tier 5's formats row).
+    /// its author wrote**.
     /// </summary>
     /// <param name="Item">The content document that links the sheets.</param>
     /// <param name="Sheets">How many of its <c>&lt;link&gt;</c> elements and <c>@import</c>s did not resolve.</param>
@@ -313,7 +297,7 @@ public abstract partial record ArchiveWarning : IValue
 
     /// <summary>
     /// What translating a Markdown or FB2 document into the reader's tree had
-    /// to do (tier 5's formats rows), with how many times.
+    /// to do, with how many times.
     /// </summary>
     /// <param name="Item">The document translated (empty for one opened from bytes alone).</param>
     /// <param name="Defect">What was done.</param>
@@ -322,37 +306,34 @@ public abstract partial record ArchiveWarning : IValue
 
     /// <summary>
     /// A CSS property this build does not implement, and **how many elements
-    /// it reached** (gap 31, milestone 8).
+    /// it reached**.
     /// </summary>
     /// <param name="Property">The property's name, as a specification spells it.</param>
     /// <param name="Elements">How many elements it reached.</param>
     public sealed record UnimplementedProperty(string Property, ulong Elements) : ArchiveWarning;
 
-    /// <summary>
-    /// What <c>tinker-pdf-layout</c> could not honour, deduplicated with a count
-    /// (gap 31, milestone 8).
-    /// </summary>
+    /// <summary>What <c>tinker-pdf-layout</c> could not honour, deduplicated with a count.</summary>
     /// <param name="Warning">Which one.</param>
     /// <param name="Count">How many times it fired.</param>
     public sealed record Layout(BoxLayoutWarning Warning, ulong Count) : ArchiveWarning;
 
     /// <summary>
     /// Characters that could not be given a code in any font this document
-    /// carries, and are therefore on no page (gap 31, milestone 8).
+    /// carries, and are therefore on no page.
     /// </summary>
     /// <param name="Characters">How many characters.</param>
     public sealed record UnrepresentedCharacters(ulong Characters) : ArchiveWarning;
 
     /// <summary>
     /// Characters drawn in a face that has no glyph for them, so the page shows
-    /// a notdef where the text is (gap 31, milestone 9).
+    /// a notdef where the text is.
     /// </summary>
     /// <param name="Characters">How many characters.</param>
     public sealed record UncoveredCharacters(ulong Characters) : ArchiveWarning;
 
     /// <summary>
     /// An <c>@font-face</c> did not become a usable face, with the family it named
-    /// and why (gap 31, milestone 9); or a variable face was drawn at its
+    /// and why; or a variable face was drawn at its
     /// default where a run asked for an instance of it
     /// (<c>crate::epub::typeface::FaceDefect::InstanceRefused</c>,
     /// <c>crate::epub::typeface::FaceDefect::InstancesSpent</c>).
@@ -364,15 +345,14 @@ public abstract partial record ArchiveWarning : IValue
 
     /// <summary>
     /// A spine item is EPUB 3.3 §8.2's <c>pre-paginated</c> and states no
-    /// §8.2.2.6 viewport, so its page is the caller's box (gap 31, milestone
-    /// 12).
+    /// §8.2.2.6 viewport, so its page is the caller's box.
     /// </summary>
     /// <param name="Item">The container path of the content document.</param>
     public sealed record FixedLayoutWithoutViewport(string Item) : ArchiveWarning;
 
     /// <summary>
     /// A pre-paginated content document's content did not fit its initial
-    /// containing block and was **clipped** (gap 31, milestone 12).
+    /// containing block and was **clipped**.
     /// </summary>
     /// <param name="Item">The container path of the content document.</param>
     /// <param name="Characters">How many characters did not fit.</param>
@@ -380,7 +360,7 @@ public abstract partial record ArchiveWarning : IValue
 
     /// <summary>
     /// The book has a table of contents and this build could not write it as
-    /// an outline (gap 31, milestone 8).
+    /// an outline.
     /// </summary>
     public sealed record OutlineUnwritable() : ArchiveWarning;
 
@@ -437,12 +417,12 @@ public abstract partial record ArchiveWarning : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
-/// <summary>What this crate could not honour, said out loud.</summary>
+/// <summary>What laying a page out could not honour, said out loud.</summary>
 public enum BoxLayoutWarning
 {
     /// <summary>
     /// A float whose box did not fit the page it began on and was broken
-    /// across the boundary. Milestone 10.
+    /// across the boundary.
     /// </summary>
     FloatBrokenAcrossPages = 0,
     /// <summary>
@@ -864,25 +844,21 @@ public abstract partial record PageDefect : IValue
     /// <summary>
     /// The **tar** would not hand the entry's bytes over: a sparse file, a
     /// multi-volume continuation, an entry that holds no file data, or an
-    /// archive that ends before the entry does (tier 4, W-ARCHIVE milestone
-    /// 2).
+    /// archive that ends before the entry does.
     /// </summary>
-    /// <param name="Value">The **tar** would not hand the entry's bytes over: a sparse file, a multi-volume continuation, an entry that holds no file data, or an archive that ends before the entry does (tier 4, W-ARCHIVE milestone 2).</param>
+    /// <param name="Value">The **tar** would not hand the entry's bytes over: a sparse file, a multi-volume continuation, an entry that holds no file data, or an archive that ends before the entry does.</param>
     public sealed record TarEntryRefused(TarEntryError Value) : PageDefect;
 
     /// <summary>
     /// The **7z** would not hand the entry's bytes over: a block that would
     /// not decompress, a coder this build does not read, an entry whose
-    /// recorded CRC-32 does not match (tier 4, W-ARCHIVE milestone 3).
+    /// recorded CRC-32 does not match.
     /// </summary>
-    /// <param name="Value">The **7z** would not hand the entry's bytes over: a block that would not decompress, a coder this build does not read, an entry whose recorded CRC-32 does not match (tier 4, W-ARCHIVE milestone 3).</param>
+    /// <param name="Value">The **7z** would not hand the entry's bytes over: a block that would not decompress, a coder this build does not read, an entry whose recorded CRC-32 does not match.</param>
     public sealed record SevenZipEntryRefused(SevenZipEntryError Value) : PageDefect;
 
-    /// <summary>
-    /// The **RAR** would not hand the entry's bytes over (tier 4, W-ARCHIVE
-    /// milestone 4).
-    /// </summary>
-    /// <param name="Value">The **RAR** would not hand the entry's bytes over (tier 4, W-ARCHIVE milestone 4).</param>
+    /// <summary>The **RAR** would not hand the entry's bytes over.</summary>
+    /// <param name="Value">The **RAR** would not hand the entry's bytes over.</param>
     public sealed record RarEntryRefused(RarEntryError Value) : PageDefect;
 
     /// <summary>
@@ -1278,7 +1254,7 @@ public abstract partial record VariationError : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
-/// <summary>Everything this crate tolerated, as data rather than a log line (ruling 10).</summary>
+/// <summary>What reading XML tolerated, as data rather than a log line (ruling 10).</summary>
 public enum XmlWarning
 {
     /// <summary>
@@ -1330,10 +1306,7 @@ public enum XmlWarning
     UnmappedByte = 6,
 }
 
-/// <summary>
-/// Why one element of a fixed page is not the picture the markup describes
-/// (gap 30, milestone 6).
-/// </summary>
+/// <summary>Why one element of a fixed page is not the picture the markup describes.</summary>
 public enum XpsElementDefect
 {
     /// <summary>
@@ -1388,8 +1361,8 @@ public enum XpsElementDefect
     /// stop whose profile this build cannot evaluate, painted in 8.6.5.5's
     /// alternate reading, or a <c>ColorInterpolationMode</c> 18.3.1.2 does not name,
     /// blended as the default. Stops whose alphas differ, <c>ScRgbLinear</c>
-    /// interpolation and a stop whose profile evaluates are **drawn** since
-    /// 3 October 2026, and are not approximations.
+    /// interpolation and a stop whose profile evaluates are **drawn**, and are
+    /// not approximations.
     /// </summary>
     BrushApproximated = 10,
     /// <summary>
@@ -1466,9 +1439,9 @@ public enum XpsElementDefect
     ImageUnreadable = 22,
     /// <summary>
     /// 9.1.5's <c>{ColorConvertedBitmap ...}</c>, which names an ICC profile. The
-    /// profile is a non-goal of gap 30, and the syntax has nowhere to put an
-    /// sRGB fallback -- so the picture is refused rather than drawn in colours
-    /// the file did not ask for.
+    /// profile is not read, and the syntax has nowhere to put an sRGB fallback
+    /// -- so the picture is refused rather than drawn in colours the file did
+    /// not ask for.
     /// </summary>
     ImageProfileUnsupported = 23,
     /// <summary>
@@ -1503,7 +1476,7 @@ public enum XpsPageDefect
     Unreadable = 2,
     /// <summary>
     /// The root element read and states a size, and the markup **under** it
-    /// does not read (gap 30, milestone 6).
+    /// does not read.
     /// </summary>
     ContentUnreadable = 3,
     /// <summary>
@@ -1514,13 +1487,12 @@ public enum XpsPageDefect
     SizeUnusable = 4,
     /// <summary>
     /// The reference named a part the package holds and **its media type is
-    /// not the one Table D-4 fixes for it** (gap 30, milestone 4).
+    /// not the one Table D-4 fixes for it**.
     /// </summary>
     MediaTypeMismatch = 5,
     /// <summary>
     /// A <c>ContentBox</c> or <c>BleedBox</c> was stated and would not read as four
-    /// usable numbers, so the page carries no <c>/CropBox</c> or <c>/BleedBox</c> (gap
-    /// 30, milestone 4).
+    /// usable numbers, so the page carries no <c>/CropBox</c> or <c>/BleedBox</c>.
     /// </summary>
     PageBoxUnusable = 6,
 }
@@ -1632,10 +1604,7 @@ public abstract partial record TarWarning : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
-/// <summary>
-/// Everything this crate tolerated, as data rather than a log line (ruling
-/// 10).
-/// </summary>
+/// <summary>What reading a ZIP tolerated, as data rather than a log line (ruling 10).</summary>
 public abstract partial record ZipWarning : IValue
 {
     private ZipWarning() { }
@@ -1778,9 +1747,8 @@ public enum BookOptionDefect
     FontSize = 2,
     /// <summary>
     /// The margin a creation call asked for is not finite, is negative, or
-    /// leaves the page no content area (tier 5's formats row,
-    /// <c>crate::FromHtml</c>). A book's margin is <c>PAGE_MARGIN</c> and is never
-    /// the caller's, so no book reports this.
+    /// leaves the page no content area (<c>crate::FromHtml</c>). A book's margin
+    /// is <c>PAGE_MARGIN</c> and is never the caller's, so no book reports this.
     /// </summary>
     Margin = 3,
     /// <summary>
@@ -1842,7 +1810,7 @@ public abstract partial record SpineDefect : IValue
 
 /// <summary>
 /// What translating a document written in another language into the EPUB
-/// reader's tree had to do (tier 5's Markdown and FB2 rows), reported as
+/// reader's tree had to do, reported as
 /// <c>ArchiveWarning::Translation</c> with a count.
 /// </summary>
 public enum TranslationDefect
