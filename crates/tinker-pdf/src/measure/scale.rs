@@ -28,6 +28,14 @@ type Point = (f64, f64);
 /// Which way a measure's axes run on the page: right-handed ones, turned
 /// counter-clockwise from the page's own by quarter turns. A viewport's box says it, by
 /// the corner it gives first (Table 260).
+///
+/// ```
+/// # use tinker_pdf::measure::{Axes, Viewport};
+/// // A drawing that lies on its side, whose lower left corner is at the upper left of the page.
+/// let turned = Viewport::new([0.0, 288.0, 288.0, 0.0]);
+/// assert_eq!(turned.axes(), Axes::ThreeQuarters);
+/// assert_eq!(Viewport::new([0.0, 0.0, 288.0, 288.0]).axes(), Axes::Upright);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Axes {
     /// `x` to the right and `y` up, as the page's own.
@@ -56,6 +64,20 @@ impl Axes {
 impl Viewport {
     /// Which way the axes that are measured along run in it, by the order of its box's
     /// corners.
+    ///
+    /// ```
+    /// # use tinker_pdf::measure::{NumberFormat, RectilinearMeasure, Scale, Viewport};
+    /// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+    /// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+    /// # let drawing = metres(100.0 / 72.0 * 0.0254);
+    /// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+    /// // Down the page is along `x` on a drawing that lies on its side.
+    /// let turned = Viewport::new([0.0, 288.0, 288.0, 0.0]);
+    /// let scale = Scale::new(plan, turned.axes());
+    /// let down = scale.change_in_x((50.0, 200.0), (50.0, 128.0))?;
+    /// assert_eq!(down.text, "2.54 m");
+    /// # Ok::<(), tinker_pdf::measure::Unmeasured>(())
+    /// ```
     #[must_use]
     pub fn axes(&self) -> Axes {
         let [x0, y0, x1, y1] = self.bbox;
@@ -69,6 +91,21 @@ impl Viewport {
 }
 
 /// One measurement.
+///
+/// ```
+/// # use tinker_pdf::measure::{Axes, Measurement, NumberFormat, RectilinearMeasure, Scale};
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// # let scale = Scale::new(plan, Axes::Upright);
+/// let wall: Measurement = scale.distance(&[(0.0, 0.0), (190.0, 0.0)])?;
+/// // The text is for a person, and the value for whatever is worked out from it.
+/// assert_eq!(wall.text, "6.7 m");
+/// let boards = (wall.value / 0.12).ceil();
+/// assert_eq!(boards, 56.0);
+/// # Ok::<(), tinker_pdf::measure::Unmeasured>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Measurement {
@@ -79,6 +116,20 @@ pub struct Measurement {
 }
 
 /// Why there is no measurement.
+///
+/// ```
+/// # use tinker_pdf::measure::{Axes, NumberFormat, RectilinearMeasure, Scale, Unmeasured};
+/// # use tinker_pdf::Annotation;
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// # let scale = Scale::new(plan, Axes::Upright);
+/// // The plan does not say how a slope is written, and a note is not long.
+/// assert_eq!(scale.slope((0.0, 0.0), (72.0, 72.0)), Err(Unmeasured::NoFormats("S")));
+/// let note = Annotation::text((0.0, 0.0, 20.0, 20.0), "Oak");
+/// assert_eq!(scale.length_of(&note), Err(Unmeasured::NothingThere));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Unmeasured {
@@ -148,6 +199,26 @@ impl std::error::Error for Unmeasured {}
 ///
 /// [`Page::scale_at`] and [`Page::scale_of`] find a page's. Every point is one of
 /// default user space.
+///
+/// A room on a plan of one to a hundred:
+///
+/// ```
+/// # use tinker_pdf::measure::{Axes, NumberFormat, RectilinearMeasure, Scale};
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// let mut plan = plan;
+/// plan.angle = vec![NumberFormat::new("°", 1.0)];
+/// plan.slope = vec![NumberFormat::new("%", 100.0)];
+/// let scale = Scale::new(plan, Axes::Upright);
+/// let room = [(0.0, 0.0), (144.0, 0.0), (144.0, 72.0), (0.0, 72.0)];
+/// assert_eq!(scale.distance(&room[..3])?.text, "7.62 m", "along two of its walls");
+/// assert_eq!(scale.area(&room)?.text, "12.9 m²");
+/// assert_eq!(scale.angle(room[0], room[1], room[2])?.text, "90 °");
+/// assert_eq!(scale.slope(room[0], room[2])?.text, "50 %");
+/// # Ok::<(), tinker_pdf::measure::Unmeasured>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Scale {
@@ -223,6 +294,22 @@ impl Scale {
 
     /// How far `to` is from `from` along `x`, less than nothing where that is back.
     ///
+    /// A chart whose axes are days and degrees:
+    ///
+    /// ```
+    /// # use tinker_pdf::measure::{Axes, NumberFormat, RectilinearMeasure, Scale, Unmeasured};
+    /// let one = |unit: &str, factor: f64| vec![NumberFormat::new(unit, factor)];
+    /// let mut chart = RectilinearMeasure::new("", one("days", 0.1), one("days", 1.0), vec![]);
+    /// chart.y = one("°C", 0.05);
+    /// let scale = Scale::new(chart, Axes::Upright);
+    /// let (from, to) = ((40.0, 100.0), (110.0, 60.0));
+    /// assert_eq!(scale.change_in_x(from, to)?.text, "7 days");
+    /// assert_eq!(scale.change_in_y(from, to)?.text, "-2 °C");
+    /// // How far apart two days of two temperatures are is no number.
+    /// assert_eq!(scale.distance(&[from, to]), Err(Unmeasured::AxesDiffer));
+    /// # Ok::<(), tinker_pdf::measure::Unmeasured>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// As [`Unmeasured`] says.
@@ -245,6 +332,22 @@ impl Scale {
     /// How long what `annotation` draws is: a line or a polyline from its first point to
     /// its last, and a polygon, a square or a circle all round. The square or the circle
     /// is the shape itself, which its `/Rect` may be larger than by its `/RD`.
+    ///
+    /// ```
+    /// # use tinker_pdf::measure::{Axes, NumberFormat, RectilinearMeasure, Scale};
+    /// # use tinker_pdf::Annotation;
+    /// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+    /// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+    /// # let drawing = metres(100.0 / 72.0 * 0.0254);
+    /// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+    /// # let scale = Scale::new(plan, Axes::Upright);
+    /// let room = Annotation::square((0.0, 0.0, 144.0, 72.0));
+    /// assert_eq!(scale.length_of(&room)?.text, "15.24 m", "all round it");
+    /// assert_eq!(scale.area_of(&room)?.text, "12.9 m²");
+    /// let wall = Annotation::line((0.0, 0.0), (144.0, 0.0));
+    /// assert_eq!(scale.length_of(&wall)?.text, "5.08 m");
+    /// # Ok::<(), tinker_pdf::measure::Unmeasured>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -885,6 +988,29 @@ impl Page {
     /// What a measurement that begins at (`x`, `y`) of default user space is made by: the
     /// measure of the viewport there ([`Page::viewport_at`]).
     ///
+    /// How long something is that somebody draws a line along:
+    ///
+    /// ```
+    /// # use tinker_pdf::measure::{self, NumberFormat, RectilinearMeasure, Unmeasured, Viewport};
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+    /// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+    /// # let drawing = metres(100.0 / 72.0 * 0.0254);
+    /// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(288.0, 288.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let left = Viewport::new([0.0, 0.0, 144.0, 288.0]).with_measure(plan);
+    /// # measure::add_viewport(&mut editor, 0, &left)?;
+    /// # let document = Document::open(editor.save(&Default::default()))?;
+    /// let page = document.page(0).ok_or("no page")?;
+    /// let along = [(20.0, 20.0), (20.0, 164.0)];
+    /// assert_eq!(page.scale_at(along[0].0, along[0].1)?.distance(&along)?.text, "5.08 m");
+    /// // Beside the drawing there is no scale.
+    /// assert_eq!(page.scale_at(200.0, 20.0), Err(Unmeasured::NoMeasure));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// As [`Unmeasured`] says.
@@ -902,19 +1028,35 @@ impl Page {
     /// it has none. A square's or a circle's first point is the lower left corner of the
     /// rectangle round it.
     ///
-    /// ```no_run
+    /// ```
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let document = tinker_pdf::Document::open(std::fs::read("plan.pdf")?)?;
+    /// # use tinker_pdf::measure::{self, NumberFormat, RectilinearMeasure, Viewport};
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+    /// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+    /// # let drawing = metres(100.0 / 72.0 * 0.0254);
+    /// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(288.0, 288.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let whole = Viewport::new([0.0, 0.0, 288.0, 288.0]).with_measure(plan);
+    /// # measure::add_viewport(&mut editor, 0, &whole)?;
+    /// # annotate::add(&mut editor, 0, &Annotation::line((20.0, 20.0), (164.0, 20.0)))?;
+    /// # annotate::add(&mut editor, 0, &Annotation::square((20.0, 20.0, 164.0, 92.0)))?;
+    /// # let document = Document::open(editor.save(&Default::default()))?;
+    /// // What was drawn on a plan: a line along a wall, and a square round a room.
     /// let page = document.page(0).ok_or("no page")?;
+    /// let mut told = Vec::new();
     /// for (index, annotation) in page.annotations().iter().enumerate() {
     ///     let Ok(scale) = page.scale_of(index) else { continue };
     ///     if let Ok(length) = scale.length_of(annotation) {
-    ///         println!("{}: {}", annotation.kind.as_name(), length.text);
+    ///         told.push(format!("{}: {}", annotation.kind.as_name(), length.text));
     ///     }
     ///     if let Ok(area) = scale.area_of(annotation) {
-    ///         println!("  round {}", area.text);
+    ///         told.push(format!("  round {}", area.text));
     ///     }
     /// }
+    /// assert_eq!(told, ["Line: 5.08 m", "Square: 15.24 m", "  round 12.9 m²"]);
     /// # Ok(())
     /// # }
     /// ```

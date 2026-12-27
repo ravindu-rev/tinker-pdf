@@ -57,6 +57,23 @@ impl Annotation {
 }
 
 /// Why a dimension has no new caption. It is as it was.
+///
+/// ```
+/// # use tinker_pdf::measure::{self, CaptionError, Unmeasured};
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let line = Annotation::line((20.0, 20.0), (92.0, 20.0));
+/// let plain = annotate::add(&mut editor, 0, &line)?;
+/// let refused = measure::caption_dimension(&mut editor, plain);
+/// assert_eq!(refused, Err(CaptionError::NotADimension));
+/// // A dimension on a page that has no scale.
+/// let dimension = annotate::add(&mut editor, 0, &line.dimension())?;
+/// let refused = measure::caption_dimension(&mut editor, dimension);
+/// assert_eq!(refused, Err(CaptionError::Unmeasured(Unmeasured::NoMeasure)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CaptionError {
@@ -154,6 +171,28 @@ pub fn caption_dimension(
 }
 
 /// What [`caption_dimensions`] made of one of a page's dimensions.
+///
+/// ```
+/// # use tinker_pdf::measure::{self, Captioned, NumberFormat, RectilinearMeasure, Viewport};
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let whole = Viewport::new([0.0, 0.0, 288.0, 288.0]).with_measure(plan);
+/// # measure::add_viewport(&mut editor, 0, &whole)?;
+/// # annotate::add(&mut editor, 0, &Annotation::text((9.0, 9.0, 29.0, 29.0), "Oak"))?;
+/// # annotate::add(&mut editor, 0, &Annotation::line((20.0, 20.0), (92.0, 20.0)).dimension())?;
+/// // A note, and a dimension after it.
+/// let done: Vec<Captioned> = measure::caption_dimensions(&mut editor, 0)?;
+/// assert_eq!((done.len(), done[0].index), (1, 1));
+/// let length = done[0].measured.as_ref().map(|length| length.text.as_str());
+/// assert_eq!(length, Ok("2.54 m"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Captioned {
@@ -165,6 +204,31 @@ pub struct Captioned {
 
 /// Does what [`caption_dimension`] does for every dimension of page `page`, in the order
 /// of its list.
+///
+/// Every dimension of a drawing says what it measures, a room its area and a wall its length:
+///
+/// ```
+/// # use tinker_pdf::measure::{self, NumberFormat, RectilinearMeasure, Viewport};
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let whole = Viewport::new([0.0, 0.0, 288.0, 288.0]).with_measure(plan);
+/// # measure::add_viewport(&mut editor, 0, &whole)?;
+/// let room = [(20.0, 20.0), (164.0, 20.0), (164.0, 92.0), (20.0, 92.0)];
+/// for drawn in [Annotation::polygon(&room), Annotation::line(room[0], room[1])] {
+///     annotate::add(&mut editor, 0, &drawn.dimension())?;
+/// }
+/// measure::caption_dimensions(&mut editor, 0)?;
+/// let list = annotate::on_page(&editor, 0).ok_or("no page")?.annotations;
+/// let said = list.iter().map(|one| one.contents.as_deref().unwrap_or_default());
+/// assert_eq!(said.collect::<Vec<_>>(), ["12.9 m²", "5.08 m"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///

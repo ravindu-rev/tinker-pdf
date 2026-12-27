@@ -63,9 +63,63 @@ pub use scale::{Axes, Measurement, Scale, Unmeasured};
 ///
 /// The three zeros are facts about what those paths write: none of them
 /// writes a viewport or a measure.
+///
+/// A file is small in which many viewports share one name of a megabyte, and a listing of them is
+/// not, so that the last of them is listed without it:
+///
+/// ```
+/// # use tinker_pdf::measure::MAX_MEASURE_BYTES;
+/// # use tinker_pdf::Document;
+/// # let name = format!("\u{feff}{}", "x".repeat((1 << 20) - 3));
+/// # let file = |viewports: usize| {
+/// #     let listed = "4 0 R ".repeat(viewports);
+/// #     format!(
+/// #         "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+/// #          2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+/// #          3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9]\n\
+/// #          /VP [{listed}] >>\nendobj\n\
+/// #          4 0 obj\n<< /BBox [0 0 9 9] /Name ({name}) >>\nendobj\n\
+/// #          trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF"
+/// #     )
+/// #     .into_bytes()
+/// # };
+/// let copies = MAX_MEASURE_BYTES / name.len();
+/// let document = Document::open(file(copies + 1))?;
+/// let viewports = document.page(0).ok_or("no page")?.viewports();
+/// assert_eq!(viewports.len(), copies + 1);
+/// assert!(viewports[..copies].iter().all(|one| one.name.is_some() && !one.incomplete));
+/// assert!(viewports[copies].name.is_none() && viewports[copies].incomplete);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_MEASURE_BYTES: usize = 64 << 20;
 
 /// A region of a page with a name and a measure of its own (12.9 Table 260).
+///
+/// Two drawings on one page, each with a scale of its own:
+///
+/// ```
+/// # use tinker_pdf::measure::{self, NumberFormat, RectilinearMeasure, Viewport};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let mut detail = plan.clone();
+/// detail.ratio = Some("1:10".to_string());
+/// detail.x[0].factor /= 10.0;
+/// let floor = Viewport::new([0.0, 144.0, 288.0, 288.0]).with_measure(plan).named("Floor");
+/// let stair = Viewport::new([0.0, 0.0, 288.0, 144.0]).with_measure(detail).named("Stair");
+/// assert!(floor.contains(20.0, 200.0) && !stair.contains(20.0, 200.0));
+/// measure::add_viewport(&mut editor, 0, &floor)?;
+/// measure::add_viewport(&mut editor, 0, &stair)?;
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let names = document.page(0).ok_or("no page")?.viewports().into_iter().map(|one| one.name);
+/// assert_eq!(names.flatten().collect::<Vec<_>>(), ["Floor", "Stair"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Viewport {
@@ -174,6 +228,32 @@ impl Viewport {
 /// polyline or polygon annotation's `/Measure` (12.5.6.7 and 12.5.6.9), an
 /// image's or a form XObject's `/Measure` and `/PtData`, and the `/GEO` of a
 /// 3D or a rich media annotation.
+///
+/// A line that measures by a scale of its own, whatever that of its page is:
+///
+/// ```
+/// # use tinker_pdf::measure::{self, Measured, NumberFormat, RectilinearMeasure};
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let wall = annotate::add(&mut editor, 0, &Annotation::line((20.0, 20.0), (92.0, 20.0)))?;
+/// let mut own = Measured::default();
+/// own.measure = Some(plan.into());
+/// measure::set_measured(&mut editor, wall, &own)?;
+///
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let read = document.measured(wall).ok_or("no line")?;
+/// let plan = read.measure.as_ref().and_then(|measure| measure.rectilinear());
+/// assert_eq!(plan.and_then(|plan| plan.ratio.as_deref()), Some("1:100"));
+/// let scale = document.page(0).ok_or("no page")?.scale_of(0)?;
+/// assert_eq!(scale.distance(&[(20.0, 20.0), (92.0, 20.0)])?.text, "2.54 m");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Measured {
@@ -251,6 +331,37 @@ impl Holder {
 }
 
 /// A measure dictionary (12.9 Table 261), by its `/Subtype`.
+///
+/// What the viewports of a page are of:
+///
+/// ```
+/// # use tinker_pdf::measure::{self, Measure, NumberFormat, RectilinearMeasure, Viewport};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # use tinker_pdf::geo::{CoordinateSystem, GeoMeasure, SystemKind};
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let system = CoordinateSystem::from_code(SystemKind::Geographic, 4326);
+/// # let places = vec![[60.0, 24.0], [61.0, 24.0], [61.0, 26.0], [60.0, 26.0]];
+/// # let corners = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+/// # let map = GeoMeasure::new(system, places, corners);
+/// # let half = |y: f64| Viewport::new([0.0, y, 288.0, y + 144.0]);
+/// # measure::add_viewport(&mut editor, 0, &half(0.0).with_measure(plan))?;
+/// # measure::add_viewport(&mut editor, 0, &half(144.0).with_measure(map))?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let of = |viewport: Viewport| match viewport.measure {
+///     Some(Measure::Rectilinear(_)) => "a drawing at a scale",
+///     Some(Measure::Geospatial(_)) => "a map",
+///     _ => "a part of the page",
+/// };
+/// let told: Vec<&str> = document.pages()[0].viewports().into_iter().map(of).collect();
+/// assert_eq!(told, ["a drawing at a scale", "a map"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Measure {
@@ -278,6 +389,17 @@ impl From<GeoMeasure> for Measure {
 
 impl Measure {
     /// The scale drawing this is, when it is one.
+    ///
+    /// ```
+    /// # use tinker_pdf::measure::{Measure, NumberFormat, RectilinearMeasure};
+    /// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+    /// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+    /// # let drawing = metres(100.0 / 72.0 * 0.0254);
+    /// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+    /// let measure = Measure::from(plan);
+    /// assert_eq!(measure.rectilinear().and_then(|plan| plan.ratio.as_deref()), Some("1:100"));
+    /// assert!(measure.geospatial().is_none(), "it is no map");
+    /// ```
     #[must_use]
     pub fn rectilinear(&self) -> Option<&RectilinearMeasure> {
         match self {
@@ -359,6 +481,25 @@ impl Measure {
 /// A list of formats is empty where the dictionary has none, and where it has
 /// one holding something that is no number format: that is not a list shorter
 /// by one, since each format goes on from what the one before it left.
+///
+/// A plan in feet and inches, a quarter of an inch to the foot:
+///
+/// ```
+/// # use tinker_pdf::measure::{Axes, FractionStyle, NumberFormat, RectilinearMeasure, Scale};
+/// // A point is a 72nd of an inch, and stands for an 18th of a foot.
+/// let inches = NumberFormat::new("in", 12.0).with_fraction(FractionStyle::Fraction, 8);
+/// let feet = |factor: f64| vec![NumberFormat::new("ft", factor), inches.clone()];
+/// let area = vec![NumberFormat::new("sq ft", 1.0)];
+/// let mut plan = RectilinearMeasure::new("1/4 in = 1 ft", feet(1.0 / 18.0), feet(1.0), area);
+/// plan.angle = vec![NumberFormat::new("deg", 1.0)];
+///
+/// let scale = Scale::new(plan, Axes::Upright);
+/// let wall = scale.distance(&[(0.0, 0.0), (190.0, 0.0)])?;
+/// assert_eq!(wall.text, "10 ft 6 5/8 in");
+/// let corner = scale.angle((100.0, 0.0), (0.0, 0.0), (0.0, 100.0))?;
+/// assert_eq!(corner.text, "90 deg");
+/// # Ok::<(), tinker_pdf::measure::Unmeasured>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct RectilinearMeasure {
@@ -465,6 +606,21 @@ impl RectilinearMeasure {
 /// converted to the next, and the last writes its fraction by
 /// [`Self::fraction`], [`Self::precision`] and [`Self::exact`], which mean
 /// nothing in any other.
+///
+/// A length in kilometres and metres, as it is written where a comma marks the decimals:
+///
+/// ```
+/// # use tinker_pdf::measure::{Axes, NumberFormat, RectilinearMeasure, Scale};
+/// let mut metres = NumberFormat::new("m", 1000.0);
+/// metres.decimal_mark = Some(",".to_string());
+/// metres.precision = Some(10);
+/// let length = |factor: f64| vec![NumberFormat::new("km", factor), metres.clone()];
+/// let area = vec![NumberFormat::new("km²", 1.0)];
+/// let map = RectilinearMeasure::new("1 pt = 10 m", length(0.01), length(1.0), area);
+/// let way = Scale::new(map, Axes::Upright).distance(&[(0.0, 0.0), (123.45, 0.0)])?;
+/// assert_eq!(way.text, "1 km 234,5 m");
+/// # Ok::<(), tinker_pdf::measure::Unmeasured>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct NumberFormat {
@@ -499,6 +655,21 @@ pub struct NumberFormat {
 }
 
 /// How a number format writes a fraction (Table 263's `/F`).
+///
+/// ```
+/// # use tinker_pdf::measure::{Axes, FractionStyle, NumberFormat, RectilinearMeasure, Scale};
+/// // One length, written in each of the ways there are.
+/// let written = |style: FractionStyle, precision: i64| {
+///     let inches = |factor| vec![NumberFormat::new("in", factor).with_fraction(style, precision)];
+///     let plan = RectilinearMeasure::new("1:1", inches(1.0 / 72.0), inches(1.0), inches(1.0));
+///     Scale::new(plan, Axes::Upright).distance(&[(0.0, 0.0), (189.0, 0.0)]).map(|one| one.text)
+/// };
+/// assert_eq!(written(FractionStyle::Decimal, 1000)?, "2.625 in");
+/// assert_eq!(written(FractionStyle::Fraction, 8)?, "2 5/8 in");
+/// assert_eq!(written(FractionStyle::Round, 1)?, "3 in");
+/// assert_eq!(written(FractionStyle::Truncate, 1)?, "2 in");
+/// # Ok::<(), tinker_pdf::measure::Unmeasured>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FractionStyle {
@@ -513,6 +684,19 @@ pub enum FractionStyle {
 }
 
 /// Which side of a number its unit's label stands on (Table 263's `/O`).
+///
+/// ```
+/// # use tinker_pdf::measure::{Axes, NumberFormat, RectilinearMeasure, Scale, UnitPlace};
+/// // A chart along which a sum is read, whose sign stands before it.
+/// let mut sum = NumberFormat::new("$", 10.0);
+/// sum.unit_place = Some(UnitPlace::Before);
+/// (sum.before_unit, sum.after_unit) = (Some(String::new()), Some(String::new()));
+/// let formats = || vec![sum.clone()];
+/// let chart = RectilinearMeasure::new("1 pt = $10", formats(), formats(), formats());
+/// let grown = Scale::new(chart, Axes::Upright).change_in_x((20.0, 0.0), (145.0, 0.0))?;
+/// assert_eq!(grown.text, "$1,250");
+/// # Ok::<(), tinker_pdf::measure::Unmeasured>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum UnitPlace {
@@ -552,6 +736,18 @@ impl NumberFormat {
 
     /// The same, its fraction written as `style` says and as finely as
     /// `precision` says.
+    ///
+    /// ```
+    /// # use tinker_pdf::measure::{Axes, FractionStyle, NumberFormat, RectilinearMeasure, Scale};
+    /// // A board, which nobody saws finer than an eighth of an inch.
+    /// let inches = NumberFormat::new("in", 1.0).with_fraction(FractionStyle::Fraction, 8);
+    /// let mut points = inches.clone();
+    /// points.factor /= 72.0;
+    /// let drawing = RectilinearMeasure::new("1:1", vec![points], vec![inches], vec![]);
+    /// let board = Scale::new(drawing, Axes::Upright).distance(&[(0.0, 0.0), (190.0, 0.0)])?;
+    /// assert_eq!(board.text, "2 5/8 in");
+    /// # Ok::<(), tinker_pdf::measure::Unmeasured>(())
+    /// ```
     #[must_use]
     pub fn with_fraction(mut self, style: FractionStyle, precision: i64) -> NumberFormat {
         self.fraction = Some(style);
@@ -644,6 +840,22 @@ impl NumberFormat {
 }
 
 /// Why a viewport or a measure was not written. The document is as it was.
+///
+/// ```
+/// # use tinker_pdf::measure::{self, Fault, MeasureError, Viewport};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let page = Viewport::new([0.0, 0.0, 288.0, 288.0]);
+/// assert_eq!(measure::add_viewport(&mut editor, 3, &page), Err(MeasureError::NoPage));
+/// assert_eq!(measure::remove_viewport(&mut editor, 0, 0), Err(MeasureError::NoViewport));
+/// // A box that has no height.
+/// let flat = measure::add_viewport(&mut editor, 0, &Viewport::new([0.0, 5.0, 288.0, 5.0]));
+/// assert_eq!(flat, Err(MeasureError::Invalid { key: "BBox", fault: Fault::OutOfRange }));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MeasureError {
@@ -677,6 +889,27 @@ pub enum MeasureError {
 }
 
 /// What is wrong with a value [`MeasureError::Invalid`] names.
+///
+/// ```
+/// # use tinker_pdf::measure::{
+/// #     self, Fault, MeasureError, NumberFormat, RectilinearMeasure, Viewport,
+/// # };
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // A scale that does not say how a distance is written.
+/// let page = Viewport::new([0.0, 0.0, 288.0, 288.0]);
+/// let mut silent = plan;
+/// silent.distance.clear();
+/// let refused = measure::add_viewport(&mut editor, 0, &page.with_measure(silent));
+/// assert_eq!(refused, Err(MeasureError::Invalid { key: "D", fault: Fault::Missing }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Fault {
@@ -749,6 +982,24 @@ impl Page {
     /// An entry that is not a dictionary, or states no box, is a region of
     /// nothing and is not listed. Empty where the page has none; the entry is
     /// the page's own and no `/Pages` node's.
+    ///
+    /// ```
+    /// # use tinker_pdf::measure::{self, Viewport};
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(288.0, 288.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # for name in ["Floor", "Stair"] {
+    /// #     let whole = Viewport::new([0.0, 0.0, 288.0, 288.0]).named(name);
+    /// #     measure::add_viewport(&mut editor, 0, &whole)?;
+    /// # }
+    /// # let document = Document::open(editor.save(&Default::default()))?;
+    /// // The drawings of a page, for somebody to choose one by its name.
+    /// let viewports = document.page(0).ok_or("no page")?.viewports();
+    /// let stair = viewports.iter().position(|one| one.name.as_deref() == Some("Stair"));
+    /// assert_eq!((viewports.len(), stair), (2, Some(1)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn viewports(&self) -> Vec<Viewport> {
         let doc = &*self.doc;
@@ -779,6 +1030,26 @@ impl Page {
     /// of those holding the point, the last in the array, since a later one is
     /// drawn over an earlier (12.9). A measurement of several points goes by
     /// its first point's.
+    ///
+    /// ```
+    /// # use tinker_pdf::measure::{self, Viewport};
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(288.0, 288.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let whole = Viewport::new([0.0, 0.0, 288.0, 288.0]).named("Site");
+    /// # let inset = Viewport::new([200.0, 200.0, 288.0, 288.0]).named("Detail");
+    /// # measure::add_viewport(&mut editor, 0, &whole)?;
+    /// # measure::add_viewport(&mut editor, 0, &inset)?;
+    /// # let document = Document::open(editor.save(&Default::default()))?;
+    /// // A site that covers the page, and a detail of it in its corner, drawn over it.
+    /// let page = document.page(0).ok_or("no page")?;
+    /// let name = |x: f64, y: f64| page.viewport_at(x, y).and_then(|one| one.name);
+    /// assert_eq!(name(50.0, 50.0).as_deref(), Some("Site"));
+    /// assert_eq!(name(250.0, 250.0).as_deref(), Some("Detail"));
+    /// assert_eq!(name(400.0, 50.0), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn viewport_at(&self, x: f64, y: f64) -> Option<Viewport> {
         let mut viewports = self.viewports();
@@ -795,6 +1066,29 @@ impl Document {
     ///
     /// `None` for a reference that names no dictionary or stream; an object
     /// that states no measure reads as an empty [`Measured`].
+    ///
+    /// ```
+    /// # use tinker_pdf::measure::{self, Measured, NumberFormat, RectilinearMeasure};
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+    /// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+    /// # let drawing = metres(100.0 / 72.0 * 0.0254);
+    /// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(288.0, 288.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let [wall, door] = [20.0, 40.0].map(|y| Annotation::line((20.0, y), (92.0, y)));
+    /// # let wall = annotate::add(&mut editor, 0, &wall)?;
+    /// # let door = annotate::add(&mut editor, 0, &door)?;
+    /// # let mut own = Measured::default();
+    /// # own.measure = Some(plan.into());
+    /// # measure::set_measured(&mut editor, wall, &own)?;
+    /// # let document = Document::open(editor.save(&Default::default()))?;
+    /// // Which of two lines has a scale of its own.
+    /// let has_one = |line| document.measured(line).is_some_and(|line| line.measure.is_some());
+    /// assert!(has_one(wall) && !has_one(door));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn measured(&self, holder: ObjRef) -> Option<Measured> {
         let doc = self.inner.as_ref();
@@ -812,6 +1106,26 @@ impl Document {
 
 /// Adds `viewport` to page `page`, over every one it has, and says its place in
 /// [`Page::viewports`].
+///
+/// A page that is a drawing at a scale says so from now on:
+///
+/// ```
+/// # use tinker_pdf::measure::{self, NumberFormat, RectilinearMeasure, Viewport};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let whole = Viewport::new([0.0, 0.0, 288.0, 288.0]).with_measure(plan);
+/// assert_eq!(measure::add_viewport(&mut editor, 0, &whole)?, 0);
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let scale = document.page(0).ok_or("no page")?.scale_at(100.0, 100.0)?;
+/// assert_eq!(scale.distance(&[(0.0, 0.0), (288.0, 0.0)])?.text, "10.16 m");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -842,6 +1156,24 @@ pub fn add_viewport(
 /// Only the entries that differ from the file's change, and only this page's
 /// viewport: a dictionary other pages share stays as they have it, and this
 /// page gets one of its own.
+///
+/// ```
+/// # use tinker_pdf::measure::{self, Viewport};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let whole = Viewport::new([0.0, 0.0, 288.0, 288.0]).named("Plan");
+/// # measure::add_viewport(&mut editor, 0, &whole)?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// # let mut editor = document.editor();
+/// let mut plan = document.page(0).ok_or("no page")?.viewports().remove(0);
+/// plan.name = Some("Ground floor".to_string());
+/// measure::set_viewport(&mut editor, 0, 0, &plan)?;
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// assert_eq!(document.page(0).ok_or("no page")?.viewports(), [plan]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -887,6 +1219,25 @@ pub fn set_viewport(
 /// Takes the viewport [`Page::viewports`] lists at `at` off page `page`, and
 /// the page's `/VP` with its last entry.
 ///
+/// ```
+/// # use tinker_pdf::measure::{self, Viewport};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let whole = Viewport::new([0.0, 0.0, 288.0, 288.0]).named("Plan");
+/// # measure::add_viewport(&mut editor, 0, &whole)?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// # let mut editor = document.editor();
+/// // A page that was drawn at no scale after all.
+/// for _ in document.page(0).ok_or("no page")?.viewports() {
+///     measure::remove_viewport(&mut editor, 0, 0)?;
+/// }
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// assert!(document.page(0).ok_or("no page")?.viewports().is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`MeasureError::NoPage`] and [`MeasureError::NoViewport`], with nothing
@@ -916,6 +1267,33 @@ pub fn remove_viewport(
 /// Makes what the object `holder` names says of the space it shows what
 /// `measured` says, as [`Document::measured`] reads it: the entries that
 /// differ, and no other.
+///
+/// A drawing whose scale was given wrong is one to fifty:
+///
+/// ```
+/// # use tinker_pdf::measure::{self, Measured, NumberFormat, RectilinearMeasure};
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let metres = |factor: f64| vec![NumberFormat::new("m", factor)];
+/// # let square_metres = vec![NumberFormat::new("m²", 1.0)];
+/// # let drawing = metres(100.0 / 72.0 * 0.0254);
+/// # let plan = RectilinearMeasure::new("1:100", drawing, metres(1.0), square_metres);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let wall = annotate::add(&mut editor, 0, &Annotation::line((20.0, 20.0), (92.0, 20.0)))?;
+/// # let mut own = Measured::default();
+/// # own.measure = Some(plan.clone().into());
+/// # measure::set_measured(&mut editor, wall, &own)?;
+/// let mut halved = plan;
+/// halved.ratio = Some("1:50".to_string());
+/// halved.x[0].factor /= 2.0;
+/// own.measure = Some(halved.into());
+/// measure::set_measured(&mut editor, wall, &own)?;
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let scale = document.page(0).ok_or("no page")?.scale_of(0)?;
+/// assert_eq!(scale.distance(&[(20.0, 20.0), (92.0, 20.0)])?.text, "1.27 m");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///

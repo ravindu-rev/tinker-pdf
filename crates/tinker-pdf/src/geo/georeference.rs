@@ -31,6 +31,37 @@ const PASSES: usize = 4;
 ///
 /// The points are the box's own space's: a page's, for a viewport's. A place
 /// is a latitude and a longitude in degrees, north and east being more.
+///
+/// What a click on a map is on, and where on the page a place is:
+///
+/// ```
+/// # use tinker_pdf::geo::{CoordinateSystem, GeoMeasure, Georeference, SystemKind};
+/// # let corners = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+/// # let degrees = "GEOGCS[\"WGS 84\",\
+/// #     DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],\
+/// #     PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+/// # let metres = format!(
+/// #     "PROJCS[\"WGS 84 / UTM zone 31N\",{degrees},PROJECTION[\"Transverse_Mercator\"],\
+/// #      PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",3],\
+/// #      PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],\
+/// #      PARAMETER[\"false_northing\",0],UNIT[\"metre\",1]]"
+/// # );
+/// # let places = vec![[500000.0, 5700000.0], [500000.0, 5710000.0], [510000.0, 5710000.0]];
+/// # let corners = corners[..3].to_vec();
+/// # let system = CoordinateSystem::from_text(SystemKind::Projected, &metres);
+/// # let map = GeoMeasure::new(system, places, corners);
+/// // Ten kilometres of a grid of metres, on a box of 200 points.
+/// let map: Georeference = map.georeference([0.0, 0.0, 200.0, 200.0])?;
+/// assert_eq!(map.projected_at(100.0, 50.0)?.map(f64::round), [505000.0, 5702500.0]);
+/// let [north, east] = map.place_at(0.0, 0.0)?;
+/// assert_eq!(east.round(), 3.0, "its left side is the meridian that the grid goes by");
+/// // And back.
+/// let [x, y] = map.position_of([north, east])?;
+/// assert!(x.abs() < 1e-3 && y.abs() < 1e-3);
+/// let [x, y] = map.position_of_projected([510000.0, 5710000.0])?;
+/// assert_eq!((x.round(), y.round()), (200.0, 200.0));
+/// # Ok::<(), tinker_pdf::geo::GeoError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Georeference {
     /// From a point to the numbers `/GPTS` states a place in.
@@ -44,6 +75,21 @@ pub struct Georeference {
 }
 
 /// Why there is no [`Georeference`], or no answer from one.
+///
+/// ```
+/// # use tinker_pdf::geo::{CoordinateSystem, GeoError, GeoMeasure, SystemKind};
+/// # use tinker_pdf::measure::Viewport;
+/// # let corners = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+/// # let places = vec![[52.0, 4.0], [52.5, 4.0], [52.5, 5.0], [52.0, 5.0]];
+/// let plain = Viewport::new([0.0, 0.0, 288.0, 288.0]);
+/// assert_eq!(plain.georeference().err(), Some(GeoError::NoMap));
+/// // A map whose system is said by its code alone, for which there is no registry here.
+/// let system = CoordinateSystem::from_code(SystemKind::Geographic, 4326);
+/// let map = GeoMeasure::new(system, places, corners).georeference([0.0, 0.0, 1.0, 1.0])?;
+/// assert!(map.place_at(0.5, 0.5).is_ok(), "what it states itself is known");
+/// assert_eq!(map.wgs84_at(0.5, 0.5), Err(GeoError::Code(4326)));
+/// # Ok::<(), GeoError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GeoError {
@@ -129,6 +175,24 @@ impl std::error::Error for GeoError {}
 impl Viewport {
     /// The map this viewport is a window onto, laid on the page.
     ///
+    /// ```
+    /// # use tinker_pdf::geo::{CoordinateSystem, GeoMeasure, SystemKind};
+    /// # use tinker_pdf::measure::Viewport;
+    /// # let corners = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+    /// # let degrees = "GEOGCS[\"WGS 84\",\
+    /// #     DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],\
+    /// #     PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+    /// # let places = vec![[52.0, 4.0], [52.5, 4.0], [52.5, 5.0], [52.0, 5.0]];
+    /// # let system = CoordinateSystem::from_text(SystemKind::Geographic, degrees);
+    /// # let map = GeoMeasure::new(system, places, corners);
+    /// // The middle of a page that a map fills.
+    /// let viewport = Viewport::new([0.0, 0.0, 288.0, 288.0]).with_measure(map);
+    /// let map = viewport.georeference()?;
+    /// let [north, east] = map.place_at(144.0, 144.0)?;
+    /// assert!((north - 52.25).abs() < 1e-9 && (east - 4.5).abs() < 1e-9);
+    /// # Ok::<(), tinker_pdf::geo::GeoError>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// When it has none, or the one it has does not say where it lies.
@@ -156,6 +220,22 @@ impl GeoMeasure {
     ///
     /// A system that is not understood keeps the map from answering what needs
     /// it, and not from being laid.
+    ///
+    /// ```
+    /// # use tinker_pdf::geo::{CoordinateSystem, GeoError, GeoMeasure, SystemKind};
+    /// # let corners = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+    /// # let degrees = "GEOGCS[\"WGS 84\",\
+    /// #     DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],\
+    /// #     PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+    /// # let places = vec![[52.0, 4.0], [52.5, 4.0], [52.5, 5.0], [52.0, 5.0]];
+    /// # let system = CoordinateSystem::from_text(SystemKind::Geographic, degrees);
+    /// # let map = GeoMeasure::new(system, places, corners);
+    /// // A picture that is a map, by the part of it that is seen: from nought to one either way.
+    /// let picture = map.georeference([0.0, 0.0, 1.0, 1.0])?;
+    /// assert_eq!(picture.registered_at(1.0, 0.0), [52.0, 5.0]);
+    /// assert_eq!(map.georeference([0.0, 0.0, 0.0, 1.0]).err(), Some(GeoError::NoArea));
+    /// # Ok::<(), GeoError>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -277,6 +357,23 @@ impl Georeference {
     ///
     /// Of the longitudes a turn apart, which are one, it takes the one
     /// nearest the middle of the places the map states.
+    ///
+    /// ```
+    /// # use tinker_pdf::geo::{CoordinateSystem, GeoMeasure, SystemKind};
+    /// # let corners = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+    /// # let degrees = "GEOGCS[\"WGS 84\",\
+    /// #     DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],\
+    /// #     PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+    /// # let places = vec![[52.0, 4.0], [52.5, 4.0], [52.5, 5.0], [52.0, 5.0]];
+    /// # let system = CoordinateSystem::from_text(SystemKind::Geographic, degrees);
+    /// # let map = GeoMeasure::new(system, places, corners);
+    /// let map = map.georeference([0.0, 0.0, 200.0, 100.0])?;
+    /// // In the numbers that the map states places in, whether its system is known or not.
+    /// let place = map.registered_at(50.0, 25.0);
+    /// assert_eq!(place, [52.125, 4.25]);
+    /// assert_eq!(map.position_of_registered(place), Some([50.0, 25.0]));
+    /// # Ok::<(), tinker_pdf::geo::GeoError>(())
+    /// ```
     #[must_use]
     pub fn position_of_registered(&self, place: [f64; 2]) -> Option<[f64; 2]> {
         let [first, mut second] = place;
@@ -356,6 +453,26 @@ impl Georeference {
     /// The latitude and the longitude shown at `(x, y)` on WGS 84, from
     /// Greenwich: [`Self::place_at`]'s, taken there from the surface of its
     /// own datum's ellipsoid as the system's definition says.
+    ///
+    /// Where on a map a place is that a satellite receiver has measured, and the other way about:
+    ///
+    /// ```
+    /// # use tinker_pdf::geo::{CoordinateSystem, GeoMeasure, SystemKind};
+    /// # let corners = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+    /// # let degrees = "GEOGCS[\"WGS 84\",\
+    /// #     DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],\
+    /// #     PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+    /// # let places = vec![[52.0, 4.0], [52.5, 4.0], [52.5, 5.0], [52.0, 5.0]];
+    /// # let system = CoordinateSystem::from_text(SystemKind::Geographic, degrees);
+    /// # let map = GeoMeasure::new(system, places, corners);
+    /// let map = map.georeference([0.0, 0.0, 200.0, 100.0])?;
+    /// let here = [52.25, 4.75];
+    /// let [x, y] = map.position_of_wgs84(here)?;
+    /// assert_eq!((x.round(), y.round()), (150.0, 50.0));
+    /// let [north, east] = map.wgs84_at(x, y)?;
+    /// assert!((north - here[0]).abs() < 1e-9 && (east - here[1]).abs() < 1e-9);
+    /// # Ok::<(), tinker_pdf::geo::GeoError>(())
+    /// ```
     ///
     /// # Errors
     ///

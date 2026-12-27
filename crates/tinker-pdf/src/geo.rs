@@ -40,6 +40,32 @@ pub(crate) const EXTENSION: (&str, (u8, u8), i64) = ("ADBE", (1, 7), 3);
 
 /// A map's measure (12.10.2 Table 269): the system its places are in, and
 /// which of them known positions of the map show.
+///
+/// A map of a coast on a page, by the places that its corners show, and where a lighthouse is:
+///
+/// ```
+/// # use tinker_pdf::geo::{CoordinateSystem, GeoMeasure, SystemKind};
+/// # use tinker_pdf::measure::{self, Viewport};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let degrees = "GEOGCS[\"WGS 84\",\
+/// #     DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],\
+/// #     PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+/// let corners = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+/// let places = vec![[52.0, 4.0], [52.5, 4.0], [52.5, 5.0], [52.0, 5.0]];
+/// let system = CoordinateSystem::from_text(SystemKind::Geographic, degrees);
+/// let map = GeoMeasure::new(system, places, corners);
+/// let whole = Viewport::new([0.0, 0.0, 288.0, 288.0]).with_measure(map);
+/// measure::add_viewport(&mut editor, 0, &whole)?;
+///
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let map = document.page(0).ok_or("no page")?.viewports()[0].georeference()?;
+/// let [x, y] = map.position_of([52.25, 4.75])?;
+/// assert_eq!((x.round(), y.round()), (216.0, 144.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct GeoMeasure {
@@ -74,6 +100,21 @@ pub struct GeoMeasure {
 ///
 /// Either list is empty where its entry is not stated, or is no list of such
 /// points.
+///
+/// ```
+/// # use tinker_pdf::geo::{CoordinateSystem, GeoError, GeoMeasure, Registration, SystemKind};
+/// # let system = CoordinateSystem::from_code(SystemKind::Geographic, 4326);
+/// let known = |map: &GeoMeasure| match &map.registration {
+///     Registration::Flat { places, .. } => places.len(),
+///     Registration::Scene { places, .. } => places.len(),
+///     _ => 0,
+/// };
+/// // Two corners of a map do not say where it lies: it takes three, which are not on one line.
+/// let (places, corners) = (vec![[52.0, 4.0], [52.5, 5.0]], vec![[0.0, 0.0], [1.0, 1.0]]);
+/// let map = GeoMeasure::new(system, places, corners);
+/// assert_eq!(known(&map), 2);
+/// assert_eq!(map.georeference([0.0, 0.0, 1.0, 1.0]).err(), Some(GeoError::Unregistered));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Registration {
@@ -108,6 +149,21 @@ impl GeoMeasure {
 
     /// The same of a 3D scene, whose `places` have an elevation and whose
     /// `positions` are points of its own space.
+    ///
+    /// The model of a bridge that stands somewhere on the earth, its feet at sea level:
+    ///
+    /// ```
+    /// # use tinker_pdf::geo::{CoordinateSystem, GeoError, GeoMeasure, Registration, SystemKind};
+    /// let system = CoordinateSystem::from_code(SystemKind::Geographic, 4979);
+    /// // Two of its feet, a corner of its road, and the top of its tower, forty metres up.
+    /// let places =
+    ///     vec![[52.0, 4.0, 0.0], [52.0, 4.001, 0.0], [52.001, 4.0, 5.0], [52.0, 4.0, 40.0]];
+    /// let points = vec![[0.0, 0.0, 0.0], [70.0, 0.0, 0.0], [0.0, 110.0, 5.0], [0.0, 0.0, 40.0]];
+    /// let bridge = GeoMeasure::of_scene(system, places, points);
+    /// assert!(matches!(bridge.registration, Registration::Scene { .. }));
+    /// // It lies in a space of its own, and in no box of a page.
+    /// assert_eq!(bridge.georeference([0.0, 0.0, 1.0, 1.0]).err(), Some(GeoError::Scene));
+    /// ```
     #[must_use]
     pub fn of_scene(
         system: CoordinateSystem,
@@ -119,6 +175,19 @@ impl GeoMeasure {
 
     /// The map whose known positions show the places `registration` says, in
     /// a system that is still to be stated ([`Self::system`]).
+    ///
+    /// ```
+    /// # use tinker_pdf::geo::{CoordinateSystem, GeoMeasure, Registration, SystemKind};
+    /// // The places are known, and later the system that they are in.
+    /// let places = vec![[52.0, 4.0], [52.5, 4.0], [52.5, 5.0]];
+    /// let positions = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+    /// let mut map = GeoMeasure::of(Registration::Flat { places, positions });
+    /// assert!(map.system.is_none());
+    /// map.system = Some(CoordinateSystem::from_code(SystemKind::Geographic, 4326));
+    /// let map = map.georeference([0.0, 0.0, 200.0, 100.0])?;
+    /// assert_eq!(map.registered_at(100.0, 50.0), [52.25, 4.5]);
+    /// # Ok::<(), tinker_pdf::geo::GeoError>(())
+    /// ```
     #[must_use]
     pub fn of(registration: Registration) -> GeoMeasure {
         GeoMeasure {
@@ -228,6 +297,27 @@ impl GeoMeasure {
 
 /// A coordinate system, by the text that defines it, by a code, or by both
 /// (12.10.3 and 12.10.4, Tables 270 and 271).
+///
+/// ```
+/// # use tinker_pdf::geo::{CoordinateSystem, GeoMeasure, SystemKind};
+/// # let corners = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+/// # let places = vec![[52.0, 4.0], [52.5, 4.0], [52.5, 5.0], [52.0, 5.0]];
+/// # let degrees = "GEOGCS[\"WGS 84\",\
+/// #     DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],\
+/// #     PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+/// let is_understood = |system: CoordinateSystem| {
+///     let map = GeoMeasure::new(system, places.clone(), corners.clone());
+///     map.georeference([0.0, 0.0, 1.0, 1.0]).is_ok_and(|map| map.wgs84_at(0.5, 0.5).is_ok())
+/// };
+/// // The text that defines a system says all that has to be known of it, and its code does not.
+/// let by_text = CoordinateSystem::from_text(SystemKind::Geographic, degrees);
+/// let by_code = CoordinateSystem::from_code(SystemKind::Geographic, 4326);
+/// assert!(is_understood(by_text) && !is_understood(by_code));
+/// // With both, a program that has the registry can go by the code.
+/// let mut both = CoordinateSystem::new(SystemKind::Geographic);
+/// (both.text, both.epsg) = (Some(degrees.to_string()), Some(4326));
+/// assert!(is_understood(both));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CoordinateSystem {
@@ -243,6 +333,18 @@ pub struct CoordinateSystem {
 }
 
 /// Which of the two dictionaries states a coordinate system.
+///
+/// ```
+/// # use tinker_pdf::geo::{CoordinateSystem, SystemKind};
+/// // How the two numbers of a place are told.
+/// let told = |system: &CoordinateSystem, [a, b]: [f64; 2]| match system.kind {
+///     SystemKind::Geographic => format!("{a}° N, {b}° E"),
+///     SystemKind::Projected => format!("{a} m east, {b} m north"),
+///     _ => format!("{a}, {b}"),
+/// };
+/// let degrees = CoordinateSystem::from_code(SystemKind::Geographic, 4326);
+/// assert_eq!(told(&degrees, [52.25, 4.75]), "52.25° N, 4.75° E");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SystemKind {
@@ -357,6 +459,30 @@ fn kind_of(text: &str) -> Option<SystemKind> {
 }
 
 /// The units a map's measurements are to be shown in (Table 269's `/PDU`).
+///
+/// What a map is to be told in, whatever it was drawn in:
+///
+/// ```
+/// # use tinker_pdf::geo::{
+/// #     AngularUnit, AreaUnit, CoordinateSystem, DisplayUnits, GeoMeasure, LinearUnit,
+/// #     SystemKind,
+/// # };
+/// # let corners = vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+/// # let places = vec![[52.0, 4.0], [52.5, 4.0], [52.5, 5.0], [52.0, 5.0]];
+/// # let system = CoordinateSystem::from_code(SystemKind::Geographic, 4326);
+/// # let mut map = GeoMeasure::new(system, places, corners);
+/// map.display_units =
+///     Some(DisplayUnits::new(LinearUnit::NauticalMile, AreaUnit::Hectare, AngularUnit::Degree));
+/// let far = |metres: f64| match map.display_units.map(|units| units.linear) {
+///     Some(LinearUnit::NauticalMile) => format!("{} NM", metres / 1852.0),
+///     Some(LinearUnit::Kilometre) => format!("{} km", metres / 1000.0),
+///     _ => format!("{metres} m"),
+/// };
+/// assert_eq!(far(5556.0), "3 NM");
+/// let units = map.display_units.ok_or("none")?;
+/// assert_eq!((units.area, units.angular), (AreaUnit::Hectare, AngularUnit::Degree));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DisplayUnits {
@@ -369,6 +495,22 @@ pub struct DisplayUnits {
 }
 
 /// A unit distances are shown in.
+///
+/// ```
+/// # use tinker_pdf::geo::LinearUnit;
+/// /// How many metres a unit is.
+/// fn metres(unit: LinearUnit) -> f64 {
+///     match unit {
+///         LinearUnit::Kilometre => 1000.0,
+///         LinearUnit::Foot => 0.3048,
+///         LinearUnit::SurveyFoot => 1200.0 / 3937.0,
+///         LinearUnit::Mile => 1609.344,
+///         LinearUnit::NauticalMile => 1852.0,
+///         _ => 1.0,
+///     }
+/// }
+/// assert!(metres(LinearUnit::SurveyFoot) > metres(LinearUnit::Foot));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LinearUnit {
@@ -387,6 +529,22 @@ pub enum LinearUnit {
 }
 
 /// A unit areas are shown in.
+///
+/// ```
+/// # use tinker_pdf::geo::AreaUnit;
+/// /// How many square metres a unit is.
+/// fn square_metres(unit: AreaUnit) -> f64 {
+///     match unit {
+///         AreaUnit::Hectare => 10_000.0,
+///         AreaUnit::SquareKilometre => 1_000_000.0,
+///         AreaUnit::SquareFoot => 0.3048 * 0.3048,
+///         AreaUnit::Acre => 43_560.0 * square_metres(AreaUnit::SquareFoot),
+///         AreaUnit::SquareMile => 640.0 * square_metres(AreaUnit::Acre),
+///         _ => 1.0,
+///     }
+/// }
+/// assert_eq!(square_metres(AreaUnit::Acre).round(), 4047.0);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AreaUnit {
@@ -405,6 +563,16 @@ pub enum AreaUnit {
 }
 
 /// A unit angles are shown in.
+///
+/// ```
+/// # use tinker_pdf::geo::AngularUnit;
+/// // A right angle, as a map asks for it.
+/// let right = |unit: AngularUnit| match unit {
+///     AngularUnit::Grad => 100.0,
+///     _ => 90.0,
+/// };
+/// assert_eq!((right(AngularUnit::Degree), right(AngularUnit::Grad)), (90.0, 100.0));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AngularUnit {
@@ -470,6 +638,30 @@ impl DisplayUnits {
 
 /// A list of places beside a map (12.10.5 Table 272's `/PtData`): the same
 /// numbers said of each.
+///
+/// The summits of a map, with how high they are, beside the map itself:
+///
+/// ```
+/// # use tinker_pdf::geo::{PointAxis, PointData};
+/// # use tinker_pdf::measure::{self, Viewport};
+/// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(288.0, 288.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let axes = vec![PointAxis::Latitude, PointAxis::Longitude, PointAxis::Altitude];
+/// let summits = vec![vec![46.558, 7.892, 3454.0], vec![46.537, 7.962, 4158.0]];
+/// let mut map = Viewport::new([0.0, 0.0, 288.0, 288.0]);
+/// map.points = Some(PointData::new(axes, summits));
+/// measure::add_viewport(&mut editor, 0, &map)?;
+///
+/// let version = (2, 0);
+/// let document = Document::open(editor.save(&WriteOptions { version, ..Default::default() }))?;
+/// let read = document.page(0).ok_or("no page")?.viewports().remove(0).points.ok_or("none")?;
+/// let high = read.axes.iter().position(|axis| *axis == PointAxis::Altitude).ok_or("no heights")?;
+/// let highest = read.points.iter().map(|summit| summit[high]).fold(f64::MIN, f64::max);
+/// assert_eq!(highest, 4158.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct PointData {
@@ -481,6 +673,18 @@ pub struct PointData {
 }
 
 /// What one number of a [`PointData`]'s point is.
+///
+/// ```
+/// # use tinker_pdf::geo::{PointAxis, PointData};
+/// // Which number of a point is what, whichever order a map has them in.
+/// let wells = PointData::new(
+///     vec![PointAxis::Longitude, PointAxis::Latitude],
+///     vec![vec![4.75, 52.25], vec![4.5, 52.1]],
+/// );
+/// let at = |axis: PointAxis| wells.axes.iter().position(|one| *one == axis);
+/// let (north, east) = (at(PointAxis::Latitude), at(PointAxis::Longitude));
+/// assert_eq!((north, east, at(PointAxis::Altitude)), (Some(1), Some(0), None));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PointAxis {
