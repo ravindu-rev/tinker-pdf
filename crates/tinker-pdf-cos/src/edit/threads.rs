@@ -219,6 +219,26 @@ impl DocumentEditor {
     ///
     /// `None`, with nothing changed, for an `r` that is no annotation of a page, and for a
     /// widget, which is a field's.
+    ///
+    /// A note goes with the answers to it:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor, Object, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 10.0, y0: 70.0, x1: 30.0, y1: 90.0 };
+    /// let note = annot::text_note(editor.document(), rect, "Is this right?", false);
+    /// let note = editor.add_annotation(0, note).ok_or("no page")?;
+    /// let mut answer = annot::text_note(editor.document(), rect, "It is.", false);
+    /// answer.insert(editor.intern(b"IRT"), Object::Ref(note));
+    /// let answer = editor.add_annotation(0, answer).ok_or("no page")?;
+    ///
+    /// assert_eq!(editor.remove_annotation(note), Some(vec![note, answer]));
+    /// assert!(editor.object_at("/Root/Pages/Kids/0/Annots/0").is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn remove_annotation(&mut self, r: ObjRef) -> Option<Vec<ObjRef>> {
         let _entry = self.enter("remove_annotation");
         let (r, own) = self.dictionary_at(r)?;
@@ -248,6 +268,39 @@ impl DocumentEditor {
     /// An entry of a list that is no annotation is taken off it, and what it refers to
     /// stays. `None`, with nothing changed, for a page or a place there is not, and where
     /// one of them is a widget.
+    ///
+    /// Every highlight of a document goes, and what else is on its pages stays:
+    ///
+    /// ```
+    /// # use std::collections::BTreeMap;
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor, Object, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 10.0, y0: 70.0, x1: 30.0, y1: 90.0 };
+    /// # let words = [20.0, 72.0, 120.0, 72.0, 20.0, 60.0, 120.0, 60.0];
+    /// # let color = annot::Color { r: 1.0, g: 0.9, b: 0.2 };
+    /// # for page in 0..2 {
+    /// #     let note = annot::text_note(editor.document(), rect, "A note", false);
+    /// #     editor.add_annotation(page, note).ok_or("no page")?;
+    /// #     let mark = annot::highlight(editor.document(), &[words], color);
+    /// #     editor.add_annotation(page, mark).ok_or("no page")?;
+    /// # }
+    /// let highlight = Object::Name(editor.intern(b"Highlight"));
+    /// let mut which = BTreeMap::new();
+    /// for page in 0..editor.page_count() {
+    ///     let subtype = |at: usize| {
+    ///         editor.object_at(&format!("/Root/Pages/Kids/{page}/Annots/{at}/Subtype")).ok()
+    ///     };
+    ///     let all = (0..).map_while(subtype).enumerate();
+    ///     which.insert(page, all.filter(|(_, is)| *is == highlight).map(|(at, _)| at).collect());
+    /// }
+    /// let gone = editor.remove_annotations(&which).ok_or("a place that is not there")?;
+    /// assert_eq!(gone, BTreeMap::from([(0, vec![1]), (1, vec![1])]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn remove_annotations(
         &mut self,
         which: &BTreeMap<u32, Vec<usize>>,
@@ -479,6 +532,25 @@ impl DocumentEditor {
     /// answers it, however far down, and, where the annotation is one of its group, answers
     /// nothing: a group has one primary, which has no `/IRT`. A window is one that is
     /// nobody else's, and whoever it is of has no other (12.5.6.14).
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor, Object, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 10.0, y0: 70.0, x1: 30.0, y1: 90.0 };
+    /// # let note = annot::text_note(editor.document(), rect, "Is this right?", false);
+    /// let note = editor.add_annotation(0, note).ok_or("no page")?;
+    /// let mut answer = annot::text_note(editor.document(), rect, "It is.", false);
+    /// answer.insert(editor.intern(b"IRT"), Object::Ref(note));
+    /// let pages = editor.page_refs();
+    /// assert_eq!(editor.unfit_tie(pages[0], &answer), None);
+    /// // What a note answers is on the same page.
+    /// assert_eq!(editor.unfit_tie(pages[1], &answer), Some("IRT"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn unfit_tie(&self, page: ObjRef, annotation: &Dict) -> Option<&'static str> {
         self.unfit(page, None, &Ties::default(), annotation)
@@ -486,6 +558,27 @@ impl DocumentEditor {
 
     /// [`DocumentEditor::unfit_tie`] of what the annotation `r`, which is `was`, is to be
     /// made: of the ties that `annotation` changes.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor, Object, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 10.0, y0: 70.0, x1: 30.0, y1: 90.0 };
+    /// # let note = annot::text_note(editor.document(), rect, "Is this right?", false);
+    /// # let note = editor.add_annotation(0, note).ok_or("no page")?;
+    /// # let mut answer = annot::text_note(editor.document(), rect, "It is.", false);
+    /// # answer.insert(editor.intern(b"IRT"), Object::Ref(note));
+    /// # let answer = editor.add_annotation(0, answer).ok_or("no page")?;
+    /// let Some(Object::Dict(was)) = editor.get(note) else { return Err("no dictionary".into()) };
+    /// // A note cannot answer the one that answers it.
+    /// let mut changed = was.clone();
+    /// changed.insert(editor.intern(b"IRT"), Object::Ref(answer));
+    /// assert_eq!(editor.unfit_change(note, &was, &changed), Some("IRT"));
+    /// assert_eq!(editor.unfit_change(note, &was, &was), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn unfit_change(
         &mut self,
         r: ObjRef,
@@ -579,6 +672,30 @@ impl DocumentEditor {
     /// and is new where that is empty, now says of them: a window's `/Parent` is whoever
     /// has it, and that one's `/Popup` is the window. A window that nobody has any more
     /// goes, since one "shall not appear alone" (12.5.6.14).
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     annot, CosDocument, Dict, DocumentBuilder, DocumentEditor, Name, Object, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 10.0, y0: 70.0, x1: 30.0, y1: 90.0 };
+    /// # let note = annot::text_note(editor.document(), rect, "Is this right?", false);
+    /// # let note = editor.add_annotation(0, note).ok_or("no page")?;
+    /// // A window for a note that is there says whose it is.
+    /// let window = Dict::from_entries([
+    ///     (Name::SUBTYPE, Object::Name(editor.intern(b"Popup"))),
+    ///     (editor.intern(b"Rect"), Object::Array([40, 10, 190, 90].map(Object::Int).to_vec())),
+    ///     (Name::PARENT, Object::Ref(note)),
+    /// ]);
+    /// let window = editor.add_annotation(0, window).ok_or("no page")?;
+    /// editor.tie(window, &Dict::new());
+    /// // And the note says which window it has.
+    /// assert_eq!(editor.entry_at("/Root/Pages/Kids/0/Annots/0/Popup")?, Object::Ref(window));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn tie(&mut self, r: ObjRef, was: &Dict) {
         let _entry = self.enter("tie");
         let Some((r, now)) = self.dictionary_at(r) else {
@@ -731,6 +848,24 @@ impl DocumentEditor {
     /// Which page has which is noted the first time it has to be looked for, and looked for
     /// again where the note is wrong. Any number may be asked for: while nothing changes, no
     /// page is read more than twice for them all.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 10.0, y0: 70.0, x1: 30.0, y1: 90.0 };
+    /// # let note = annot::text_note(editor.document(), rect, "Is this right?", false);
+    /// let note = editor.add_annotation(1, note).ok_or("no page")?;
+    /// editor.move_page(1, 0);
+    /// let page = editor.page_of_annotation(note);
+    /// assert_eq!(page, editor.page_ref(0));
+    /// let place = editor.page_refs().iter().position(|one| Some(*one) == page);
+    /// assert_eq!(place, Some(0), "the page that was the second is the first");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn page_of_annotation(&mut self, r: ObjRef) -> Option<ObjRef> {
         let (r, object) = self.object_behind(r)?;
         let own = object.as_dict()?.get_ref(self.intern(b"P"));

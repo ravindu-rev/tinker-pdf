@@ -22,6 +22,31 @@ const MAX_UNITS: usize = 1 << 20;
 const MAX_STEPS: u64 = 1 << 27;
 
 /// What [`DocumentEditor::add_to_unicode`] did.
+///
+/// ```
+/// # use std::collections::{BTreeMap, BTreeSet};
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, Object, ToUnicodeAdded,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"BT /F 12 Tf 20 40 Td <0141> Tj ET"));
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let font = editor.entry_at("/Root/Pages/Kids/0/Resources/Font/F")?;
+/// # let font = font.as_objref().ok_or("no font")?;
+/// # let named = vec![Object::Int(1), Object::Name(editor.intern(b"g1"))];
+/// # let own = Dict::from_entries([(editor.intern(b"Differences"), Object::Array(named))]);
+/// # editor.set_entry("/Root/Pages/Kids/0/Resources/Font/F/Encoding", Object::Dict(own))?;
+/// // A font whose code 1 shows a glyph that is called `g1`, and code 65 an A.
+/// let texts = [(1, "\u{2713}"), (65, "a"), (300, "\u{2713}")];
+/// let texts = texts.map(|(code, text)| (code, text.to_string()));
+/// let done = editor.add_to_unicode(font, &BTreeMap::from(texts))?;
+/// let ToUnicodeAdded { added, undefined } = done;
+/// assert_eq!(added, BTreeSet::from([1]), "what 65 is was known");
+/// assert_eq!(undefined, BTreeSet::from([300]), "no code of this font is so large");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ToUnicodeAdded {
     /// The codes the font states a text of now and stated none of before.
@@ -32,6 +57,20 @@ pub struct ToUnicodeAdded {
 }
 
 /// Why [`DocumentEditor::add_to_unicode`] wrote nothing.
+///
+/// ```
+/// # use std::collections::BTreeMap;
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, ToUnicodeError};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let page = editor.page_ref(0).ok_or("no page")?;
+/// let texts = BTreeMap::from([(1, "\u{2713}".to_string())]);
+/// assert_eq!(editor.add_to_unicode(page, &texts), Err(ToUnicodeError::NotAFont));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ToUnicodeError {
@@ -92,6 +131,30 @@ impl DocumentEditor {
     /// collection's map (9.10.2), which this neither reads nor writes: a
     /// reader that finds a `/ToUnicode` need not ask for that text, so such a
     /// font is given every code the document shows through it, or none.
+    ///
+    /// A tick drawn with a font that says nothing of its glyphs is one that can be searched for:
+    ///
+    /// ```
+    /// # use std::collections::BTreeMap;
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     font, CosDocument, Dict, DocumentBuilder, DocumentEditor, Object,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"BT /F 12 Tf 20 40 Td <01> Tj ET"));
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let object = editor.entry_at("/Root/Pages/Kids/0/Resources/Font/F")?;
+    /// # let object = object.as_objref().ok_or("no font")?;
+    /// # let named = vec![Object::Int(1), Object::Name(editor.intern(b"g1"))];
+    /// # let own = Dict::from_entries([(editor.intern(b"Differences"), Object::Array(named))]);
+    /// # editor.set_entry("/Root/Pages/Kids/0/Resources/Font/F/Encoding", Object::Dict(own))?;
+    /// editor.add_to_unicode(object, &BTreeMap::from([(1, "\u{2713}".to_string())]))?;
+    /// let Some(Object::Dict(read)) = editor.get(object) else { return Err("no font".into()) };
+    /// let read = font::read(&*editor.view()?, &read);
+    /// assert_eq!(read.to_unicode_text(1).as_deref(), Some("\u{2713}"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

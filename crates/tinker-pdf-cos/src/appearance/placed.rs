@@ -14,6 +14,26 @@ use super::paint::Point;
 
 /// Which of an annotation's appearances one is (12.5.5 Table 168): a key of its `/AP`.
 /// One that has no `/R`, or no `/D`, is shown by its `/N` there.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::AppearanceKind;
+/// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 30.0, x1: 60.0, y1: 70.0 };
+/// # let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+/// # let square = annot::square(editor.document(), rect, red, 2.0);
+/// # editor.add_annotation(0, square).ok_or("no page")?;
+/// // Which of them the first annotation of a page has.
+/// let looks = editor.object_at("/Root/Pages/Kids/0/Annots/0/AP")?;
+/// let looks = looks.as_dict().ok_or("no looks")?;
+/// let has = |kind: &AppearanceKind| looks.contains_key(editor.intern(kind.key()));
+/// let there: Vec<AppearanceKind> = AppearanceKind::ALL.into_iter().filter(has).collect();
+/// assert_eq!(there, [AppearanceKind::Normal]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AppearanceKind {
     /// `/N`: what the annotation is printed as, and is shown as where nobody is at it.

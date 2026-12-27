@@ -380,6 +380,26 @@ impl DocumentEditor {
     /// what [`DocumentEditor::save`] writes has it.
     ///
     /// `None` for a page there is not.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor, Object, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+    /// # for x0 in [20.0, 80.0] {
+    /// #     let rect = Rect { x0, y0: 30.0, x1: x0 + 40.0, y1: 70.0 };
+    /// #     let square = annot::square(editor.document(), rect, red, 2.0);
+    /// #     editor.add_annotation(0, square).ok_or("no page")?;
+    /// # }
+    /// // The line of the second is made thicker, and nothing but its dictionary says so yet.
+    /// editor.set_entry("/Root/Pages/Kids/0/Annots/1/BS/W", Object::Int(5))?;
+    /// let drawn = editor.refresh_annotations(0).ok_or("no page")?;
+    /// assert_eq!(drawn, [editor.annotation_object(0, 1).ok_or("no annotation")?]);
+    /// assert_eq!(editor.refresh_annotations(0), Some(vec![]), "nothing is out of date");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn refresh_annotations(&mut self, page: u32) -> Option<Vec<ObjRef>> {
         let _entry = self.enter("refresh_annotations");
         let (reference, mut dict) = self.page_dict(page)?;
@@ -464,6 +484,29 @@ impl DocumentEditor {
     /// nothing is drawn of: a widget, a link, a pop-up, one that
     /// [`crate::appearance::UNDETERMINED_SUBTYPES`] names, and one whose entries are
     /// malformed or leave nothing to be seen.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     annot, CosDocument, DocumentBuilder, DocumentEditor, Rect, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 20.0, y0: 30.0, x1: 60.0, y1: 70.0 };
+    /// # let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+    /// # let square = annot::square(editor.document(), rect, red, 2.0);
+    /// # editor.add_annotation(0, square).ok_or("no page")?;
+    /// # editor.remove_entry("/Root/Pages/Kids/0/Annots/0/AP")?;
+    /// # let file = editor.save(&WriteOptions::default());
+    /// // A file has an annotation without a look, which each reader draws as it will.
+    /// let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(file)?));
+    /// let square = editor.annotation_object(0, 0).ok_or("no annotation")?;
+    /// assert!(editor.object_at("/Root/Pages/Kids/0/Annots/0/AP").is_err());
+    /// assert!(editor.redraw_annotation(square));
+    /// assert!(editor.object_at("/Root/Pages/Kids/0/Annots/0/AP/N").is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn redraw_annotation(&mut self, r: ObjRef) -> bool {
         let _entry = self.enter("redraw_annotation");
         let Some((r, now)) = self.dictionary_at(r) else {

@@ -85,6 +85,37 @@ impl DocumentEditor {
     /// that is no annotation, that has a `/Rect` nothing is seen in, or that is a pop-up,
     /// which 12.5.6.14 forbids an appearance, and for a `kind` beside the normal one of an
     /// annotation that has none and that nothing is drawn of.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::appearance::AppearanceKind;
+    /// # use tinker_pdf_cos::{
+    /// #     annot, CosDocument, Dict, DocumentBuilder, DocumentEditor, FormXObject, Object, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 20.0, y0: 30.0, x1: 60.0, y1: 70.0 };
+    /// # let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+    /// # let square = annot::square(editor.document(), rect, red, 2.0);
+    /// # let square = editor.add_annotation(0, square).ok_or("no page")?;
+    /// // A square is filled while the pointer is over it.
+    /// let filled = FormXObject {
+    ///     bbox: [0.0, 0.0, 10.0, 10.0],
+    ///     matrix: None,
+    ///     group: None,
+    ///     content: b"0.8 0 0 rg 0 0 10 10 re f",
+    /// };
+    /// let filled = editor.add_form(&filled, Dict::new()).ok_or("not a form")?;
+    /// assert!(editor.set_annotation_appearance(square, AppearanceKind::Rollover, None, filled));
+    /// let over = editor.entry_at("/Root/Pages/Kids/0/Annots/0/AP/R")?;
+    /// assert_eq!(over, Object::Ref(filled));
+    ///
+    /// assert!(editor.remove_annotation_appearance(square, AppearanceKind::Rollover, None));
+    /// // The one it is printed as is one that it cannot be without.
+    /// assert!(!editor.remove_annotation_appearance(square, AppearanceKind::Normal, None));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_annotation_appearance(
         &mut self,
         r: ObjRef,

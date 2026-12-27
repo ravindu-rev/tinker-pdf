@@ -30,6 +30,24 @@ impl DocumentEditor {
     /// Its numbers are written as this engine writes those it works out
     /// ([`DocumentEditor::put`]); [`DocumentEditor::add_annotation_stated`] writes
     /// them as they are given.
+    ///
+    /// A highlight over some words, drawn as it is added:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let yellow = annot::Color { r: 1.0, g: 0.9, b: 0.2 };
+    /// // The corners of the words: the upper two, and then the lower two.
+    /// let words = [20.0, 72.0, 120.0, 72.0, 20.0, 60.0, 120.0, 60.0];
+    /// let mark = annot::highlight(editor.document(), &[words], yellow);
+    /// let mark = editor.add_annotation(0, mark).ok_or("no page")?;
+    /// assert_eq!(editor.entry_at("/Root/Pages/Kids/0/Annots/0")?.as_objref(), Some(mark));
+    /// assert!(editor.object_at("/Root/Pages/Kids/0/Annots/0/AP/N").is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_annotation(&mut self, page: u32, annotation: Dict) -> Option<ObjRef> {
         let _entry = self.enter("add_annotation");
         self.added(page, annotation, None, Self::put)
@@ -89,6 +107,27 @@ impl DocumentEditor {
     ///
     /// `None`, with nothing added, for a page there is not, and for a `turned` that one
     /// refuses.
+    ///
+    /// A square that stands on one of its corners:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::appearance::Turned;
+    /// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let rect = Rect { x0: 80.0, y0: 30.0, x1: 120.0, y1: 70.0 };
+    /// let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+    /// let square = annot::square(editor.document(), rect, red, 2.0);
+    /// let half_way = 0.5_f64.sqrt();
+    /// let turned = Turned { rect, cos: half_way, sin: half_way };
+    /// editor.add_annotation_stated(0, square, Some(turned)).ok_or("no page")?;
+    /// // Its rectangle is the upright one that it fits in as it stands.
+    /// let width = editor.object_at("/Root/Pages/Kids/0/Annots/0/Rect/2")?.as_number();
+    /// assert_eq!(width, Some(turned.around().x1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_annotation_stated(
         &mut self,
         page: u32,
@@ -128,6 +167,32 @@ impl DocumentEditor {
     /// Returns `None`, changing nothing, for a `popup` that is not a pop-up
     /// annotation, a `/Rect` that is not one, an entry of the note that is
     /// malformed, and text the window's font has no character for.
+    ///
+    /// A page is printed with its note beside it, as it is read when it is open:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     annot, CosDocument, Dict, DocumentBuilder, DocumentEditor, Name, Object, Rect,
+    /// #     StampPlacement,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(300.0, 200.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let pin = Rect { x0: 20.0, y0: 150.0, x1: 40.0, y1: 170.0 };
+    /// # let note = annot::text_note(editor.document(), pin, "Is this the right figure?", false);
+    /// # let note = editor.add_annotation(0, note).ok_or("no page")?;
+    /// # let popup = Dict::from_entries([
+    /// #     (Name::SUBTYPE, Object::Name(editor.intern(b"Popup"))),
+    /// #     (editor.intern(b"Rect"), Object::Array([60, 80, 260, 180].map(Object::Int).to_vec())),
+    /// #     (Name::PARENT, Object::Ref(note)),
+    /// # ]);
+    /// let popup = editor.add_annotation(0, popup).ok_or("no page")?;
+    /// let window = editor.add_popup_window(popup).ok_or("nothing to show")?;
+    /// editor.stamp(0, window, StampPlacement::Over).ok_or("no page")?;
+    /// assert_eq!(editor.page_forms(0).len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_popup_window(&mut self, popup: ObjRef) -> Option<ObjRef> {
         let _entry = self.enter("add_popup_window");
         let object = self.get(popup)?;
@@ -153,6 +218,26 @@ impl DocumentEditor {
     /// Returns `None`, changing nothing, for a page that does not exist, an
     /// `image` that is not an image XObject, a `/Rect` that is not one, or an
     /// entry the look reads that is malformed.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, ImageData, Object,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// // A seal of two pixels, as large as fits the place it is given.
+    /// let seal = ImageData::Rgb8 { width: 2, height: 1, data: &[180, 0, 0, 240, 200, 200] };
+    /// let seal = editor.add_image(&seal).ok_or("not an image")?;
+    /// let place = Object::Array([120, 10, 190, 60].map(Object::Int).to_vec());
+    /// let stamp = Dict::from_entries([(editor.intern(b"Rect"), place)]);
+    /// let stamp = editor.add_image_stamp(0, stamp, seal).ok_or("no page")?;
+    /// let kind = editor.object_at("/Root/Pages/Kids/0/Annots/0/Subtype")?;
+    /// assert_eq!(kind, Object::Name(editor.intern(b"Stamp")));
+    /// # assert_eq!(editor.entry_at("/Root/Pages/Kids/0/Annots/0")?, Object::Ref(stamp));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_image_stamp(
         &mut self,
         page: u32,
@@ -273,6 +358,24 @@ impl DocumentEditor {
     /// `None`, and nothing added, where the page does not exist, no quad is
     /// given, a corner is not a finite number, or `uri` is empty or has a
     /// character no IRI has.
+    ///
+    /// A web address on two lines is one link over both:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let line = |x0, x1, y| [x0, y, x1, y, x1, y + 12.0, x0, y + 12.0];
+    /// let lines = [line(120.0, 190.0, 60.0), line(10.0, 80.0, 46.0)];
+    /// let link = editor.add_uri_link(0, &lines, "https://example.com/a-long-name");
+    /// assert!(link.is_some());
+    /// let regions = editor.link_regions(0).ok_or("no page")?;
+    /// assert_eq!(regions.len(), 2);
+    /// assert_eq!(regions[1][0], (10.0, 46.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_uri_link(&mut self, page: u32, quads: &[[f64; 8]], uri: &str) -> Option<ObjRef> {
         let _entry = self.enter("add_uri_link");
         self.page_ref(page)?;
@@ -325,6 +428,31 @@ impl DocumentEditor {
     /// Returns false, changing nothing, for an `r` that is no link, and for a `target`
     /// that cannot be written or is nowhere: a page past the last, a name that none of
     /// the document's destinations has.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     annot, links, Action, CosDocument, DestKind, Destination, DocumentBuilder,
+    /// #     DocumentEditor, Rect, Target,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 10.0, y0: 10.0, x1: 90.0, y1: 20.0 };
+    /// # let first = editor.page_ref(0).ok_or("no page")?;
+    /// # let link = annot::link(editor.document(), rect, first);
+    /// let link = editor.add_annotation(0, link).ok_or("no page")?;
+    /// let second = Target::Page { index: 1, view: DestKind::FitH { top: Some(90.0) } };
+    /// assert!(editor.set_link_target(link, &second));
+    /// assert!(!editor.set_link_target(link, &Target::Named(b"nowhere".to_vec())));
+    /// let target = links(&*editor.view()?, first).remove(0).target;
+    /// assert!(matches!(
+    ///     target,
+    ///     Some(Action::GoTo(Destination::Explicit { page_index: Some(1), .. }))
+    /// ));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_link_target(&mut self, r: ObjRef, target: &Target) -> bool {
         let _entry = self.enter("set_link_target");
         let Some((r, link)) = self.dictionary_at(r) else {

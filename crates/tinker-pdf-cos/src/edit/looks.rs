@@ -435,6 +435,31 @@ impl DocumentEditor {
     /// Returns false, changing nothing, for an `r` that is not a dictionary's, and for a
     /// `turned` that no appearance can have, that is of an annotation its `/Rect` does
     /// not place, or that nothing is drawn to stand by.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor, Object, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 80.0, y0: 30.0, x1: 120.0, y1: 70.0 };
+    /// # let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+    /// # let square = annot::square(editor.document(), rect, red, 2.0);
+    /// # editor.add_annotation(0, square).ok_or("no page")?;
+    /// // The first annotation of the page is made blue, and is drawn so.
+    /// let square = editor.annotation_object(0, 0).ok_or("no annotation")?;
+    /// let Some(Object::Dict(mut entries)) = editor.get(square) else {
+    ///     return Err("no dictionary".into());
+    /// };
+    /// let blue = [0.0, 0.0, 0.8].map(Object::Real).to_vec();
+    /// entries.insert(editor.intern(b"C"), Object::Array(blue));
+    /// assert!(editor.update_annotation(square, entries, None));
+    ///
+    /// let look = editor.entry_at("/Root/Pages/Kids/0/Annots/0/AP/N")?;
+    /// let look = editor.stream_bytes(look.as_objref().ok_or("no look")?).ok_or("no look")?;
+    /// assert!(String::from_utf8(look)?.contains("0 0 0.8 RG"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn update_annotation(
         &mut self,
         r: ObjRef,

@@ -38,6 +38,25 @@ const LEAST: f64 = 1e-6;
 
 /// How an annotation's appearance stands turned in its `/Rect`: the box it is drawn
 /// in, and the angle that box is turned by about its middle.
+///
+/// ```
+/// # use tinker_pdf_cos::appearance::Turned;
+/// # use tinker_pdf_cos::Rect;
+/// // A label of 80 by 20 that reads upwards.
+/// let label = Turned {
+///     rect: Rect { x0: 60.0, y0: 40.0, x1: 140.0, y1: 60.0 },
+///     cos: 0.0,
+///     sin: 1.0,
+/// };
+/// let around = label.around();
+/// assert_eq!((around.width(), around.height()), (20.0, 80.0));
+///
+/// // Its text is 5 in from its left and 1 from its other sides, and its left is below now.
+/// let inside = [5.0, 1.0, 1.0, 1.0];
+/// let stated = label.inside_around(inside);
+/// assert_eq!(stated, [1.0, 1.0, 1.0, 5.0]);
+/// assert_eq!(label.inside_box(stated), inside);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Turned {
     /// The box as it is before it is turned, in default user space.

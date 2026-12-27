@@ -25,6 +25,32 @@ use crate::write::write_name;
 
 /// The uses of a page whose annotations a flattening is for, by what their `/F` says of
 /// them (12.5.3 Table 165).
+///
+/// What a print of the pages has becomes part of them, and what a screen alone shows stays:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     annot, CosDocument, DocumentBuilder, DocumentEditor, FlattenPolicy, FlattenUsage, Object,
+/// #     Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+/// # for x0 in [20.0, 100.0] {
+/// #     let rect = Rect { x0, y0: 30.0, x1: x0 + 40.0, y1: 70.0 };
+/// #     let square = annot::square(editor.document(), rect, red, 2.0);
+/// #     editor.add_annotation(0, square).ok_or("no page")?;
+/// # }
+/// // Two squares, the second of which is not printed: its flags are none.
+/// editor.set_entry("/Root/Pages/Kids/0/Annots/1/F", Object::Int(0))?;
+/// let printed = FlattenPolicy { usage: FlattenUsage::Print, ..FlattenPolicy::default() };
+/// let done = editor.flatten(&[0], printed).ok_or("no page")?;
+/// assert_eq!(done.painted, 1);
+/// assert!(editor.annotation_object(0, 0).is_some(), "the other is there");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FlattenUsage {
     /// Whatever is seen on a screen or in a print.
@@ -40,6 +66,33 @@ pub enum FlattenUsage {
 ///
 /// The widgets of signature fields stay whatever it says, and so do links, which are there
 /// to be followed.
+///
+/// A form that has been filled in is made one that cannot be, and the comments on it stay
+/// comments:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     annot, CosDocument, DocumentBuilder, DocumentEditor, FlattenPolicy, NewField,
+/// #     NewFieldKind, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 10.0, y0: 70.0, x1: 30.0, y1: 90.0 };
+/// # let note = annot::text_note(editor.document(), rect, "Is this right?", false);
+/// # editor.add_annotation(0, note).ok_or("no page")?;
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 180.0, y1: 40.0 };
+/// # let name = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # editor.add_field(&NewField::new("name", name))?;
+/// editor.fill_field("name", "A. Clerk")?;
+/// let fields_alone = FlattenPolicy { others: false, ..FlattenPolicy::default() };
+/// let done = editor.flatten(&[0], fields_alone).ok_or("no page")?;
+/// assert_eq!(done.painted, 1);
+/// assert!(editor.fields().is_empty());
+/// assert!(editor.annotation_object(0, 0).is_some());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlattenPolicy {
     /// Those that are seen in these uses of a page.
@@ -65,6 +118,27 @@ impl Default for FlattenPolicy {
 }
 
 /// What [`DocumentEditor::flatten`] did with the annotations it was for.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     annot, CosDocument, DocumentBuilder, DocumentEditor, FlattenPolicy, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 30.0, x1: 60.0, y1: 70.0 };
+/// # let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+/// # let square = annot::square(editor.document(), rect, red, 2.0);
+/// # editor.add_annotation(0, square).ok_or("no page")?;
+/// # let words = [80.0, 30.0, 180.0, 30.0, 180.0, 42.0, 80.0, 42.0];
+/// # editor.add_uri_link(0, &[words], "https://example.com").ok_or("no page")?;
+/// // A page with a square and a link.
+/// let done = editor.flatten(&[0], FlattenPolicy::default()).ok_or("no page")?;
+/// let said = format!("{} painted, {} left", done.painted, done.kept.len());
+/// assert_eq!(said, "1 painted, 1 left");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Flattened {
@@ -78,6 +152,28 @@ pub struct Flattened {
 }
 
 /// An annotation that a flattening was for and that stays.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     annot, CosDocument, DocumentBuilder, DocumentEditor, FlattenPolicy, Rect,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 30.0, x1: 60.0, y1: 70.0 };
+/// # let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+/// # let square = annot::square(editor.document(), rect, red, 2.0);
+/// # editor.add_annotation(0, square).ok_or("no page")?;
+/// # let words = [80.0, 30.0, 180.0, 30.0, 180.0, 42.0, 80.0, 42.0];
+/// # editor.add_uri_link(0, &[words], "https://example.com").ok_or("no page")?;
+/// // A square, and a link that stays: it was the second of its page and is the first now.
+/// let done = editor.flatten(&[0], FlattenPolicy::default()).ok_or("no page")?;
+/// let [kept] = done.kept[..] else { return Err("not one".into()) };
+/// assert_eq!((kept.page, kept.index), (0, 0));
+/// assert!(editor.annotation_object(kept.page, kept.index).is_some());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeptAnnotation {
     /// The page it is on, counted from zero.
@@ -89,6 +185,35 @@ pub struct KeptAnnotation {
 }
 
 /// Why a flattening leaves an annotation as it is.
+///
+/// An annotation that has no look is given one, and then becomes part of its page:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     annot, CosDocument, DocumentBuilder, DocumentEditor, FlattenPolicy, Rect, WhyKept,
+/// #     WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 30.0, x1: 60.0, y1: 70.0 };
+/// # let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+/// # let square = annot::square(editor.document(), rect, red, 2.0);
+/// # editor.add_annotation(0, square).ok_or("no page")?;
+/// # editor.remove_entry("/Root/Pages/Kids/0/Annots/0/AP")?;
+/// # let file = editor.save(&WriteOptions::default());
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(file)?));
+/// let done = editor.flatten(&[0], FlattenPolicy::default()).ok_or("no page")?;
+/// for kept in done.kept {
+///     if kept.why == WhyKept::NoAppearance {
+///         let bare = editor.annotation_object(kept.page, kept.index).ok_or("gone")?;
+///         editor.redraw_annotation(bare);
+///     }
+/// }
+/// assert_eq!(editor.flatten_annotations(0), Some(1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WhyKept {
@@ -242,6 +367,22 @@ impl DocumentEditor {
     /// number of pages that is the call, which reads the document's form once.
     ///
     /// `None`, changing nothing, for a page there is not.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{annot, CosDocument, DocumentBuilder, DocumentEditor, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let rect = Rect { x0: 20.0, y0: 30.0, x1: 60.0, y1: 70.0 };
+    /// let red = annot::Color { r: 0.8, g: 0.0, b: 0.0 };
+    /// let square = annot::square(editor.document(), rect, red, 2.0);
+    /// editor.add_annotation(0, square).ok_or("no page")?;
+    /// assert_eq!(editor.flatten_annotations(0), Some(1));
+    /// assert!(editor.annotation_object(0, 0).is_none(), "it is content now");
+    /// assert_eq!(editor.flatten_annotations(7), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn flatten_annotations(&mut self, page: u32) -> Option<usize> {
         let _entry = self.enter("flatten_annotations");
         let done = self.flatten(&[page], FlattenPolicy::default())?;
@@ -297,6 +438,29 @@ impl DocumentEditor {
     ///
     /// `None`, changing nothing, for a page there is not, and in a document that has no
     /// catalog.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     annot, CosDocument, DocumentBuilder, DocumentEditor, FlattenPolicy, Rect,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let words = [20.0, 72.0, 120.0, 72.0, 20.0, 60.0, 120.0, 60.0];
+    /// # let color = annot::Color { r: 1.0, g: 0.9, b: 0.2 };
+    /// # for page in 0..2 {
+    /// #     let mark = annot::highlight(editor.document(), &[words], color);
+    /// #     editor.add_annotation(page, mark).ok_or("no page")?;
+    /// # }
+    /// // Every page has a highlight, which is ink on it from now on.
+    /// let pages: Vec<u32> = (0..editor.page_count()).collect();
+    /// let done = editor.flatten(&pages, FlattenPolicy::default()).ok_or("no such page")?;
+    /// assert_eq!((done.painted, done.kept.len()), (2, 0));
+    /// assert_eq!(editor.page_forms(1).len(), 1, "what the page is painted by");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn flatten(&mut self, pages: &[u32], policy: FlattenPolicy) -> Option<Flattened> {
         let _entry = self.enter("flatten");
         self.catalog()?;
