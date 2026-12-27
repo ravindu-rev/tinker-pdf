@@ -1,5 +1,13 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, the signatures of a document verified.* **One more row,
+//! `MAX_SIGNATURE_WORK_MULTIPLE`, what is digested and verified for them in all**, as a
+//! multiple of the length of their file. Each signature dictionary may say that it covers
+//! nearly all of the file, and what they share is done once; past the cap a check is said
+//! not to have been made, `Unchecked::TooMuchToVerify`. The firing test goes past it by the
+//! call that a caller has. Its `fixtures` is the most that one of the suite's documents
+//! takes, and its yardsticks are zeros for `MAX_RSA_MODULUS_BITS`'s reason.
+//!
 //! *Amended, a mail as a document (FI-21.2).* **Two more rows, how many parts of one are
 //! read and how deep.** `MAX_MAIL_PARTS` counts those of every depth, each a block on a
 //! page or a file in a tree that is written again for each; past it they are left out and
@@ -836,6 +844,7 @@ use tinker_pdf::redact::MAX_FORM_COPY_BYTES;
 use tinker_pdf::standalone::MAX_PROLOG_BYTES;
 use tinker_pdf::structure::{MAX_STRUCTURE_BYTES, MAX_STRUCTURE_VALUES};
 use tinker_pdf::three_d::MAX_ARTWORK_BYTES;
+use tinker_pdf::verdict::MAX_SIGNATURE_WORK_MULTIPLE;
 use tinker_pdf::xps::{
     MAX_XPS_ELEMENTS, MAX_XPS_GLYPHS, MAX_XPS_PAGES, MAX_XPS_PARTS, MAX_XPS_RESOURCE_DEPTH,
     MAX_XPS_SEGMENTS,
@@ -1077,6 +1086,9 @@ const CRYPTO_DSA_TESTS: &str = include_str!("../../tinker-pdf-crypto/tests/dsa.r
 /// How many bytes are read of what a document's signatures say, which is what
 /// stands in front of the widest key: private to `signature.rs`.
 const SIGNATURE: &str = include_str!("../src/signature.rs");
+/// What is done for the verdicts of a document's signatures, declared beside them
+/// and fired by the unit tests there.
+const VERDICT: &str = include_str!("../src/verdict.rs");
 const MATH_EXTRACTION_TESTS: &str = include_str!("math_extraction.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
@@ -4141,6 +4153,26 @@ fn ledger() -> Vec<Bound> {
             ),
         },
         Bound {
+            name: "MAX_SIGNATURE_WORK_MULTIPLE",
+            cap: u128::from(MAX_SIGNATURE_WORK_MULTIPLE),
+            published: "64",
+            // A document of four thousand bytes whose signature and one certificate
+            // are verified.
+            fixtures: 9,
+            comic: 0,
+            document: 0,
+            book: 0,
+            reachable: signatures_said() / 2048 / 2,
+            reachable_because: "as many signatures as all that is read of what they say has room \
+                                for, a CMS of a kilobyte each, whose ranges go over half of the \
+                                file and end each in a place of its own",
+            declared_in: VERDICT,
+            fires_in: (
+                "what_there_is_no_work_left_for_is_not_verified",
+                VERDICT,
+            ),
+        },
+        Bound {
             name: "MAX_TEXT_CHARACTERS",
             cap: MAX_TEXT_CHARACTERS as u128,
             published: "16 000 000",
@@ -4319,11 +4351,13 @@ fn segment_size() -> u128 {
 /// mathematics read off a page adds `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`;
 /// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`; and a
 /// document in a gzip file `MAX_GUNZIPPED_BYTES` and `MAX_GZIP_NESTING`; and
-/// and the widest RSA key adds `MAX_RSA_MODULUS_BITS`; and a plain text
+/// the widest RSA key adds `MAX_RSA_MODULUS_BITS`, and the widest DSA prime
+/// `MAX_DSA_PRIME_BITS`; and a plain text
 /// `MAX_TEXT_CHARACTERS`, and a mail `MAX_MAIL_NESTING` and `MAX_MAIL_PARTS`;
-/// and and the frames of an animated picture add `MAX_ANIMATION_SAMPLES`. All
-/// **one hundred and fifteen** are here, and a bound added without a row fails
-/// this. fails this.
+/// and the frames of an animated picture add `MAX_ANIMATION_SAMPLES`; and the
+/// signatures of a document add `MAX_SIGNATURE_WORK_MULTIPLE`. All
+/// **one hundred and sixteen** are here, and a bound added without a row fails
+/// this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4442,6 +4476,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_GZIP_NESTING",
             "MAX_RSA_MODULUS_BITS",
             "MAX_DSA_PRIME_BITS",
+            "MAX_SIGNATURE_WORK_MULTIPLE",
             "MAX_TEXT_CHARACTERS",
             "MAX_MAIL_NESTING",
             "MAX_MAIL_PARTS",
@@ -4550,7 +4585,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 115, "the ledger is one hundred and fifteen rows");
+    assert_eq!(measured, 116, "the ledger is one hundred and sixteen rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4584,8 +4619,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        115,
-        "the ledger is one hundred and fifteen rows"
+        116,
+        "the ledger is one hundred and sixteen rows"
     );
 }
 
@@ -4920,6 +4955,7 @@ fn every_bound_names_a_test_that_exists() {
         GUNZIP,
         GZIP_DOCUMENTS_TESTS,
         CRYPTO_RSA_WIDE_TESTS,
+        VERDICT,
         PLAIN_TEXT_TESTS,
         MAIL_TESTS,
     ] {
@@ -6488,6 +6524,13 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                 buffer(Input, 1, 1, "the copy the document is opened from"),
                 buffer(Input, PARSED, 1, "the objects parsed"),
                 buffer(Input, 4, 1, "the signed ranges a digest reads, and the DER"),
+                buffer(
+                    Input,
+                    PARSED,
+                    1,
+                    "a signature's CMS and its certificates, read for the verdict one signature \
+                     after another",
+                ),
             ],
         ),
         written(

@@ -29,9 +29,10 @@
 //! two cannot drift — which is the failure mode a second implementation would
 //! have, invisibly, in exactly one direction.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
-use tinker_pdf_crypto::sha1;
+use tinker_pdf_crypto::{sha1, Hasher};
 
 use crate::edit::pdf_date;
 use crate::object::{ObjRef, Object};
@@ -129,20 +130,106 @@ pub fn digest_spans(
     spans: &[Range<u64>],
     algorithm: DigestAlgorithm,
 ) -> Option<Vec<u8>> {
-    if spans.is_empty() {
-        return None;
-    }
-    // Collect before hashing, so a span that does not fit is discovered before
-    // any of the document has been fed to the hasher.
-    let mut pieces: Vec<&[u8]> = Vec::with_capacity(spans.len());
-    for span in spans {
-        let start = usize::try_from(span.start).ok()?;
-        let end = usize::try_from(span.end).ok()?;
-        pieces.push(bytes.get(start..end)?);
+    SpanDigests::new(bytes).digest(spans, algorithm)
+}
+
+/// [`digest_spans`] of one file for the ranges of many signatures, each digested
+/// once for an algorithm.
+///
+/// Every `/ByteRange` begins where the file does, and those of a document that
+/// was signed again and again each go on to about where the next one was added
+/// (7.5.6). So the state of a digest at the end of a range's first span is kept,
+/// and the next range goes on from there: asked for in the order in which those
+/// spans end, all of them together go through the file once.
+#[derive(Clone, Debug)]
+pub struct SpanDigests<'b> {
+    bytes: &'b [u8],
+    /// The digests so far, each by its algorithm and the spans it is of.
+    known: HashMap<(DigestAlgorithm, Vec<Range<u64>>), Vec<u8>>,
+    /// For each algorithm, how much of the file's start is in the state beside it.
+    begun: Vec<(DigestAlgorithm, usize, Hasher)>,
+    digested: u64,
+}
+
+impl<'b> SpanDigests<'b> {
+    /// Nothing of `bytes` digested yet.
+    #[must_use]
+    pub fn new(bytes: &'b [u8]) -> SpanDigests<'b> {
+        SpanDigests {
+            bytes,
+            known: HashMap::new(),
+            begun: Vec::new(),
+            digested: 0,
+        }
     }
 
-    let digest = tinker_pdf_crypto::DigestAlgorithm::from(algorithm).digest_parts(&pieces);
-    Some(digest.as_bytes().to_vec())
+    /// The digest of `spans`, or `None` if any falls outside the file.
+    #[must_use]
+    pub fn digest(&mut self, spans: &[Range<u64>], algorithm: DigestAlgorithm) -> Option<Vec<u8>> {
+        let (first, rest) = spans.split_first()?;
+        // Collect before hashing, so a span that does not fit is discovered before
+        // any of the document has been fed to the hasher.
+        let head = self.piece(first)?;
+        let mut pieces = Vec::with_capacity(rest.len());
+        for span in rest {
+            pieces.push(self.piece(span)?);
+        }
+        let of = (algorithm, spans.to_vec());
+        if let Some(known) = self.known.get(&of) {
+            return Some(known.clone());
+        }
+
+        let mut hasher = if first.start == 0 {
+            self.start(head, algorithm)
+        } else {
+            let mut hasher = tinker_pdf_crypto::DigestAlgorithm::from(algorithm).hasher();
+            self.feed(&mut hasher, head);
+            hasher
+        };
+        for piece in pieces {
+            self.feed(&mut hasher, piece);
+        }
+        let digest = hasher.finish().as_bytes().to_vec();
+        self.known.insert(of, digest.clone());
+        Some(digest)
+    }
+
+    /// How many bytes have been digested in all.
+    #[must_use]
+    pub fn digested(&self) -> u64 {
+        self.digested
+    }
+
+    fn piece(&self, span: &Range<u64>) -> Option<&'b [u8]> {
+        let start = usize::try_from(span.start).ok()?;
+        let end = usize::try_from(span.end).ok()?;
+        self.bytes.get(start..end)
+    }
+
+    /// The state after `head`, with which the file begins.
+    fn start(&mut self, head: &[u8], algorithm: DigestAlgorithm) -> Hasher {
+        let is_its = |(of, _, _): &(DigestAlgorithm, usize, Hasher)| *of == algorithm;
+        let begun = self.begun.iter().position(is_its);
+        let begun = begun.map(|at| self.begun.swap_remove(at));
+        let begun = begun.filter(|(_, len, _)| *len <= head.len());
+        let (from, mut hasher) = begun.map_or_else(
+            || {
+                (
+                    0,
+                    tinker_pdf_crypto::DigestAlgorithm::from(algorithm).hasher(),
+                )
+            },
+            |(_, len, hasher)| (len, hasher),
+        );
+        self.feed(&mut hasher, head.get(from..).unwrap_or_default());
+        self.begun.push((algorithm, head.len(), hasher.clone()));
+        hasher
+    }
+
+    fn feed(&mut self, hasher: &mut Hasher, piece: &[u8]) {
+        hasher.update(piece);
+        self.digested = self.digested.saturating_add(piece.len() as u64);
+    }
 }
 
 /// Why a [`Signer`] declined to sign.
@@ -983,6 +1070,48 @@ mod tests {
             digest_spans(b"short", &[0..3, 4..99], DigestAlgorithm::Sha256),
             None
         );
+    }
+
+    /// What one range digests is what it digests by itself, whatever was digested
+    /// before it; and of ranges in the order in which their first spans end, no
+    /// byte before the last of those is digested twice.
+    #[test]
+    fn the_ranges_of_one_file_share_what_they_begin_with() {
+        let file: Vec<u8> = (0..1000u32).map(|at| (at * at % 251) as u8).collect();
+        let ranges = [
+            [0..100, 120..300],
+            [0..400, 420..700],
+            [0..400, 420..700],
+            [0..400, 430..700],
+            [0..800, 820..1000],
+        ];
+        let both = [DigestAlgorithm::Sha256, DigestAlgorithm::Sha3_384];
+        let digest = |digests: &mut SpanDigests<'_>, range: &[Range<u64>; 2]| {
+            for algorithm in both {
+                let alone = digest_spans(&file, range, algorithm);
+                assert!(alone.is_some());
+                assert_eq!(digests.digest(range, algorithm), alone, "{range:?}");
+            }
+        };
+        let mut digests = SpanDigests::new(&file);
+        for range in &ranges {
+            digest(&mut digests, range);
+        }
+        // The first spans go through the file once, and the third range is the second.
+        let seconds = 180 + 280 + 270 + 180;
+        assert_eq!(digests.digested(), 2 * (800 + seconds));
+
+        let mut backwards = SpanDigests::new(&file);
+        for range in ranges.iter().rev() {
+            digest(&mut backwards, range);
+        }
+        assert_eq!(backwards.digested(), 2 * (800 + 400 + 100 + seconds));
+
+        assert_eq!(digests.digest(&[0..3, 4..1001], both[0]), None);
+        assert_eq!(digests.digest(&[], both[0]), None);
+        let (front, middle) = ([0..4, 4..4], [5..9, 9..9]);
+        let elsewhere = digests.digest(&middle, both[0]);
+        assert_eq!(elsewhere, digest_spans(&file[5..9], &front, both[0]));
     }
 
     #[test]

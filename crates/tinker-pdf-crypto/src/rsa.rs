@@ -304,35 +304,33 @@ impl DigestAlgorithm {
     /// Digests `parts`, one after another, as the one message they are.
     #[must_use]
     pub fn digest_parts(self, parts: &[&[u8]]) -> DigestValue {
-        let mut value = DigestValue {
-            bytes: [0u8; 64],
-            len: self.output_len(),
+        let mut hasher = self.hasher();
+        for part in parts {
+            hasher.update(part);
+        }
+        hasher.finish()
+    }
+
+    /// This digest of a message that comes in parts, none of it here yet.
+    #[must_use]
+    pub fn hasher(self) -> Hasher {
+        let state = match self {
+            Self::Sha1 => State::Sha1(Sha1::new()),
+            Self::Sha224 => State::Sha256(sha2::Sha256::new_224()),
+            Self::Sha256 => State::Sha256(sha2::Sha256::new()),
+            Self::Sha384 => State::Sha512(sha2::Sha512::new_384()),
+            Self::Sha512 => State::Sha512(sha2::Sha512::new()),
+            Self::Sha512_224 => State::Sha512(sha2::Sha512::new_512_224()),
+            Self::Sha512_256 => State::Sha512(sha2::Sha512::new_512_256()),
+            Self::Sha3_256 => State::Sha3_256(sha3::Sha3::new()),
+            Self::Sha3_384 => State::Sha3_384(sha3::Sha3::new()),
+            Self::Sha3_512 => State::Sha3_512(sha3::Sha3::new()),
+            Self::Shake256 => State::Shake256(sha3::Shake256::new()),
         };
-        // Every hasher is fed alike; they share no trait, being three
-        // constructions with three shapes of result.
-        macro_rules! over {
-            ($hasher:expr) => {{
-                let mut hasher = $hasher;
-                for part in parts {
-                    hasher.update(part);
-                }
-                hasher
-            }};
+        Hasher {
+            state,
+            len: self.output_len(),
         }
-        match self {
-            Self::Sha1 => value.fill(&over!(Sha1::new()).finish()),
-            Self::Sha224 => value.fill(&over!(sha2::Sha256::new_224()).finish()),
-            Self::Sha256 => value.fill(&over!(sha2::Sha256::new()).finish()),
-            Self::Sha384 => value.fill(&over!(sha2::Sha512::new_384()).finish()),
-            Self::Sha512 => value.fill(&over!(sha2::Sha512::new()).finish()),
-            Self::Sha512_224 => value.fill(&over!(sha2::Sha512::new_512_224()).finish()),
-            Self::Sha512_256 => value.fill(&over!(sha2::Sha512::new_512_256()).finish()),
-            Self::Sha3_256 => value.fill(&over!(sha3::Sha3::<32>::new()).finish()),
-            Self::Sha3_384 => value.fill(&over!(sha3::Sha3::<48>::new()).finish()),
-            Self::Sha3_512 => value.fill(&over!(sha3::Sha3::<64>::new()).finish()),
-            Self::Shake256 => over!(sha3::Shake256::new()).finish(&mut value.bytes),
-        }
-        value
     }
 
     /// Whether a signature may be made over this digest: every member but
@@ -342,6 +340,64 @@ impl DigestAlgorithm {
     #[must_use]
     pub const fn signs(self) -> bool {
         !matches!(self, Self::Sha1)
+    }
+}
+
+/// A digest of a message that comes in parts ([`DigestAlgorithm::hasher`]).
+///
+/// A copy taken after some of them goes on by itself, so of several messages
+/// that begin alike the beginning is read once.
+#[derive(Clone, Debug)]
+pub struct Hasher {
+    state: State,
+    /// The digest's length in bytes.
+    len: usize,
+}
+
+/// The constructions behind the digests. They share no trait, being three with
+/// three shapes of result.
+#[derive(Clone, Debug)]
+enum State {
+    Sha1(Sha1),
+    Sha256(sha2::Sha256),
+    Sha512(sha2::Sha512),
+    Sha3_256(sha3::Sha3<32>),
+    Sha3_384(sha3::Sha3<48>),
+    Sha3_512(sha3::Sha3<64>),
+    Shake256(sha3::Shake256),
+}
+
+impl Hasher {
+    /// Takes in the next part of the message.
+    pub fn update(&mut self, part: &[u8]) {
+        match &mut self.state {
+            State::Sha1(hasher) => hasher.update(part),
+            State::Sha256(hasher) => hasher.update(part),
+            State::Sha512(hasher) => hasher.update(part),
+            State::Sha3_256(hasher) => hasher.update(part),
+            State::Sha3_384(hasher) => hasher.update(part),
+            State::Sha3_512(hasher) => hasher.update(part),
+            State::Shake256(hasher) => hasher.update(part),
+        }
+    }
+
+    /// The digest of all that was taken in.
+    #[must_use]
+    pub fn finish(self) -> DigestValue {
+        let mut value = DigestValue {
+            bytes: [0u8; 64],
+            len: self.len,
+        };
+        match self.state {
+            State::Sha1(hasher) => value.fill(&hasher.finish()),
+            State::Sha256(hasher) => value.fill(&hasher.finish()),
+            State::Sha512(hasher) => value.fill(&hasher.finish()),
+            State::Sha3_256(hasher) => value.fill(&hasher.finish()),
+            State::Sha3_384(hasher) => value.fill(&hasher.finish()),
+            State::Sha3_512(hasher) => value.fill(&hasher.finish()),
+            State::Shake256(hasher) => hasher.finish(&mut value.bytes),
+        }
+        value
     }
 }
 
@@ -1883,6 +1939,18 @@ mod tests {
                 algorithm.digest_parts(&[one, &[], two]).as_bytes(),
                 digest,
                 "{algorithm:?} in parts"
+            );
+            let mut begun = algorithm.hasher();
+            begun.update(one);
+            let mut other = begun.clone();
+            other.update(b"another end");
+            begun.update(two);
+            assert_eq!(begun.finish().as_bytes(), digest, "{algorithm:?} begun");
+            let another = algorithm.digest(&[one, b"another end"].concat());
+            assert_eq!(
+                other.finish().as_bytes(),
+                another.as_bytes(),
+                "{algorithm:?} ended in another way"
             );
         }
     }

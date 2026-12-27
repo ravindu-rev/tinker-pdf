@@ -120,6 +120,17 @@ and the weaknesses accepted along the way. Every check that did not run says
 *why* rather than reporting a failure — "we did not look" and "we looked and
 it was wrong" are the two answers a caller must never confuse.
 
+**What signatures share is done once.** Any number of dictionaries may name one
+range of the file, or one CMS. A range is digested once under an algorithm, and
+what ranges begin with once for them all, so a document that was signed again and
+again is gone through once however many its signatures are; and a CMS over one
+range is verified once. What is left is bounded by the length of the file:
+`verdict::MAX_SIGNATURE_WORK_MULTIPLE` bytes digested for each byte of it, a
+verification under a public key counting as 16 KiB. No signature that has its own
+bytes in the file comes to that; past it a check is
+`NotChecked(TooMuchToVerify)`, the signatures that cover the least of the file
+having been verified first.
+
 **Timestamps are validated.** Every RFC 3161 token in a signer's unsigned
 attributes gets a `TimestampVerdict` in `Verdict::timestamps`, asking the same
 separate questions a signature gets and two of its own: whether the
@@ -345,6 +356,7 @@ let crl = document.cos().stream_decoded(store.crls[0]);
 | A DSA key whose prime is wider than 4 096 bits, whose group is not one, or whose group no certificate at hand says | `Unchecked::UnsupportedKey`, saying which | the widest prime is a stated cost, ISO 32000-1's own; the group is the certificate's to state and is checked before it is used; and RFC 3279 §2.3.2 has a certificate rejected whose parameters are neither in it nor its issuer's to give | `MAX_DSA_PRIME_BITS`, `crates/tinker-pdf-crypto/src/dsa.rs` |
 | A compressed elliptic-curve point | `Unchecked::UnsupportedKey`, naming the form octet | recovering `y` means a square root in the field and guessing its sign, which would produce a different key half the time | SEC 1 §2.3.3; [ROADMAP](../ROADMAP.md) SG-02 |
 | What the signatures of a document say past 256 MiB: the gaps their `/ByteRange`s leave, their texts and names, and the fields they lock | `CoverageDefect::Unread`, and no contents to verify | any number of signatures may state one gap or name one text, and each has a copy | [rulings](../rulings.md) ruling 1 |
+| What verifying a document's signatures takes past 64 bytes digested for each byte of its file, a verification under a public key counting as 16 KiB | `Unchecked::TooMuchToVerify`, as the answer of each check there was nothing left for | any number of signatures may each cover nearly all of a file and end in a place of its own | `MAX_SIGNATURE_WORK_MULTIPLE`, `crates/tinker-pdf/src/verdict.rs` |
 | What a security store lists past 256 MiB of references | read as empty; `SecurityStoreWarning::Truncated` | any number of `/VRI` entries may name one array of streams, and each has a copy | [rulings](../rulings.md) ruling 1 |
 | An indefinite length inside `signedAttrs` | `CmsError::IndefiniteSignedAttributes` | RFC 5652 §5.4 requires those bytes to be DER and they are what gets digested; BER is read everywhere else in a `SignedData`, and only here is it refused | RFC 5652 §5.4 |
 
@@ -538,7 +550,11 @@ declines, and — the shape the whole design exists for — one byte flipped
 inside a signed range, which turns the document digest to `Differs` and leaves
 the signature `Verified`. Signatures that share one gap, and `/VRI` entries that
 share one array, are read at bounds of a few bytes, where what there is no room
-for is told of and nothing of it handed back.
+for is told of and nothing of it handed back. What the verdicts take is counted:
+fifty dictionaries that name one CMS over one range take what one does, and a
+hundred and fifty that each end in a place of their own stop at the cap
+(`verdict.rs`, `what_signatures_share_is_digested_and_verified_once` and
+`what_there_is_no_work_left_for_is_not_verified`).
 
 **What this cannot establish.** Under ruling 13 nothing outside this
 repository checks that a signature this code accepts is acceptable, or that

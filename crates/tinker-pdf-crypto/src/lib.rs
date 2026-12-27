@@ -69,8 +69,8 @@ pub use dsa::{DsaPublicKey, DsaRefusal};
 pub use ecdsa::{Curve, EcPublicKey, EcdsaRefusal};
 pub use handler::{authenticate, AuthOutcome, CryptMethod, FileKey, HandlerNote, HandlerParams};
 pub use rsa::{
-    DigestAlgorithm, KeyCheck, PssParameters, RsaPrivateComponents, RsaPrivateKey, RsaPublicKey,
-    RsaRefusal,
+    DigestAlgorithm, Hasher, KeyCheck, PssParameters, RsaPrivateComponents, RsaPrivateKey,
+    RsaPublicKey, RsaRefusal,
 };
 
 /// A document's permission flags (7.6.4.2, Table 22).

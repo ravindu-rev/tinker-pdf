@@ -154,7 +154,7 @@
 //!         <not-before not-after|- -> <weakness,...|->
 //!
 //! chain    = anchored-to | self-signed | incomplete | broken | no-anchors
-//!          | no-signer-certificate
+//!          | no-signer-certificate | not-checked
 //! weakness = sha1-digest | sha1-signature | short-rsa-key | covers-only-a-revision
 //!          | coverage-suspicious | outside-validity | short-dsa-key
 //! ```
@@ -737,6 +737,7 @@ fn signatures(support: &std::path::Path) -> String {
                         Chain::Broken { .. } => "broken",
                         Chain::NoAnchors => "no-anchors",
                         Chain::NoSignerCertificate => "no-signer-certificate",
+                        Chain::NotChecked(_) => "not-checked",
                     },
                     dump::text(verdict.signer.as_ref().map(|s| s.subject.as_str())),
                     dump::text(verdict.signer.as_ref().map(|s| s.issuer.as_str())),

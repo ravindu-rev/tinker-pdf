@@ -330,6 +330,8 @@ fn exercise(bytes: Vec<u8>) {
         let _ = signature.covers_whole_file();
         let _ = signature.validation_key();
     }
+    // What each turns out to prove, which reads the CMS that the file has for it.
+    let _ = doc.verify_signatures(&tinker_pdf::TrustAnchors::new(), None);
     // The renditions that the document has by name, as deep in one another as the
     // file has them.
     for named in doc.renditions() {

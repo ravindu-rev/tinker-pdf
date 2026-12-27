@@ -4803,12 +4803,15 @@ impl Document {
     /// the Unix epoch. `None` reports the windows and judges nothing, which is
     /// the default because ruling 4 bans a clock from this engine and because
     /// "expired" is a claim about now.
+    ///
+    /// Any number of signatures may say that they cover nearly all of the
+    /// file, so what is digested and verified for them all is bounded by its
+    /// length: what a document that is signed again and again takes is far from
+    /// there, and past it a check is [`Unchecked::TooMuchToVerify`]
+    /// ([`verdict::MAX_SIGNATURE_WORK_MULTIPLE`]).
     #[must_use]
     pub fn verify_signatures(&self, anchors: &TrustAnchors, at: Option<i64>) -> Vec<Verdict> {
-        self.signatures()
-            .iter()
-            .map(|signature| verdict::verdict(self, signature, anchors, at))
-            .collect()
+        verdict::verdicts(self, anchors, at)
     }
 
     /// The document security store (ISO 32000-2 12.8.4.3): the long-term

@@ -5,11 +5,14 @@
 //! itself supplies, and a target that also rasterizes would spend almost all
 //! its executions somewhere else. Digesting each signature is included because
 //! the span arithmetic — `checked_add`, `try_from`, the slice that must not be
-//! taken when a span runs past the end — is the part ruling 1 is about.
+//! taken when a span runs past the end — is the part ruling 1 is about. So is
+//! what each signature turns out to prove, with nobody trusted: that reads the CMS
+//! the file has for it and verifies it under the keys it carries, within
+//! `MAX_SIGNATURE_WORK_MULTIPLE`.
 //!
 //! # What this target checks, and what it does not
 //!
-//! **Only that the code did not panic, hang, or exhaust memory.** Nine
+//! **Only that the code did not panic, hang, or exhaust memory.** Ten
 //! calls, every one discarded, and the document security store read and
 //! matched against every signature. A signature reported as covering the wrong
 //! byte ranges, or as valid when it is not, passes here. So a run that
@@ -47,7 +50,7 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
-use tinker_pdf::{DigestAlgorithm, Document};
+use tinker_pdf::{DigestAlgorithm, Document, TrustAnchors};
 
 fuzz_target!(|data: &[u8]| {
     let Ok(doc) = Document::open(data.to_vec()) else {
@@ -66,6 +69,7 @@ fuzz_target!(|data: &[u8]| {
         let _ = signature.is_usage_rights();
         let _ = signature.validation_key();
     }
+    let _ = doc.verify_signatures(&TrustAnchors::new(), None);
     // The document security store: arrays and a `/VRI` dictionary the file
     // shapes however it likes, every member checked for being a stream.
     if let Some(store) = doc.security_store() {

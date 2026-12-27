@@ -684,9 +684,14 @@ fn signatures_within(document: &Document, most: usize) -> Vec<Signature> {
     collect_fields(document, cos, &keys, &mut seen, &mut candidates);
     collect_permissions(cos, &keys, &mut seen, &mut candidates);
 
+    let mut revisions = HashMap::new();
+    for (index, revision) in cos.revisions().iter().enumerate() {
+        revisions.entry(revision.byte_range.end).or_insert(index);
+    }
     let mut said = Said {
         copies: Copies::new(most),
         transforms: HashMap::new(),
+        revisions,
     };
     candidates
         .into_iter()
@@ -701,6 +706,8 @@ struct Said {
     /// What the `/Reference` arrays say that are objects of their own, each
     /// gone through once.
     transforms: HashMap<ObjRef, Transforms>,
+    /// Which of [`CosDocument::revisions`] ends at a place, the newest where several do.
+    revisions: HashMap<u64, usize>,
 }
 
 /// The dictionary keys this module interns once rather than per signature.
@@ -887,7 +894,7 @@ fn read(cos: &CosDocument, keys: &Keys, candidate: Candidate, said: &mut Said) -
     }
 
     let coverage = match from_range {
-        Ok(()) => classify(cos, bytes, &spans, gap),
+        Ok(()) => classify(&said.revisions, bytes, &spans, gap),
         Err(defect) => Coverage::Suspicious(defect),
     };
 
@@ -1247,7 +1254,12 @@ fn reaches(bytes: &[u8], covered: u64, boundary: u64) -> bool {
 }
 
 /// What the spans amount to, once the file's revision boundaries are known.
-fn classify(cos: &CosDocument, bytes: &[u8], spans: &[Range<u64>], gap: Gap) -> Coverage {
+fn classify(
+    revisions: &HashMap<u64, usize>,
+    bytes: &[u8],
+    spans: &[Range<u64>],
+    gap: Gap,
+) -> Coverage {
     if gap == Gap::Elsewhere {
         return Coverage::Suspicious(CoverageDefect::GapIsNotContents);
     }
@@ -1262,14 +1274,17 @@ fn classify(cos: &CosDocument, bytes: &[u8], spans: &[Range<u64>], gap: Gap) -> 
     }
     // 7.5.6: a signature over an earlier revision covers exactly that
     // revision's bytes, and the updates after it are legitimately outside.
-    for (index, revision) in cos.revisions().iter().enumerate() {
-        if reaches(bytes, last.end, revision.byte_range.end) {
-            return Coverage::Revision { index };
-        }
+    let boundaries = (0..=2).filter_map(|marker| last.end.checked_sub(marker));
+    let reached = boundaries.filter(|boundary| reaches(bytes, last.end, *boundary));
+    let index = reached
+        .filter_map(|boundary| revisions.get(&boundary))
+        .min();
+    match index {
+        Some(index) => Coverage::Revision { index: *index },
+        None => Coverage::Suspicious(CoverageDefect::EndsMidFile {
+            covered_to: last.end,
+        }),
     }
-    Coverage::Suspicious(CoverageDefect::EndsMidFile {
-        covered_to: last.end,
-    })
 }
 
 #[cfg(test)]

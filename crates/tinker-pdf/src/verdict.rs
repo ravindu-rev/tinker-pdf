@@ -59,6 +59,9 @@
 //! `crates/tinker-pdf/tests/signature_shapes.rs` makes the same split for PSS,
 //! whose arithmetic is CAVP's and RSA Laboratories'.
 
+use std::cell::{Cell, RefCell};
+
+use tinker_pdf_cos::sign::SpanDigests;
 use tinker_pdf_crypto::dsa::{DsaPublicKey, DsaRefusal, MAX_DSA_PRIME_BITS};
 use tinker_pdf_crypto::rsa::MAX_RSA_MODULUS_BITS;
 use tinker_pdf_crypto::{Curve, DigestAlgorithm, EcPublicKey, RsaPublicKey, RsaRefusal};
@@ -68,6 +71,35 @@ use tinker_pdf_pki::{
 
 use crate::signature::{Coverage, Signature, SubFilter};
 use crate::Document;
+
+/// The most that is digested and verified for the signatures of a document, all of them
+/// together, in bytes for each byte of its file.
+///
+/// Any number of signature dictionaries may be in a file, a hundred bytes each, and each may
+/// say that it covers nearly all of it. A range is digested once under an algorithm, what
+/// ranges begin with is digested once for them all, and a CMS is verified over one range
+/// once, however many dictionaries name the two; this bounds what is left, which is ranges
+/// that each end in a place of their own. A verification under a public key counts as 16 KiB.
+///
+/// | | Bytes for each of the file |
+/// | --- | --- |
+/// | The most any fixture in this repository takes | 9 |
+/// | A 200-page comic, which nobody signs | 0 |
+/// | A dense 200-page fixed document, whose format has signatures of its own that nothing here reads | 0 |
+/// | A 300-page reflowable book, the same | 0 |
+/// | **This cap** | **64** |
+///
+/// What is verified by itself never comes to it. A document that is signed, added to and
+/// signed again takes two for each algorithm its signatures name, however many they are: what
+/// is before one's `/Contents` is what is before the next one's, and what is after it is the
+/// rest of its own revision. A certificate and a signature are two hundred bytes of DER at the
+/// least and twice that in the file, which is another forty-one. What there is nothing left
+/// for is [`Unchecked::TooMuchToVerify`], and the signatures that cover the most are the last.
+pub const MAX_SIGNATURE_WORK_MULTIPLE: u64 = 64;
+
+/// What a verification under a public key counts as against [`MAX_SIGNATURE_WORK_MULTIPLE`],
+/// in bytes digested.
+const KEY_OPERATION: u64 = 16 << 10;
 
 /// Whether the CMS blob could be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,6 +202,10 @@ pub enum Unchecked {
     /// `TSTInfo`. The signature over the attributes may well verify; that
     /// proves the key signed *them*, and nothing else.
     NoMessageDigest,
+    /// The document's signatures take more to verify than is done for a file of
+    /// its length, all of them together ([`MAX_SIGNATURE_WORK_MULTIPLE`]), and
+    /// there was nothing left for this.
+    TooMuchToVerify,
 }
 
 /// How far the certificate chain reached.
@@ -206,6 +242,8 @@ pub enum Chain {
     /// The signer's certificate was not found, so there was nothing to start
     /// from.
     NoSignerCertificate,
+    /// The path was not walked, or not to its end, and why.
+    NotChecked(Unchecked),
 }
 
 /// Something accepted that a caller should be told about.
@@ -459,12 +497,127 @@ impl TrustAnchors {
     }
 }
 
-/// The verdict for one signature.
-pub(crate) fn verdict(
+/// What is done for the verdicts of one document's signatures, and what may be yet.
+struct Work<'d> {
+    covered: RefCell<SpanDigests<'d>>,
+    /// How many verifications under a public key.
+    keys: Cell<u64>,
+    /// In bytes digested, what may be done in all.
+    most: u64,
+}
+
+impl<'d> Work<'d> {
+    /// Nothing done yet over `file`, for which `most` may be.
+    fn new(file: &'d [u8], most: u64) -> Work<'d> {
+        Work {
+            covered: RefCell::new(SpanDigests::new(file)),
+            keys: Cell::new(0),
+            most,
+        }
+    }
+
+    /// What was done, in bytes digested.
+    fn done(&self) -> u64 {
+        let keys = self.keys.get().saturating_mul(KEY_OPERATION);
+        self.covered.borrow().digested().saturating_add(keys)
+    }
+
+    /// Whether something may be done yet. What is begun is done to its end, so the last
+    /// may take more than there was left, and no more than one range is long.
+    fn is_left(&self) -> Result<(), Unchecked> {
+        if self.done() < self.most {
+            Ok(())
+        } else {
+            Err(Unchecked::TooMuchToVerify)
+        }
+    }
+
+    /// The digest of the bytes `signature` covers.
+    fn digest(
+        &self,
+        signature: &Signature,
+        algorithm: DigestAlgorithm,
+    ) -> Result<Vec<u8>, Unchecked> {
+        self.is_left()?;
+        let mut covered = self.covered.borrow_mut();
+        let digest = covered.digest(&signature.spans, algorithm.into());
+        digest.ok_or(Unchecked::CoverageUnusable)
+    }
+
+    /// Counts a verification under a public key that is about to be made.
+    fn verify(&self) -> Result<(), Unchecked> {
+        self.is_left()?;
+        self.keys.set(self.keys.get().saturating_add(1));
+        Ok(())
+    }
+}
+
+/// The verdict for each signature of `document`, in their order.
+pub(crate) fn verdicts(
     document: &Document,
-    signature: &Signature,
     anchors: &TrustAnchors,
     at: Option<i64>,
+) -> Vec<Verdict> {
+    let file = document.cos().bytes();
+    let most = (file.len() as u64).saturating_mul(MAX_SIGNATURE_WORK_MULTIPLE);
+    let work = Work::new(file, most);
+    verdicts_of(&document.signatures(), anchors, at, &work)
+}
+
+/// The verdict for each of `signatures`, as far as `work` goes.
+fn verdicts_of(
+    signatures: &[Signature],
+    anchors: &TrustAnchors,
+    at: Option<i64>,
+    work: &Work<'_>,
+) -> Vec<Verdict> {
+    let trusted = anchors.read();
+    // Those over one range one after the other, for one to answer for them all, and
+    // the ranges in the order in which their first spans end, as `SpanDigests` asks.
+    let place = |index: &usize| {
+        let signature = signatures.get(*index);
+        let ends = signature.map(|signature| match signature.spans.as_slice() {
+            [first, second] => [first.end, second.start, second.end],
+            _ => [0; 3],
+        });
+        let form = signature.and_then(|signature| signature.sub_filter);
+        (ends, form.map(SubFilter::name))
+    };
+    let mut order: Vec<usize> = (0..signatures.len()).collect();
+    crate::sort::by_key(&mut order, place);
+
+    let mut verdicts: Vec<Option<Verdict>> = Vec::new();
+    verdicts.resize_with(signatures.len(), || None);
+    let mut before: Option<usize> = None;
+    for index in order {
+        let Some(signature) = signatures.get(index) else {
+            continue;
+        };
+        // What a CMS over a range proves, whichever dictionary names the two.
+        let same = before.filter(|before| {
+            signatures.get(*before).is_some_and(|before| {
+                !signature.spans.is_empty()
+                    && before.spans == signature.spans
+                    && before.sub_filter == signature.sub_filter
+                    && before.coverage == signature.coverage
+            })
+        });
+        let same = same.and_then(|same| verdicts.get(same).cloned().flatten());
+        let verdict = same.unwrap_or_else(|| verdict(signature, &trusted, at, work));
+        if let Some(place) = verdicts.get_mut(index) {
+            *place = Some(verdict);
+        }
+        before = Some(index);
+    }
+    verdicts.into_iter().flatten().collect()
+}
+
+/// The verdict for one signature.
+fn verdict(
+    signature: &Signature,
+    trusted: &[Certificate<'_>],
+    at: Option<i64>,
+    work: &Work<'_>,
 ) -> Verdict {
     let mut weaknesses = Vec::new();
     match &signature.coverage {
@@ -488,7 +641,7 @@ pub(crate) fn verdict(
         return verdict;
     }
     if signature.sub_filter == Some(SubFilter::EtsiRfc3161) {
-        return document_timestamp(document, signature, blob, anchors, verdict);
+        return document_timestamp(signature, blob, trusted, work, verdict);
     }
 
     let content = match ContentInfo::parse(blob) {
@@ -517,14 +670,13 @@ pub(crate) fn verdict(
         .x509_certificates()
         .filter_map(|der| Certificate::parse(der).ok())
         .collect();
-    let trusted = anchors.read();
     let issuers = Issuers {
-        trusted: &trusted,
+        trusted,
         carried: &certificates,
     };
 
     verdict.document_digest =
-        check_document_digest(document, signature, signed, signer, &mut verdict.weaknesses);
+        check_document_digest(work, signature, signed, signer, &mut verdict.weaknesses);
 
     let signer_certificate = find_signer(signer, &certificates);
     if let Some(certificate) = signer_certificate {
@@ -538,9 +690,10 @@ pub(crate) fn verdict(
         }
     }
 
-    let message = Signed::of(signer, signed, document, signature);
+    let message = Signed::of(signer, signed, signature);
     verdict.signature = match signer_certificate {
         Some(certificate) => check_signature(
+            work,
             signer,
             certificate,
             issuers,
@@ -558,14 +711,14 @@ pub(crate) fn verdict(
     // document's digest: a detached one is not that subfilter's shape, and its
     // digest stays `NotChecked(ContentNotEncapsulated)` whatever the signature
     // says.
-    if matches!(message, Signed::Covered { .. })
+    if matches!(message, Signed::Covered(_))
         && verdict.signature == SignatureCheck::Verified
         && signature.sub_filter != Some(SubFilter::Pkcs7Sha1)
     {
         verdict.document_digest = DocumentDigest::Matches;
     }
     verdict.chain = match signer_certificate {
-        Some(certificate) => walk(certificate, issuers, at, &mut verdict.weaknesses),
+        Some(certificate) => walk(work, certificate, issuers, at, &mut verdict.weaknesses),
         None => Chain::NoSignerCertificate,
     };
     // RFC 3161 Appendix A: a token in the signer's unsigned attributes stamps
@@ -577,8 +730,9 @@ pub(crate) fn verdict(
             timestamp(
                 token,
                 Stamped::Signature,
-                &|algorithm| Some(algorithm.digest(signer.signature()).as_bytes().to_vec()),
-                anchors,
+                &|algorithm| Ok(algorithm.digest(signer.signature()).as_bytes().to_vec()),
+                trusted,
+                work,
             )
             .0
         })
@@ -595,17 +749,18 @@ pub(crate) fn verdict(
 /// own [`TimestampVerdict`] rides in `timestamps` beside them, which is where
 /// its time and its certificate's fitness are.
 fn document_timestamp(
-    document: &Document,
     signature: &Signature,
     blob: &[u8],
-    anchors: &TrustAnchors,
+    trusted: &[Certificate<'_>],
+    work: &Work<'_>,
     mut verdict: Verdict,
 ) -> Verdict {
     let (stamp, authority) = timestamp(
         blob,
         Stamped::Document,
-        &|algorithm| signature.digest(document, algorithm.into()),
-        anchors,
+        &|algorithm| work.digest(signature, algorithm),
+        trusted,
+        work,
     );
     verdict.cms = stamp.token.clone();
     verdict.document_digest = stamp.imprint.clone();
@@ -627,8 +782,9 @@ fn document_timestamp(
 fn timestamp(
     der: &[u8],
     stamps: Stamped,
-    imprinted: &dyn Fn(DigestAlgorithm) -> Option<Vec<u8>>,
-    anchors: &TrustAnchors,
+    imprinted: &dyn Fn(DigestAlgorithm) -> Result<Vec<u8>, Unchecked>,
+    trusted: &[Certificate<'_>],
+    work: &Work<'_>,
 ) -> (TimestampVerdict, Option<SignerDescription>) {
     let mut verdict = TimestampVerdict::new(stamps);
     let token = match TimeStampToken::parse(der) {
@@ -653,9 +809,9 @@ fn timestamp(
                 verdict.weaknesses.push(Weakness::Sha1Digest);
             }
             match imprinted(algorithm) {
-                Some(expected) if expected == info.imprint() => DocumentDigest::Matches,
-                Some(_) => DocumentDigest::Differs,
-                None => DocumentDigest::NotChecked(Unchecked::CoverageUnusable),
+                Ok(expected) if expected == info.imprint() => DocumentDigest::Matches,
+                Ok(_) => DocumentDigest::Differs,
+                Err(why) => DocumentDigest::NotChecked(why),
             }
         }
         Err(error) => {
@@ -671,9 +827,8 @@ fn timestamp(
         .x509_certificates()
         .filter_map(|der| Certificate::parse(der).ok())
         .collect();
-    let trusted = anchors.read();
     let issuers = Issuers {
-        trusted: &trusted,
+        trusted,
         carried: &certificates,
     };
     let certificate = find_signer(signer, &certificates);
@@ -706,6 +861,7 @@ fn timestamp(
         (Some(_), Err(_)) => Some(false),
     };
     verdict.signature = match check_signature(
+        work,
         signer,
         certificate,
         issuers,
@@ -720,6 +876,7 @@ fn timestamp(
     };
     verdict.authority_certificate = authority_certificate(signer, certificate);
     verdict.chain = walk(
+        work,
         certificate,
         issuers,
         Some(info.time()),
@@ -793,17 +950,13 @@ enum Signed<'a> {
     /// No signed attributes, and the message is detached: the signature is
     /// over the digest of the content itself, which for a PDF is the bytes
     /// the `/ByteRange` covers.
-    Covered {
-        document: &'a Document,
-        signature: &'a Signature,
-    },
+    Covered(&'a Signature),
 }
 
 impl<'a> Signed<'a> {
     fn of(
         signer: &SignerInfo<'a>,
         signed: &tinker_pdf_pki::SignedData<'a>,
-        document: &'a Document,
         signature: &'a Signature,
     ) -> Signed<'a> {
         if let Some(attributes) = signer.signed_attrs_to_digest() {
@@ -811,39 +964,34 @@ impl<'a> Signed<'a> {
         }
         match signed.encap_content_info().content() {
             Some(content) => Signed::Content(content),
-            None => Signed::Covered {
-                document,
-                signature,
-            },
+            None => Signed::Covered(signature),
         }
     }
 
     /// The digest the signature value is over, under `algorithm`.
     ///
-    /// `None` only for [`Signed::Covered`] whose spans do not fit the file —
-    /// a digest over less than the signature covers is not one.
-    fn digest(&self, algorithm: DigestAlgorithm) -> Option<Vec<u8>> {
+    /// Refused only for [`Signed::Covered`]: where its spans do not fit the
+    /// file, since a digest over less than the signature covers is not one, and
+    /// where `work` does not go so far.
+    fn digest(&self, algorithm: DigestAlgorithm, work: &Work<'_>) -> Result<Vec<u8>, Unchecked> {
         match self {
-            Signed::Attributes(bytes) => Some(algorithm.digest(bytes).as_bytes().to_vec()),
-            Signed::Content(bytes) => Some(algorithm.digest(bytes).as_bytes().to_vec()),
-            Signed::Covered {
-                document,
-                signature,
-            } => signature.digest(document, algorithm.into()),
+            Signed::Attributes(bytes) => Ok(algorithm.digest(bytes).as_bytes().to_vec()),
+            Signed::Content(bytes) => Ok(algorithm.digest(bytes).as_bytes().to_vec()),
+            Signed::Covered(signature) => work.digest(signature, algorithm),
         }
     }
 }
 
 /// Question 2: do the covered bytes still hash to what was signed?
 fn check_document_digest(
-    document: &Document,
+    work: &Work<'_>,
     signature: &Signature,
     signed: &tinker_pdf_pki::SignedData<'_>,
     signer: &SignerInfo<'_>,
     weaknesses: &mut Vec<Weakness>,
 ) -> DocumentDigest {
     if signature.sub_filter == Some(SubFilter::Pkcs7Sha1) {
-        return check_encapsulated_sha1(document, signature, signed, signer, weaknesses);
+        return check_encapsulated_sha1(work, signature, signed, signer, weaknesses);
     }
     let Some(expected) = signer.message_digest() else {
         // Signed attributes that name no content: the signature, verified or
@@ -871,8 +1019,9 @@ fn check_document_digest(
     if algorithm == DigestAlgorithm::Sha1 {
         weaknesses.push(Weakness::Sha1Digest);
     }
-    let Some(actual) = signature.digest(document, algorithm.into()) else {
-        return DocumentDigest::NotChecked(Unchecked::CoverageUnusable);
+    let actual = match work.digest(signature, algorithm) {
+        Ok(actual) => actual,
+        Err(why) => return DocumentDigest::NotChecked(why),
     };
     // Not a constant-time comparison, and deliberately: both values are public
     // — one is in the document and the other is computed from it — so there is
@@ -897,7 +1046,7 @@ fn check_document_digest(
 /// no signed attributes the signature is over the twenty octets directly, and
 /// question 3 is what checks that link.
 fn check_encapsulated_sha1(
-    document: &Document,
+    work: &Work<'_>,
     signature: &Signature,
     signed: &tinker_pdf_pki::SignedData<'_>,
     signer: &SignerInfo<'_>,
@@ -909,8 +1058,9 @@ fn check_encapsulated_sha1(
     let Some(content) = signed.encap_content_info().content() else {
         return DocumentDigest::NotChecked(Unchecked::ContentNotEncapsulated);
     };
-    let Some(actual) = signature.digest(document, tinker_pdf_cos::DigestAlgorithm::Sha1) else {
-        return DocumentDigest::NotChecked(Unchecked::CoverageUnusable);
+    let actual = match work.digest(signature, DigestAlgorithm::Sha1) {
+        Ok(actual) => actual,
+        Err(why) => return DocumentDigest::NotChecked(why),
     };
     if content != actual.as_slice() {
         return DocumentDigest::Differs;
@@ -942,6 +1092,7 @@ fn check_encapsulated_sha1(
 
 /// Question 3: was the signature made by the key in the certificate?
 fn check_signature(
+    work: &Work<'_>,
     signer: &SignerInfo<'_>,
     certificate: &Certificate<'_>,
     issuers: Issuers<'_, '_>,
@@ -1002,8 +1153,9 @@ fn check_signature(
                 // restriction the parameters break.
                 return SignatureCheck::Failed;
             }
-            let Some(digest_value) = message.digest(digest) else {
-                return SignatureCheck::NotChecked(Unchecked::CoverageUnusable);
+            let digest_value = match digested(message, digest, work) {
+                Ok(digest) => digest,
+                Err(why) => return SignatureCheck::NotChecked(why),
             };
             match key.verify_pkcs1_v15(digest, &digest_value, signer.signature()) {
                 Ok(()) => SignatureCheck::Verified,
@@ -1030,8 +1182,9 @@ fn check_signature(
                     )))
                 }
             };
-            let Some(digest_value) = message.digest(digest) else {
-                return SignatureCheck::NotChecked(Unchecked::CoverageUnusable);
+            let digest_value = match digested(message, digest, work) {
+                Ok(digest) => digest,
+                Err(why) => return SignatureCheck::NotChecked(why),
             };
             match key.verify(&digest_value, r, s) {
                 Ok(()) => SignatureCheck::Verified,
@@ -1060,8 +1213,9 @@ fn check_signature(
                     )))
                 }
             };
-            let Some(digest_value) = message.digest(digest) else {
-                return SignatureCheck::NotChecked(Unchecked::CoverageUnusable);
+            let digest_value = match digested(message, digest, work) {
+                Ok(digest) => digest,
+                Err(why) => return SignatureCheck::NotChecked(why),
             };
             match key.verify(&digest_value, r, s) {
                 Ok(()) => SignatureCheck::Verified,
@@ -1102,8 +1256,9 @@ fn check_signature(
                 // this signature, whatever the arithmetic would say.
                 return SignatureCheck::Failed;
             }
-            let Some(digest_value) = message.digest(parameters.hash) else {
-                return SignatureCheck::NotChecked(Unchecked::CoverageUnusable);
+            let digest_value = match digested(message, parameters.hash, work) {
+                Ok(digest) => digest,
+                Err(why) => return SignatureCheck::NotChecked(why),
             };
             match key.verify_pss(parameters, &digest_value, signer.signature()) {
                 Ok(()) => SignatureCheck::Verified,
@@ -1111,6 +1266,18 @@ fn check_signature(
             }
         }
     }
+}
+
+/// What `message`'s signature is over, for the verification under a key that is
+/// counted with it.
+fn digested(
+    message: &Signed<'_>,
+    algorithm: DigestAlgorithm,
+    work: &Work<'_>,
+) -> Result<Vec<u8>, Unchecked> {
+    let digest = message.digest(algorithm, work)?;
+    work.verify()?;
+    Ok(digest)
 }
 
 /// Whether the certificate's RSA key may have made an RSASSA-PKCS1-v1_5
@@ -1264,6 +1431,7 @@ struct DsaGroup {
 /// child's `TBSCertificate`. A path assembled by name alone is a list of
 /// certificates, not a chain, and the difference is the whole point.
 fn walk(
+    work: &Work<'_>,
     signer: &Certificate<'_>,
     issuers: Issuers<'_, '_>,
     at: Option<i64>,
@@ -1294,6 +1462,9 @@ fn walk(
                 }
             }
         };
+        if let Err(why) = work.verify() {
+            return Chain::NotChecked(why);
+        }
         if !verifies(current, above, issuers) {
             return Chain::Broken {
                 at: above.subject().to_rfc4514(),
@@ -1626,6 +1797,234 @@ mod tests {
             !document.is_trusted(),
             "a document timestamp's authority must be fit to stamp"
         );
+    }
+
+    /// A document of one signature, OpenSSL's, whose certificate a root signed.
+    const SIGNED: &[u8] = include_bytes!("../tests/signature_support/ecdsa-p256.pdf");
+    const ROOT: &[u8] = include_bytes!("../tests/signature_support/ecdsa-p256-root.der");
+
+    fn root() -> TrustAnchors {
+        let mut anchors = TrustAnchors::new();
+        anchors.add(ROOT).expect("the root is a certificate");
+        anchors
+    }
+
+    /// [`SIGNED`] and an update that adds `count` signature fields, the `/ByteRange` of each
+    /// being what `range` makes of its place among them and of how long the whole file is.
+    fn signed_and(count: usize, range: impl Fn(u64, u64) -> [u64; 4]) -> Document {
+        let written = |length: u64| {
+            let mut out = SIGNED.to_vec();
+            let mut places = vec![out.len()];
+            let fields: String = (0..count)
+                .map(|at| format!(" {} 0 R", 7 + 2 * at))
+                .collect();
+            let catalog = format!(
+                "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R{fields}] \
+                 /SigFlags 3 >> >>\nendobj\n"
+            );
+            out.extend_from_slice(catalog.as_bytes());
+            for at in 0..count {
+                let [a, b, c, d] = range(at as u64, length);
+                let field = 7 + 2 * at;
+                places.push(out.len());
+                out.extend_from_slice(
+                    format!(
+                        "{field} 0 obj\n<< /FT /Sig /T (S{at}) /V {} 0 R >>\nendobj\n",
+                        field + 1
+                    )
+                    .as_bytes(),
+                );
+                places.push(out.len());
+                out.extend_from_slice(
+                    format!(
+                        "{} 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter \
+                         /adbe.pkcs7.detached /ByteRange [{a:010} {b:010} {c:010} {d:010}] \
+                         /Contents <00> >>\nendobj\n",
+                        field + 1
+                    )
+                    .as_bytes(),
+                );
+            }
+            let xref = out.len();
+            let mut table = format!("xref\n1 1\n{:010} 00000 n \n7 {}\n", places[0], 2 * count);
+            for place in &places[1..] {
+                table.push_str(&format!("{place:010} 00000 n \n"));
+            }
+            let before = SIGNED.windows(9).rposition(|at| at == b"startxref");
+            let before = String::from_utf8_lossy(&SIGNED[before.expect("one") + 9..]);
+            let before = before
+                .split_whitespace()
+                .next()
+                .expect("an offset")
+                .to_owned();
+            table.push_str(&format!(
+                "trailer\n<< /Size {} /Root 1 0 R /Prev {before} >>\nstartxref\n{xref}\n%%EOF\n",
+                7 + 2 * count
+            ));
+            out.extend_from_slice(table.as_bytes());
+            out
+        };
+        // Every number is written ten digits wide, so what it is moves nothing.
+        let length = written(u64::from(u32::MAX)).len() as u64;
+        Document::open(written(length)).expect("it opens")
+    }
+
+    /// The verdicts of `document` where `most` may be done for them, and what was.
+    fn done_for(document: &Document, anchors: &TrustAnchors, most: u64) -> (Vec<Verdict>, u64) {
+        let work = Work::new(document.cos().bytes(), most);
+        let verdicts = verdicts_of(&document.signatures(), anchors, None, &work);
+        (verdicts, work.done())
+    }
+
+    /// Any number of dictionaries may name one CMS over one range, and what it proves is found
+    /// out once; and of ranges that begin alike what they begin with is digested once.
+    #[test]
+    fn what_signatures_share_is_digested_and_verified_once() {
+        let alone = Document::open(SIGNED).expect("it opens");
+        let signature = &alone.signatures()[0];
+        let spans = signature.spans.clone();
+        let (verdict, once) = done_for(&alone, &root(), u64::MAX);
+        assert!(verdict[0].is_trusted());
+        let covered: u64 = spans.iter().map(|span| span.end - span.start).sum();
+        assert_eq!(
+            once,
+            covered + 2 * KEY_OPERATION,
+            "itself and its certificate"
+        );
+
+        let named = [
+            0,
+            spans[0].end,
+            spans[1].start,
+            spans[1].end - spans[1].start,
+        ];
+        let many = signed_and(50, |_, _| named);
+        assert_eq!(many.signatures().len(), 51);
+        let (verdicts, done) = done_for(&many, &root(), u64::MAX);
+        assert_eq!(done, once, "as for one");
+        assert_eq!(verdicts.len(), 51);
+        for verdict in &verdicts {
+            assert_eq!(verdict.document_digest, DocumentDigest::Matches);
+            assert_eq!(verdict.signature, SignatureCheck::Verified);
+            assert!(matches!(verdict.chain, Chain::AnchoredTo { .. }));
+            assert_eq!(verdict, &verdicts[0]);
+        }
+
+        // Each of a range of its own, which ends a byte before the last one's: what is
+        // before the CMS is digested once for all, and the CMS verified with each.
+        let ends = |at: u64| spans[1].end - at;
+        let apart = signed_and(50, |at, _| {
+            [0, spans[0].end, spans[1].start, ends(at) - spans[1].start]
+        });
+        let (verdicts, done) = done_for(&apart, &root(), u64::MAX);
+        let tails: u64 = (0..50).map(|at| ends(at) - spans[1].start).sum();
+        assert_eq!(done, spans[0].end + tails + 50 * 2 * KEY_OPERATION);
+        let matching = |verdict: &&Verdict| verdict.document_digest == DocumentDigest::Matches;
+        assert_eq!(
+            verdicts.iter().filter(matching).count(),
+            2,
+            "the range as it was signed"
+        );
+        let verified = |verdict: &Verdict| verdict.signature == SignatureCheck::Verified;
+        assert!(
+            verdicts.iter().all(verified),
+            "its attributes are what it signs"
+        );
+    }
+
+    /// What a document asks for past the cap is not done, and is said not to have been: the
+    /// signatures that cover less come first, and a check that was begun is ended.
+    #[test]
+    fn what_there_is_no_work_left_for_is_not_verified() {
+        let alone = Document::open(SIGNED).expect("it opens");
+        let gap = alone.signatures()[0]
+            .contents_at
+            .clone()
+            .expect("its contents");
+        let left = DocumentDigest::NotChecked(Unchecked::TooMuchToVerify);
+        let unverified = SignatureCheck::NotChecked(Unchecked::TooMuchToVerify);
+        let unwalked = Chain::NotChecked(Unchecked::TooMuchToVerify);
+
+        let head = gap.start;
+        let whole = alone.cos().bytes().len() as u64 - (gap.end - gap.start);
+        for (most, digest, signature, chain) in [
+            (0, false, false, false),
+            (1, true, false, false),
+            (whole, true, false, false),
+            (whole + 1, true, true, false),
+            (whole + KEY_OPERATION, true, true, false),
+            (whole + KEY_OPERATION + 1, true, true, true),
+        ] {
+            let (verdicts, done) = done_for(&alone, &root(), most);
+            let verdict = &verdicts[0];
+            assert_eq!(verdict.cms, CmsState::Read { signers: 1 }, "{most}");
+            assert_eq!(verdict.document_digest != left, digest, "{most}");
+            assert_eq!(verdict.signature != unverified, signature, "{most}");
+            assert_eq!(verdict.chain != unwalked, chain, "{most}");
+            let keys = u64::from(signature) + u64::from(chain);
+            assert_eq!(
+                done,
+                if digest { whole } else { 0 } + keys * KEY_OPERATION,
+                "{most}"
+            );
+        }
+
+        // A hundred and fifty that each cover the file but for the CMS and its last bytes, by
+        // the call that a caller has.
+        let many = signed_and(150, |at, length| [0, head, gap.end, length - gap.end - at]);
+        let length = many.cos().bytes().len() as u64;
+        let cap = MAX_SIGNATURE_WORK_MULTIPLE * length;
+        let (_, unbounded) = done_for(&many, &root(), u64::MAX);
+        assert!(unbounded > 3 * cap, "{unbounded} is not much past {cap}");
+        let (within, done) = done_for(&many, &root(), cap);
+        assert!((cap..cap + length).contains(&done), "{done} of {cap}");
+        let verdicts = many.verify_signatures(&root(), None);
+        assert_eq!(verdicts, within, "what is done is the cap");
+        let is_left = |verdict: &&Verdict| verdict.document_digest == left;
+        let refused = verdicts.iter().filter(is_left).count();
+        assert!((75..150).contains(&refused), "{refused} of 151");
+        assert_eq!(
+            verdicts[0].document_digest,
+            DocumentDigest::Matches,
+            "the shortest range"
+        );
+        assert_eq!(verdicts[1].signature, unverified, "the longest");
+        assert_eq!(verdicts[1].chain, unwalked);
+        for verdict in &verdicts {
+            assert!(verdict.document_digest != left || verdict.signature == unverified);
+        }
+    }
+
+    /// The signed documents of the suite take little of what may be done for them.
+    #[test]
+    fn a_signed_document_is_far_from_the_cap() {
+        let support =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/signature_support");
+        let mut most = 0;
+        let mut read = 0;
+        for entry in std::fs::read_dir(support).expect("the fixtures") {
+            let path = entry.expect("a file").path();
+            if path.extension().and_then(|is| is.to_str()) != Some("pdf") {
+                continue;
+            }
+            let document =
+                Document::open(std::fs::read(&path).expect("it reads")).expect("it opens");
+            let mut anchors = TrustAnchors::new();
+            for of in ["-root.der", "-tsa-root.der"] {
+                let name = path
+                    .file_stem()
+                    .and_then(|name| name.to_str())
+                    .expect("a name");
+                if let Ok(root) = std::fs::read(path.with_file_name(format!("{name}{of}"))) {
+                    anchors.add(root).expect("a certificate");
+                }
+            }
+            assert!(!anchors.is_empty(), "{}", path.display());
+            let (_, done) = done_for(&document, &anchors, u64::MAX);
+            most = most.max(done.div_ceil(document.cos().bytes().len() as u64));
+            read += 1;
+        }
+        assert_eq!((read, most), (9, 9), "what the cap's own table says");
     }
 
     /// The distinction the whole module exists to keep: "we did not look" is
