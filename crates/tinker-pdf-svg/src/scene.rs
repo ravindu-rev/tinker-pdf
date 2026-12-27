@@ -25,6 +25,8 @@
 //! element quietly skipped. The difference is what a caller can report: "this
 //! picture is incomplete and here is what is missing" against "this picture".
 
+use std::collections::HashMap;
+
 use tinker_pdf_css::{Budget as CssBudget, Limits as CssLimits};
 
 use crate::document::Child;
@@ -154,6 +156,9 @@ struct Walk<'a> {
     expanding: Vec<usize>,
     /// `tinker-pdf-css`'s own budget, which bounds selector matching.
     css: CssBudget,
+    /// What each `<clipPath>` that was asked says of itself: a clip is resolved
+    /// for every element that names it, and its style once.
+    clips: HashMap<usize, ClipFacts>,
     /// Nodes pushed so far, at every depth.
     ///
     /// Counted rather than read off [`Scene::nodes`], because a
@@ -174,6 +179,14 @@ struct Walk<'a> {
     /// The style the root resolves against: §11's initial values, with the
     /// caller's palette and foreground ([`Style::initial`]).
     initial: Style,
+}
+
+/// What a `<clipPath>` says of itself.
+struct ClipFacts {
+    /// The clip it is cut by, its own `clip-path` (§14.3.5).
+    cut_by: Option<String>,
+    /// The `clip-rule` of its shapes.
+    rule: crate::FillRule,
 }
 
 /// A `<text>`'s runs whose paint needs the box of the whole `<text>` — SVG 2
@@ -318,6 +331,140 @@ impl Walk<'_> {
         own: Option<[f64; 4]>,
         body: impl FnOnce(&mut Self) -> Result<(), Refusal>,
     ) -> Result<(), Refusal> {
+        self.cut_by_outer_clips(style, matrix, frame, own, |walk| {
+            walk.group_alone(style, matrix, frame, own, body)
+        })
+    }
+
+    /// What `draw` draws of an element of `style`, cut by the clips that its own
+    /// clip is cut by in turn. §14.3.5 has a clip that has a `clip-path` be what
+    /// is inside both; a clip here is one outline, so each further one is a group
+    /// round the element.
+    fn cut_by_outer_clips(
+        &mut self,
+        style: &Style,
+        matrix: [f64; 6],
+        frame: &Frame,
+        own: Option<[f64; 4]>,
+        draw: impl FnOnce(&mut Self) -> Result<(), Refusal>,
+    ) -> Result<(), Refusal> {
+        let outer = match &style.clip_path {
+            None => Vec::new(),
+            Some(name) => self.outer_clips(name, matrix)?,
+        };
+        if outer.is_empty() {
+            return draw(self);
+        }
+        let mut nodes = self.collect(draw)?;
+        if nodes.is_empty() {
+            return Ok(());
+        }
+        let extent = match own {
+            Some(measured) => Extent::shape(measured),
+            None => self.extent_of(&nodes, matrix),
+        };
+        for (name, matrix) in outer {
+            let Some(source) = self.clip_of(&name, matrix, extent)? else {
+                continue;
+            };
+            let (clip, mask) = if source.text.is_empty() {
+                (Some(source.clip), None)
+            } else {
+                (None, Some(Box::new(self.silhouette(source, frame)?)))
+            };
+            nodes = self.collect(|walk| {
+                walk.push(crate::Node::Group {
+                    nodes,
+                    opacity: 1.0,
+                    clip,
+                    mask,
+                })
+            })?;
+        }
+        self.scene.nodes.extend(nodes);
+        Ok(())
+    }
+
+    /// The clips that the clip `name` is cut by, the nearest first, each with the
+    /// matrix it is resolved in: the user space of the `<clipPath>` that names it,
+    /// whose own `transform` is part of that.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::TooManyUses`] for a clip that comes to be cut by itself.
+    fn outer_clips(
+        &mut self,
+        name: &str,
+        mut matrix: [f64; 6],
+    ) -> Result<Vec<(String, [f64; 6])>, Refusal> {
+        let mut outer = Vec::new();
+        let mut met = Vec::new();
+        let mut at = gradient::clip_named(self.tree, name);
+        while let Some(clip) = at {
+            if met.contains(&clip) {
+                return Err(Refusal::TooManyUses);
+            }
+            met.push(clip);
+            let Some(name) = self.clip_facts(clip)?.cut_by.clone() else {
+                break;
+            };
+            matrix = gradient::own_matrix(&self.tree.nodes[clip], matrix);
+            at = gradient::clip_named(self.tree, &name);
+            outer.push((name, matrix));
+        }
+        Ok(outer)
+    }
+
+    /// What the `<clipPath>` at `at` says of itself, resolved the first time it is
+    /// asked.
+    fn clip_facts(&mut self, at: usize) -> Result<&ClipFacts, Refusal> {
+        if !self.clips.contains_key(&at) {
+            let facts = ClipFacts {
+                cut_by: self.style_of(at)?.clip_path,
+                rule: self.clip_rule_of(at)?,
+            };
+            self.clips.insert(at, facts);
+        }
+        // Inserted above where it was not there.
+        self.clips.get(&at).ok_or(Refusal::TooManyUses)
+    }
+
+    /// The `clip-rule` the shapes of a clip state: §14.3.5 has the property be
+    /// theirs, and be nothing on the element that is clipped. The shapes of one
+    /// clip are one outline here, which has the rule of the first of them.
+    fn clip_rule_of(&mut self, at: usize) -> Result<crate::FillRule, Refusal> {
+        let tree = self.tree;
+        let mut children = tree
+            .element_children(at)
+            .filter(|child| tree.nodes[*child].is_svg());
+        let shape = children.find(|child| {
+            let name = tree.nodes[*child].name.as_str();
+            name == "use" || shape::is_shape(name)
+        });
+        let Some(shape) = shape else {
+            return Ok(crate::FillRule::NonZero);
+        };
+        let own = self.style_of(shape)?;
+        let node = &tree.nodes[shape];
+        let target = (node.name == "use").then(|| gradient::use_target(tree, node));
+        let Some(target) = target.flatten() else {
+            return Ok(own.clip_rule);
+        };
+        // What a `<use>` names inherits from the `<use>` (§5.6).
+        let resolved = style::resolve(tree, target, &self.sheet, &own, &mut self.css)
+            .map_err(|_| Refusal::TooMuchStyle)?;
+        Ok(resolved.style.clip_rule)
+    }
+
+    /// [`Walk::group_in`] with the element's own clip alone.
+    fn group_alone(
+        &mut self,
+        style: &Style,
+        matrix: [f64; 6],
+        frame: &Frame,
+        own: Option<[f64; 4]>,
+        body: impl FnOnce(&mut Self) -> Result<(), Refusal>,
+    ) -> Result<(), Refusal> {
         let opacity = style.opacity;
         if opacity >= 1.0 && style.clip_path.is_none() && style.mask.is_none() {
             return body(self);
@@ -334,7 +481,7 @@ impl Walk<'_> {
         };
         let source = match &style.clip_path {
             None => None,
-            Some(name) => self.clip_of(name, matrix, extent, style)?,
+            Some(name) => self.clip_of(name, matrix, extent)?,
         };
         let (clip, silhouette) = match source {
             Some(source) if !source.text.is_empty() => {
@@ -550,17 +697,20 @@ impl Walk<'_> {
         name: &str,
         matrix: [f64; 6],
         extent: Extent,
-        style: &Style,
     ) -> Result<Option<gradient::ClipSource>, Refusal> {
         if gradient::clip_measures_box(self.tree, name) && !self.measurable(extent) {
             return Ok(None);
         }
+        let rule = match gradient::clip_named(self.tree, name) {
+            None => crate::FillRule::NonZero,
+            Some(at) => self.clip_facts(at)?.rule,
+        };
         let source = gradient::clip(
             self.tree,
             name,
             matrix,
             extent.measured,
-            style,
+            rule,
             &mut self.segments,
         )?;
         match &source {
@@ -947,7 +1097,7 @@ impl Walk<'_> {
             .is_some_and(|name| gradient::clip_holds_text(self.tree, name));
         let clip = match &style.clip_path {
             Some(name) if !text_clip => self
-                .clip_of(name, matrix, extent, style)?
+                .clip_of(name, matrix, extent)?
                 .map(|source| source.clip),
             _ => None,
         };
@@ -976,7 +1126,11 @@ impl Walk<'_> {
         // and the clip left to the shape itself, which handles both already.
         // Its box is the shape's own, though: §7.11's object bounding box is
         // the geometry, and the markers drawn inside the group are not in it.
-        if style.mask.is_some() || text_clip {
+        let is_grouped = style.mask.is_some() || text_clip;
+        self.cut_by_outer_clips(style, matrix, frame, Some(bounds), |walk| {
+            if !is_grouped {
+                return walk.paint_shape(node, style, matrix, outline, fill, stroke, clip, frame);
+            }
             let masking = Style {
                 opacity: 1.0,
                 clip_path: if text_clip {
@@ -990,11 +1144,10 @@ impl Walk<'_> {
                 mask: None,
                 ..style.clone()
             };
-            return self.group_in(&masking, matrix, frame, Some(bounds), |walk| {
+            walk.group_alone(&masking, matrix, frame, Some(bounds), |walk| {
                 walk.paint_shape(node, &unmasked, matrix, outline, fill, stroke, clip, frame)
-            });
-        }
-        self.paint_shape(node, style, matrix, outline, fill, stroke, clip, frame)
+            })
+        })
     }
 
     /// A shape whose paint is resolved: its node, its markers, and its own
@@ -2868,6 +3021,7 @@ fn build_from(
         scene: Scene::default(),
         segments: limits.max_segments,
         css: CssBudget::new(&css_limits),
+        clips: HashMap::new(),
         sheet,
         uses: 0,
         expanding: Vec::new(),

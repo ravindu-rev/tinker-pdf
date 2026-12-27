@@ -2752,12 +2752,10 @@ empty text clip, a damaged image, and anything the renderer said while
 drawing a rasterised paint — comes through in the renderer's words as
 `SvgWarning::Render(RenderWarning)`.
 
-One place the reader is short of the file, pinned by a test:
-`tinker-pdf-svg` follows one `clip-path` per element, so it reads the inner
-clip of a nested pair and not their intersection. The file says it
-correctly. A clipped image reads back clipped, in page space, and
+A clipped image reads back clipped, in page space, and
 `a_clipped_image_is_clipped_in_page_space` asserts the clip as well as the
-placement.
+placement; and what stands under a clip inside a clip reads back under both
+(`a_clip_inside_a_clip_names_its_parent`).
 
 **A page's paths as data.** `Page::vector_data` and `DisplayList::vector_data`
 hand out one `PathItem` for each fill, stroke and clip the page records
@@ -4731,7 +4729,7 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   before the operator the page ends on. A soft mask, a blend mode, a knockout group, a mesh and
   a tiling pattern on one page each produce their warning, no refused element
   is written and the reader reports none of its own refusals; the nested
-  clip pins the reader's shortfall above and the clipped image its clip; a
+  clip is read as both and the clipped image under its clip; a
   fixed-seed campaign of mutated pages must never panic the writer, and the
   `render_page` fuzz target writes every page it reaches as SVG.
   `surface_goldens.rs`'s `to-svg` is the writer's whole output for one page —

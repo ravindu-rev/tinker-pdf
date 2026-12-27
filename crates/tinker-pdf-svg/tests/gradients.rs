@@ -451,7 +451,8 @@ fn an_empty_clip_path_and_a_missing_one_are_different_answers() {
     );
 }
 
-/// `clip-rule` is its own property and reaches the clip.
+/// `clip-rule` is its own property, and the clip has it of the shape in it
+/// (§14.3.5), which states another `fill-rule`.
 #[test]
 fn clip_rule_is_separate_from_fill_rule() {
     let scene = scene(CLIPPING);

@@ -820,11 +820,9 @@ fn a_clip_reads_back_beside_what_it_clips() {
     assert!(clip.is_none(), "`Q` put the clip back");
 }
 
-/// **A clip inside a clip** is written as SVG 1.1 §14.3.5's intersection —
-/// the inner `<clipPath>` names the outer with its own `clip-path` — and the
-/// reader, which follows one reference per element and not that chain, hands
-/// back the inner rectangle. Pinned on both halves, so a reader that learns
-/// the chain fails here and the row can be told.
+/// **A clip inside a clip** is written as SVG 1.1 §14.3.5's intersection — the
+/// inner `<clipPath>` names the outer with its own `clip-path` — and read back as
+/// both: the fill under the inner one, in a group under the outer.
 #[test]
 fn a_clip_inside_a_clip_names_its_parent() {
     let content = "q 10 10 100 50 re W n 50 0 100 100 re W n 1 0 0 rg 0 0 200 100 re f Q";
@@ -841,22 +839,35 @@ fn a_clip_inside_a_clip_names_its_parent() {
         "the fill names the inner"
     );
     let (scene, k) = read_back(&svg);
-    let nodes = paths(&scene);
-    assert_eq!(nodes.len(), 1);
-    let Node::Path { clip, .. } = nodes[0] else {
-        unreachable!()
+    let [Node::Group {
+        nodes,
+        clip: Some(outer),
+        ..
+    }] = &scene.nodes[..]
+    else {
+        panic!("one group under the outer clip: {:?}", scene.nodes);
     };
-    let clip = clip.as_ref().expect("clipped");
+    let [Node::Path {
+        clip: Some(inner), ..
+    }] = &nodes[..]
+    else {
+        panic!("the fill under the inner one: {nodes:?}");
+    };
+    let rectangle = |x0: f64, y0: f64, x1: f64, y1: f64| {
+        let corners = [[x0, y1], [x1, y1], [x1, y0], [x0, y0]];
+        let mut points: Vec<Vec<[f64; 2]>> = corners.map(|corner| vec![corner]).to_vec();
+        points.push(Vec::new());
+        points
+    };
     close(
-        &points(&clip.outline.segments, k),
-        &[
-            vec![[50.0, 100.0]],
-            vec![[150.0, 100.0]],
-            vec![[150.0, 0.0]],
-            vec![[50.0, 0.0]],
-            vec![],
-        ],
-        "the reader's one clip is the inner one",
+        &points(&outer.outline.segments, k),
+        &rectangle(10.0, 40.0, 110.0, 90.0),
+        "the outer clip",
+    );
+    close(
+        &points(&inner.outline.segments, k),
+        &rectangle(50.0, 0.0, 150.0, 100.0),
+        "the inner one",
     );
 }
 

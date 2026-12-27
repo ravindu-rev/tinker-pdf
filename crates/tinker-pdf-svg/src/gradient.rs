@@ -30,7 +30,7 @@ use crate::path::Outline;
 use crate::shape::{self, Shape};
 use crate::style::{Applied, Style};
 use crate::transform::{self, IDENTITY};
-use crate::{Clip, Paint, Refusal, Spread, Stop};
+use crate::{Clip, FillRule, Paint, Refusal, Spread, Stop};
 
 /// How far an `xlink:href` chain between paint servers may run.
 ///
@@ -334,14 +334,18 @@ pub struct ClipSource {
     pub ignored: bool,
 }
 
+/// The `<clipPath>` a reference names, if it names one.
+#[must_use]
+pub fn clip_named(tree: &Tree, name: &str) -> Option<usize> {
+    tree.by_id(name)
+        .filter(|at| tree.nodes[*at].is_svg() && tree.nodes[*at].name == "clipPath")
+}
+
 /// Whether the `<clipPath>` a reference names holds text, directly or
 /// through a `<use>` — which decides whether it can be an outline at all.
 #[must_use]
 pub fn clip_holds_text(tree: &Tree, name: &str) -> bool {
-    let Some(at) = tree
-        .by_id(name)
-        .filter(|at| tree.nodes[*at].is_svg() && tree.nodes[*at].name == "clipPath")
-    else {
+    let Some(at) = clip_named(tree, name) else {
         return false;
     };
     tree.element_children(at).any(|child| {
@@ -358,15 +362,13 @@ pub fn clip_holds_text(tree: &Tree, name: &str) -> bool {
 /// so that resolving it needs the clipped element's box.
 #[must_use]
 pub fn clip_measures_box(tree: &Tree, name: &str) -> bool {
-    tree.by_id(name)
-        .map(|at| &tree.nodes[at])
-        .filter(|node| node.is_svg() && node.name == "clipPath")
-        .and_then(|node| node.attr("clipPathUnits"))
+    clip_named(tree, name)
+        .and_then(|at| tree.nodes[at].attr("clipPathUnits"))
         .is_some_and(|units| units.trim() == "objectBoundingBox")
 }
 
 /// The SVG element a `<use>` names, if any.
-fn use_target(tree: &Tree, node: &Node) -> Option<usize> {
+pub fn use_target(tree: &Tree, node: &Node) -> Option<usize> {
     node.href()
         .map(str::trim)
         .and_then(|href| href.strip_prefix('#'))
@@ -375,7 +377,7 @@ fn use_target(tree: &Tree, node: &Node) -> Option<usize> {
 }
 
 /// An element's own `transform`, applied inside `outer`.
-fn own_matrix(node: &Node, outer: [f64; 6]) -> [f64; 6] {
+pub fn own_matrix(node: &Node, outer: [f64; 6]) -> [f64; 6] {
     node.attr("transform")
         .and_then(transform::list)
         .map_or(outer, |own| transform::concat(own, outer))
@@ -386,7 +388,8 @@ fn own_matrix(node: &Node, outer: [f64; 6]) -> [f64; 6] {
 ///
 /// `matrix` and `bounds` mean what they mean for a gradient: the referencing
 /// element's own matrix, and its bounding box in its own user space for
-/// `clipPathUnits="objectBoundingBox"`.
+/// `clipPathUnits="objectBoundingBox"`. `rule` is the `clip-rule` its shapes
+/// state.
 ///
 /// §14.3.5's content model is shapes, `<text>` and `<use>`, and a `<use>` there
 /// *"must directly reference 'path', 'text' or basic shapes elements"*. One
@@ -411,21 +414,18 @@ pub fn clip(
     name: &str,
     matrix: [f64; 6],
     bounds: [f64; 4],
-    style: &Style,
+    rule: FillRule,
     segments: &mut usize,
 ) -> Result<Option<ClipSource>, Refusal> {
-    let Some(at) = tree.by_id(name) else {
+    let Some(at) = clip_named(tree, name) else {
         return Ok(None);
     };
     let node = &tree.nodes[at];
-    if !node.is_svg() || node.name != "clipPath" {
-        return Ok(None);
-    }
     let mut source = ClipSource {
         at,
         clip: Clip {
             outline: Outline::default(),
-            rule: style.clip_rule,
+            rule,
         },
         text: Vec::new(),
         ignored: false,

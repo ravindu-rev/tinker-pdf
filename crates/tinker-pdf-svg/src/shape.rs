@@ -66,6 +66,16 @@ pub fn outline(
     }
 }
 
+/// Whether an element of this name is one of §9's shapes, which [`outline`]
+/// reads.
+#[must_use]
+pub fn is_shape(name: &str) -> bool {
+    matches!(
+        name,
+        "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon"
+    )
+}
+
 /// One length attribute, or a default when it is absent.
 fn length(node: &Node, name: &'static str, basis: f64, default: f64) -> Result<f64, &'static str> {
     match node.attr(name) {

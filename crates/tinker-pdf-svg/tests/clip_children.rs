@@ -1,5 +1,6 @@
 //! §14.3.5's clipping-path content model past plain shapes: a `<use>` of a
-//! shape, and `<text>` — directly or through a `<use>`.
+//! shape, and `<text>` — directly or through a `<use>` — and what a `<clipPath>`
+//! is itself: cut by a clip of its own, and filled by its shapes' rule.
 //!
 //! A `<use>` of a shape is that shape, placed by §5.6's rule, and joins the
 //! clip's outline. Text cannot: a glyph's outline is a font's (ruling 8), so a
@@ -27,7 +28,7 @@
 //! | the clip's shapes are left out of the silhouette | 2 |
 
 use tinker_pdf_svg::path::Segment;
-use tinker_pdf_svg::{Colour, Limits, Mask, Node, Paint, Refusal, Scene, Warning};
+use tinker_pdf_svg::{Colour, FillRule, Limits, Mask, Node, Paint, Refusal, Scene, Warning};
 
 fn read(markup: &str, limits: &Limits) -> Result<Scene, Refusal> {
     tinker_pdf_svg::read(
@@ -298,4 +299,149 @@ fn a_clip_whose_text_wears_it_is_refused() {
     let markup = "<clipPath id=\"c\"><text y=\"50\" clip-path=\"url(#c)\">A</text></clipPath>\
          <rect width=\"10\" height=\"10\" clip-path=\"url(#c)\"/>";
     assert_eq!(read(markup, &Limits::DEFAULT), Err(Refusal::TooManyUses));
+}
+
+// ---- a clip's own clip, and its rule --------------------------------------------
+
+/// The clip of each group round what a scene draws, the outermost first, and what
+/// is in the innermost.
+fn clips_round(scene: &Scene) -> (Vec<[f64; 4]>, &[Node]) {
+    let mut nodes = &scene.nodes[..];
+    let mut clips = Vec::new();
+    while let [Node::Group {
+        nodes: inner,
+        clip: Some(clip),
+        mask: None,
+        opacity,
+    }] = nodes
+    {
+        assert_eq!(*opacity, 1.0);
+        clips.push(span(&clip.outline));
+        nodes = inner;
+    }
+    (clips, nodes)
+}
+
+/// §14.3.5: a `<clipPath>` that has a `clip-path` is what is inside both, and so
+/// on up the chain: a shape has its own clip, and a group round it for each
+/// further one. Each is in the user space of the `<clipPath>` that names it, its
+/// `transform` included: the middle clip's moves what it names by ten.
+#[test]
+fn a_clip_is_cut_by_the_clip_it_names() {
+    let clips = "<clipPath id=\"a\"><rect width=\"30\" height=\"40\"/></clipPath>\
+         <clipPath id=\"b\" clip-path=\"url(#a)\" transform=\"translate(10, 0)\">\
+         <rect width=\"50\" height=\"60\"/></clipPath>\
+         <clipPath id=\"c\" clip-path=\"url(#b)\"><rect width=\"70\" height=\"80\"/></clipPath>";
+    let outer = [[10.0, 0.0, 40.0, 40.0], [10.0, 0.0, 60.0, 60.0]];
+    let shape = scene(&format!(
+        "{clips}<rect width=\"100\" height=\"100\" clip-path=\"url(#c)\"/>"
+    ));
+    let (round, nodes) = clips_round(&shape);
+    assert_eq!(round, outer);
+    let [Node::Path {
+        clip: Some(clip), ..
+    }] = nodes
+    else {
+        panic!("the shape with its own clip: {nodes:?}");
+    };
+    assert_eq!(span(&clip.outline), [0.0, 0.0, 70.0, 80.0]);
+    // A group and a picture have every clip as a group round them.
+    let within = [outer[0], outer[1], [0.0, 0.0, 70.0, 80.0]];
+    for (markup, count) in [
+        (
+            "<g clip-path=\"url(#c)\"><rect width=\"9\" height=\"9\"/>\
+             <rect width=\"8\" height=\"8\"/></g>",
+            2,
+        ),
+        (
+            "<image href=\"a.png\" width=\"9\" height=\"9\" clip-path=\"url(#c)\"/>",
+            1,
+        ),
+    ] {
+        let scene = scene(&format!("{clips}{markup}"));
+        let (round, nodes) = clips_round(&scene);
+        assert_eq!((&round[..], nodes.len()), (&within[..], count), "{markup}");
+    }
+    // One that a rule of a style sheet names is no different from an attribute's.
+    let styled = scene(
+        "<style>#b { clip-path: url(#a) }</style>\
+         <clipPath id=\"a\"><rect width=\"30\" height=\"40\"/></clipPath>\
+         <clipPath id=\"b\"><rect width=\"50\" height=\"60\"/></clipPath>\
+         <rect width=\"100\" height=\"100\" clip-path=\"url(#b)\"/>",
+    );
+    assert_eq!(clips_round(&styled).0, [[0.0, 0.0, 30.0, 40.0]]);
+}
+
+/// A clip that comes to be cut by itself is refused, as the `<use>` bomb is; one
+/// that names no clip is cut by none, and named; and one that is cut by text is
+/// under the text's silhouette.
+#[test]
+fn a_chain_of_clips_ends() {
+    let markup =
+        "<clipPath id=\"a\" clip-path=\"url(#b)\"><rect width=\"9\" height=\"9\"/></clipPath>\
+         <clipPath id=\"b\" clip-path=\"url(#a)\"><rect width=\"9\" height=\"9\"/></clipPath>\
+         <rect width=\"10\" height=\"10\" clip-path=\"url(#a)\"/>";
+    assert_eq!(read(markup, &Limits::DEFAULT), Err(Refusal::TooManyUses));
+    let loose = scene(
+        "<clipPath id=\"a\" clip-path=\"url(#none)\"><rect width=\"9\" height=\"9\"/></clipPath>\
+         <rect width=\"10\" height=\"10\" clip-path=\"url(#a)\"/>",
+    );
+    assert_eq!(clip_span(&loose), [0.0, 0.0, 9.0, 9.0]);
+    assert!(loose.warnings.contains(&Warning::ClipPathUnsupported));
+    let text = scene(
+        "<clipPath id=\"a\"><text y=\"50\">A</text></clipPath>\
+         <clipPath id=\"b\" clip-path=\"url(#a)\"><rect width=\"9\" height=\"9\"/></clipPath>\
+         <rect width=\"10\" height=\"10\" clip-path=\"url(#b)\"/>",
+    );
+    let (nodes, mask) = silhouette(&text);
+    assert!(matches!(nodes, [Node::Path { clip: Some(_), .. }]));
+    assert!(matches!(&mask.nodes[..], [Node::Text { .. }]));
+}
+
+/// §14.3.5: `clip-rule` is a property of the shapes in a clip, by themselves,
+/// inherited or through a `<use>`, and means nothing on the element that is
+/// clipped.
+#[test]
+fn a_clip_is_filled_by_the_rule_of_its_shapes() {
+    let rule = |markup: &str| {
+        let scene = scene(markup);
+        match &scene.nodes[..] {
+            [Node::Path {
+                clip: Some(clip), ..
+            }] => clip.rule,
+            other => panic!("one clipped path: {other:?}"),
+        }
+    };
+    let shape = "d=\"M0 0H9V9H0ZM3 3H6V6H3Z\"";
+    let clipped = "<rect width=\"10\" height=\"10\" clip-path=\"url(#c)\"";
+    for (markup, expected) in [
+        (
+            format!("<clipPath id=\"c\"><path {shape} clip-rule=\"evenodd\"/></clipPath>{clipped}/>"),
+            FillRule::EvenOdd,
+        ),
+        (
+            format!("<g clip-rule=\"evenodd\"><clipPath id=\"c\"><path {shape}/></clipPath></g>{clipped}/>"),
+            FillRule::EvenOdd,
+        ),
+        (
+            format!(
+                "<defs><path id=\"p\" {shape} clip-rule=\"evenodd\"/></defs>\
+                 <clipPath id=\"c\"><use href=\"#p\"/></clipPath>{clipped}/>"
+            ),
+            FillRule::EvenOdd,
+        ),
+        (
+            format!(
+                "<defs><path id=\"p\" {shape}/></defs>\
+                 <clipPath id=\"c\"><use href=\"#p\" clip-rule=\"evenodd\"/></clipPath>{clipped}/>"
+            ),
+            FillRule::EvenOdd,
+        ),
+        (
+            format!("<clipPath id=\"c\"><path {shape}/></clipPath>{clipped} clip-rule=\"evenodd\"/>"),
+            FillRule::NonZero,
+        ),
+    ] {
+        assert_eq!(rule(&markup), expected, "{markup}");
+    }
 }

@@ -33,9 +33,9 @@ them.
   `gradientUnits`, `gradientTransform`, `spreadMethod`, and `xlink:href`
   inheritance between paint servers — which is how every Illustrator file
   states a gradient it uses twice.
-- **§14.3's clipping**: `<clipPath>` and `clip-path`, as a path a consumer
-  intersects with — and, for a clip that holds text, as a mask (see *As
-  built*).
+- **§14.3's clipping**: `<clipPath>`, `clip-path` and `clip-rule`, as a path a
+  consumer intersects with, a `<clipPath>`'s own `clip-path` included — and, for
+  a clip that holds text, as a mask (see *As built*).
 - **§10's text**, through the shaping path that sets an EPUB's prose:
   `<text>`, `<tspan>`, `x`/`y`/`dx`/`dy`, `text-anchor`, and the font
   properties a run needs.
@@ -355,6 +355,19 @@ keeps, a mask's black backdrop removes, and the union is what the luminance
 is. An element with a mask of its own as well is a group masked by one inside
 a group masked by the other. A child the content model refuses — a `<g>`, an
 `<image>`, a `<use>` of a group — adds nothing and is `ClipChildIgnored`.
+
+**A clip's own clip, and its rule.** §14.3.5 has a `<clipPath>` with a
+`clip-path` be what is inside both, and so on up the chain. A `Clip` is one
+outline, and what two of them hold is not one, so the element keeps its own clip
+and is a group for each further one, the farthest outermost. Each is resolved in
+the user space of the `<clipPath>` that names it, that element's `transform`
+included (`a_clip_is_cut_by_the_clip_it_names`); a clip that comes to be cut by
+itself is `Refusal::TooManyUses` (`a_chain_of_clips_ends`). `clip-rule` is a
+property of the shapes in a clip, stated on one, inherited by it or through a
+`<use>`, and means nothing on the element that is clipped; the shapes of one clip
+are one outline, which has the first one's
+(`a_clip_is_filled_by_the_rule_of_its_shapes`). What a `<clipPath>` says of itself
+is resolved once, however many elements name it.
 
 **A `<style>` element's at-rules.** `style::sheet_with` reads them against a
 `style::Reach` the caller supplies through `tinker_pdf_svg::read_with`'s
