@@ -446,7 +446,11 @@ fn same(after: &CosDocument, before: &CosDocument, new: &Object, old: &Object) -
 ///
 /// 12.8.2.2's three levels, plus 12.8.2.4's field lock, which overrides them:
 /// a locked field's value may not change however permissive `/P` is.
-fn permits(certification: Option<Certification>, lock: Option<&FieldLock>, what: &Touched) -> bool {
+pub(crate) fn permits(
+    certification: Option<Certification>,
+    lock: Option<&FieldLock>,
+    what: &Touched,
+) -> bool {
     if let (Some(lock), Touched::FormField { name, .. }) = (lock, what) {
         // A field with no resolvable name is treated as locked when anything
         // is locked, because the alternative is excusing a change to a field

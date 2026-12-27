@@ -71,6 +71,7 @@ mod threads;
 mod to_unicode;
 mod trailer;
 mod trees;
+mod unsign;
 mod unstamp;
 mod view;
 

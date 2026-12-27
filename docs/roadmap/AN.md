@@ -91,7 +91,7 @@ rows. Form JavaScript has its own tier, next.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | AN-17.1 | build | A signature field signed from the form layer: an empty field found by name and signed through SG-06's path, its widget given the signature's appearance. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_fields.rs` (new), `docs/features/forms.md` | `signature_fields.rs` (new) `a_field_signed_through_the_form_layer_verifies`: a field created, signed and verified through the form layer gives the verdict the signing path gives. | SG-06.6, AN-14.3 |
-| AN-17.2 | build | Clearing a signature field from the form layer through SG-17's operation, retiring the refusal in the forms doc. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/signature_fields.rs` (new), `docs/features/forms.md` | `a_cleared_field_signs_again`: the cleared field carries no value, earlier signatures still verify, and it signs again. | AN-17.1, SG-17.1 |
+| AN-17.2 | build | Clearing a signature field from the form layer through `signature::clear`, retiring the refusal in the forms doc. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/signature_fields.rs` (new), `docs/features/forms.md` | `a_cleared_field_signs_again`: the cleared field carries no value, earlier signatures still verify, and it signs again. | AN-17.1 |
 
 ## AN-23 — The rest of FDF and XFDF
 

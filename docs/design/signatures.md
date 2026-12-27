@@ -410,6 +410,19 @@ cipher; writing it by hand makes skipping the cipher a decision rather than an o
 `write::UpdatePlan` carries it, and `/Size` counts it explicitly, because an object nothing
 else knows about is one a conforming reader would be required to ignore.
 
+**Clearing** — `crates/tinker-pdf/src/signature/clear.rs` over `DocumentEditor::unsign`
+(`crates/tinker-pdf-cos/src/edit/unsign.rs`). The object model takes a signature out with all
+that says it is there: the field's value, or, where a field's own dictionary has the entries of
+Table 252 beside its own, those; the entries of `/Perms` that name its object or have a
+dictionary over the same bytes; its object, unless another field has it; its widgets' looks; and
+bit 2 of `/SigFlags` with the last one. It asks nothing, and a reset of the form goes through it
+too. The facade's call asks first, and what it asks is `mdp::permits`, the function the report
+over a later revision is made by, so a call that is refused is a change that would have been
+reported as not permitted, and no other: `the_refusals_are_what_the_report_would_be`
+(`tests/clear_signature.rs`) makes each change that was refused all the same and holds the
+report to it. Who asks is not known, which is why a certification, that everybody but its
+signer is held to, goes by a call of its own name rather than by a flag.
+
 **`/M` is a parameter.** Ruling 4 bans a clock from this engine's output, and here that is
 not only a determinism rule: a signing time the engine invented is a claim it is not entitled
 to make.

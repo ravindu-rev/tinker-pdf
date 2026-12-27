@@ -66,11 +66,15 @@ use std::sync::Arc;
 
 use tinker_pdf_cos::resolve::Looked;
 use tinker_pdf_cos::sign::{digest_spans, Certification, DigestAlgorithm, FieldLock};
-use tinker_pdf_cos::{decode_text_string, CosDocument, Date, Dict, FieldKind, Name};
-use tinker_pdf_cos::{ObjRef, Object};
+use tinker_pdf_cos::{decode_text_string, CosDocument, Date, Dict, Field, FieldKind, Name};
+use tinker_pdf_cos::{ObjRef, Object, Resolve};
 
 use crate::copies::Copies;
 use crate::Document;
+
+mod clear;
+
+pub use clear::{clear, clear_certification, ClearSignatureError, ClearedSignature};
 
 /// How a signature dictionary was reached, which is part of what it means.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -397,6 +401,11 @@ impl Signature {
         tinker_pdf_cos::sign::validation_key(&self.contents)
     }
 
+    /// Whether its dictionary is the object `value`.
+    fn is_at(&self, value: Option<ObjRef>) -> bool {
+        value.is_some() && self.value_ref == value
+    }
+
     /// Whether this is a usage-rights signature (12.8.4), which grants a
     /// reader capabilities and makes no claim about the document's content.
     #[must_use]
@@ -658,6 +667,7 @@ fn streams(
 }
 
 /// One signature dictionary and how it was reached, before it is read.
+#[derive(Clone)]
 struct Candidate {
     anchor: Anchor,
     field: Option<String>,
@@ -665,6 +675,51 @@ struct Candidate {
     value_ref: Option<ObjRef>,
     dict: Dict,
     warnings: Vec<SignatureWarning>,
+}
+
+impl Candidate {
+    /// The signature that `field` has, if it is a signature field and has one.
+    fn of_field(doc: &dyn Resolve, keys: &Keys, field: &Field) -> Option<Candidate> {
+        if field.kind != FieldKind::Signature {
+            return None;
+        }
+        let object = doc.get(field.reference).ok()?;
+        let of_it = object.as_dict()?;
+        let reached = |anchor: Anchor, value_ref: Option<ObjRef>, dict: Dict| Candidate {
+            anchor,
+            field: Some(field.name.clone()),
+            field_ref: Some(field.reference),
+            value_ref,
+            dict,
+            warnings: Vec::new(),
+        };
+
+        let value_ref = of_it.get(keys.value).and_then(Object::as_objref);
+        let resolved = doc.resolve_key(of_it, keys.value);
+        if let Some(sig) = resolved.as_dict() {
+            return Some(reached(Anchor::Field, value_ref, sig.clone()));
+        }
+
+        // 12.7.4.5 says the dictionary is the `/V`. One commercial signing
+        // service writes `/ByteRange` and `/FT /Sig` as siblings instead, and
+        // refusing to read that would drop a real signature on the floor.
+        if of_it.get(keys.byte_range).is_some() {
+            let own = Some(field.reference);
+            return Some(reached(Anchor::MergedField, own, of_it.clone()));
+        }
+
+        of_it.get(keys.value)?;
+        Some(Candidate {
+            warnings: vec![SignatureWarning::ValueNotADictionary],
+            ..reached(Anchor::Field, value_ref, Dict::default())
+        })
+    }
+
+    /// Whether this is the signature `other` is: of one field, or of one object.
+    fn is(&self, other: &Candidate) -> bool {
+        let is_one = |own: Option<ObjRef>, other: Option<ObjRef>| own.is_some() && own == other;
+        is_one(self.field_ref, other.field_ref) || is_one(self.value_ref, other.value_ref)
+    }
 }
 
 /// Every signature in the document, field signatures first, then `/Perms`.
@@ -686,27 +741,38 @@ pub(crate) fn as_signed(signed: &CosDocument, of: &Signature) -> Option<Signatur
     signatures_in(signed, MOST_SAID).into_iter().find(is_it)
 }
 
+/// The signatures of `fields`, all of the document's that `doc` is a view of, and then those
+/// that its `/Perms` alone names.
+fn standing(doc: &dyn Resolve, keys: &Keys, fields: &[Field]) -> Vec<Candidate> {
+    let mut seen: BTreeSet<(u32, u16)> = BTreeSet::new();
+    let mut candidates = Vec::new();
+    for field in fields {
+        let Some(candidate) = Candidate::of_field(doc, keys, field) else {
+            continue;
+        };
+        // A value that is no dictionary is no signature that another field may have too.
+        if candidate.warnings.is_empty() && !remember(&mut seen, candidate.value_ref) {
+            continue;
+        }
+        candidates.push(candidate);
+    }
+    collect_permissions(doc, keys, &mut seen, &mut candidates);
+    candidates
+}
+
 /// [`signatures`], of what they say no more than `most` bytes.
 fn signatures_in(cos: &CosDocument, most: usize) -> Vec<Signature> {
     let keys = Keys::new(cos);
-    let mut seen: BTreeSet<(u32, u16)> = BTreeSet::new();
-    let mut candidates = Vec::new();
-
-    collect_fields(cos, &keys, &mut seen, &mut candidates);
-    collect_permissions(cos, &keys, &mut seen, &mut candidates);
+    let candidates = standing(cos, &keys, &tinker_pdf_cos::fields(cos));
 
     let mut revisions = HashMap::new();
     for (index, revision) in cos.revisions().iter().enumerate() {
         revisions.entry(revision.byte_range.end).or_insert(index);
     }
-    let mut said = Said {
-        copies: Copies::new(most),
-        transforms: HashMap::new(),
-        revisions,
-    };
+    let mut said = Said::new(most);
     candidates
         .into_iter()
-        .map(|candidate| read(cos, &keys, candidate, &mut said))
+        .map(|candidate| read(cos, &keys, &revisions, candidate, &mut said))
         .collect()
 }
 
@@ -717,8 +783,42 @@ struct Said {
     /// What the `/Reference` arrays say that are objects of their own, each
     /// gone through once.
     transforms: HashMap<ObjRef, Transforms>,
-    /// Which of [`CosDocument::revisions`] ends at a place, the newest where several do.
-    revisions: HashMap<u64, usize>,
+}
+
+impl Said {
+    fn new(most: usize) -> Said {
+        Said {
+            copies: Copies::new(most),
+            transforms: HashMap::new(),
+        }
+    }
+
+    /// What the `/Reference` array of `sig` says.
+    fn transforms(&mut self, doc: &dyn Resolve, sig: &Dict, keys: &Keys) -> Transforms {
+        match sig.get(keys.reference) {
+            Some(Object::Ref(at)) => {
+                let stated = self.transforms.entry(*at);
+                stated.or_insert_with(|| transforms(doc, sig, keys)).clone()
+            }
+            _ => transforms(doc, sig, keys),
+        }
+    }
+
+    /// What `sig` says of the changes that may be made after it: its certification
+    /// (12.8.2.2) and the fields it locks (12.8.2.4).
+    fn claims(
+        &mut self,
+        doc: &dyn Resolve,
+        sig: &Dict,
+        keys: &Keys,
+    ) -> (Option<Certification>, Option<FieldLock>) {
+        let Transforms {
+            certification,
+            lock,
+        } = self.transforms(doc, sig, keys);
+        let lock = lock.and_then(|lock| field_lock(doc, &lock, keys, &mut self.copies));
+        (certification, lock)
+    }
 }
 
 /// The dictionary keys this module interns once rather than per signature.
@@ -741,7 +841,7 @@ struct Keys {
 }
 
 impl Keys {
-    fn new(cos: &CosDocument) -> Keys {
+    fn new(cos: &dyn Resolve) -> Keys {
         Keys {
             byte_range: cos.intern(b"ByteRange"),
             sub_filter: cos.intern(b"SubFilter"),
@@ -771,71 +871,6 @@ fn remember(seen: &mut BTreeSet<(u32, u16)>, reference: Option<ObjRef>) -> bool 
     }
 }
 
-fn collect_fields(
-    cos: &CosDocument,
-    keys: &Keys,
-    seen: &mut BTreeSet<(u32, u16)>,
-    into: &mut Vec<Candidate>,
-) {
-    for field in tinker_pdf_cos::fields(cos) {
-        if field.kind != FieldKind::Signature {
-            continue;
-        }
-        let Ok(object) = cos.get(field.reference) else {
-            continue;
-        };
-        let Some(field_dict) = object.as_dict() else {
-            continue;
-        };
-
-        let value_ref = field_dict.get(keys.value).and_then(Object::as_objref);
-        let resolved = cos.resolve_key(field_dict, keys.value);
-        if let Some(sig) = resolved.as_dict() {
-            if !remember(seen, value_ref) {
-                continue;
-            }
-            into.push(Candidate {
-                anchor: Anchor::Field,
-                field: Some(field.name.clone()),
-                field_ref: Some(field.reference),
-                value_ref,
-                dict: sig.clone(),
-                warnings: Vec::new(),
-            });
-            continue;
-        }
-
-        // 12.7.4.5 says the dictionary is the `/V`. One commercial signing
-        // service writes `/ByteRange` and `/FT /Sig` as siblings instead, and
-        // refusing to read that would drop a real signature on the floor.
-        if field_dict.get(keys.byte_range).is_some() {
-            if !remember(seen, Some(field.reference)) {
-                continue;
-            }
-            into.push(Candidate {
-                anchor: Anchor::MergedField,
-                field: Some(field.name.clone()),
-                field_ref: Some(field.reference),
-                value_ref: Some(field.reference),
-                dict: field_dict.clone(),
-                warnings: Vec::new(),
-            });
-            continue;
-        }
-
-        if field_dict.get(keys.value).is_some() {
-            into.push(Candidate {
-                anchor: Anchor::Field,
-                field: Some(field.name.clone()),
-                field_ref: Some(field.reference),
-                value_ref,
-                dict: Dict::default(),
-                warnings: vec![SignatureWarning::ValueNotADictionary],
-            });
-        }
-    }
-}
-
 /// 12.8.4: the catalog's `/Perms` entries, each of which is a signature
 /// dictionary that need not be any field's value.
 ///
@@ -843,7 +878,7 @@ fn collect_fields(
 /// a `/FT /Sig` annotation in a document with no `/AcroForm` at all, so no
 /// field walk can reach it.
 fn collect_permissions(
-    cos: &CosDocument,
+    cos: &dyn Resolve,
     keys: &Keys,
     seen: &mut BTreeSet<(u32, u16)>,
     into: &mut Vec<Candidate>,
@@ -881,7 +916,13 @@ fn collect_permissions(
     }
 }
 
-fn read(cos: &CosDocument, keys: &Keys, candidate: Candidate, said: &mut Said) -> Signature {
+fn read(
+    cos: &CosDocument,
+    keys: &Keys,
+    revisions: &HashMap<u64, usize>,
+    candidate: Candidate,
+    said: &mut Said,
+) -> Signature {
     let refused = said.copies.refused();
     let bytes = cos.bytes();
     let file_len = bytes.len() as u64;
@@ -904,23 +945,12 @@ fn read(cos: &CosDocument, keys: &Keys, candidate: Candidate, said: &mut Said) -
     }
 
     let coverage = match from_range {
-        Ok(()) => classify(&said.revisions, bytes, &spans, gap),
+        Ok(()) => classify(revisions, bytes, &spans, gap),
         Err(defect) => Coverage::Suspicious(defect),
     };
 
-    let Transforms {
-        certification,
-        lock,
-    } = match sig.get(keys.reference) {
-        Some(Object::Ref(at)) => {
-            let stated = said.transforms.entry(*at);
-            let stated = stated.or_insert_with(|| transforms(cos, sig, keys));
-            stated.clone()
-        }
-        _ => transforms(cos, sig, keys),
-    };
+    let (certification, field_lock) = said.claims(cos, sig, keys);
     let copies = &mut said.copies;
-    let field_lock = lock.and_then(|lock| field_lock(cos, &lock, keys, copies));
 
     let mut named = |key: Name| {
         let name = cos.name_bytes(Looked::key(cos, sig, key).as_name()?)?;
@@ -993,7 +1023,7 @@ struct Transforms {
 /// Both methods are read from the same array in one pass, because a signature
 /// may carry both and reading it twice would be two chances to disagree about
 /// what it said. Of two entries of one method the last says it.
-fn transforms(cos: &CosDocument, sig: &Dict, keys: &Keys) -> Transforms {
+fn transforms(cos: &dyn Resolve, sig: &Dict, keys: &Keys) -> Transforms {
     let array = Looked::key(cos, sig, keys.reference);
     let entries = array.as_array().unwrap_or_default();
     let (mut certification, mut lock) = (None, None);
@@ -1030,7 +1060,7 @@ fn transforms(cos: &CosDocument, sig: &Dict, keys: &Keys) -> Transforms {
 /// 12.8.2.4 Table 257's `/Action` and `/Fields`, as `entry` of a `/Reference`
 /// array states them.
 fn field_lock(
-    cos: &CosDocument,
+    cos: &dyn Resolve,
     entry: &Object,
     keys: &Keys,
     copies: &mut Copies,

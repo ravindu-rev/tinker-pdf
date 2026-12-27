@@ -45,6 +45,7 @@ use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
 use tinker_pdf::print_marks::{MarkCarrier, PrintMarks};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
 use tinker_pdf::review::{self, State, Summary};
+use tinker_pdf::signature;
 use tinker_pdf::spelling;
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::typeset::{TextFont, TextStyle};
@@ -1402,6 +1403,11 @@ const EDITS: &[Edit] = &[
         done.join("\n")
     }),
     ("reset the form", |_, editor| told(&editor.reset_form())),
+    ("clear the certification", |_, editor| {
+        let refused = signature::clear(editor, "sign");
+        let cleared = signature::clear_certification(editor, "sign");
+        told(&(refused, cleared))
+    }),
     ("do what the actions say", |document, editor| {
         let pages = (0..document.page_count()).filter_map(|page| document.page(page));
         let annotations: Vec<_> = pages.flat_map(|page| page.annotations()).collect();

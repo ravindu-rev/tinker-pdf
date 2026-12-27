@@ -261,6 +261,29 @@ date has no digits for (7.9.4), such as a thirteenth month, is
 `DateUnusable`. An invisible field has a zero `/Rect` and `/F 132`, which is
 Print and Locked.
 
+**Clearing a signature.** `signature::clear(&mut editor, field)` takes the
+signature out of a signature field, which is a place to sign again
+(12.7.4.5). Its value goes, with what shows it: a widget that is seen is drawn
+as an empty box, with the ground and the border it states. What the catalog's
+`/Perms` has of it goes too, and once no signature is left the form no longer
+says that a rewrite would break one (12.7.2 Table 219, bit 2). It is an edit
+for an incremental save, so the revision that was signed keeps its bytes, and
+the signature verifies in it as it did.
+
+It is refused where another signature of the document does not permit it, by the
+rule `Signature::modifications` reports by: one that certifies the document at
+level 1 (`ClearSignatureError::Certified`), and one that locks the field
+(`Locked`), each named by its field. Levels 2 and 3 permit signing, and Table 255
+counts putting a signature into a field and clearing one as one thing. What the
+signature says for itself ends with it, so its own lock is not asked. That it is
+the document's certification is: what `/Perms` names is to be enforced (12.8.4
+Table 258), so `clear` refuses it at every level, and
+`signature::clear_certification` is the call for whoever may take the
+certification away. A signature that a later one was made over is cleared as any
+other is: the later one still verifies over its own revision and lists the
+change, and `ClearedSignature::covered_by` names it. A reset of the form
+(12.7.5.3) takes signatures out in the same way, and asks none of this.
+
 ## API
 
 ```rust
@@ -316,6 +339,15 @@ request.name = Some("Ada Lovelace".into());
 request.reason = Some("I approve this document".into());
 request.signed_at = Some(date); // supplied, never read from a clock
 let signed = document.editor().save_signed(&options, &request)?;
+```
+
+Clearing one is an edit, saved behind what was signed:
+
+```rust
+let mut editor = Document::open(signed)?.editor();
+let cleared = signature::clear(&mut editor, "Seal")?; // or which signature is against it
+cleared.covered_by;                                   // who signed over it
+let unsigned = editor.save(&incremental);
 ```
 
 A document timestamp takes a `Timestamper` — `digest_algorithm` and

@@ -11,21 +11,9 @@
 //! # The signer, and what it is worth
 //!
 //! Verifying needs a real signature over the digest this engine computes when
-//! it lays the file out, so the signer here is real: RSASSA-PKCS1-v1_5 over a
-//! CMS `SignedData` this file assembles, with the private exponent of a
-//! throwaway 2048-bit key OpenSSL generated once
-//! (`tests/signature_support/README.md` records the command). The modular
-//! exponentiation is `tinker_pdf_crypto::bignum::Modulus::pow` — the same
-//! arithmetic the verifier runs with the public exponent — so the assembly and
-//! the check share a primitive. What keeps that from being circular is that the
-//! primitive is held to NIST CAVP's vectors elsewhere, and that the key and the
-//! certificate are OpenSSL's: a certificate this engine could not read, or a
-//! key whose `e` and `d` were not inverses, would fail here rather than agree
-//! with itself. It is still this engine agreeing with its own reading of RFC
-//! 5652, and `docs/features/signatures.md` says so.
-//!
-//! No program is spawned (ruling 13): the key and certificate are committed
-//! bytes, and everything else happens in this process.
+//! it lays the file out, so the signer here is real, and `signer_support` says
+//! what that shows and what it does not: it is still this engine agreeing with
+//! its own reading of RFC 5652, and `docs/features/signatures.md` says so.
 //!
 //! # Injections
 //!
@@ -56,201 +44,17 @@
 use std::sync::Arc;
 
 use tinker_pdf::{
-    AnnotationKind, Chain, Coverage, Date, DigestAlgorithm, Document, DocumentDigest, FontProvider,
-    Rect, RenderOptions, SignError, SignRefused, SignatureAppearance, SignatureCheck,
-    SignatureImage, Signer, SigningRequest, SigningTarget, SimpleFontProvider, TrustAnchors,
-    WarningKind, WriteMode, WriteOptions,
+    AnnotationKind, Chain, Coverage, Date, Document, DocumentDigest, FontProvider, Rect,
+    RenderOptions, SignError, SignatureAppearance, SignatureCheck, SignatureImage, Signer,
+    SigningRequest, SigningTarget, SimpleFontProvider, TrustAnchors, WarningKind, WriteMode,
+    WriteOptions,
 };
-use tinker_pdf_crypto::bignum::{Modulus, Uint};
-use tinker_pdf_crypto::sha2::Sha256;
-
 mod render_support;
 use render_support::curvy_font;
+mod signer_support;
+use signer_support::{anchors, RsaSigner};
 mod written_support;
 use written_support::rewritten;
-
-// ---- a signer that holds a real key ----------------------------------------
-
-const KEY: &[u8] = include_bytes!("signature_support/visible-signer-key.der");
-const CERTIFICATE: &[u8] = include_bytes!("signature_support/visible-signer.der");
-
-/// One DER element: its whole encoding and its contents.
-///
-/// Enough of X.690 to walk two committed files of known shape. Test code over
-/// bytes this repository committed, so an `expect` is a statement about those
-/// bytes rather than about a document.
-fn element(bytes: &[u8]) -> (&[u8], &[u8]) {
-    let first = bytes[1];
-    let (length, header) = if first < 0x80 {
-        (usize::from(first), 2)
-    } else {
-        let count = usize::from(first & 0x7F);
-        let mut length = 0usize;
-        for byte in &bytes[2..2 + count] {
-            length = length << 8 | usize::from(*byte);
-        }
-        (length, 2 + count)
-    };
-    (&bytes[..header + length], &bytes[header..header + length])
-}
-
-/// The children of a constructed element's contents.
-fn children(mut contents: &[u8]) -> Vec<&[u8]> {
-    let mut out = Vec::new();
-    while !contents.is_empty() {
-        let (whole, _) = element(contents);
-        out.push(whole);
-        contents = &contents[whole.len()..];
-    }
-    out
-}
-
-/// A DER element with `tag` around `contents`.
-fn der(tag: u8, contents: &[u8]) -> Vec<u8> {
-    let mut out = vec![tag];
-    let n = contents.len();
-    if n < 0x80 {
-        out.push(n as u8);
-    } else {
-        let bytes: Vec<u8> = n
-            .to_be_bytes()
-            .into_iter()
-            .skip_while(|b| *b == 0)
-            .collect();
-        out.push(0x80 | bytes.len() as u8);
-        out.extend_from_slice(&bytes);
-    }
-    out.extend_from_slice(contents);
-    out
-}
-
-const OID_SIGNED_DATA: &[u8] = &[
-    0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02,
-];
-const OID_DATA: &[u8] = &[
-    0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01,
-];
-const OID_SHA256: &[u8] = &[
-    0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01,
-];
-const OID_RSA: &[u8] = &[
-    0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01,
-];
-const OID_CONTENT_TYPE: &[u8] = &[
-    0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x09, 0x03,
-];
-const OID_MESSAGE_DIGEST: &[u8] = &[
-    0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x09, 0x04,
-];
-const NULL: &[u8] = &[0x05, 0x00];
-
-fn sha256(bytes: &[u8]) -> Vec<u8> {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hasher.finish().to_vec()
-}
-
-/// RSASSA-PKCS1-v1_5 with the committed key over a CMS `SignedData`
-/// (RFC 5652 §5) whose `messageDigest` is the digest the engine hands over.
-struct RsaSigner {
-    modulus: Modulus<32>,
-    private_exponent: Uint<32>,
-    bytes: usize,
-}
-
-impl RsaSigner {
-    fn committed() -> RsaSigner {
-        // RFC 8017 A.1.2: version, n, e, d, ...
-        let (_, key) = element(KEY);
-        let fields = children(key);
-        let n = element(fields[1]).1;
-        let d = element(fields[3]).1;
-        let modulus = Modulus::new(Uint::from_be_bytes(n).expect("a 2048-bit modulus"))
-            .expect("an odd modulus");
-        RsaSigner {
-            bytes: modulus.byte_len(),
-            modulus,
-            private_exponent: Uint::from_be_bytes(d).expect("d fits"),
-        }
-    }
-
-    fn rsa(&self, message: &[u8]) -> Vec<u8> {
-        // RFC 8017 9.2: 00 01 FF..FF 00 DigestInfo.
-        let info = der(
-            0x30,
-            &[
-                der(0x30, &[OID_SHA256, NULL].concat()),
-                der(0x04, &sha256(message)),
-            ]
-            .concat(),
-        );
-        let mut block = vec![0x00, 0x01];
-        block.resize(self.bytes - info.len() - 1, 0xFF);
-        block.push(0x00);
-        block.extend_from_slice(&info);
-        let m = Uint::from_be_bytes(&block).expect("fits");
-        let s = self.modulus.pow(&m, &self.private_exponent);
-        let mut out = vec![0; self.bytes];
-        assert!(s.to_be_bytes(&mut out));
-        out
-    }
-}
-
-impl Signer for RsaSigner {
-    fn digest_algorithm(&self) -> DigestAlgorithm {
-        DigestAlgorithm::Sha256
-    }
-
-    fn sign(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
-        // The certificate's issuer and serial number name the signer (RFC
-        // 5652 §5.3's IssuerAndSerialNumber).
-        let (_, certificate) = element(CERTIFICATE);
-        let tbs = element(children(certificate)[0]).1;
-        let tbs_fields = children(tbs);
-        let (serial, issuer) = (tbs_fields[1], tbs_fields[3]);
-
-        let content_type = der(0x30, &[OID_CONTENT_TYPE, &der(0x31, OID_DATA)].concat());
-        let message_digest = der(
-            0x30,
-            &[OID_MESSAGE_DIGEST, &der(0x31, &der(0x04, digest))].concat(),
-        );
-        // DER's SET OF is sorted by encoding; the content-type attribute is
-        // the shorter and sorts first.
-        let attributes = [content_type, message_digest].concat();
-        // §5.4: the signature is over the attributes as a SET, and they are
-        // stored under [0] IMPLICIT.
-        let signature = self.rsa(&der(0x31, &attributes));
-
-        let algorithm = der(0x30, &[OID_SHA256, NULL].concat());
-        let signer_info = der(
-            0x30,
-            &[
-                der(0x02, &[1]),
-                der(0x30, &[issuer, serial].concat()),
-                algorithm.clone(),
-                der(0xA0, &attributes),
-                der(0x30, &[OID_RSA, NULL].concat()),
-                der(0x04, &signature),
-            ]
-            .concat(),
-        );
-        let signed_data = der(
-            0x30,
-            &[
-                der(0x02, &[1]),
-                der(0x31, &algorithm),
-                der(0x30, OID_DATA),
-                der(0xA0, CERTIFICATE),
-                der(0x31, &signer_info),
-            ]
-            .concat(),
-        );
-        Ok(der(
-            0x30,
-            &[OID_SIGNED_DATA, &der(0xA0, &signed_data)].concat(),
-        ))
-    }
-}
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -419,11 +223,7 @@ fn a_visible_signature_verifies() {
     assert_eq!(signatures[0].coverage, Coverage::WholeFile);
     assert_eq!(signatures[0].field.as_deref(), Some("Seal"));
 
-    let mut anchors = TrustAnchors::new();
-    anchors
-        .add(CERTIFICATE.to_vec())
-        .expect("the committed certificate parses");
-    let verdicts = document.verify_signatures(&anchors, None);
+    let verdicts = document.verify_signatures(&anchors(), None);
     assert_eq!(verdicts.len(), 1);
     let verdict = &verdicts[0];
     assert_eq!(verdict.document_digest, DocumentDigest::Matches);

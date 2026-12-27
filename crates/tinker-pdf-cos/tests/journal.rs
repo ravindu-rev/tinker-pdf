@@ -1065,6 +1065,24 @@ fn on_forms() -> Vec<Row> {
             let _ = editor.reset_fields(&FieldSelection::Only(vec![net]));
             true
         }),
+        after(
+            "unsign",
+            |editor| {
+                let kind = NewFieldKind::Signature {
+                    page: 1,
+                    rect: RECT,
+                };
+                let field = editor.add_field(&NewField::new("seal", kind)).ok()?;
+                let mut dict = editor.get(field)?.as_dict()?.clone();
+                let mut signature = Dict::new();
+                let range = [0, 10, 20, 30].map(Object::Int);
+                signature.insert(editor.intern(b"ByteRange"), Object::Array(range.to_vec()));
+                dict.insert(editor.intern(b"V"), Object::Dict(signature));
+                editor.put(field, Object::Dict(dict));
+                Some(vec![field])
+            },
+            |editor, made| editor.unsign(made[0]),
+        ),
         row("perform", |editor, _| {
             let hide = Action::Hide {
                 targets: vec![ActionTarget::Object(SQUARE)],

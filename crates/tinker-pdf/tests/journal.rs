@@ -28,6 +28,7 @@ use tinker_pdf::pagination::{BatesCounter, HeaderFooter, Parity, Tokens};
 use tinker_pdf::print_marks::{self, PrintMarks};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
 use tinker_pdf::review::{self, State};
+use tinker_pdf::signature;
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::toc::TableOfContents;
 use tinker_pdf::typeset::{SetText, TextStyle};
@@ -37,9 +38,10 @@ use tinker_pdf::write::ContentPolicy;
 use tinker_pdf::{
     annotate, bates, clean, outline_text, redact, trim, write, Annotation, ArchivalLevel,
     ArchivalPart, ArchivalProfile, DestKind, Dict, Document, DocumentBuilder, DocumentEditor,
-    Encryption, FieldKind, FieldValue, HostResources, JournalError, Merge, MergeOptions, ObjRef,
-    Object, OutlineEntry, PageBoundary, PayloadEncryption, PdfString, Rect, ResourceName,
-    ResourceProvider, SaveOptions, StampPlacement, Stamps, Target, WriteMode, WriteOptions,
+    Encryption, FieldKind, FieldValue, HostResources, JournalError, Merge, MergeOptions, Name,
+    NewField, NewFieldKind, ObjRef, Object, OutlineEntry, PageBoundary, PayloadEncryption,
+    PdfString, Rect, ResourceName, ResourceProvider, SaveOptions, StampPlacement, Stamps, Target,
+    WriteMode, WriteOptions,
 };
 
 /// A pass over a document that changes something.
@@ -83,6 +85,53 @@ fn square() -> Annotation {
 
 fn noted(editor: &mut DocumentEditor) {
     annotate::add(editor, 0, &square()).expect("a square");
+}
+
+/// Puts a signature field on the first page, `Seal`, with what is read as a signature in it,
+/// which certifies the document.
+fn certified(editor: &mut DocumentEditor) {
+    let kind = NewFieldKind::Signature {
+        page: 0,
+        rect: RECT,
+    };
+    let field = editor.add_field(&NewField::new("Seal", kind));
+    let field = field.expect("a field");
+    let entry = |editor: &DocumentEditor, key: &[u8], value: Object| {
+        let mut dict = Dict::new();
+        dict.insert(editor.intern(key), value);
+        dict
+    };
+    let method = Object::Name(editor.intern(b"DocMDP"));
+    let reference = entry(editor, b"TransformMethod", method);
+    let references = Object::Array(vec![Object::Dict(reference)]);
+    let mut signature = entry(editor, b"Reference", references);
+    let range = [0, 10, 20, 30].map(Object::Int);
+    signature.insert(editor.intern(b"ByteRange"), Object::Array(range.to_vec()));
+    let dict = editor.get(field).expect("the field");
+    let mut dict = dict.as_dict().expect("a dictionary").clone();
+    dict.insert(editor.intern(b"V"), Object::Dict(signature));
+    editor.put(field, Object::Dict(dict));
+}
+
+/// A second signature field, `Approval`, whose signature says nothing of the document.
+fn approved(editor: &mut DocumentEditor) {
+    certified(editor);
+    let approval = editor
+        .fields()
+        .into_iter()
+        .find(|field| field.name == "Seal");
+    let field = approval.expect("the field").reference;
+    let dict = editor.get(field).expect("the field");
+    let mut dict = dict.as_dict().expect("a dictionary").clone();
+    let value = editor.intern(b"V");
+    let signature = dict
+        .get(value)
+        .and_then(Object::as_dict)
+        .expect("its value");
+    let of_it = |(key, _): &&(Name, Object)| *key == editor.intern(b"ByteRange");
+    let signature: Dict = signature.iter().filter(of_it).cloned().collect();
+    dict.insert(value, Object::Dict(signature));
+    editor.put(field, Object::Dict(dict));
 }
 
 /// Puts a note that has a name and a window on the first page.
@@ -231,6 +280,14 @@ fn passes() -> Vec<Row> {
         after("review::Summary::insert", noted, |_, editor| {
             let summary = review::Summary::new(&style());
             summary.insert(editor, 0).expect("its pages");
+        }),
+        after("signature::clear", approved, |_, editor| {
+            let cleared = signature::clear(editor, "Seal").expect("it is signed");
+            assert!(cleared.covered_by.is_empty());
+        }),
+        after("signature::clear_certification", certified, |_, editor| {
+            let cleared = signature::clear_certification(editor, "Seal");
+            cleared.expect("it certifies");
         }),
         row("bates::BatesNumbering::number", |_, editor| {
             let mut numbering = bates::BatesNumbering::new(BatesCounter::default(), DATE);

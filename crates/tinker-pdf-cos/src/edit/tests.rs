@@ -3247,7 +3247,8 @@ fn a_filled_field_keeps_the_box_of_its_widget() {
 
 /// A push button has no value to reset, a signature field none before it is signed, and a
 /// field of no known type none that is known: they stay, their looks with them. A signature
-/// goes with its seal, and one that is not to be seen has no box to redraw.
+/// goes with its seal, which an empty box stands for, and one that is not to be seen has no
+/// box and is left with no look.
 #[test]
 fn a_reset_leaves_a_field_without_a_value_alone() {
     let widget = |entries: &str, rect: &str| {
@@ -3293,7 +3294,7 @@ fn a_reset_leaves_a_field_without_a_value_alone() {
     };
     let redrawn = look_of(5).expect("a look");
     assert_ne!(redrawn, ObjRef::new(9, 0), "the seal is gone");
-    assert_eq!(look_of(6), Some(ObjRef::new(9, 0)));
+    assert_eq!(look_of(6), None, "and so is the one that nobody saw");
 }
 
 /// A page, one object under a generation of its own and an object stream of

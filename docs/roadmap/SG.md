@@ -254,18 +254,6 @@ deterministic by default.
 | SG-16.4 | build | A preview of the appearance before signing. | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_appearances.rs` (new) | The preview renders equal to the signed appearance. | SG-16.1 |
 | SG-16.6 | test | Close the row on its goldens: each appearance layout's golden family, reviewed by the owner (H-73), committed under K-08's rules; then SG-16 leaves the roadmap. *Note:* SG-16.5, the watch step that held this exit, left with the CI workflows. | `crates/tinker-pdf/tests/`, `docs/roadmap/SG.md` | Each layout's family is committed with the owner's review recorded here. | SG-16.4, H-73 |
 
-## SG-17 — Clear a signature
-
-**Clear a signature**: revert a signed field to unsigned in a new revision
-
-**Exit criterion.** the cleared field reports unsigned and the earlier revision still verifies
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| SG-17.1 | build | Clear a signature: a signed field reverted to unsigned in a new incremental revision, its value removed and its appearance reset. | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/clear_signature.rs` (new), `docs/features/signatures.md` | `clear_signature.rs` (new): the cleared field reports unsigned and the earlier revision still verifies. | — |
-
 ## SG-18 — Revision analysis and attack detection, on by default
 
 **Revision analysis and attack detection, on by default**: enumerate revisions; extract the signed revision; diff later revisions by value and classify each change as allowed or not under DocMDP and FieldMDP; detect shadow attacks (hide, replace, hide-and-replace through overlays, optional content, annotations, font swaps), incremental-saving attacks, signature wrapping and `/ByteRange` tricks; a visual diff of signed against final

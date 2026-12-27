@@ -1001,7 +1001,8 @@ impl DocumentEditor {
     /// A field that has no value is left as it is, its look with it: a push
     /// button never has one, a signature field has none until it is signed,
     /// and of a field whose `/FT` is no type of 12.7.4 there is no telling. A
-    /// signature that is there goes, and what shows it goes with it.
+    /// signature that is there goes, and with it what shows it and what says of
+    /// the document that it is there, a certification of it (12.8.4) among that.
     pub fn reset_fields(&mut self, fields: &FieldSelection) -> Vec<SkippedWidget> {
         let _entry = self.enter("reset_fields");
         self.reset(fields).skipped
@@ -1017,6 +1018,8 @@ impl DocumentEditor {
         };
         let skipped = &mut applied.skipped;
         let mut is_reset = false;
+        let signs = |field: &form::Field| field.kind == form::FieldKind::Signature;
+        let mut signed = all.iter().any(signs).then(|| self.signed(&all));
         let selected = all.into_iter().zip(selected.fields);
         for (mut field, _) in selected.filter(|(_, is_selected)| *is_selected) {
             let v = self.intern(b"V");
@@ -1025,7 +1028,8 @@ impl DocumentEditor {
             let has_a_value = match field.kind {
                 form::FieldKind::PushButton | form::FieldKind::Unknown => false,
                 form::FieldKind::Signature => {
-                    form::inherited_in(self, field.reference, v, is_there).is_some()
+                    self.signature_in(&field).is_some()
+                        || form::inherited_in(self, field.reference, v, is_there).is_some()
                 }
                 _ => true,
             };
@@ -1034,10 +1038,17 @@ impl DocumentEditor {
                 continue;
             };
             is_reset = true;
+            let default = form::inherited_in(self, field.reference, dv, is_there);
+            if let Some(signed) = signed.as_mut().filter(|_| default.is_none()) {
+                if self.take_signature(&field, signed) {
+                    applied.changed.push(field.reference);
+                    continue;
+                }
+            }
             let rv = self.intern(b"RV");
             let before = (field.selected.clone(), dict.get(rv).cloned());
 
-            match form::inherited_in(self, field.reference, dv, is_there) {
+            match default {
                 Some(default) => {
                     dict.insert(v, default);
                 }
@@ -1101,6 +1112,9 @@ impl DocumentEditor {
                     skipped.extend(self.regenerate_value(&field, &shown));
                 }
             }
+        }
+        if let Some(signed) = signed {
+            self.settle_signature_flags(&signed);
         }
         if is_reset {
             self.settle_looks();
@@ -1179,7 +1193,7 @@ impl DocumentEditor {
 
     /// Rewrites the appearance of a field that has nothing to say, returning the
     /// widgets it could not draw.
-    fn regenerate_box(&mut self, field: &form::Field) -> Vec<SkippedWidget> {
+    pub(super) fn regenerate_box(&mut self, field: &form::Field) -> Vec<SkippedWidget> {
         self.draw_widgets(field, |editor, _, place, _| {
             fill::empty_appearance_in(editor, place).into()
         })
