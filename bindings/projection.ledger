@@ -9144,8 +9144,8 @@ type 1320 SvgWarning
   arm Rasterised
     field what
     field name
-  arm SoftMaskRefused
-    field group
+  arm -SoftMaskRefused
+    field -group
   arm BlendModeRefused
     field mode
   arm KnockoutRefused
@@ -9156,6 +9156,8 @@ type 1320 SvgWarning
     field limit
   arm Render
     field value
+  arm SoftMaskRasterised
+    field group
 type 1321 Syntax
   arm Empty
   arm Char
@@ -10154,6 +10156,130 @@ type 1464 signature::UsageRights
   field message
   field version
   field ignored
+type 1465 epub::overlays::MediaOverlay
+  field path
+  field documents
+  field duration
+  field sequences
+  field phrases
+type 1466 epub::overlays::MediaOverlays
+  field overlays
+  field duration
+  field narrators
+  field active_class
+  field playback_active_class
+  field defects
+type 1467 epub::overlays::OverlayClip
+  field href
+  field path
+  field begin
+  field end
+  field found
+type 1468 epub::overlays::OverlayDefect
+  field item
+  field problem
+  field count
+type 1469 epub::overlays::OverlayPhrase
+  field id
+  field sequence
+  field text
+  field audio
+  field semantics
+type 1470 epub::overlays::OverlayProblem
+  arm NoOverlay
+  arm Missing
+  arm Unreadable
+  arm NoText
+  arm DocumentMissing
+  arm ElementMissing
+  arm AudioMissing
+  arm Clock
+  arm ClipEndsFirst
+type 1471 epub::overlays::OverlaySequence
+  field id
+  field parent
+  field text
+  field semantics
+  field first
+  field after
+type 1472 epub::overlays::OverlayText
+  field path
+  field fragment
+  field found
+type 1473 space_audit::ObjectSpace
+  field object
+  field of
+  field bytes
+type 1474 space_audit::SpaceAudit
+  field length
+  field uses
+  field largest
+type 1475 space_audit::SpaceTaken
+  field of
+  field bytes
+  field objects
+type 1476 space_audit::SpaceUse
+  arm Images
+  arm Fonts
+  arm Content
+  arm Graphics
+  arm Structure
+  arm Forms
+  arm Annotations
+  arm Metadata
+  arm Thumbnails
+  arm Attachments
+  arm Document
+  arm CrossReference
+  arm Unreferenced
+  arm OldRevisions
+  arm Spacing
+  arm Unknown
+type 1477 form_actions::ActionError
+  arm NoCatalog
+  arm NoSuchPage
+    field value
+  arm NoSuchField
+    field value
+  arm NotThere
+    field value
+  arm LinkToNothing
+    field value
+  arm OfAField
+    field value
+  arm NotAScript
+    field value
+  arm Unwritable
+    field value
+  arm Scripts
+    field value
+type 1478 form_actions::ActionPlace
+  arm Open
+  arm Document
+    field value
+  arm Page
+    field page
+    field event
+  arm Field
+    field name
+    field event
+  arm Annotation
+    field value
+  arm AnnotationEvent
+    field annotation
+    field event
+type 1479 form_actions::DocumentEvent
+  arm WillClose
+  arm WillSave
+  arm DidSave
+  arm WillPrint
+  arm DidPrint
+type 1480 form_actions::PageEvent
+  arm Opened
+  arm Closed
+type 1481 form_actions::UnwritableAction
+  field subtype
+  field entry
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields
@@ -10787,3 +10913,12 @@ status 647 signature::ClearSignatureError::IsCertification
 status 648 signature::ClearSignatureError::IsNoCertification
 status 649 signature::ClearSignatureError::Certified
 status 650 signature::ClearSignatureError::Locked
+status 651 form_actions::ActionError::NoCatalog
+status 652 form_actions::ActionError::NoSuchPage
+status 653 form_actions::ActionError::NoSuchField
+status 654 form_actions::ActionError::NotThere
+status 655 form_actions::ActionError::LinkToNothing
+status 656 form_actions::ActionError::OfAField
+status 657 form_actions::ActionError::NotAScript
+status 658 form_actions::ActionError::Unwritable
+status 659 form_actions::ActionError::Scripts

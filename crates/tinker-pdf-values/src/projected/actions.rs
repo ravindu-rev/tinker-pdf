@@ -1533,3 +1533,157 @@ impl<'a> Make<'a> for tinker_pdf::form_batch::JoinedCopy {
         object(node, 989, "a JoinedCopy")
     }
 }
+
+impl Take for tinker_pdf::form_actions::ActionError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::form_actions::ActionError::NoCatalog => (0, vec![]),
+            tinker_pdf::form_actions::ActionError::NoSuchPage(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::form_actions::ActionError::NoSuchField(a0) => (2, vec![Take::take(a0, cx)]),
+            tinker_pdf::form_actions::ActionError::NotThere(a0) => (3, vec![Take::take(a0, cx)]),
+            tinker_pdf::form_actions::ActionError::LinkToNothing(a0) => {
+                (4, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::form_actions::ActionError::OfAField(a0) => (5, vec![Take::take(a0, cx)]),
+            tinker_pdf::form_actions::ActionError::NotAScript(a0) => (6, vec![Take::take(a0, cx)]),
+            tinker_pdf::form_actions::ActionError::Unwritable(a0) => (7, vec![Take::take(a0, cx)]),
+            tinker_pdf::form_actions::ActionError::Scripts(a0) => (8, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1477,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl Take for tinker_pdf::form_actions::ActionPlace {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::form_actions::ActionPlace::Open => (0, vec![]),
+            tinker_pdf::form_actions::ActionPlace::Document(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::form_actions::ActionPlace::Page {
+                page: a0,
+                event: a1,
+            } => (2, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::form_actions::ActionPlace::Field {
+                name: a0,
+                event: a1,
+            } => (3, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::form_actions::ActionPlace::Annotation(a0) => (4, vec![Take::take(a0, cx)]),
+            tinker_pdf::form_actions::ActionPlace::AnnotationEvent {
+                annotation: a0,
+                event: a1,
+            } => (5, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1478,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::form_actions::ActionPlace {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1478, "a ActionPlace")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::form_actions::ActionPlace::Open
+            }
+            1 => {
+                over(fields, 1)?;
+                tinker_pdf::form_actions::ActionPlace::Document(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            2 => {
+                over(fields, 2)?;
+                tinker_pdf::form_actions::ActionPlace::Page {
+                    page: field(fields, 0, "page", cx, None)?,
+                    event: field(fields, 1, "event", cx, None)?,
+                }
+            }
+            3 => {
+                over(fields, 2)?;
+                tinker_pdf::form_actions::ActionPlace::Field {
+                    name: field(fields, 0, "name", cx, None)?,
+                    event: field(fields, 1, "event", cx, None)?,
+                }
+            }
+            4 => {
+                over(fields, 1)?;
+                tinker_pdf::form_actions::ActionPlace::Annotation(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            5 => {
+                over(fields, 2)?;
+                tinker_pdf::form_actions::ActionPlace::AnnotationEvent {
+                    annotation: field(fields, 0, "annotation", cx, None)?,
+                    event: field(fields, 1, "event", cx, None)?,
+                }
+            }
+            other => return Err(no_arm(other, "a ActionPlace")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::form_actions::DocumentEvent {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::form_actions::DocumentEvent::WillClose => 0,
+            tinker_pdf::form_actions::DocumentEvent::WillSave => 1,
+            tinker_pdf::form_actions::DocumentEvent::DidSave => 2,
+            tinker_pdf::form_actions::DocumentEvent::WillPrint => 3,
+            tinker_pdf::form_actions::DocumentEvent::DidPrint => 4,
+        };
+        Node::Arm { of: 1479, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::form_actions::DocumentEvent {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1479, "a DocumentEvent")? {
+            0 => tinker_pdf::form_actions::DocumentEvent::WillClose,
+            1 => tinker_pdf::form_actions::DocumentEvent::WillSave,
+            2 => tinker_pdf::form_actions::DocumentEvent::DidSave,
+            3 => tinker_pdf::form_actions::DocumentEvent::WillPrint,
+            4 => tinker_pdf::form_actions::DocumentEvent::DidPrint,
+            other => return Err(no_arm(other, "a DocumentEvent")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::form_actions::PageEvent {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::form_actions::PageEvent::Opened => 0,
+            tinker_pdf::form_actions::PageEvent::Closed => 1,
+        };
+        Node::Arm { of: 1480, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::form_actions::PageEvent {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1480, "a PageEvent")? {
+            0 => tinker_pdf::form_actions::PageEvent::Opened,
+            1 => tinker_pdf::form_actions::PageEvent::Closed,
+            other => return Err(no_arm(other, "a PageEvent")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::form_actions::UnwritableAction {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1481,
+            arm: 0,
+            fields: vec![Take::take(self.subtype, cx), Take::take(self.entry, cx)],
+        }
+    }
+}

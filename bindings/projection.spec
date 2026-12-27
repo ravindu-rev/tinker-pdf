@@ -103,7 +103,7 @@ cross DocumentEditor::catalog DocumentEditor::set_catalog DocumentEditor::set_tr
 cross DocumentEditor::add_name_tree DocumentEditor::add_number_tree DocumentEditor::page_ref
 cross DocumentEditor::page_refs DocumentEditor::stream_bytes DocumentEditor::changed_numbers
 cross DocumentEditor::has_changed
-cross inspect::*
+cross inspect::* space_audit::*
 leave GraftMap::source refused
 script object-edits
 
@@ -275,7 +275,8 @@ script archive-report
 
 area epub_package
 step SU-12.43
-cross epub::ocf::* epub::package::* epub::nav::* epub::obfuscation::* epub::Limits::* epub::Routing
+cross epub::ocf::* epub::package::* epub::nav::* epub::overlays::* epub::obfuscation::* epub::Limits::*
+cross epub::Routing
 cross epub::route epub::synthesise epub::DEFAULT_FONT_SIZE epub::DEFAULT_PAGE epub::MAX_EPUB_FALLBACK_DEPTH
 cross epub::MAX_EPUB_MANIFEST_ITEMS epub::MAX_EPUB_SPINE_ITEMS epub::MAX_OCF_PATH_LEN epub::MAX_PAGE_SIDE
 cross epub::PAGE_MARGIN
@@ -703,6 +704,8 @@ area actions
 step SU-12.64
 cross form_actions::* Action::subtype Document::actions_of Document::action_chain DocumentEditor::perform
 cross DocumentEditor::reset_fields form_batch::*
+cross Document::actions_at DocumentEditor::set_actions DocumentEditor::document_scripts
+cross DocumentEditor::set_document_script DocumentEditor::remove_document_script
 leave form_actions::Sender refused
 leave form_actions::submission refused
 # What those say with.

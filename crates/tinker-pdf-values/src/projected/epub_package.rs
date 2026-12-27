@@ -810,3 +810,250 @@ impl<'a> Make<'a> for tinker_pdf::epub::ocf::EncryptedResource {
         })
     }
 }
+
+impl Take for tinker_pdf::epub::overlays::MediaOverlay {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1465,
+            arm: 0,
+            fields: vec![
+                Take::take(self.path, cx),
+                Take::take(self.documents, cx),
+                Take::take(self.duration, cx),
+                Take::take(self.sequences, cx),
+                Take::take(self.phrases, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::epub::overlays::MediaOverlay {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1465, "a MediaOverlay")?;
+        over(fields, 5)?;
+        let mut own = <tinker_pdf::epub::overlays::MediaOverlay>::default();
+        set(fields, 0, "path", cx, &mut own.path)?;
+        set(fields, 1, "documents", cx, &mut own.documents)?;
+        set(fields, 2, "duration", cx, &mut own.duration)?;
+        set(fields, 3, "sequences", cx, &mut own.sequences)?;
+        set(fields, 4, "phrases", cx, &mut own.phrases)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::epub::overlays::MediaOverlays {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1466,
+            arm: 0,
+            fields: vec![
+                Take::take(self.overlays, cx),
+                Take::take(self.duration, cx),
+                Take::take(self.narrators, cx),
+                Take::take(self.active_class, cx),
+                Take::take(self.playback_active_class, cx),
+                Take::take(self.defects, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::epub::overlays::MediaOverlays {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1466, "a MediaOverlays")?;
+        over(fields, 6)?;
+        let mut own = <tinker_pdf::epub::overlays::MediaOverlays>::default();
+        set(fields, 0, "overlays", cx, &mut own.overlays)?;
+        set(fields, 1, "duration", cx, &mut own.duration)?;
+        set(fields, 2, "narrators", cx, &mut own.narrators)?;
+        set(fields, 3, "active_class", cx, &mut own.active_class)?;
+        set(
+            fields,
+            4,
+            "playback_active_class",
+            cx,
+            &mut own.playback_active_class,
+        )?;
+        set(fields, 5, "defects", cx, &mut own.defects)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::epub::overlays::OverlayClip {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1467,
+            arm: 0,
+            fields: vec![
+                Take::take(self.href, cx),
+                Take::take(self.path, cx),
+                Take::take(self.begin, cx),
+                Take::take(self.end, cx),
+                Take::take(self.found, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::epub::overlays::OverlayClip {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1467, "a OverlayClip")?;
+        over(fields, 5)?;
+        let mut own = <tinker_pdf::epub::overlays::OverlayClip>::default();
+        set(fields, 0, "href", cx, &mut own.href)?;
+        set(fields, 1, "path", cx, &mut own.path)?;
+        set(fields, 2, "begin", cx, &mut own.begin)?;
+        set(fields, 3, "end", cx, &mut own.end)?;
+        set(fields, 4, "found", cx, &mut own.found)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::epub::overlays::OverlayDefect {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1468,
+            arm: 0,
+            fields: vec![
+                Take::take(self.item, cx),
+                Take::take(self.problem, cx),
+                Take::take(self.count, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::epub::overlays::OverlayDefect {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1468, "a OverlayDefect")?;
+        over(fields, 3)?;
+        Ok(tinker_pdf::epub::overlays::OverlayDefect {
+            item: field(fields, 0, "item", cx, None)?,
+            problem: field(fields, 1, "problem", cx, None)?,
+            count: field(fields, 2, "count", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::epub::overlays::OverlayPhrase {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1469,
+            arm: 0,
+            fields: vec![
+                Take::take(self.id, cx),
+                Take::take(self.sequence, cx),
+                Take::take(self.text, cx),
+                Take::take(self.audio, cx),
+                Take::take(self.semantics, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::epub::overlays::OverlayPhrase {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1469, "a OverlayPhrase")?;
+        over(fields, 5)?;
+        let mut own = <tinker_pdf::epub::overlays::OverlayPhrase>::default();
+        set(fields, 0, "id", cx, &mut own.id)?;
+        set(fields, 1, "sequence", cx, &mut own.sequence)?;
+        set(fields, 2, "text", cx, &mut own.text)?;
+        set(fields, 3, "audio", cx, &mut own.audio)?;
+        set(fields, 4, "semantics", cx, &mut own.semantics)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::epub::overlays::OverlayProblem {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::epub::overlays::OverlayProblem::NoOverlay => 0,
+            tinker_pdf::epub::overlays::OverlayProblem::Missing => 1,
+            tinker_pdf::epub::overlays::OverlayProblem::Unreadable => 2,
+            tinker_pdf::epub::overlays::OverlayProblem::NoText => 3,
+            tinker_pdf::epub::overlays::OverlayProblem::DocumentMissing => 4,
+            tinker_pdf::epub::overlays::OverlayProblem::ElementMissing => 5,
+            tinker_pdf::epub::overlays::OverlayProblem::AudioMissing => 6,
+            tinker_pdf::epub::overlays::OverlayProblem::Clock => 7,
+            tinker_pdf::epub::overlays::OverlayProblem::ClipEndsFirst => 8,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1470, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::epub::overlays::OverlayProblem {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1470, "a OverlayProblem")? {
+            0 => tinker_pdf::epub::overlays::OverlayProblem::NoOverlay,
+            1 => tinker_pdf::epub::overlays::OverlayProblem::Missing,
+            2 => tinker_pdf::epub::overlays::OverlayProblem::Unreadable,
+            3 => tinker_pdf::epub::overlays::OverlayProblem::NoText,
+            4 => tinker_pdf::epub::overlays::OverlayProblem::DocumentMissing,
+            5 => tinker_pdf::epub::overlays::OverlayProblem::ElementMissing,
+            6 => tinker_pdf::epub::overlays::OverlayProblem::AudioMissing,
+            7 => tinker_pdf::epub::overlays::OverlayProblem::Clock,
+            8 => tinker_pdf::epub::overlays::OverlayProblem::ClipEndsFirst,
+            other => return Err(no_arm(other, "a OverlayProblem")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::epub::overlays::OverlaySequence {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1471,
+            arm: 0,
+            fields: vec![
+                Take::take(self.id, cx),
+                Take::take(self.parent, cx),
+                Take::take(self.text, cx),
+                Take::take(self.semantics, cx),
+                Take::take(self.first, cx),
+                Take::take(self.after, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::epub::overlays::OverlaySequence {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1471, "a OverlaySequence")?;
+        over(fields, 6)?;
+        let mut own = <tinker_pdf::epub::overlays::OverlaySequence>::default();
+        set(fields, 0, "id", cx, &mut own.id)?;
+        set(fields, 1, "parent", cx, &mut own.parent)?;
+        set(fields, 2, "text", cx, &mut own.text)?;
+        set(fields, 3, "semantics", cx, &mut own.semantics)?;
+        set(fields, 4, "first", cx, &mut own.first)?;
+        set(fields, 5, "after", cx, &mut own.after)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::epub::overlays::OverlayText {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1472,
+            arm: 0,
+            fields: vec![
+                Take::take(self.path, cx),
+                Take::take(self.fragment, cx),
+                Take::take(self.found, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::epub::overlays::OverlayText {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1472, "a OverlayText")?;
+        over(fields, 3)?;
+        let mut own = <tinker_pdf::epub::overlays::OverlayText>::default();
+        set(fields, 0, "path", cx, &mut own.path)?;
+        set(fields, 1, "fragment", cx, &mut own.fragment)?;
+        set(fields, 2, "found", cx, &mut own.found)?;
+        Ok(own)
+    }
+}

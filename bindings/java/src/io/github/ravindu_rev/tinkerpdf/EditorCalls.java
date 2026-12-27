@@ -1746,6 +1746,19 @@ abstract class EditorCalls extends Held {
     }
 
     /**
+     * The scripts that are run as the document is opened (<code>/Names /JavaScript</code>, 7.7.4), as this
+     * editor has them, in the order of their names, which is the order they are run in.
+     * <code>crate::form::document_scripts</code> is a document's.
+     */
+    public java.util.List<DocumentScript> documentScripts() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeActions.tpdf_editor_document_scripts, call.lend(this), out);
+            return call.take(out, r -> r.list(DocumentScript::read));
+        }
+    }
+
+    /**
      * Performs <code>action</code> where it is on the document alone, and hands it back where it is
      * not: the engine opens no file, asks no network, starts no program, plays nothing and
      * runs no script.
@@ -1759,6 +1772,18 @@ abstract class EditorCalls extends Held {
     }
 
     /**
+     * Has the document no longer run the script called <code>name</code> as it is opened, and says whether
+     * it did.
+     */
+    public boolean removeDocumentScript(String name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeActions.tpdf_editor_remove_document_script, call.lend(this), call.text("name", name), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
      * Restores the fields that <code>fields</code> is of to their default values (12.7.5.3), with
      * those beneath the ones it lists. What it lists that is no field is passed over:
      * <code>DocumentEditor::perform</code> says which that is.
@@ -1768,6 +1793,27 @@ abstract class EditorCalls extends Held {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeActions.tpdf_editor_reset_fields, call.lend(this), call.value(fields::write), out);
             return call.take(out, r -> r.list(SkippedWidget::read));
+        }
+    }
+
+    /**
+     * Has <code>place</code> set off <code>actions</code>, one after the other (12.6.2), and nothing else, or, with
+     * none, nothing at all. <code>crate::actions_at</code> reads them back.
+     */
+    public void setActions(ActionPlace place, java.util.List<PdfAction> actions) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeActions.tpdf_editor_set_actions, call.lend(this), call.value(place::write), call.value(w -> { w.list(actions, (x0, v0) -> w.value(v0)); }));
+        }
+    }
+
+    /**
+     * Has the document run <code>script</code> as it is opened (7.7.4, 12.6.4.16), under <code>name</code>: in the
+     * place of the one that it has under it, or beside those that it has. The functions it
+     * defines are there for every other script of the document.
+     */
+    public void setDocumentScript(String name, String script) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeActions.tpdf_editor_set_document_script, call.lend(this), call.text("name", name), call.text("script", script));
         }
     }
 

@@ -1903,6 +1903,27 @@ typedef enum TpdfStatus {
   // `signature::ClearSignatureError::Locked`: Another signature locks the field (12.8.2.4), or has a lock that is not read whole
   // since the document's signatures say too much (`super::CoverageDefect::Unread`).
   TPDF_STATUS_CLEAR_SIGNATURE_ERROR_LOCKED = 650,
+  // `form_actions::ActionError::NoCatalog`: The document has no catalog to say it in.
+  TPDF_STATUS_ACTION_ERROR_NO_CATALOG = 651,
+  // `form_actions::ActionError::NoSuchPage`: It has no page at this place.
+  TPDF_STATUS_ACTION_ERROR_NO_SUCH_PAGE = 652,
+  // `form_actions::ActionError::NoSuchField`: It has no field of this name.
+  TPDF_STATUS_ACTION_ERROR_NO_SUCH_FIELD = 653,
+  // `form_actions::ActionError::NotThere`: The object is no annotation, or one of a type that has no action of the kind.
+  TPDF_STATUS_ACTION_ERROR_NOT_THERE = 654,
+  // `form_actions::ActionError::LinkToNothing`: The link would do nothing (12.5.6.5): one that is to do nothing is taken out.
+  TPDF_STATUS_ACTION_ERROR_LINK_TO_NOTHING = 655,
+  // `form_actions::ActionError::OfAField`: An annotation has no action for this: it is done to a field.
+  TPDF_STATUS_ACTION_ERROR_OF_A_FIELD = 656,
+  // `form_actions::ActionError::NotAScript`: What is done to the document, and what a field is formatted, changed, validated and
+  // calculated by, can be a script alone (Tables 196 and 197), and this is the type of an
+  // action that is none.
+  TPDF_STATUS_ACTION_ERROR_NOT_A_SCRIPT = 657,
+  // `form_actions::ActionError::Unwritable`: An action says less than its type asks for, or what no reader would find.
+  TPDF_STATUS_ACTION_ERROR_UNWRITABLE = 658,
+  // `form_actions::ActionError::Scripts`: The scripts of the document cannot be written again as a tree (7.9.6): there would be more
+  // than are read, or not all that there are can be, and those would be lost.
+  TPDF_STATUS_ACTION_ERROR_SCRIPTS = 659,
 } TpdfStatus;
 
 // How far a password got.
@@ -4420,6 +4441,11 @@ typedef TpdfValue TpdfPdfAction;
 // A COS object (7.3).
 typedef TpdfValue TpdfPdfObject;
 
+// `form_actions::ActionPlace`.
+//
+// Where a document has an action, which is what sets it off (12.6.3).
+typedef TpdfValue TpdfActionPlace;
+
 // `ObjRef`.
 //
 // An indirect reference (7.3.10).
@@ -5110,6 +5136,38 @@ typedef TpdfValue TpdfSvgLimits;
 // Resource ceilings for reading an OCF container and its package document.
 typedef TpdfValue TpdfEpubLimits;
 
+// `epub::overlays::MediaOverlay`.
+//
+// One media overlay document (EPUB 3.3 §9.2).
+typedef TpdfValue TpdfMediaOverlay;
+
+// `epub::overlays::MediaOverlays`.
+//
+// The narration of a book: its media overlays, and what its package says of them
+// (EPUB 3.3 §9.3.5).
+typedef TpdfValue TpdfMediaOverlays;
+
+// `epub::overlays::OverlayClip`.
+//
+// A clip of an audio file.
+typedef TpdfValue TpdfOverlayClip;
+
+// `epub::overlays::OverlayPhrase`.
+//
+// A phrase of an overlay, a `par`: a part of the text and what is heard while it is shown.
+typedef TpdfValue TpdfOverlayPhrase;
+
+// `epub::overlays::OverlaySequence`.
+//
+// A sequence of an overlay, a `body` or a `seq`: a part of the text with a structure of
+// its own, such as a table or a footnote, which a reader may offer to skip.
+typedef TpdfValue TpdfOverlaySequence;
+
+// `epub::overlays::OverlayText`.
+//
+// A part of a content document that an overlay names.
+typedef TpdfValue TpdfOverlayText;
+
 // `epub::ocf::Rootfile`.
 //
 // The default rendition, resolved.
@@ -5728,6 +5786,11 @@ typedef TpdfValue TpdfStreamData;
 //
 // What `find` found.
 typedef TpdfValue TpdfFindings;
+
+// `space_audit::SpaceAudit`.
+//
+// Where the bytes of a file go (`audit`).
+typedef TpdfValue TpdfSpaceAudit;
 
 // `ObjectPath`.
 //
@@ -9842,6 +9905,20 @@ enum TpdfStatus tpdf_document_action_chain(const struct TpdfDocument *document,
                                            const TpdfPdfObject *entry,
                                            TpdfValue **out);
 
+// `Document::actions_at`.
+//
+// What `place` sets off, in the order in which it is performed (12.6.2, 12.6.3): as the
+// document is opened, as something is done to it, to a page, a field or an annotation, or as
+// an annotation is activated. Nothing, where the document has no such place, or nothing is
+// done there. `crate::DocumentEditor::set_actions` writes it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_actions_at(const struct TpdfDocument *document,
+                                         const TpdfActionPlace *place,
+                                         TpdfValue **out);
+
 // `Document::actions_of`.
 //
 // What activating the object `holder` sets off, in the order in which it is performed
@@ -9854,6 +9931,17 @@ enum TpdfStatus tpdf_document_action_chain(const struct TpdfDocument *document,
 enum TpdfStatus tpdf_document_actions_of(const struct TpdfDocument *document,
                                          const TpdfObjRef *holder,
                                          TpdfValue **out);
+
+// `DocumentEditor::document_scripts`.
+//
+// The scripts that are run as the document is opened (`/Names /JavaScript`, 7.7.4), as this
+// editor has them, in the order of their names, which is the order they are run in.
+// `crate::form::document_scripts` is a document's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_document_scripts(const struct TpdfEditor *editor, TpdfValue **out);
 
 // `DocumentEditor::perform`.
 //
@@ -9868,6 +9956,18 @@ enum TpdfStatus tpdf_editor_perform(struct TpdfEditor *editor,
                                     const TpdfPdfAction *action,
                                     TpdfPerformed **out);
 
+// `DocumentEditor::remove_document_script`.
+//
+// Has the document no longer run the script called `name` as it is opened, and says whether
+// it did.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_remove_document_script(struct TpdfEditor *editor,
+                                                   const char *name,
+                                                   int *out);
+
 // `DocumentEditor::reset_fields`.
 //
 // Restores the fields that `fields` is of to their default values (12.7.5.3), with
@@ -9880,6 +9980,40 @@ enum TpdfStatus tpdf_editor_perform(struct TpdfEditor *editor,
 enum TpdfStatus tpdf_editor_reset_fields(struct TpdfEditor *editor,
                                          const TpdfFieldSelection *fields,
                                          TpdfValue **out);
+
+// `DocumentEditor::set_actions`.
+//
+// Has `place` set off `actions`, one after the other (12.6.2), and nothing else, or, with
+// none, nothing at all. `crate::actions_at` reads them back.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_actions(struct TpdfEditor *editor,
+                                        const TpdfActionPlace *place,
+                                        const TpdfValue *actions);
+
+// `DocumentEditor::set_document_script`.
+//
+// Has the document run `script` as it is opened (7.7.4, 12.6.4.16), under `name`: in the
+// place of the one that it has under it, or beside those that it has. The functions it
+// defines are there for every other script of the document.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_document_script(struct TpdfEditor *editor,
+                                                const char *name,
+                                                const char *script);
+
+// `form_actions::DocumentEvent::key`.
+//
+// The key that its action is under in the catalog's additional-actions dictionary.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_event_key(int document_event, struct TpdfBuffer **out);
 
 // `form_actions::FieldSelection::among`.
 //
@@ -9901,6 +10035,15 @@ enum TpdfStatus tpdf_field_selection_among(const TpdfFieldSelection *field_selec
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_file_path_parse(const char *text, TpdfFilePath **out);
+
+// `form_actions::PageEvent::key`.
+//
+// The key that its action is under in the page's additional-actions dictionary.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_event_key(int page_event, struct TpdfBuffer **out);
 
 // `form_actions::import_data`.
 //
@@ -18317,6 +18460,48 @@ enum TpdfStatus tpdf_xml_limits_default(TpdfXmlLimits **out);
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_epub_limits_default(TpdfEpubLimits **out);
 
+// The facade's default of `epub::overlays::MediaOverlay`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_media_overlay_default(TpdfMediaOverlay **out);
+
+// The facade's default of `epub::overlays::MediaOverlays`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_media_overlays_default(TpdfMediaOverlays **out);
+
+// The facade's default of `epub::overlays::OverlayClip`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_overlay_clip_default(TpdfOverlayClip **out);
+
+// The facade's default of `epub::overlays::OverlayPhrase`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_overlay_phrase_default(TpdfOverlayPhrase **out);
+
+// The facade's default of `epub::overlays::OverlaySequence`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_overlay_sequence_default(TpdfOverlaySequence **out);
+
+// The facade's default of `epub::overlays::OverlayText`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_overlay_text_default(TpdfOverlayText **out);
+
 // `epub::nav::from_navigation_document`.
 //
 // The toc of a parsed navigation document (§5.4.1).
@@ -18544,6 +18729,17 @@ enum TpdfStatus tpdf_epub_ocf_resolve_reference(const char *referring,
                                                 char **out,
                                                 size_t *out_len);
 
+// `epub::overlays::MediaOverlays::read`.
+//
+// Reads the narration of the book that these are the bytes of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_media_overlays_read(const uint8_t *book,
+                                         size_t book_len,
+                                         TpdfMediaOverlays **out);
+
 // `epub::package::CoreMediaType::content_document`.
 //
 // Whether this is an EPUB content document (§6), which is the only thing a
@@ -18652,6 +18848,19 @@ enum TpdfStatus tpdf_epub_package_package_items(const struct TpdfEpubPackagePack
 enum TpdfStatus tpdf_epub_package_package_language(const struct TpdfEpubPackagePackage *epub_package_package,
                                                    char **out,
                                                    size_t *out_len);
+
+// `epub::package::Package::media_overlay`.
+//
+// The `id` of the item that is the media overlay document of the item with an
+// `id` (§9.3.5.1), or `None` for one that names none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_media_overlay(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                        const char *id,
+                                                        char **out,
+                                                        size_t *out_len);
 
 // `epub::package::Package::nav`.
 //
@@ -27140,6 +27349,13 @@ enum TpdfStatus tpdf_stream_data_default(TpdfStreamData **out);
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_findings_default(TpdfFindings **out);
 
+// The facade's default of `space_audit::SpaceAudit`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_space_audit_default(TpdfSpaceAudit **out);
+
 // `Document::graft_map`.
 //
 // A map for copying this document's objects and pages into another's
@@ -27611,6 +27827,27 @@ enum TpdfStatus tpdf_inspect_spelled(const struct TpdfDocument *document,
                                      const TpdfPdfObject *value,
                                      char **out,
                                      size_t *out_len);
+
+// `space_audit::SpaceAudit::bytes`.
+//
+// The bytes that `of` takes, zero where it takes none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_space_audit_bytes(const TpdfSpaceAudit *space_audit, int of, uint64_t *out);
+
+// `space_audit::audit`.
+//
+// Where the bytes of the file `document` was opened from go, and the `largest` objects of it. A
+// document that was no PDF is the one it was written as.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_space_audit_audit(const struct TpdfDocument *document,
+                                       uint64_t largest,
+                                       TpdfSpaceAudit **out);
 
 // `ocr::Extent::height`.
 //

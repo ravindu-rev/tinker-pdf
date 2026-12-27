@@ -250,6 +250,100 @@ public sealed partial class Labels : IDisposable
     }
 }
 
+/// <summary>An object, and how much of the file it takes.</summary>
+/// <param name="Object">The object. <c>Labels</c> says what leads to it.</param>
+/// <param name="Of">What it is for.</param>
+/// <param name="Bytes">Its bytes, from its number to its <c>endobj</c>. One in an object stream takes as large a part of that as of what it holds.</param>
+public sealed partial record ObjectSpace(ObjRef Object, SpaceUse Of, ulong Bytes) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>Where the bytes of a file go (<c>audit</c>).</summary>
+/// <param name="Length">The length of the file.</param>
+/// <param name="Uses">Each use that takes some of it, the largest first. They add up to the length.</param>
+/// <param name="Largest">The objects that take the most, the largest first.</param>
+public sealed partial record SpaceAudit(ulong Length, IReadOnlyList<SpaceTaken> Uses, IReadOnlyList<ObjectSpace> Largest) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static SpaceAudit Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_space_audit_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadSpaceAudit);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>The bytes that <c>of</c> takes, zero where it takes none.</summary>
+    public ulong Bytes(SpaceUse of)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_space_audit_bytes(call.Value(w => Codec.Write(w, this)), (int)of, out var answer));
+        return answer;
+    }
+}
+
+/// <summary>How much of a file one use takes.</summary>
+/// <param name="Of">The use.</param>
+/// <param name="Bytes">The bytes, of the file as it is: compressed, and encrypted where it is.</param>
+/// <param name="Objects">The objects.</param>
+public sealed partial record SpaceTaken(SpaceUse Of, ulong Bytes, uint Objects) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What bytes of a file are for.</summary>
+public enum SpaceUse
+{
+    /// <summary>Images, their masks, and what their decoders read beside them (8.9).</summary>
+    Images = 0,
+    /// <summary>Fonts: their dictionaries, programs, widths, encodings and character maps (9.5 to 9.10).</summary>
+    Fonts = 1,
+    /// <summary>
+    /// What pages, forms and patterns draw, and the lists of what they draw it with (7.8, 8.10,
+    /// 8.7.3).
+    /// </summary>
+    Content = 2,
+    /// <summary>Colours and their profiles, shadings, functions and graphics states (8.4, 8.6, 8.7.4, 7.10).</summary>
+    Graphics = 3,
+    /// <summary>The logical structure (14.7).</summary>
+    Structure = 4,
+    /// <summary>The interactive form: its fields, and the looks of its widgets (12.7).</summary>
+    Forms = 5,
+    /// <summary>The other annotations, their looks, and what they play (12.5, 13).</summary>
+    Annotations = 6,
+    /// <summary>The metadata of the document and of its parts, and the information dictionary (14.3).</summary>
+    Metadata = 7,
+    /// <summary>The pages in small (12.3.4).</summary>
+    Thumbnails = 8,
+    /// <summary>The files in the file, and what is said of them (7.11).</summary>
+    Attachments = 9,
+    /// <summary>
+    /// The rest of the document: its catalog, its pages, its outline, its names, its actions and
+    /// its layers.
+    /// </summary>
+    Document = 10,
+    /// <summary>
+    /// Where the objects are: tables, their streams and trailers, and what a linearized file says
+    /// of itself (7.5.4, 7.5.5, 7.5.8, Annex F).
+    /// </summary>
+    CrossReference = 11,
+    /// <summary>
+    /// Objects of the file that nothing in the document leads to, as far as it can be read: of
+    /// one that is locked, those too that only an object stream leads to.
+    /// </summary>
+    Unreferenced = 12,
+    /// <summary>Objects that a later revision replaced or freed (7.5.6).</summary>
+    OldRevisions = 13,
+    /// <summary>The header, comments, and the white space between objects.</summary>
+    Spacing = 14,
+    /// <summary>Bytes that are none of these, and object streams that cannot be read.</summary>
+    Unknown = 15,
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -561,6 +655,21 @@ public static partial class Inspect
     }
 }
 
+/// <summary>The facade's <c>space_audit</c>.</summary>
+public static partial class SpaceAuditModule
+{
+    /// <summary>
+    /// Where the bytes of the file <c>document</c> was opened from go, and the <c>largest</c> objects of it. A
+    /// document that was no PDF is the one it was written as.
+    /// </summary>
+    public static SpaceAudit Audit(Document document, ulong largest)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_space_audit_audit(call.Lend(document.Handle), largest, out var answer));
+        return Crossing.Take(answer, Codec.ReadSpaceAudit);
+    }
+}
+
 internal static partial class Codec
 {
     internal static ObjectPath ReadObjectPath(BlockReader r)
@@ -649,6 +758,39 @@ internal static partial class Codec
         w.Option(v.Object, Codec.Write);
         Codec.Write(w, v.Value);
     }
+
+    internal static ObjectSpace ReadObjectSpace(BlockReader r)
+        => r.Done(r.Record(1473) - 3, new ObjectSpace(Codec.ReadObjRef(r), (SpaceUse)r.Arm(1476), r.Uint()));
+
+    internal static void Write(BlockWriter w, ObjectSpace v)
+    {
+        w.Record(1473, 0, 3);
+        Codec.Write(w, v.Object);
+        w.Arm(1476, (int)v.Of);
+        w.Uint(v.Bytes);
+    }
+
+    internal static SpaceAudit ReadSpaceAudit(BlockReader r)
+        => r.Done(r.Record(1474) - 3, new SpaceAudit(r.Uint(), r.List(Codec.ReadSpaceTaken), r.List(Codec.ReadObjectSpace)));
+
+    internal static void Write(BlockWriter w, SpaceAudit v)
+    {
+        w.Record(1474, 0, 3);
+        w.Uint(v.Length);
+        w.List(v.Uses, Codec.Write);
+        w.List(v.Largest, Codec.Write);
+    }
+
+    internal static SpaceTaken ReadSpaceTaken(BlockReader r)
+        => r.Done(r.Record(1475) - 3, new SpaceTaken((SpaceUse)r.Arm(1476), r.Uint(), checked((uint)r.Uint())));
+
+    internal static void Write(BlockWriter w, SpaceTaken v)
+    {
+        w.Record(1475, 0, 3);
+        w.Arm(1476, (int)v.Of);
+        w.Uint(v.Bytes);
+        w.Uint(v.Objects);
+    }
 }
 
 internal static partial class Native
@@ -664,6 +806,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern void tpdf_labels_free(IntPtr labels);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_space_audit_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_graft_map(IntPtr document, out IntPtr @out);
@@ -787,4 +932,10 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_inspect_spelled(IntPtr document, IntPtr value, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_space_audit_bytes(IntPtr spaceAudit, int of, out ulong @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_space_audit_audit(IntPtr document, ulong largest, out IntPtr @out);
 }

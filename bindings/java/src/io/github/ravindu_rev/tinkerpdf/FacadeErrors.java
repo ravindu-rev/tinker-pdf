@@ -123,6 +123,7 @@ final class FacadeErrors {
             case 1442 -> PrintMarksError.read(r);
             case 1445 -> PwgError.read(r);
             case 1460 -> ClearSignatureError.read(r);
+            case 1477 -> ActionError.read(r);
             default -> null;
         };
     }

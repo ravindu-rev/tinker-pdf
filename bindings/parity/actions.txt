@@ -33,6 +33,36 @@
 true
 true
 "name,agree,colour,notes\x0d\x0a,,Off,\x0d\x0a,,Off,\x0d\x0a"
+["the document has no page 99", 1477.1{99}]
+["a script alone can be done here, and not a /URI action", 1477.6{"URI"}]
+["an action of type /Named cannot be written: its /N is missing, or is none", 1477.7{1481.0{"Named", "N"}}]
+[67.0{"first", 86.0{"var a = 1;"}}]
+true
+false
+[848.2{<20:0c8b41cfdcb3c914>}]
+[848.3{<8:f975a6c628ec0033>}]
+<2:08fe2007b5982599>
+<1:af63fe4c86022652>
+1478.0{}
+1478.1{1479.1}
+1478.2{2, 1480.0}
+1478.3{"t4\xc3\xa9", 871.3}
+1478.4{31.0{7, 8}}
+1478.5{31.0{10, 11}, 871.5}
+1479.0
+<2:09387507b5ca2e4f>
+1479.1
+<2:09386507b5ca131f>
+1479.2
+<2:08fe1d07b5982080>
+1479.3
+<2:09386607b5ca14d2>
+1479.4
+<2:08fe2007b5982599>
+1480.0
+<1:af64024c86022d1e>
+1480.1
+<1:af63fe4c86022652>
 false
 2
 "[\x0a{\x22name\x22:null,\x22agree\x22:null,\x22colour\x22:\x22Off\x22,\x22notes\x22:null},\x0a{\x22colour\x22:\x22Off\x22}\x0a]\x0a"

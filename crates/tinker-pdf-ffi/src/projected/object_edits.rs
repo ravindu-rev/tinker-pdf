@@ -84,6 +84,26 @@ pub unsafe extern "C" fn tpdf_labels_free(labels: *mut TpdfLabels) {
     crossing::free(labels);
 }
 
+/// `space_audit::ObjectSpace`.
+///
+/// An object, and how much of the file it takes.
+pub type TpdfObjectSpace = TpdfValue;
+
+/// `space_audit::SpaceAudit`.
+///
+/// Where the bytes of a file go (`audit`).
+pub type TpdfSpaceAudit = TpdfValue;
+
+/// `space_audit::SpaceTaken`.
+///
+/// How much of a file one use takes.
+pub type TpdfSpaceTaken = TpdfValue;
+
+/// `space_audit::SpaceUse`.
+///
+/// What bytes of a file are for.
+pub type TpdfSpaceUse = TpdfValue;
+
 /// The facade's default of `StreamData`, to set the fields of.
 ///
 /// # Safety
@@ -108,6 +128,20 @@ pub unsafe extern "C" fn tpdf_findings_default(out: *mut *mut TpdfFindings) -> T
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::inspect::Findings>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `space_audit::SpaceAudit`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_space_audit_default(out: *mut *mut TpdfSpaceAudit) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::space_audit::SpaceAudit>::default(), cx);
         Ok(())
     })
 }
@@ -1165,6 +1199,57 @@ pub unsafe extern "C" fn tpdf_inspect_spelled(
             out_len,
             Some(tinker_pdf::inspect::spelled(document, &value).to_string()),
         );
+        Ok(())
+    })
+}
+
+/// `space_audit::SpaceAudit::bytes`.
+///
+/// The bytes that `of` takes, zero where it takes none.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_space_audit_bytes(
+    space_audit: *const TpdfSpaceAudit,
+    of: c_int,
+    out: *mut u64,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let space_audit: tinker_pdf::space_audit::SpaceAudit = crossing::made(
+            crossing::given(space_audit, "space_audit")?,
+            "space_audit",
+            cx,
+        )?;
+        let of = crossing::arm(1476, of);
+        let of: tinker_pdf::space_audit::SpaceUse = crossing::made(&of, "of", cx)?;
+        *out = crossing::plain(tinker_pdf::space_audit::SpaceAudit::bytes(&space_audit, of));
+        Ok(())
+    })
+}
+
+/// `space_audit::audit`.
+///
+/// Where the bytes of the file `document` was opened from go, and the `largest` objects of it. A
+/// document that was no PDF is the one it was written as.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_space_audit_audit(
+    document: *const TpdfDocument,
+    largest: u64,
+    out: *mut *mut TpdfSpaceAudit,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        let largest = Node::Uint(largest);
+        let largest: usize = crossing::made(&largest, "largest", cx)?;
+        crossing::hand(out, tinker_pdf::space_audit::audit(document, largest), cx);
         Ok(())
     })
 }

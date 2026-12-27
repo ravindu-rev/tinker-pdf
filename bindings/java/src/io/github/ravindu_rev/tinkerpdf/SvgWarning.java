@@ -21,20 +21,6 @@ public sealed interface SvgWarning extends Value {
     }
 
     /**
-     * A soft mask (11.6.5) was declined — SVG's <code>&lt;mask&gt;</code> is refused by
-     * <code>tinker-pdf-svg</code> — and what it masked is drawn unmasked.
-     *
-     * @param group The mask's transparency group, the <code>/SMask</code> dictionary's <code>/G</code>, by reference; <code>None</code> for one reached without one. The group rather than the <code>ExtGState</code> that installed it, because a device is handed the state a <code>gs</code> made and never the <code>gs</code>.
-     */
-    record SoftMaskRefused(ObjRef group) implements SvgWarning {
-        @Override
-        public void write(BlockWriter w) {
-            w.record(1320, 1, 1);
-            w.value(group);
-        }
-    }
-
-    /**
      * A blend mode other than <code>Normal</code> (11.3.5) — <code>feBlend</code>, a <code>&lt;filter&gt;</code> —
      * drawn with the normal one.
      *
@@ -108,17 +94,34 @@ public sealed interface SvgWarning extends Value {
         }
     }
 
+    /**
+     * A soft mask (11.6.5) written as one picture of its values at
+     * <code>SvgOptions::raster_scale</code> rather than as vectors: one whose <code>/TR</code> is
+     * no straight line, whose group has a blend mode or a knockout that its
+     * values depend on, or whose content is more than a reader of the file
+     * would expand for everything it masks.
+     *
+     * @param group The mask's transparency group, the <code>/SMask</code> dictionary's <code>/G</code>, by reference; <code>None</code> for one reached without one. The group rather than the <code>ExtGState</code> that installed it, because a device is handed the state a <code>gs</code> made and never the <code>gs</code>.
+     */
+    record SoftMaskRasterised(ObjRef group) implements SvgWarning {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(1320, 7, 1);
+            w.value(group);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static SvgWarning read(BlockReader r) {
         int arm = r.record(1320);
         return switch (arm) {
             case 0 -> r.done(r.more(2), new Rasterised(r.arm(1300, io.github.ravindu_rev.tinkerpdf.Rasterised.values()), r.text()));
-            case 1 -> r.done(r.more(1), new SoftMaskRefused(r.option(ObjRef::read)));
             case 2 -> r.done(r.more(1), new BlendModeRefused(r.text()));
             case 3 -> r.done(r.more(1), new KnockoutRefused(r.text()));
             case 4 -> r.done(r.more(1), new AppearanceKnockoutRefused(r.unsigned()));
             case 5 -> r.done(r.more(1), new Truncated(r.unsigned()));
             case 6 -> r.done(r.more(1), new Render(RenderWarning.read(r)));
+            case 7 -> r.done(r.more(1), new SoftMaskRasterised(r.option(ObjRef::read)));
             default -> throw BlockReader.unknown("SvgWarning", arm);
         };
     }

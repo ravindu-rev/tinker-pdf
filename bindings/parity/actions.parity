@@ -47,4 +47,22 @@ let empty = form_batch::FormTable::default()
 show empty.push(form_data::FormData::from_fields(doc.form_fields()))
 show empty.push_copy(doc)
 show empty.to_csv()
+
+# Actions put where a document has them, and scripts of its own.
+let acting = edit(doc)
+do acting.set_actions(form_actions::ActionPlace::Open, [Action::Uri(b"https://example.com/")])
+do acting.set_actions(form_actions::ActionPlace::Page { page: 0, event: form_actions::PageEvent::Opened }, [Action::Named(b"NextPage")])
+fails acting.set_actions(form_actions::ActionPlace::Page { page: 99, event: form_actions::PageEvent::Closed }, [])
+fails acting.set_actions(form_actions::ActionPlace::Document(form_actions::DocumentEvent::WillSave), [Action::Uri(b"https://example.com/")])
+fails acting.set_actions(form_actions::ActionPlace::Open, [Action::Named(b"")])
+do acting.set_document_script("first", "var a = 1;")
+show acting.document_scripts()
+show acting.remove_document_script("first")
+show acting.remove_document_script("first")
+let acted = open(saved(acting))
+show acted.actions_at(form_actions::ActionPlace::Open)
+show acted.actions_at(form_actions::ActionPlace::Page { page: 0, event: form_actions::PageEvent::Opened })
+show form_actions::DocumentEvent::DidPrint.key()
+show form_actions::PageEvent::Closed.key()
+every form_actions::ActionPlace form_actions::DocumentEvent form_actions::PageEvent
 rest

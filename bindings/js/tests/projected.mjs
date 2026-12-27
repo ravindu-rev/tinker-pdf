@@ -656,6 +656,12 @@ function object_edits_script(pdf, shown) {
   const labels_ = pdf.PdfLabels.of(looked_);
   shown.line(pdf.showValue(labels_.objects(), "[#31;"));
   shown.line(pdf.showValue(labels_.path(labels_.objects()[0]), "?#78;"));
+  const audit_ = pdf.spaceAuditAudit(looked_, 3);
+  shown.line(pdf.showValue(audit_, "#1474;"));
+  shown.line(pdf.showValue(pdf.spaceAuditBytes(audit_, "fonts"), "u64"));
+  for (const one_ of ["images", "fonts", "content", "graphics", "structure", "forms", "annotations", "metadata", "thumbnails", "attachments", "document", "cross_reference", "unreferenced", "old_revisions", "spacing", "unknown"]) {
+    shown.line(pdf.showValue(one_, "#1476;"));
+  }
 }
 
 function sources_script(pdf, shown) {
@@ -1554,6 +1560,14 @@ function epub_package_script(pdf, shown) {
   shown.fails(() => pdf.epubObfuscationAdobeKey("no uuid"), "#404;");
   shown.line(pdf.showValue(pdf.epubObfuscationDeobfuscate("idpf", "id", new Uint8Array([116, 119, 101, 108, 118, 101, 32, 98, 121, 116, 101, 115])), "y"));
   const said_ = pdf.epubOcfParseEncryption(new Uint8Array([60, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 32, 120, 109, 108, 110, 115, 61, 34, 117, 114, 110, 58, 111, 97, 115, 105, 115, 58, 110, 97, 109, 101, 115, 58, 116, 99, 58, 111, 112, 101, 110, 100, 111, 99, 117, 109, 101, 110, 116, 58, 120, 109, 108, 110, 115, 58, 99, 111, 110, 116, 97, 105, 110, 101, 114, 34, 47, 62]), {});
+  shown.line(pdf.showValue(pdf.mediaOverlaysRead(shown.file("testdata/formats/book.epub")), "#1466;"));
+  shown.fails(() => pdf.mediaOverlaysRead(new Uint8Array([110, 111, 32, 98, 111, 111, 107])), "#55;");
+  for (const one_ of [{ path: "t1\u00e9", documents: ["t3\u00e9", "t4\u00e9"], duration: 5.75, sequences: [{ id: undefined, parent: undefined, text: undefined, semantics: ["t13\u00e9", "t14\u00e9"], first: 15, after: 16 }, { id: "t19\u00e9", parent: 21, text: { path: "t24\u00e9", fragment: undefined, found: false }, semantics: ["t28\u00e9", "t29\u00e9"], first: 30, after: 31 }], phrases: [{ id: undefined, sequence: 35, text: undefined, audio: undefined, semantics: ["t39\u00e9", "t40\u00e9"] }, { id: "t43\u00e9", sequence: 44, text: { path: "t47\u00e9", fragment: undefined, found: true }, audio: { href: "t52\u00e9", path: undefined, begin: 53.75, end: undefined, found: false }, semantics: ["t58\u00e9", "t59\u00e9"] }] }, { path: "t60\u00e9", documents: ["t62\u00e9", "t63\u00e9"], duration: undefined, sequences: [{ id: "t68\u00e9", parent: 70, text: { path: "t73\u00e9", fragment: undefined, found: true }, semantics: ["t77\u00e9", "t78\u00e9"], first: 79, after: 80 }, { id: undefined, parent: undefined, text: undefined, semantics: ["t86\u00e9", "t87\u00e9"], first: 88, after: 89 }], phrases: [{ id: "t93\u00e9", sequence: 94, text: { path: "t97\u00e9", fragment: undefined, found: true }, audio: { href: "t102\u00e9", path: undefined, begin: 103.75, end: undefined, found: false }, semantics: ["t108\u00e9", "t109\u00e9"] }, { id: undefined, sequence: 112, text: undefined, audio: undefined, semantics: ["t116\u00e9", "t117\u00e9"] }] }]) {
+    shown.line(pdf.showValue(one_, "#1465;"));
+  }
+  for (const one_ of ["no_overlay", "missing", "unreadable", "no_text", "document_missing", "element_missing", "audio_missing", "clock", "clip_ends_first"]) {
+    shown.line(pdf.showValue(one_, "#1470;"));
+  }
   book_.archive();
   shown.line("object 388");
   shown.tries(() => book_.encryption(), "#405;", "#55;");
@@ -1565,6 +1579,7 @@ function epub_package_script(pdf, shown) {
   shown.line(pdf.showValue(package_.defects(), "[#420;"));
   shown.line(pdf.showValue(package_.itemById("t11\u00e9"), "?#418;"));
   shown.line(pdf.showValue(package_.language(), "?t"));
+  shown.line(pdf.showValue(package_.mediaOverlay("t12\u00e9"), "?t"));
   shown.line(pdf.showValue(package_.nav(), "?#418;"));
   shown.line(pdf.showValue(package_.path(), "t"));
   shown.line(pdf.showValue(package_.renditionLayout(), "#423;"));
@@ -4027,6 +4042,32 @@ function actions_script(pdf, shown) {
   shown.line(pdf.showValue(empty_.push(pdf.formDataFromFields(doc_.formFields())), "b"));
   shown.line(pdf.showValue(empty_.pushCopy(doc_), "b"));
   shown.line(pdf.showValue(empty_.toCsv(), "t"));
+  const acting_ = shown.givenEdit(doc_);
+  acting_.setActions({ kind: "open" }, [{ kind: "uri", value: new Uint8Array([104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47]) }]);
+  acting_.setActions({ kind: "page", page: 0, event: "opened" }, [{ kind: "named", value: new Uint8Array([78, 101, 120, 116, 80, 97, 103, 101]) }]);
+  shown.fails(() => acting_.setActions({ kind: "page", page: 99, event: "closed" }, []), "#1477;");
+  shown.fails(() => acting_.setActions({ kind: "document", value: "will_save" }, [{ kind: "uri", value: new Uint8Array([104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47]) }]), "#1477;");
+  shown.fails(() => acting_.setActions({ kind: "open" }, [{ kind: "named", value: new Uint8Array([]) }]), "#1477;");
+  acting_.setDocumentScript("first", "var a = 1;");
+  shown.line(pdf.showValue(acting_.documentScripts(), "[#67;"));
+  shown.line(pdf.showValue(acting_.removeDocumentScript("first"), "b"));
+  shown.line(pdf.showValue(acting_.removeDocumentScript("first"), "b"));
+  const acted_ = shown.givenOpen(shown.givenSaved(acting_));
+  shown.line(pdf.showValue(acted_.actionsAt({ kind: "open" }), "[#848;"));
+  shown.line(pdf.showValue(acted_.actionsAt({ kind: "page", page: 0, event: "opened" }), "[#848;"));
+  shown.line(pdf.showValue(pdf.documentEventKey("did_print"), "y"));
+  shown.line(pdf.showValue(pdf.pageEventKey("closed"), "y"));
+  for (const one_ of [{ kind: "open" }, { kind: "document", value: "will_save" }, { kind: "page", page: 2, event: "opened" }, { kind: "field", name: "t4\u00e9", event: "up" }, { kind: "annotation", value: { num: 7, gen: 8 } }, { kind: "annotation_event", annotation: { num: 10, gen: 11 }, event: "blur" }]) {
+    shown.line(pdf.showValue(one_, "#1478;"));
+  }
+  for (const one_ of ["will_close", "will_save", "did_save", "will_print", "did_print"]) {
+    shown.line(pdf.showValue(one_, "#1479;"));
+    shown.line(pdf.showValue(pdf.documentEventKey(one_), "y"));
+  }
+  for (const one_ of ["opened", "closed"]) {
+    shown.line(pdf.showValue(one_, "#1480;"));
+    shown.line(pdf.showValue(pdf.pageEventKey(one_), "y"));
+  }
   shown.line(pdf.showValue(empty_.isEmpty(), "b"));
   shown.line(pdf.showValue(empty_.len(), "z"));
   shown.tries(() => empty_.toJsonValue(), "t", "#981;");
@@ -4568,7 +4609,7 @@ function outputs_script(pdf, shown) {
   shown.line(pdf.showValue(list_.vectorData({}), "#1331;"));
   const recoding_ = pdf.imageRecodingWithJpegHuffman(pdf.imageRecodingWithJpegProcess(pdf.imageRecodingWithMeasuredAt(pdf.imageRecodingWithResampling(pdf.imageRecodingWithThresholdPpi(pdf.imageRecodingWithMaxPpi(pdf.imageRecodingNew({ kind: "jpeg", value: pdf.jpegTablesPreset("annex_k_halved") }, "ccitt_g4"), 150.0), 200.0), "bicubic"), "largest"), "progressive"), "optimised");
   shown.line(pdf.showValue(recoding_, "#494;"));
-  for (const one_ of [{ kind: "rasterised", what: "shading", name: "t2\u00e9" }, { kind: "soft_mask_refused", group: undefined }, { kind: "blend_mode_refused", mode: "t4\u00e9" }, { kind: "knockout_refused", form: "t5\u00e9" }, { kind: "appearance_knockout_refused", annotation: 6 }, { kind: "truncated", limit: 7 }, { kind: "render", value: { kind: "empty_text_clip" } }]) {
+  for (const one_ of [{ kind: "rasterised", what: "shading", name: "t2\u00e9" }, { kind: "blend_mode_refused", mode: "t3\u00e9" }, { kind: "knockout_refused", form: "t4\u00e9" }, { kind: "appearance_knockout_refused", annotation: 5 }, { kind: "truncated", limit: 6 }, { kind: "render", value: { kind: "page_scaled_down", requested: 7.75, applied: 8.75 } }, { kind: "soft_mask_rasterised", group: { num: 12, gen: 13 } }]) {
     shown.line(pdf.showValue(one_, "#1320;"));
   }
   for (const one_ of [{ kind: "truncated", kept: 1, painted: 2 }]) {

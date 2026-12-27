@@ -779,6 +779,13 @@ internal static class Projected
         using var @labels = Labels.Of(@looked);
         shown.Line(Shown.List(@labels.Objects(), v => Value.Show(v)));
         shown.Line(Shown.Option(@labels.Path(@labels.Objects()[0]), v => Value.Show(v)));
+        var @audit = SpaceAuditModule.Audit(@looked, 3UL);
+        shown.Line(Value.Show(@audit));
+        shown.Line(Shown.Uint(@audit.Bytes(SpaceUse.Fonts)));
+        foreach (var @one in new SpaceUse[] { SpaceUse.Images, SpaceUse.Fonts, SpaceUse.Content, SpaceUse.Graphics, SpaceUse.Structure, SpaceUse.Forms, SpaceUse.Annotations, SpaceUse.Metadata, SpaceUse.Thumbnails, SpaceUse.Attachments, SpaceUse.Document, SpaceUse.CrossReference, SpaceUse.Unreferenced, SpaceUse.OldRevisions, SpaceUse.Spacing, SpaceUse.Unknown })
+        {
+            shown.Line(Shown.Arm(1476, (int)@one));
+        }
     }
 
     private static void RunSourcesScript(Shown shown)
@@ -1820,6 +1827,16 @@ internal static class Projected
         shown.Fails(() => { _ = EpubObfuscation.AdobeKey("no uuid"); }, e => Shown.Arm(404, (int)((KeyDefect)e)));
         shown.Line(Shown.Bytes(EpubObfuscation.Deobfuscate(Obfuscation.Idpf, "id", new byte[] { 116, 119, 101, 108, 118, 101, 32, 98, 121, 116, 101, 115 })));
         using var @said = EpubOcf.ParseEncryption(new byte[] { 60, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 32, 120, 109, 108, 110, 115, 61, 34, 117, 114, 110, 58, 111, 97, 115, 105, 115, 58, 110, 97, 109, 101, 115, 58, 116, 99, 58, 111, 112, 101, 110, 100, 111, 99, 117, 109, 101, 110, 116, 58, 120, 109, 108, 110, 115, 58, 99, 111, 110, 116, 97, 105, 110, 101, 114, 34, 47, 62 }, EpubLimits.Default);
+        shown.Line(Value.Show(MediaOverlays.Read(Shown.File("testdata/formats/book.epub"))));
+        shown.Fails(() => { _ = MediaOverlays.Read(new byte[] { 110, 111, 32, 98, 111, 111, 107 }); }, e => Shown.Arm(55, (int)((ArchiveRefusal)e)));
+        foreach (var @one in new MediaOverlay[] { new MediaOverlay("t1\u00e9", new string[] { "t3\u00e9", "t4\u00e9" }, 5.75, new OverlaySequence[] { new OverlaySequence((string?)null, (ulong?)null, (OverlayText?)null, new string[] { "t13\u00e9", "t14\u00e9" }, 15UL, 16UL), new OverlaySequence("t19\u00e9", 21UL, new OverlayText("t24\u00e9", (string?)null, false), new string[] { "t28\u00e9", "t29\u00e9" }, 30UL, 31UL) }, new OverlayPhrase[] { new OverlayPhrase((string?)null, 35UL, (OverlayText?)null, (OverlayClip?)null, new string[] { "t39\u00e9", "t40\u00e9" }), new OverlayPhrase("t43\u00e9", 44UL, new OverlayText("t47\u00e9", (string?)null, true), new OverlayClip("t52\u00e9", (string?)null, 53.75, (double?)null, false), new string[] { "t58\u00e9", "t59\u00e9" }) }), new MediaOverlay("t60\u00e9", new string[] { "t62\u00e9", "t63\u00e9" }, (double?)null, new OverlaySequence[] { new OverlaySequence("t68\u00e9", 70UL, new OverlayText("t73\u00e9", (string?)null, true), new string[] { "t77\u00e9", "t78\u00e9" }, 79UL, 80UL), new OverlaySequence((string?)null, (ulong?)null, (OverlayText?)null, new string[] { "t86\u00e9", "t87\u00e9" }, 88UL, 89UL) }, new OverlayPhrase[] { new OverlayPhrase("t93\u00e9", 94UL, new OverlayText("t97\u00e9", (string?)null, true), new OverlayClip("t102\u00e9", (string?)null, 103.75, (double?)null, false), new string[] { "t108\u00e9", "t109\u00e9" }), new OverlayPhrase((string?)null, 112UL, (OverlayText?)null, (OverlayClip?)null, new string[] { "t116\u00e9", "t117\u00e9" }) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new OverlayProblem[] { OverlayProblem.NoOverlay, OverlayProblem.Missing, OverlayProblem.Unreadable, OverlayProblem.NoText, OverlayProblem.DocumentMissing, OverlayProblem.ElementMissing, OverlayProblem.AudioMissing, OverlayProblem.Clock, OverlayProblem.ClipEndsFirst })
+        {
+            shown.Line(Shown.Arm(1470, (int)@one));
+        }
         _ = @book.Archive();
         shown.Line(Shown.Object(388));
         shown.Tries(() => { var v = @book.Encryption(); return Shown.Object(405); }, e => Shown.Arm(55, (int)((ArchiveRefusal)e)));
@@ -1831,6 +1848,7 @@ internal static class Projected
         shown.Line(Shown.List(@package.Defects(), v => Shown.Arm(420, (int)v)));
         shown.Line(Shown.Option(@package.ItemById("t11\u00e9"), v => Value.Show(v)));
         shown.Line(Shown.Option(@package.Language(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@package.MediaOverlay("t12\u00e9"), v => Shown.Text(v)));
         shown.Line(Shown.Option(@package.Nav(), v => Value.Show(v)));
         shown.Line(Shown.Text(@package.Path()));
         shown.Line(Shown.Arm(423, (int)@package.RenditionLayout()));
@@ -4596,6 +4614,35 @@ internal static class Projected
         shown.Line(Shown.Bool(@empty.Push(FormDataValue.FromFields(@doc.FormFields()))));
         shown.Line(Shown.Bool(@empty.PushCopy(@doc)));
         shown.Line(Shown.Text(@empty.ToCsv()));
+        using var @acting = Shown.GivenEdit(@doc);
+        @acting.SetActions(new ActionPlace.Open(), new PdfAction[] { new PdfAction.Uri(new byte[] { 104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47 }) });
+        @acting.SetActions(new ActionPlace.Page(0u, PageEvent.Opened), new PdfAction[] { new PdfAction.Named(new byte[] { 78, 101, 120, 116, 80, 97, 103, 101 }) });
+        shown.Fails(() => { @acting.SetActions(new ActionPlace.Page(99u, PageEvent.Closed), new PdfAction[] {  }); }, e => Value.Show(((ActionError)e)));
+        shown.Fails(() => { @acting.SetActions(new ActionPlace.Document(DocumentEvent.WillSave), new PdfAction[] { new PdfAction.Uri(new byte[] { 104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47 }) }); }, e => Value.Show(((ActionError)e)));
+        shown.Fails(() => { @acting.SetActions(new ActionPlace.Open(), new PdfAction[] { new PdfAction.Named(new byte[] {  }) }); }, e => Value.Show(((ActionError)e)));
+        @acting.SetDocumentScript("first", "var a = 1;");
+        shown.Line(Shown.List(@acting.DocumentScripts(), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@acting.RemoveDocumentScript("first")));
+        shown.Line(Shown.Bool(@acting.RemoveDocumentScript("first")));
+        using var @acted = Shown.GivenOpen(Shown.GivenSaved(@acting));
+        shown.Line(Shown.List(@acted.ActionsAt(new ActionPlace.Open()), v => Value.Show(v)));
+        shown.Line(Shown.List(@acted.ActionsAt(new ActionPlace.Page(0u, PageEvent.Opened)), v => Value.Show(v)));
+        shown.Line(Shown.Bytes(DocumentEvent.DidPrint.Key()));
+        shown.Line(Shown.Bytes(PageEvent.Closed.Key()));
+        foreach (var @one in new ActionPlace[] { new ActionPlace.Open(), new ActionPlace.Document(DocumentEvent.WillSave), new ActionPlace.Page(2u, PageEvent.Opened), new ActionPlace.Field("t4\u00e9", FieldEvent.Up), new ActionPlace.Annotation(new ObjRef(7u, (ushort)8)), new ActionPlace.AnnotationEvent(new ObjRef(10u, (ushort)11), FieldEvent.Blur) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new DocumentEvent[] { DocumentEvent.WillClose, DocumentEvent.WillSave, DocumentEvent.DidSave, DocumentEvent.WillPrint, DocumentEvent.DidPrint })
+        {
+            shown.Line(Shown.Arm(1479, (int)@one));
+            shown.Line(Shown.Bytes(@one.Key()));
+        }
+        foreach (var @one in new PageEvent[] { PageEvent.Opened, PageEvent.Closed })
+        {
+            shown.Line(Shown.Arm(1480, (int)@one));
+            shown.Line(Shown.Bytes(@one.Key()));
+        }
         shown.Line(Shown.Bool(@empty.IsEmpty()));
         shown.Line(Shown.Uint(@empty.Len()));
         shown.Tries(() => { var v = @empty.ToJson(); return Shown.Text(v); }, e => Value.Show(((ExportError)e)));
@@ -5192,7 +5239,7 @@ internal static class Projected
         shown.Line(Value.Show(@list.VectorData(VectorOptions.Default)));
         var @recoding = ImageRecoding.New(new ContinuousCodec.Jpeg(JpegTables.Preset(JpegPreset.AnnexKHalved)), BilevelCodec.CcittG4).WithMaxPpi(150.0).WithThresholdPpi(200.0).WithResampling(Resampling.Bicubic).WithMeasuredAt(MeasuredAt.Largest).WithJpegProcess(JpegProcess.Progressive).WithJpegHuffman(JpegHuffman.Optimised);
         shown.Line(Value.Show(@recoding));
-        foreach (var @one in new SvgWarning[] { new SvgWarning.Rasterised(Rasterised.Shading, "t2\u00e9"), new SvgWarning.SoftMaskRefused((ObjRef?)null), new SvgWarning.BlendModeRefused("t4\u00e9"), new SvgWarning.KnockoutRefused("t5\u00e9"), new SvgWarning.AppearanceKnockoutRefused(6UL), new SvgWarning.Truncated(7UL), new SvgWarning.Render(new RenderWarning.EmptyTextClip()) })
+        foreach (var @one in new SvgWarning[] { new SvgWarning.Rasterised(Rasterised.Shading, "t2\u00e9"), new SvgWarning.BlendModeRefused("t3\u00e9"), new SvgWarning.KnockoutRefused("t4\u00e9"), new SvgWarning.AppearanceKnockoutRefused(5UL), new SvgWarning.Truncated(6UL), new SvgWarning.Render(new RenderWarning.PageScaledDown(7.75, 8.75)), new SvgWarning.SoftMaskRasterised(new ObjRef(12u, (ushort)13)) })
         {
             shown.Line(Value.Show(@one));
         }

@@ -644,6 +644,17 @@ public sealed partial class EpubPackagePackage : IDisposable
     }
 
     /// <summary>
+    /// The <c>id</c> of the item that is the media overlay document of the item with an
+    /// <c>id</c> (§9.3.5.1), or <c>None</c> for one that names none.
+    /// </summary>
+    public string? MediaOverlay(string id)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_epub_package_package_media_overlay(call.Lend(Handle), Native.Text(id, nameof(id)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
+    }
+
+    /// <summary>
     /// The item carrying the <c>nav</c> property, which is the navigation document
     /// (§6.3).
     /// </summary>
@@ -888,6 +899,180 @@ public sealed partial record SpineItem(string Idref, bool Linear, IReadOnlyList<
 /// <param name="Algorithm">The algorithm its <c>&lt;EncryptionMethod&gt;</c> names, or <c>None</c> where it has none: XML Encryption allows the algorithm to be implied by the key.</param>
 public sealed partial record EncryptedResource(string Path, string? Algorithm) : IValue
 {
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>One media overlay document (EPUB 3.3 §9.2).</summary>
+/// <param name="Path">Its path in the container.</param>
+/// <param name="Documents">The paths of the content documents whose manifest items name it.</param>
+/// <param name="Duration">How long it is, in seconds, by the package.</param>
+/// <param name="Sequences">Its sequences, the <c>body</c> first and each before those that are in it.</param>
+/// <param name="Phrases">Its phrases, in the order that they are played in.</param>
+public sealed partial record MediaOverlay(string Path, IReadOnlyList<string> Documents, double? Duration, IReadOnlyList<OverlaySequence> Sequences, IReadOnlyList<OverlayPhrase> Phrases) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static MediaOverlay Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_media_overlay_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadMediaOverlay);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// The narration of a book: its media overlays, and what its package says of them
+/// (EPUB 3.3 §9.3.5).
+/// </summary>
+/// <param name="Overlays">The overlay documents, in the order that a reader comes to the text of each: that of the spine, and after it that of the manifest for one whose content document the spine does not name, as the navigation document may be.</param>
+/// <param name="Duration">How long all of it is, in seconds, by the package (<c>media:duration</c>).</param>
+/// <param name="Narrators">Who reads it (<c>media:narrator</c>).</param>
+/// <param name="ActiveClass">The class that the style sheets have for the element that is being read (<c>media:active-class</c>).</param>
+/// <param name="PlaybackActiveClass">The class that they have for the root of a document that is being read (<c>media:playback-active-class</c>).</param>
+/// <param name="Defects">What of it was not read or names what is not there, in the order that it was met, each thing once for the document that it is of.</param>
+public sealed partial record MediaOverlays(IReadOnlyList<MediaOverlay> Overlays, double? Duration, IReadOnlyList<string> Narrators, string? ActiveClass, string? PlaybackActiveClass, IReadOnlyList<OverlayDefect> Defects) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static MediaOverlays Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_media_overlays_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadMediaOverlays);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>Reads the narration of the book that these are the bytes of.</summary>
+    public static MediaOverlays Read(byte[] book)
+    {
+        Native.Check(Native.tpdf_media_overlays_read(Native.Pinned(book), (nuint)book.Length, out var answer));
+        return Crossing.Take(answer, Codec.ReadMediaOverlays);
+    }
+}
+
+/// <summary>A clip of an audio file.</summary>
+/// <param name="Href">The reference to the file, as it is written.</param>
+/// <param name="Path">The file's path in the container, or <c>None</c> for one that is not in one: an overlay may name a remote resource (§3.6).</param>
+/// <param name="Begin">Where it begins in the file, in seconds.</param>
+/// <param name="End">Where it ends, in seconds, or <c>None</c> where it goes on to the end of the file.</param>
+/// <param name="Found">Whether the container has the file. Of one that is not in it this says nothing.</param>
+public sealed partial record OverlayClip(string Href, string? Path, double Begin, double? End, bool Found) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OverlayClip Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_overlay_clip_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOverlayClip);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>Something of a book's narration that is not as it says.</summary>
+/// <param name="Item">The path of the overlay document that it is in, or, for one that names no overlay (<c>OverlayProblem::NoOverlay</c>), of the content document.</param>
+/// <param name="Problem">What is wrong.</param>
+/// <param name="Count">How many times it is.</param>
+public sealed partial record OverlayDefect(string Item, OverlayProblem Problem, ulong Count) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A phrase of an overlay, a <c>par</c>: a part of the text and what is heard while it is shown.</summary>
+/// <param name="Id">Its <c>id</c>.</param>
+/// <param name="Sequence">The place in <c>MediaOverlay::sequences</c> of the innermost sequence it is in.</param>
+/// <param name="Text">The part of the text. Each phrase is to have one.</param>
+/// <param name="Audio">What is heard. A phrase with none may be spoken by the reader itself (§9.3.2.4).</param>
+/// <param name="Semantics">What it is, by the tokens of its <c>epub:type</c>.</param>
+public sealed partial record OverlayPhrase(string? Id, ulong Sequence, OverlayText? Text, OverlayClip? Audio, IReadOnlyList<string> Semantics) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OverlayPhrase Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_overlay_phrase_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOverlayPhrase);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What can be wrong with a book's narration.</summary>
+public enum OverlayProblem
+{
+    /// <summary>A content document's <c>media-overlay</c> names no item of the manifest.</summary>
+    NoOverlay = 0,
+    /// <summary>The container has not got the overlay document, or it cannot be read out of it.</summary>
+    Missing = 1,
+    /// <summary>
+    /// It is no SMIL document, or its markup ends in the middle: what comes before that is
+    /// read.
+    /// </summary>
+    Unreadable = 2,
+    /// <summary>A phrase has no text, or names nothing that a container could hold.</summary>
+    NoText = 3,
+    /// <summary>A phrase or a sequence names a content document that the container has not got.</summary>
+    DocumentMissing = 4,
+    /// <summary>It names an element that is not in the document.</summary>
+    ElementMissing = 5,
+    /// <summary>A clip names an audio file that the container has not got, or none.</summary>
+    AudioMissing = 6,
+    /// <summary>A time is none that SMIL has: the clip is as it would be without it.</summary>
+    Clock = 7,
+    /// <summary>A clip ends where it begins, or before that: it goes on to the end of the file.</summary>
+    ClipEndsFirst = 8,
+}
+
+/// <summary>
+/// A sequence of an overlay, a <c>body</c> or a <c>seq</c>: a part of the text with a structure of
+/// its own, such as a table or a footnote, which a reader may offer to skip.
+/// </summary>
+/// <param name="Id">Its <c>id</c>.</param>
+/// <param name="Parent">The place in <c>MediaOverlay::sequences</c> of the one it is in: of none for the body.</param>
+/// <param name="Text">The part of the text that it is of (<c>epub:textref</c>).</param>
+/// <param name="Semantics">What it is, by the tokens of its <c>epub:type</c>.</param>
+/// <param name="First">The place in <c>MediaOverlay::phrases</c> of the first phrase that is in it.</param>
+/// <param name="After">The place of the first phrase after it, which is where playing goes on where it is skipped.</param>
+public sealed partial record OverlaySequence(string? Id, ulong? Parent, OverlayText? Text, IReadOnlyList<string> Semantics, ulong First, ulong After) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OverlaySequence Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_overlay_sequence_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOverlaySequence);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A part of a content document that an overlay names.</summary>
+/// <param name="Path">The content document's path in the container.</param>
+/// <param name="Fragment">What is after the <c>#</c>: the <c>id</c> of an element, as a rule. Without one it is all of the document.</param>
+/// <param name="Found">Whether the container has the document, and the document an element with the <c>id</c>.</param>
+public sealed partial record OverlayText(string Path, string? Fragment, bool Found) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OverlayText Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_overlay_text_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOverlayText);
+        }
+    }
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -1357,6 +1542,95 @@ internal static partial class Codec
         w.Text(v.Path);
         w.Option(v.Algorithm, (w, v) => w.Text(v));
     }
+
+    internal static MediaOverlay ReadMediaOverlay(BlockReader r)
+        => r.Done(r.Record(1465) - 5, new MediaOverlay(r.Text(), r.List(r => r.Text()), r.OptionValue(r => r.Real()), r.List(Codec.ReadOverlaySequence), r.List(Codec.ReadOverlayPhrase)));
+
+    internal static void Write(BlockWriter w, MediaOverlay v)
+    {
+        w.Record(1465, 0, 5);
+        w.Text(v.Path);
+        w.List(v.Documents, (w, v) => w.Text(v));
+        w.OptionValue(v.Duration, (w, v) => w.Real(v));
+        w.List(v.Sequences, Codec.Write);
+        w.List(v.Phrases, Codec.Write);
+    }
+
+    internal static MediaOverlays ReadMediaOverlays(BlockReader r)
+        => r.Done(r.Record(1466) - 6, new MediaOverlays(r.List(Codec.ReadMediaOverlay), r.OptionValue(r => r.Real()), r.List(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.List(Codec.ReadOverlayDefect)));
+
+    internal static void Write(BlockWriter w, MediaOverlays v)
+    {
+        w.Record(1466, 0, 6);
+        w.List(v.Overlays, Codec.Write);
+        w.OptionValue(v.Duration, (w, v) => w.Real(v));
+        w.List(v.Narrators, (w, v) => w.Text(v));
+        w.Option(v.ActiveClass, (w, v) => w.Text(v));
+        w.Option(v.PlaybackActiveClass, (w, v) => w.Text(v));
+        w.List(v.Defects, Codec.Write);
+    }
+
+    internal static OverlayClip ReadOverlayClip(BlockReader r)
+        => r.Done(r.Record(1467) - 5, new OverlayClip(r.Text(), r.Option(r => r.Text()), r.Real(), r.OptionValue(r => r.Real()), r.Bool()));
+
+    internal static void Write(BlockWriter w, OverlayClip v)
+    {
+        w.Record(1467, 0, 5);
+        w.Text(v.Href);
+        w.Option(v.Path, (w, v) => w.Text(v));
+        w.Real(v.Begin);
+        w.OptionValue(v.End, (w, v) => w.Real(v));
+        w.Bool(v.Found);
+    }
+
+    internal static OverlayDefect ReadOverlayDefect(BlockReader r)
+        => r.Done(r.Record(1468) - 3, new OverlayDefect(r.Text(), (OverlayProblem)r.Arm(1470), r.Uint()));
+
+    internal static void Write(BlockWriter w, OverlayDefect v)
+    {
+        w.Record(1468, 0, 3);
+        w.Text(v.Item);
+        w.Arm(1470, (int)v.Problem);
+        w.Uint(v.Count);
+    }
+
+    internal static OverlayPhrase ReadOverlayPhrase(BlockReader r)
+        => r.Done(r.Record(1469) - 5, new OverlayPhrase(r.Option(r => r.Text()), r.Uint(), r.Option(Codec.ReadOverlayText), r.Option(Codec.ReadOverlayClip), r.List(r => r.Text())));
+
+    internal static void Write(BlockWriter w, OverlayPhrase v)
+    {
+        w.Record(1469, 0, 5);
+        w.Option(v.Id, (w, v) => w.Text(v));
+        w.Uint(v.Sequence);
+        w.Option(v.Text, Codec.Write);
+        w.Option(v.Audio, Codec.Write);
+        w.List(v.Semantics, (w, v) => w.Text(v));
+    }
+
+    internal static OverlaySequence ReadOverlaySequence(BlockReader r)
+        => r.Done(r.Record(1471) - 6, new OverlaySequence(r.Option(r => r.Text()), r.OptionValue(r => r.Uint()), r.Option(Codec.ReadOverlayText), r.List(r => r.Text()), r.Uint(), r.Uint()));
+
+    internal static void Write(BlockWriter w, OverlaySequence v)
+    {
+        w.Record(1471, 0, 6);
+        w.Option(v.Id, (w, v) => w.Text(v));
+        w.OptionValue(v.Parent, (w, v) => w.Uint(v));
+        w.Option(v.Text, Codec.Write);
+        w.List(v.Semantics, (w, v) => w.Text(v));
+        w.Uint(v.First);
+        w.Uint(v.After);
+    }
+
+    internal static OverlayText ReadOverlayText(BlockReader r)
+        => r.Done(r.Record(1472) - 3, new OverlayText(r.Text(), r.Option(r => r.Text()), r.Bool()));
+
+    internal static void Write(BlockWriter w, OverlayText v)
+    {
+        w.Record(1472, 0, 3);
+        w.Text(v.Path);
+        w.Option(v.Fragment, (w, v) => w.Text(v));
+        w.Bool(v.Found);
+    }
 }
 
 internal static partial class Native
@@ -1384,6 +1658,24 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern void tpdf_epub_package_package_free(IntPtr epubPackagePackage);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_media_overlay_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_media_overlays_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_overlay_clip_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_overlay_phrase_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_overlay_sequence_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_overlay_text_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_epub_nav_from_navigation_document(IntPtr dom, out IntPtr @out);
@@ -1452,6 +1744,9 @@ internal static partial class Native
     internal static extern int tpdf_epub_ocf_resolve_reference(byte[]? referring, byte[]? reference, IntPtr limits, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
+    internal static extern int tpdf_media_overlays_read(byte[]? book, nuint bookLen, out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_core_media_type_content_document(int coreMediaType, out int @out);
 
     [DllImport(Library)]
@@ -1480,6 +1775,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_epub_package_package_language(IntPtr epubPackagePackage, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_epub_package_package_media_overlay(IntPtr epubPackagePackage, byte[]? id, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_epub_package_package_nav(IntPtr epubPackagePackage, out IntPtr @out);

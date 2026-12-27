@@ -3293,6 +3293,45 @@ public enum Status
     /// since the document's signatures say too much (<c>super::CoverageDefect::Unread</c>).
     /// </summary>
     ClearSignatureErrorLocked = 650,
+    /// <summary>
+    /// <c>form_actions::ActionError::NoCatalog</c>: The document has no catalog to say it in.
+    /// </summary>
+    ActionErrorNoCatalog = 651,
+    /// <summary>
+    /// <c>form_actions::ActionError::NoSuchPage</c>: It has no page at this place.
+    /// </summary>
+    ActionErrorNoSuchPage = 652,
+    /// <summary>
+    /// <c>form_actions::ActionError::NoSuchField</c>: It has no field of this name.
+    /// </summary>
+    ActionErrorNoSuchField = 653,
+    /// <summary>
+    /// <c>form_actions::ActionError::NotThere</c>: The object is no annotation, or one of a type that has no action of the kind.
+    /// </summary>
+    ActionErrorNotThere = 654,
+    /// <summary>
+    /// <c>form_actions::ActionError::LinkToNothing</c>: The link would do nothing (12.5.6.5): one that is to do nothing is taken out.
+    /// </summary>
+    ActionErrorLinkToNothing = 655,
+    /// <summary>
+    /// <c>form_actions::ActionError::OfAField</c>: An annotation has no action for this: it is done to a field.
+    /// </summary>
+    ActionErrorOfAField = 656,
+    /// <summary>
+    /// <c>form_actions::ActionError::NotAScript</c>: What is done to the document, and what a field is formatted, changed, validated and
+    /// calculated by, can be a script alone (Tables 196 and 197), and this is the type of an
+    /// action that is none.
+    /// </summary>
+    ActionErrorNotAScript = 657,
+    /// <summary>
+    /// <c>form_actions::ActionError::Unwritable</c>: An action says less than its type asks for, or what no reader would find.
+    /// </summary>
+    ActionErrorUnwritable = 658,
+    /// <summary>
+    /// <c>form_actions::ActionError::Scripts</c>: The scripts of the document cannot be written again as a tree (7.9.6): there would be more
+    /// than are read, or not all that there are can be, and those would be lost.
+    /// </summary>
+    ActionErrorScripts = 659,
     // </projected statuses>
 }
 

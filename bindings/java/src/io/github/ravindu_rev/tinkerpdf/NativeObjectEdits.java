@@ -18,6 +18,9 @@ final class NativeObjectEdits {
     static final Native.Function tpdf_labels_free =
             Native.lazy("tpdf_labels_free", Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_space_audit_default =
+            Native.lazy("tpdf_space_audit_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_document_graft_map =
             Native.lazy("tpdf_document_graft_map", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -140,4 +143,10 @@ final class NativeObjectEdits {
 
     static final Native.Function tpdf_inspect_spelled =
             Native.lazy("tpdf_inspect_spelled", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_space_audit_bytes =
+            Native.lazy("tpdf_space_audit_bytes", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_space_audit_audit =
+            Native.lazy("tpdf_space_audit_audit", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
 }

@@ -2045,6 +2045,23 @@ func objectEditsScript(out *shown) {
 		v := got(labels_.Path(got(labels_.Objects())[0]))
 		out.line(showOption(v, func(v ObjectPath) string { return got(ShowValue(v)) }))
 	}
+	audit_ := got(SpaceAuditAudit(looked_, uint64(3)))
+	_ = audit_
+	{
+		v := audit_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(audit_.Bytes(SpaceUseFonts))
+		out.line(showUint(v))
+	}
+	for _, one_ := range []SpaceUse{SpaceUseImages, SpaceUseFonts, SpaceUseContent, SpaceUseGraphics, SpaceUseStructure, SpaceUseForms, SpaceUseAnnotations, SpaceUseMetadata, SpaceUseThumbnails, SpaceUseAttachments, SpaceUseDocument, SpaceUseCrossReference, SpaceUseUnreferenced, SpaceUseOldRevisions, SpaceUseSpacing, SpaceUseUnknown} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1476, int(v)))
+		}
+	}
 }
 
 func sourcesScript(out *shown) {
@@ -4875,6 +4892,25 @@ func epubPackageScript(out *shown) {
 	said_ := got(EpubOcfParseEncryption([]byte("\x3c\x65\x6e\x63\x72\x79\x70\x74\x69\x6f\x6e\x20\x78\x6d\x6c\x6e\x73\x3d\x22\x75\x72\x6e\x3a\x6f\x61\x73\x69\x73\x3a\x6e\x61\x6d\x65\x73\x3a\x74\x63\x3a\x6f\x70\x65\x6e\x64\x6f\x63\x75\x6d\x65\x6e\x74\x3a\x78\x6d\x6c\x6e\x73\x3a\x63\x6f\x6e\x74\x61\x69\x6e\x65\x72\x22\x2f\x3e"), got(DefaultEpubLimits())))
 	_ = said_
 	defer said_.Close()
+	{
+		v := got(MediaOverlaysRead(file("testdata/formats/book.epub")))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := MediaOverlaysRead([]byte("\x6e\x6f\x20\x62\x6f\x6f\x6b")); return err }, func(v any) string { return showArm(55, int(v.(ArchiveRefusal))) })
+	for _, one_ := range []MediaOverlay{MediaOverlay{Path: "t1\u00e9", Documents: []string{"t3\u00e9", "t4\u00e9"}, Duration: ptr(float64(5.75)), Sequences: []OverlaySequence{OverlaySequence{Id: nil, Parent: nil, Text: nil, Semantics: []string{"t13\u00e9", "t14\u00e9"}, First: uint64(15), After: uint64(16)}, OverlaySequence{Id: ptr("t19\u00e9"), Parent: ptr(uint64(21)), Text: ptr(OverlayText{Path: "t24\u00e9", Fragment: nil, Found: false}), Semantics: []string{"t28\u00e9", "t29\u00e9"}, First: uint64(30), After: uint64(31)}}, Phrases: []OverlayPhrase{OverlayPhrase{Id: nil, Sequence: uint64(35), Text: nil, Audio: nil, Semantics: []string{"t39\u00e9", "t40\u00e9"}}, OverlayPhrase{Id: ptr("t43\u00e9"), Sequence: uint64(44), Text: ptr(OverlayText{Path: "t47\u00e9", Fragment: nil, Found: true}), Audio: ptr(OverlayClip{Href: "t52\u00e9", Path: nil, Begin: float64(53.75), End: nil, Found: false}), Semantics: []string{"t58\u00e9", "t59\u00e9"}}}}, MediaOverlay{Path: "t60\u00e9", Documents: []string{"t62\u00e9", "t63\u00e9"}, Duration: nil, Sequences: []OverlaySequence{OverlaySequence{Id: ptr("t68\u00e9"), Parent: ptr(uint64(70)), Text: ptr(OverlayText{Path: "t73\u00e9", Fragment: nil, Found: true}), Semantics: []string{"t77\u00e9", "t78\u00e9"}, First: uint64(79), After: uint64(80)}, OverlaySequence{Id: nil, Parent: nil, Text: nil, Semantics: []string{"t86\u00e9", "t87\u00e9"}, First: uint64(88), After: uint64(89)}}, Phrases: []OverlayPhrase{OverlayPhrase{Id: ptr("t93\u00e9"), Sequence: uint64(94), Text: ptr(OverlayText{Path: "t97\u00e9", Fragment: nil, Found: true}), Audio: ptr(OverlayClip{Href: "t102\u00e9", Path: nil, Begin: float64(103.75), End: nil, Found: false}), Semantics: []string{"t108\u00e9", "t109\u00e9"}}, OverlayPhrase{Id: nil, Sequence: uint64(112), Text: nil, Audio: nil, Semantics: []string{"t116\u00e9", "t117\u00e9"}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []OverlayProblem{OverlayProblemNoOverlay, OverlayProblemMissing, OverlayProblemUnreadable, OverlayProblemNoText, OverlayProblemDocumentMissing, OverlayProblemElementMissing, OverlayProblemAudioMissing, OverlayProblemClock, OverlayProblemClipEndsFirst} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1470, int(v)))
+		}
+	}
 	_ = got(book_.Archive())
 	out.line(showObject(388))
 	out.tries(func() (string, error) {
@@ -4919,6 +4955,10 @@ func epubPackageScript(out *shown) {
 	}
 	{
 		v := got(package_.Language())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(package_.MediaOverlay("t12\u00e9"))
 		out.line(showOption(v, func(v string) string { return showText(v) }))
 	}
 	{
@@ -12484,6 +12524,81 @@ func actionsScript(out *shown) {
 		v := got(empty_.ToCsv())
 		out.line(showText(v))
 	}
+	acting_ := givenEdit(doc_)
+	_ = acting_
+	defer acting_.Close()
+	done(acting_.SetActions(ActionPlaceOpen{}, []PdfAction{PdfActionUri{Value: []byte("\x68\x74\x74\x70\x73\x3a\x2f\x2f\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x2f")}}))
+	done(acting_.SetActions(ActionPlacePage{Page: uint32(0), Event: PageEventOpened}, []PdfAction{PdfActionNamed{Value: []byte("\x4e\x65\x78\x74\x50\x61\x67\x65")}}))
+	out.fails(func() error {
+		return acting_.SetActions(ActionPlacePage{Page: uint32(99), Event: PageEventClosed}, []PdfAction{})
+	}, func(v any) string { return got(ShowValue(v.(ActionError))) })
+	out.fails(func() error {
+		return acting_.SetActions(ActionPlaceDocument{Value: DocumentEventWillSave}, []PdfAction{PdfActionUri{Value: []byte("\x68\x74\x74\x70\x73\x3a\x2f\x2f\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x2f")}})
+	}, func(v any) string { return got(ShowValue(v.(ActionError))) })
+	out.fails(func() error {
+		return acting_.SetActions(ActionPlaceOpen{}, []PdfAction{PdfActionNamed{Value: []byte("")}})
+	}, func(v any) string { return got(ShowValue(v.(ActionError))) })
+	done(acting_.SetDocumentScript("first", "var a = 1;"))
+	{
+		v := got(acting_.DocumentScripts())
+		out.line(showList(v, func(v DocumentScript) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(acting_.RemoveDocumentScript("first"))
+		out.line(showBool(v))
+	}
+	{
+		v := got(acting_.RemoveDocumentScript("first"))
+		out.line(showBool(v))
+	}
+	acted_ := givenOpen(givenSaved(acting_))
+	_ = acted_
+	defer acted_.Close()
+	{
+		v := got(acted_.ActionsAt(ActionPlaceOpen{}))
+		out.line(showList(v, func(v PdfAction) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(acted_.ActionsAt(ActionPlacePage{Page: uint32(0), Event: PageEventOpened}))
+		out.line(showList(v, func(v PdfAction) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(DocumentEventDidPrint.Key())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(PageEventClosed.Key())
+		out.line(showBytes(v))
+	}
+	for _, one_ := range []ActionPlace{ActionPlaceOpen{}, ActionPlaceDocument{Value: DocumentEventWillSave}, ActionPlacePage{Page: uint32(2), Event: PageEventOpened}, ActionPlaceField{Name: "t4\u00e9", Event: FieldEventUp}, ActionPlaceAnnotation{Value: ObjRef{Num: uint32(7), Gen: uint16(8)}}, ActionPlaceAnnotationEvent{Annotation: ObjRef{Num: uint32(10), Gen: uint16(11)}, Event: FieldEventBlur}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []DocumentEvent{DocumentEventWillClose, DocumentEventWillSave, DocumentEventDidSave, DocumentEventWillPrint, DocumentEventDidPrint} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1479, int(v)))
+		}
+		{
+			v := got(one_.Key())
+			out.line(showBytes(v))
+		}
+	}
+	for _, one_ := range []PageEvent{PageEventOpened, PageEventClosed} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1480, int(v)))
+		}
+		{
+			v := got(one_.Key())
+			out.line(showBytes(v))
+		}
+	}
 	{
 		v := got(empty_.IsEmpty())
 		out.line(showBool(v))
@@ -14168,7 +14283,7 @@ func outputsScript(out *shown) {
 		v := recoding_
 		out.line(got(ShowValue(v)))
 	}
-	for _, one_ := range []SvgWarning{SvgWarningRasterised{What: RasterisedShading, Name: "t2\u00e9"}, SvgWarningSoftMaskRefused{Group: nil}, SvgWarningBlendModeRefused{Mode: "t4\u00e9"}, SvgWarningKnockoutRefused{Form: "t5\u00e9"}, SvgWarningAppearanceKnockoutRefused{Annotation: uint64(6)}, SvgWarningTruncated{Limit: uint64(7)}, SvgWarningRender{Value: RenderWarningEmptyTextClip{}}} {
+	for _, one_ := range []SvgWarning{SvgWarningRasterised{What: RasterisedShading, Name: "t2\u00e9"}, SvgWarningBlendModeRefused{Mode: "t3\u00e9"}, SvgWarningKnockoutRefused{Form: "t4\u00e9"}, SvgWarningAppearanceKnockoutRefused{Annotation: uint64(5)}, SvgWarningTruncated{Limit: uint64(6)}, SvgWarningRender{Value: RenderWarningPageScaledDown{Requested: float64(7.75), Applied: float64(8.75)}}, SvgWarningSoftMaskRasterised{Group: ptr(ObjRef{Num: uint32(12), Gen: uint16(13)})}} {
 		_ = one_
 		{
 			v := one_

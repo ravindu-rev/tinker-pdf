@@ -105,6 +105,82 @@ export interface Found {
    */
   value: PdfObject;
 }
+/** An object, and how much of the file it takes. */
+export interface ObjectSpace {
+  /** The object. `Labels` says what leads to it. */
+  object: ObjRef;
+  /** What it is for. */
+  of: SpaceUse;
+  /**
+   * Its bytes, from its number to its `endobj`. One in an object stream takes as large a part
+   * of that as of what it holds.
+   */
+  bytes: bigint;
+}
+/** Where the bytes of a file go (`audit`). */
+export interface SpaceAudit {
+  /** The length of the file. */
+  length: bigint;
+  /** Each use that takes some of it, the largest first. They add up to the length. */
+  uses: SpaceTaken[];
+  /** The objects that take the most, the largest first. */
+  largest: ObjectSpace[];
+}
+/** How much of a file one use takes. */
+export interface SpaceTaken {
+  /** The use. */
+  of: SpaceUse;
+  /** The bytes, of the file as it is: compressed, and encrypted where it is. */
+  bytes: bigint;
+  /** The objects. */
+  objects: number;
+}
+/** What bytes of a file are for. */
+export type SpaceUse =
+  /** Images, their masks, and what their decoders read beside them (8.9). */
+  | "images"
+  /** Fonts: their dictionaries, programs, widths, encodings and character maps (9.5 to 9.10). */
+  | "fonts"
+  /**
+   * What pages, forms and patterns draw, and the lists of what they draw it with (7.8, 8.10,
+   * 8.7.3).
+   */
+  | "content"
+  /** Colours and their profiles, shadings, functions and graphics states (8.4, 8.6, 8.7.4, 7.10). */
+  | "graphics"
+  /** The logical structure (14.7). */
+  | "structure"
+  /** The interactive form: its fields, and the looks of its widgets (12.7). */
+  | "forms"
+  /** The other annotations, their looks, and what they play (12.5, 13). */
+  | "annotations"
+  /** The metadata of the document and of its parts, and the information dictionary (14.3). */
+  | "metadata"
+  /** The pages in small (12.3.4). */
+  | "thumbnails"
+  /** The files in the file, and what is said of them (7.11). */
+  | "attachments"
+  /**
+   * The rest of the document: its catalog, its pages, its outline, its names, its actions and
+   * its layers.
+   */
+  | "document"
+  /**
+   * Where the objects are: tables, their streams and trailers, and what a linearized file says
+   * of itself (7.5.4, 7.5.5, 7.5.8, Annex F).
+   */
+  | "cross_reference"
+  /**
+   * Objects of the file that nothing in the document leads to, as far as it can be read: of
+   * one that is locked, those too that only an object stream leads to.
+   */
+  | "unreferenced"
+  /** Objects that a later revision replaced or freed (7.5.6). */
+  | "old_revisions"
+  /** The header, comments, and the white space between objects. */
+  | "spacing"
+  /** Bytes that are none of these, and object streams that cannot be read. */
+  | "unknown";
 "##;
 
 /// What one document's objects have become in another's editor.
@@ -796,4 +872,41 @@ pub fn inspect_spelled(
     let value = crossing::node(value, "#75;", "value")?;
     let value: tinker_pdf::Object = crossing::made(&value, "value", &cx)?;
     crossing::give(tinker_pdf::inspect::spelled(document, &value), "t", &cx)
+}
+
+/// The bytes that `of` takes, zero where it takes none.
+#[wasm_bindgen(js_name = spaceAuditBytes, unchecked_return_type = "bigint")]
+pub fn space_audit_bytes(
+    #[wasm_bindgen(js_name = spaceAudit, unchecked_param_type = "Partial<SpaceAudit>")] space_audit: &JsValue,
+    #[wasm_bindgen(js_name = of, unchecked_param_type = "SpaceUse")] of: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let space_audit = crossing::node(space_audit, "#1474;", "spaceAudit")?;
+    let space_audit: tinker_pdf::space_audit::SpaceAudit =
+        crossing::made(&space_audit, "spaceAudit", &cx)?;
+    let of = crossing::node(of, "#1476;", "of")?;
+    let of: tinker_pdf::space_audit::SpaceUse = crossing::made(&of, "of", &cx)?;
+    crossing::give(
+        tinker_pdf::space_audit::SpaceAudit::bytes(&space_audit, of),
+        "u64",
+        &cx,
+    )
+}
+
+/// Where the bytes of the file `document` was opened from go, and the `largest` objects of it. A
+/// document that was no PDF is the one it was written as.
+#[wasm_bindgen(js_name = spaceAuditAudit, unchecked_return_type = "SpaceAudit")]
+pub fn space_audit_audit(
+    #[wasm_bindgen(js_name = document)] document: &crate::objects::PdfDocument,
+    #[wasm_bindgen(js_name = largest, unchecked_param_type = "number")] largest: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let document = crossing::lent(document, "document")?;
+    let largest = crossing::node(largest, "z", "largest")?;
+    let largest: usize = crossing::made(&largest, "largest", &cx)?;
+    crossing::give(
+        tinker_pdf::space_audit::audit(document, largest),
+        "#1474;",
+        &cx,
+    )
 }

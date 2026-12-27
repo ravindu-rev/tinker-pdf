@@ -6,7 +6,7 @@ package io.github.ravindu_rev.tinkerpdf;
  * How a page is written as SVG. See <code>Page::to_svg</code>.
  *
  * @param annotations Whether annotations' appearances are written after the content, as <code>crate::RenderOptions::annotations</code> decides for a render. On by default.
- * @param rasterScale Pixels per point for what is rasterised — a shading no gradient can state exactly, a tiling pattern. 2 by default, which is 144 dpi; clamped to <code>0.25..=16</code>, and a value that is not a finite positive number is read as the default.
+ * @param rasterScale Pixels per point for what is rasterised — a shading no gradient can state exactly, a tiling pattern, a soft mask no <code>&lt;mask&gt;</code> of vectors states. 2 by default, which is 144 dpi; clamped to <code>0.25..=16</code>, and a value that is not a finite positive number is read as the default.
  * @param maxBytes The most markup the writer may produce, in bytes of elements: see the module documentation's *How large the output may be*. <code>MAX_SVG_BYTES</code> by default, and never more — a larger value is read as that cap, so this lowers the ceiling and cannot raise it.
  */
 public record SvgOptions(boolean annotations, double rasterScale, long maxBytes) implements Value {

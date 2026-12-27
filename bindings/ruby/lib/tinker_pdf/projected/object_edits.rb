@@ -8,6 +8,7 @@ module TinkerPdf
     extern 'int tpdf_stream_data_default(void **out)'
     extern 'int tpdf_findings_default(void **out)'
     extern 'void tpdf_labels_free(void *labels)'
+    extern 'int tpdf_space_audit_default(void **out)'
     extern 'int tpdf_document_graft_map(void *document, void **out)'
     extern 'int tpdf_editor_add_name_tree(void *editor, void *entries, void **out)'
     extern 'int tpdf_editor_add_number_tree(void *editor, void *entries, void **out)'
@@ -49,6 +50,8 @@ module TinkerPdf
     extern 'int tpdf_labels_path(void *labels, void *object, void **out)'
     extern 'int tpdf_inspect_find(void *document, const char *path, void **out)'
     extern 'int tpdf_inspect_spelled(void *document, void *value, void **out, size_t *out_len)'
+    extern 'int tpdf_space_audit_bytes(void *space_audit, int of, uint64_t *out)'
+    extern 'int tpdf_space_audit_audit(void *document, uint64_t largest, void **out)'
   end
 
   # What one document's objects have become in another's editor.
@@ -103,6 +106,64 @@ module TinkerPdf
   # fewest references, and of two that pass as many the one that is met first, in the order that
   # dictionaries and arrays list what is in them.
   Labels = Values.object(1371, free: :tpdf_labels_free)
+
+  # An object, and how much of the file it takes.
+  #
+  # object:: The object. `Labels` says what leads to it.
+  # of:: What it is for.
+  # bytes:: Its bytes, from its number to its `endobj`. One in an object stream takes as large a part of that as of what it holds.
+  ObjectSpace = Values.struct(1473, 'ObjectSpace', object: '#31;', of: '#1476;', bytes: 'u64')
+
+  # Where the bytes of a file go (`audit`).
+  #
+  # length:: The length of the file.
+  # uses:: Each use that takes some of it, the largest first. They add up to the length.
+  # largest:: The objects that take the most, the largest first.
+  SpaceAudit = Values.struct(1474, 'SpaceAudit', length: 'u64', uses: '[#1475;', largest: '[#1473;')
+
+  # How much of a file one use takes.
+  #
+  # of:: The use.
+  # bytes:: The bytes, of the file as it is: compressed, and encrypted where it is.
+  # objects:: The objects.
+  SpaceTaken = Values.struct(1475, 'SpaceTaken', of: '#1476;', bytes: 'u64', objects: 'u32')
+
+  # What bytes of a file are for.
+  #
+  # IMAGES:: Images, their masks, and what their decoders read beside them (8.9).
+  # FONTS:: Fonts: their dictionaries, programs, widths, encodings and character maps (9.5 to 9.10).
+  # CONTENT:: What pages, forms and patterns draw, and the lists of what they draw it with (7.8, 8.10, 8.7.3).
+  # GRAPHICS:: Colours and their profiles, shadings, functions and graphics states (8.4, 8.6, 8.7.4, 7.10).
+  # STRUCTURE:: The logical structure (14.7).
+  # FORMS:: The interactive form: its fields, and the looks of its widgets (12.7).
+  # ANNOTATIONS:: The other annotations, their looks, and what they play (12.5, 13).
+  # METADATA:: The metadata of the document and of its parts, and the information dictionary (14.3).
+  # THUMBNAILS:: The pages in small (12.3.4).
+  # ATTACHMENTS:: The files in the file, and what is said of them (7.11).
+  # DOCUMENT:: The rest of the document: its catalog, its pages, its outline, its names, its actions and its layers.
+  # CROSS_REFERENCE:: Where the objects are: tables, their streams and trailers, and what a linearized file says of itself (7.5.4, 7.5.5, 7.5.8, Annex F).
+  # UNREFERENCED:: Objects of the file that nothing in the document leads to, as far as it can be read: of one that is locked, those too that only an object stream leads to.
+  # OLD_REVISIONS:: Objects that a later revision replaced or freed (7.5.6).
+  # SPACING:: The header, comments, and the white space between objects.
+  # UNKNOWN:: Bytes that are none of these, and object streams that cannot be read.
+  SpaceUse = Values.constants(
+    IMAGES: 0,
+    FONTS: 1,
+    CONTENT: 2,
+    GRAPHICS: 3,
+    STRUCTURE: 4,
+    FORMS: 5,
+    ANNOTATIONS: 6,
+    METADATA: 7,
+    THUMBNAILS: 8,
+    ATTACHMENTS: 9,
+    DOCUMENT: 10,
+    CROSS_REFERENCE: 11,
+    UNREFERENCED: 12,
+    OLD_REVISIONS: 13,
+    SPACING: 14,
+    UNKNOWN: 15
+  )
 
   class Document
     # A map for copying this document's objects and pages into another's
@@ -446,6 +507,30 @@ module TinkerPdf
     def self.trailer
       Crossing.open do |call|
         call.answer('#78;') { |out| Native.tpdf_object_path_trailer(out) }
+      end
+    end
+  end
+
+  class SpaceAudit
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1474;') { |out| Native.tpdf_space_audit_default(out) } }
+    end
+
+    # The bytes that `of` takes, zero where it takes none.
+    def bytes(of)
+      Crossing.open do |call|
+        call.answer('u64') { |out| Native.tpdf_space_audit_bytes(call.value(self, '#1474;', 'space_audit'), call.integer(of, 'i32', 'of'), out) }
+      end
+    end
+  end
+
+  module SpaceAuditModule
+    # Where the bytes of the file `document` was opened from go, and the `largest` objects of it. A
+    # document that was no PDF is the one it was written as.
+    def self.audit(document, largest)
+      Crossing.open do |call|
+        call.answer('#1474;') { |out| Native.tpdf_space_audit_audit(call.lend(document, 17, 'document'), call.integer(largest, 'z', 'largest'), out) }
       end
     end
   end

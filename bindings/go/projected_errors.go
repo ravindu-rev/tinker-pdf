@@ -234,6 +234,8 @@ func readError(r *blockReader) any {
 		return readPwgError(r)
 	case 1460:
 		return readClearSignatureError(r)
+	case 1477:
+		return readActionError(r)
 	}
 	return nil
 }

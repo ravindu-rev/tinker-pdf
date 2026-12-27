@@ -182,28 +182,28 @@ module TinkerPdf
   # How a page is written as SVG. See `Page::to_svg`.
   #
   # annotations:: Whether annotations' appearances are written after the content, as `crate::RenderOptions::annotations` decides for a render. On by default.
-  # raster_scale:: Pixels per point for what is rasterised — a shading no gradient can state exactly, a tiling pattern. 2 by default, which is 144 dpi; clamped to `0.25..=16`, and a value that is not a finite positive number is read as the default.
+  # raster_scale:: Pixels per point for what is rasterised — a shading no gradient can state exactly, a tiling pattern, a soft mask no `<mask>` of vectors states. 2 by default, which is 144 dpi; clamped to `0.25..=16`, and a value that is not a finite positive number is read as the default.
   # max_bytes:: The most markup the writer may produce, in bytes of elements: see the module documentation's *How large the output may be*. `MAX_SVG_BYTES` by default, and never more — a larger value is read as that cap, so this lowers the ceiling and cannot raise it.
   SvgOptions = Values.struct(1319, 'SvgOptions', annotations: 'b', raster_scale: 'r', max_bytes: 'z')
 
   # Something the page drew that the SVG says differently or not at all.
   #
   # Rasterised:: Drawn as an embedded raster at `SvgOptions::raster_scale` rather than as vectors.
-  # SoftMaskRefused:: A soft mask (11.6.5) was declined — SVG's `<mask>` is refused by `tinker-pdf-svg` — and what it masked is drawn unmasked.
   # BlendModeRefused:: A blend mode other than `Normal` (11.3.5) — `feBlend`, a `<filter>` — drawn with the normal one.
   # KnockoutRefused:: A knockout transparency group (11.4.5), drawn as an ordinary one.
   # AppearanceKnockoutRefused:: An annotation's appearance that is a knockout group (12.5.5), drawn as an ordinary one.
   # Truncated:: The markup reached its budget — `SvgOptions::max_bytes`, at most `MAX_SVG_BYTES` — and what the page drew from that point on is not in it. The document is well-formed and ends there.
   # Render:: What a render of the page says, in the renderer's own words, about something the writer met too: a font with no outline, an image this build cannot decode (a grey placeholder stands in for it, as on a render), a shading or pattern it does not paint, an image decoded with damage tolerated, a hidden layer, a text clip with no glyphs — and whatever the renderer said while drawing a rasterised paint.
+  # SoftMaskRasterised:: A soft mask (11.6.5) written as one picture of its values at `SvgOptions::raster_scale` rather than as vectors: one whose `/TR` is no straight line, whose group has a blend mode or a knockout that its values depend on, or whose content is more than a reader of the file would expand for everything it masks.
   SvgWarning = Values.arms(
     1320, 'SvgWarning',
     Rasterised: [0, { what: '#1300;', name: 't' }],
-    SoftMaskRefused: [1, { group: '?#31;' }],
     BlendModeRefused: [2, { mode: 't' }],
     KnockoutRefused: [3, { form: 't' }],
     AppearanceKnockoutRefused: [4, { annotation: 'z' }],
     Truncated: [5, { limit: 'z' }],
-    Render: [6, { value: '#173;' }]
+    Render: [6, { value: '#173;' }],
+    SoftMaskRasterised: [7, { group: '?#31;' }]
   )
 
   # How `crate::Page::vector_data` and `crate::DisplayList::vector_data`

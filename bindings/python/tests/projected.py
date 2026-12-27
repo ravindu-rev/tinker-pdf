@@ -597,6 +597,12 @@ def object_edits_script(shown):
     the_labels = tinker_pdf.Labels.of(the_looked)
     shown.line(tinker_pdf.show_value(the_labels.objects(), "[#31;"))
     shown.line(tinker_pdf.show_value(the_labels.path(the_labels.objects()[0]), "?#78;"))
+    the_audit = tinker_pdf.space_audit.audit(the_looked, 3)
+    shown.line(tinker_pdf.show_value(the_audit, "#1474;"))
+    shown.line(tinker_pdf.show_value(the_audit.bytes("fonts"), "u64"))
+    for the_one in ["images", "fonts", "content", "graphics", "structure", "forms", "annotations", "metadata", "thumbnails", "attachments", "document", "cross_reference", "unreferenced", "old_revisions", "spacing", "unknown"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1476;"))
 
 
 def sources_script(shown):
@@ -1498,6 +1504,14 @@ def epub_package_script(shown):
     shown.fails(lambda: tinker_pdf.epub.obfuscation.adobe_key("no uuid"), "#404;")
     shown.line(tinker_pdf.show_value(tinker_pdf.epub.obfuscation.deobfuscate("idpf", "id", b"\x74\x77\x65\x6c\x76\x65\x20\x62\x79\x74\x65\x73"), "y"))
     the_said = tinker_pdf.epub.ocf.parse_encryption(b"\x3c\x65\x6e\x63\x72\x79\x70\x74\x69\x6f\x6e\x20\x78\x6d\x6c\x6e\x73\x3d\x22\x75\x72\x6e\x3a\x6f\x61\x73\x69\x73\x3a\x6e\x61\x6d\x65\x73\x3a\x74\x63\x3a\x6f\x70\x65\x6e\x64\x6f\x63\x75\x6d\x65\x6e\x74\x3a\x78\x6d\x6c\x6e\x73\x3a\x63\x6f\x6e\x74\x61\x69\x6e\x65\x72\x22\x2f\x3e", tinker_pdf.EpubLimits())
+    shown.line(tinker_pdf.show_value(tinker_pdf.MediaOverlays.read(shown.file("testdata/formats/book.epub")), "#1466;"))
+    shown.fails(lambda: tinker_pdf.MediaOverlays.read(b"\x6e\x6f\x20\x62\x6f\x6f\x6b"), "#55;")
+    for the_one in [tinker_pdf.MediaOverlay(path="t1\u00e9", documents=["t3\u00e9", "t4\u00e9"], duration=5.75, sequences=[tinker_pdf.OverlaySequence(id=None, parent=None, text=None, semantics=["t13\u00e9", "t14\u00e9"], first=15, after=16), tinker_pdf.OverlaySequence(id="t19\u00e9", parent=21, text=tinker_pdf.OverlayText(path="t24\u00e9", fragment=None, found=False), semantics=["t28\u00e9", "t29\u00e9"], first=30, after=31)], phrases=[tinker_pdf.OverlayPhrase(id=None, sequence=35, text=None, audio=None, semantics=["t39\u00e9", "t40\u00e9"]), tinker_pdf.OverlayPhrase(id="t43\u00e9", sequence=44, text=tinker_pdf.OverlayText(path="t47\u00e9", fragment=None, found=True), audio=tinker_pdf.OverlayClip(href="t52\u00e9", path=None, begin=53.75, end=None, found=False), semantics=["t58\u00e9", "t59\u00e9"])]), tinker_pdf.MediaOverlay(path="t60\u00e9", documents=["t62\u00e9", "t63\u00e9"], duration=None, sequences=[tinker_pdf.OverlaySequence(id="t68\u00e9", parent=70, text=tinker_pdf.OverlayText(path="t73\u00e9", fragment=None, found=True), semantics=["t77\u00e9", "t78\u00e9"], first=79, after=80), tinker_pdf.OverlaySequence(id=None, parent=None, text=None, semantics=["t86\u00e9", "t87\u00e9"], first=88, after=89)], phrases=[tinker_pdf.OverlayPhrase(id="t93\u00e9", sequence=94, text=tinker_pdf.OverlayText(path="t97\u00e9", fragment=None, found=True), audio=tinker_pdf.OverlayClip(href="t102\u00e9", path=None, begin=103.75, end=None, found=False), semantics=["t108\u00e9", "t109\u00e9"]), tinker_pdf.OverlayPhrase(id=None, sequence=112, text=None, audio=None, semantics=["t116\u00e9", "t117\u00e9"])])]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1465;"))
+    for the_one in ["no_overlay", "missing", "unreadable", "no_text", "document_missing", "element_missing", "audio_missing", "clock", "clip_ends_first"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1470;"))
     the_book.archive()
     shown.line("object 388")
     shown.tries(lambda: the_book.encryption(), 405, "#55;")
@@ -1509,6 +1523,7 @@ def epub_package_script(shown):
     shown.line(tinker_pdf.show_value(the_package.defects(), "[#420;"))
     shown.line(tinker_pdf.show_value(the_package.item_by_id("t11\u00e9"), "?#418;"))
     shown.line(tinker_pdf.show_value(the_package.language(), "?t"))
+    shown.line(tinker_pdf.show_value(the_package.media_overlay("t12\u00e9"), "?t"))
     shown.line(tinker_pdf.show_value(the_package.nav(), "?#418;"))
     shown.line(tinker_pdf.show_value(the_package.path(), "t"))
     shown.line(tinker_pdf.show_value(the_package.rendition_layout(), "#423;"))
@@ -3974,6 +3989,32 @@ def actions_script(shown):
     shown.line(tinker_pdf.show_value(the_empty.push(tinker_pdf.FormDataValue.from_fields(the_doc.form_fields())), "b"))
     shown.line(tinker_pdf.show_value(the_empty.push_copy(the_doc), "b"))
     shown.line(tinker_pdf.show_value(the_empty.to_csv(), "t"))
+    the_acting = shown.given_edit(the_doc)
+    the_acting.set_actions(tinker_pdf.ActionPlace("open"), [tinker_pdf.PdfAction("uri", value=b"\x68\x74\x74\x70\x73\x3a\x2f\x2f\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x2f")])
+    the_acting.set_actions(tinker_pdf.ActionPlace("page", page=0, event="opened"), [tinker_pdf.PdfAction("named", value=b"\x4e\x65\x78\x74\x50\x61\x67\x65")])
+    shown.fails(lambda: the_acting.set_actions(tinker_pdf.ActionPlace("page", page=99, event="closed"), []), "#1477;")
+    shown.fails(lambda: the_acting.set_actions(tinker_pdf.ActionPlace("document", value="will_save"), [tinker_pdf.PdfAction("uri", value=b"\x68\x74\x74\x70\x73\x3a\x2f\x2f\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x2f")]), "#1477;")
+    shown.fails(lambda: the_acting.set_actions(tinker_pdf.ActionPlace("open"), [tinker_pdf.PdfAction("named", value=b"")]), "#1477;")
+    the_acting.set_document_script("first", "var a = 1;")
+    shown.line(tinker_pdf.show_value(the_acting.document_scripts(), "[#67;"))
+    shown.line(tinker_pdf.show_value(the_acting.remove_document_script("first"), "b"))
+    shown.line(tinker_pdf.show_value(the_acting.remove_document_script("first"), "b"))
+    the_acted = shown.given_open(shown.given_saved(the_acting))
+    shown.line(tinker_pdf.show_value(the_acted.actions_at(tinker_pdf.ActionPlace("open")), "[#848;"))
+    shown.line(tinker_pdf.show_value(the_acted.actions_at(tinker_pdf.ActionPlace("page", page=0, event="opened")), "[#848;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.DocumentEvent.key("did_print"), "y"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.PageEvent.key("closed"), "y"))
+    for the_one in [tinker_pdf.ActionPlace("open"), tinker_pdf.ActionPlace("document", value="will_save"), tinker_pdf.ActionPlace("page", page=2, event="opened"), tinker_pdf.ActionPlace("field", name="t4\u00e9", event="up"), tinker_pdf.ActionPlace("annotation", value=tinker_pdf.ObjRef(num=7, gen=8)), tinker_pdf.ActionPlace("annotation_event", annotation=tinker_pdf.ObjRef(num=10, gen=11), event="blur")]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1478;"))
+    for the_one in ["will_close", "will_save", "did_save", "will_print", "did_print"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1479;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.DocumentEvent.key(the_one), "y"))
+    for the_one in ["opened", "closed"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1480;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.PageEvent.key(the_one), "y"))
     shown.line(tinker_pdf.show_value(the_empty.is_empty(), "b"))
     shown.line(tinker_pdf.show_value(the_empty.len(), "z"))
     shown.tries(lambda: the_empty.to_json(), "t", "#981;")
@@ -4515,7 +4556,7 @@ def outputs_script(shown):
     shown.line(tinker_pdf.show_value(the_list.vector_data(tinker_pdf.VectorOptions()), "#1331;"))
     the_recoding = tinker_pdf.ImageRecoding.new(tinker_pdf.ContinuousCodec("jpeg", value=tinker_pdf.JpegTables.preset("annex_k_halved")), "ccitt_g4").with_max_ppi(150.0).with_threshold_ppi(200.0).with_resampling("bicubic").with_measured_at("largest").with_jpeg_process("progressive").with_jpeg_huffman("optimised")
     shown.line(tinker_pdf.show_value(the_recoding, "#494;"))
-    for the_one in [tinker_pdf.SvgWarning("rasterised", what="shading", name="t2\u00e9"), tinker_pdf.SvgWarning("soft_mask_refused", group=None), tinker_pdf.SvgWarning("blend_mode_refused", mode="t4\u00e9"), tinker_pdf.SvgWarning("knockout_refused", form="t5\u00e9"), tinker_pdf.SvgWarning("appearance_knockout_refused", annotation=6), tinker_pdf.SvgWarning("truncated", limit=7), tinker_pdf.SvgWarning("render", value=tinker_pdf.RenderWarning("empty_text_clip"))]:
+    for the_one in [tinker_pdf.SvgWarning("rasterised", what="shading", name="t2\u00e9"), tinker_pdf.SvgWarning("blend_mode_refused", mode="t3\u00e9"), tinker_pdf.SvgWarning("knockout_refused", form="t4\u00e9"), tinker_pdf.SvgWarning("appearance_knockout_refused", annotation=5), tinker_pdf.SvgWarning("truncated", limit=6), tinker_pdf.SvgWarning("render", value=tinker_pdf.RenderWarning("page_scaled_down", requested=7.75, applied=8.75)), tinker_pdf.SvgWarning("soft_mask_rasterised", group=tinker_pdf.ObjRef(num=12, gen=13))]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1320;"))
     for the_one in [tinker_pdf.VectorWarning("truncated", kept=1, painted=2)]:

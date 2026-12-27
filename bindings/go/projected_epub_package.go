@@ -935,6 +935,301 @@ func readEncryptedResource(r *blockReader) EncryptedResource {
 	return v
 }
 
+// MediaOverlay: One media overlay document (EPUB 3.3 §9.2).
+type MediaOverlay struct {
+	// Path: Its path in the container.
+	Path string
+	// Documents: The paths of the content documents whose manifest items name it.
+	Documents []string
+	// Duration: How long it is, in seconds, by the package.
+	Duration *float64
+	// Sequences: Its sequences, the `body` first and each before those that are in it.
+	Sequences []OverlaySequence
+	// Phrases: Its phrases, in the order that they are played in.
+	Phrases []OverlayPhrase
+}
+
+func (v MediaOverlay) write(w *blockWriter) {
+	w.record(1465, 0, 5)
+	w.text(v.Path)
+	writeList(w, v.Documents, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Duration, func(w *blockWriter, v float64) { w.real(v) })
+	writeList(w, v.Sequences, func(w *blockWriter, v OverlaySequence) { v.write(w) })
+	writeList(w, v.Phrases, func(w *blockWriter, v OverlayPhrase) { v.write(w) })
+}
+
+func readMediaOverlay(r *blockReader) MediaOverlay {
+	more := r.record(1465, 5)
+	v := MediaOverlay{Path: r.text(), Documents: readList(r, (*blockReader).text), Duration: readOption(r, (*blockReader).real), Sequences: readList(r, readOverlaySequence), Phrases: readList(r, readOverlayPhrase)}
+	r.skip(more)
+	return v
+}
+
+// DefaultMediaOverlay is the facade's default MediaOverlay, to set the fields of.
+func DefaultMediaOverlay() (answer MediaOverlay, err error) {
+	var out *C.TpdfMediaOverlay
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_media_overlay_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readMediaOverlay)
+}
+
+// MediaOverlays: The narration of a book: its media overlays, and what its package says of them
+// (EPUB 3.3 §9.3.5).
+type MediaOverlays struct {
+	// Overlays: The overlay documents, in the order that a reader comes to the text of each: that
+	// of the spine, and after it that of the manifest for one whose content document the
+	// spine does not name, as the navigation document may be.
+	Overlays []MediaOverlay
+	// Duration: How long all of it is, in seconds, by the package (`media:duration`).
+	Duration *float64
+	// Narrators: Who reads it (`media:narrator`).
+	Narrators []string
+	// ActiveClass: The class that the style sheets have for the element that is being read
+	// (`media:active-class`).
+	ActiveClass *string
+	// PlaybackActiveClass: The class that they have for the root of a document that is being read
+	// (`media:playback-active-class`).
+	PlaybackActiveClass *string
+	// Defects: What of it was not read or names what is not there, in the order that it was met,
+	// each thing once for the document that it is of.
+	Defects []OverlayDefect
+}
+
+func (v MediaOverlays) write(w *blockWriter) {
+	w.record(1466, 0, 6)
+	writeList(w, v.Overlays, func(w *blockWriter, v MediaOverlay) { v.write(w) })
+	writeOption(w, v.Duration, func(w *blockWriter, v float64) { w.real(v) })
+	writeList(w, v.Narrators, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.ActiveClass, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.PlaybackActiveClass, func(w *blockWriter, v string) { w.text(v) })
+	writeList(w, v.Defects, func(w *blockWriter, v OverlayDefect) { v.write(w) })
+}
+
+func readMediaOverlays(r *blockReader) MediaOverlays {
+	more := r.record(1466, 6)
+	v := MediaOverlays{Overlays: readList(r, readMediaOverlay), Duration: readOption(r, (*blockReader).real), Narrators: readList(r, (*blockReader).text), ActiveClass: readOption(r, (*blockReader).text), PlaybackActiveClass: readOption(r, (*blockReader).text), Defects: readList(r, readOverlayDefect)}
+	r.skip(more)
+	return v
+}
+
+// DefaultMediaOverlays is the facade's default MediaOverlays, to set the fields of.
+func DefaultMediaOverlays() (answer MediaOverlays, err error) {
+	var out *C.TpdfMediaOverlays
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_media_overlays_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readMediaOverlays)
+}
+
+// OverlayClip: A clip of an audio file.
+type OverlayClip struct {
+	// Href: The reference to the file, as it is written.
+	Href string
+	// Path: The file's path in the container, or `None` for one that is not in one: an overlay
+	// may name a remote resource (§3.6).
+	Path *string
+	// Begin: Where it begins in the file, in seconds.
+	Begin float64
+	// End: Where it ends, in seconds, or `None` where it goes on to the end of the file.
+	End *float64
+	// Found: Whether the container has the file. Of one that is not in it this says nothing.
+	Found bool
+}
+
+func (v OverlayClip) write(w *blockWriter) {
+	w.record(1467, 0, 5)
+	w.text(v.Href)
+	writeOption(w, v.Path, func(w *blockWriter, v string) { w.text(v) })
+	w.real(v.Begin)
+	writeOption(w, v.End, func(w *blockWriter, v float64) { w.real(v) })
+	w.bool(v.Found)
+}
+
+func readOverlayClip(r *blockReader) OverlayClip {
+	more := r.record(1467, 5)
+	v := OverlayClip{Href: r.text(), Path: readOption(r, (*blockReader).text), Begin: r.real(), End: readOption(r, (*blockReader).real), Found: r.bool()}
+	r.skip(more)
+	return v
+}
+
+// DefaultOverlayClip is the facade's default OverlayClip, to set the fields of.
+func DefaultOverlayClip() (answer OverlayClip, err error) {
+	var out *C.TpdfOverlayClip
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_overlay_clip_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOverlayClip)
+}
+
+// OverlayDefect: Something of a book's narration that is not as it says.
+type OverlayDefect struct {
+	// Item: The path of the overlay document that it is in, or, for one that names no overlay
+	// (`OverlayProblem::NoOverlay`), of the content document.
+	Item string
+	// Problem: What is wrong.
+	Problem OverlayProblem
+	// Count: How many times it is.
+	Count uint64
+}
+
+func (v OverlayDefect) write(w *blockWriter) {
+	w.record(1468, 0, 3)
+	w.text(v.Item)
+	w.arm(1470, int(v.Problem))
+	w.uint(v.Count)
+}
+
+func readOverlayDefect(r *blockReader) OverlayDefect {
+	more := r.record(1468, 3)
+	v := OverlayDefect{Item: r.text(), Problem: readArm[OverlayProblem](r, 1470), Count: readUint[uint64](r)}
+	r.skip(more)
+	return v
+}
+
+// OverlayPhrase: A phrase of an overlay, a `par`: a part of the text and what is heard while it is shown.
+type OverlayPhrase struct {
+	// Id: Its `id`.
+	Id *string
+	// Sequence: The place in `MediaOverlay::sequences` of the innermost sequence it is in.
+	Sequence uint64
+	// Text: The part of the text. Each phrase is to have one.
+	Text *OverlayText
+	// Audio: What is heard. A phrase with none may be spoken by the reader itself (§9.3.2.4).
+	Audio *OverlayClip
+	// Semantics: What it is, by the tokens of its `epub:type`.
+	Semantics []string
+}
+
+func (v OverlayPhrase) write(w *blockWriter) {
+	w.record(1469, 0, 5)
+	writeOption(w, v.Id, func(w *blockWriter, v string) { w.text(v) })
+	w.uint(v.Sequence)
+	writeOption(w, v.Text, func(w *blockWriter, v OverlayText) { v.write(w) })
+	writeOption(w, v.Audio, func(w *blockWriter, v OverlayClip) { v.write(w) })
+	writeList(w, v.Semantics, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readOverlayPhrase(r *blockReader) OverlayPhrase {
+	more := r.record(1469, 5)
+	v := OverlayPhrase{Id: readOption(r, (*blockReader).text), Sequence: readUint[uint64](r), Text: readOption(r, readOverlayText), Audio: readOption(r, readOverlayClip), Semantics: readList(r, (*blockReader).text)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOverlayPhrase is the facade's default OverlayPhrase, to set the fields of.
+func DefaultOverlayPhrase() (answer OverlayPhrase, err error) {
+	var out *C.TpdfOverlayPhrase
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_overlay_phrase_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOverlayPhrase)
+}
+
+// OverlayProblem: What can be wrong with a book's narration.
+type OverlayProblem int
+
+// The arms of OverlayProblem.
+const (
+	// OverlayProblemNoOverlay: A content document's `media-overlay` names no item of the manifest.
+	OverlayProblemNoOverlay OverlayProblem = 0
+	// OverlayProblemMissing: The container has not got the overlay document, or it cannot be read out of it.
+	OverlayProblemMissing OverlayProblem = 1
+	// OverlayProblemUnreadable: It is no SMIL document, or its markup ends in the middle: what comes before that is
+	// read.
+	OverlayProblemUnreadable OverlayProblem = 2
+	// OverlayProblemNoText: A phrase has no text, or names nothing that a container could hold.
+	OverlayProblemNoText OverlayProblem = 3
+	// OverlayProblemDocumentMissing: A phrase or a sequence names a content document that the container has not got.
+	OverlayProblemDocumentMissing OverlayProblem = 4
+	// OverlayProblemElementMissing: It names an element that is not in the document.
+	OverlayProblemElementMissing OverlayProblem = 5
+	// OverlayProblemAudioMissing: A clip names an audio file that the container has not got, or none.
+	OverlayProblemAudioMissing OverlayProblem = 6
+	// OverlayProblemClock: A time is none that SMIL has: the clip is as it would be without it.
+	OverlayProblemClock OverlayProblem = 7
+	// OverlayProblemClipEndsFirst: A clip ends where it begins, or before that: it goes on to the end of the file.
+	OverlayProblemClipEndsFirst OverlayProblem = 8
+)
+
+// OverlaySequence: A sequence of an overlay, a `body` or a `seq`: a part of the text with a structure of
+// its own, such as a table or a footnote, which a reader may offer to skip.
+type OverlaySequence struct {
+	// Id: Its `id`.
+	Id *string
+	// Parent: The place in `MediaOverlay::sequences` of the one it is in: of none for the body.
+	Parent *uint64
+	// Text: The part of the text that it is of (`epub:textref`).
+	Text *OverlayText
+	// Semantics: What it is, by the tokens of its `epub:type`.
+	Semantics []string
+	// First: The place in `MediaOverlay::phrases` of the first phrase that is in it.
+	First uint64
+	// After: The place of the first phrase after it, which is where playing goes on where it is
+	// skipped.
+	After uint64
+}
+
+func (v OverlaySequence) write(w *blockWriter) {
+	w.record(1471, 0, 6)
+	writeOption(w, v.Id, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Parent, func(w *blockWriter, v uint64) { w.uint(v) })
+	writeOption(w, v.Text, func(w *blockWriter, v OverlayText) { v.write(w) })
+	writeList(w, v.Semantics, func(w *blockWriter, v string) { w.text(v) })
+	w.uint(v.First)
+	w.uint(v.After)
+}
+
+func readOverlaySequence(r *blockReader) OverlaySequence {
+	more := r.record(1471, 6)
+	v := OverlaySequence{Id: readOption(r, (*blockReader).text), Parent: readOption(r, readUint[uint64]), Text: readOption(r, readOverlayText), Semantics: readList(r, (*blockReader).text), First: readUint[uint64](r), After: readUint[uint64](r)}
+	r.skip(more)
+	return v
+}
+
+// DefaultOverlaySequence is the facade's default OverlaySequence, to set the fields of.
+func DefaultOverlaySequence() (answer OverlaySequence, err error) {
+	var out *C.TpdfOverlaySequence
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_overlay_sequence_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOverlaySequence)
+}
+
+// OverlayText: A part of a content document that an overlay names.
+type OverlayText struct {
+	// Path: The content document's path in the container.
+	Path string
+	// Fragment: What is after the `#`: the `id` of an element, as a rule. Without one it is all of
+	// the document.
+	Fragment *string
+	// Found: Whether the container has the document, and the document an element with the `id`.
+	Found bool
+}
+
+func (v OverlayText) write(w *blockWriter) {
+	w.record(1472, 0, 3)
+	w.text(v.Path)
+	writeOption(w, v.Fragment, func(w *blockWriter, v string) { w.text(v) })
+	w.bool(v.Found)
+}
+
+func readOverlayText(r *blockReader) OverlayText {
+	more := r.record(1472, 3)
+	v := OverlayText{Path: r.text(), Fragment: readOption(r, (*blockReader).text), Found: r.bool()}
+	r.skip(more)
+	return v
+}
+
+// DefaultOverlayText is the facade's default OverlayText, to set the fields of.
+func DefaultOverlayText() (answer OverlayText, err error) {
+	var out *C.TpdfOverlayText
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_overlay_text_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOverlayText)
+}
+
 // EpubNavFromNavigationDocument: The toc of a parsed navigation document (§5.4.1).
 func EpubNavFromNavigationDocument(dom Dom) (answer []NavEntry, err error) {
 	c := new(crossing)
@@ -1206,6 +1501,16 @@ func EpubOcfResolveReference(referring string, reference string, limits EpubLimi
 	return *takeText(out, outLen), nil
 }
 
+// MediaOverlaysRead: Reads the narration of the book that these are the bytes of.
+func MediaOverlaysRead(book []byte) (answer MediaOverlays, err error) {
+	c_book, c_book_len := bytesArg(book)
+	var out *C.TpdfMediaOverlays
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_media_overlays_read(c_book, c_book_len, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readMediaOverlays)
+}
+
 // ContentDocument: Whether this is an EPUB content document (§6), which is the only thing a
 // spine item may be.
 func (v CoreMediaType) ContentDocument() (answer bool, err error) {
@@ -1323,6 +1628,23 @@ func (v *EpubPackagePackage) Language() (answer *string, err error) {
 	var out *C.char
 	var outLen C.size_t
 	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_language(v.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return takeText(out, outLen), nil
+}
+
+// MediaOverlay: The `id` of the item that is the media overlay document of the item with an
+// `id` (§9.3.5.1), or `None` for one that names none.
+func (v *EpubPackagePackage) MediaOverlay(id string) (answer *string, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_id := c.text("id", id)
+	var out *C.char
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus {
+		return C.tpdf_epub_package_package_media_overlay(v.lent(), c_id, &out, &outLen)
+	}); err != nil {
 		return
 	}
 	return takeText(out, outLen), nil

@@ -85,6 +85,19 @@ public final class EpubPackagePackage extends Live {
     }
 
     /**
+     * The <code>id</code> of the item that is the media overlay document of the item with an
+     * <code>id</code> (§9.3.5.1), or <code>None</code> for one that names none.
+     */
+    public String mediaOverlay(String id) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubPackage.tpdf_epub_package_package_media_overlay, call.lend(this), call.text("id", id), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
+    /**
      * The item carrying the <code>nav</code> property, which is the navigation document
      * (§6.3).
      */

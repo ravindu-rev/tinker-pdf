@@ -12,6 +12,12 @@ module TinkerPdf
     extern 'void tpdf_epub_ocf_encryption_free(void *epub_ocf_encryption)'
     extern 'void tpdf_ocf_free(void *ocf)'
     extern 'void tpdf_epub_package_package_free(void *epub_package_package)'
+    extern 'int tpdf_media_overlay_default(void **out)'
+    extern 'int tpdf_media_overlays_default(void **out)'
+    extern 'int tpdf_overlay_clip_default(void **out)'
+    extern 'int tpdf_overlay_phrase_default(void **out)'
+    extern 'int tpdf_overlay_sequence_default(void **out)'
+    extern 'int tpdf_overlay_text_default(void **out)'
     extern 'int tpdf_epub_nav_from_navigation_document(void *dom, void **out)'
     extern 'int tpdf_epub_nav_from_ncx(const uint8_t *bytes, size_t bytes_len, void *limits, void **out)'
     extern 'int tpdf_epub_obfuscation_adobe_key(const char *identifier, void **out)'
@@ -34,6 +40,7 @@ module TinkerPdf
     extern 'int tpdf_epub_ocf_parse_container(const uint8_t *bytes, size_t bytes_len, void *limits, void **out)'
     extern 'int tpdf_epub_ocf_parse_encryption(const uint8_t *bytes, size_t bytes_len, void *limits, void **out)'
     extern 'int tpdf_epub_ocf_resolve_reference(const char *referring, const char *reference, void *limits, void **out, size_t *out_len)'
+    extern 'int tpdf_media_overlays_read(const uint8_t *book, size_t book_len, void **out)'
     extern 'int tpdf_core_media_type_content_document(int core_media_type, int *out)'
     extern 'int tpdf_core_media_type_from_media_type(const char *media_type, int *has_out, int *out)'
     extern 'int tpdf_epub_package_item_has(void *epub_package_item, int property, int *out)'
@@ -44,6 +51,7 @@ module TinkerPdf
     extern 'int tpdf_epub_package_package_item_by_id(void *epub_package_package, const char *id, void **out)'
     extern 'int tpdf_epub_package_package_items(void *epub_package_package, void **out)'
     extern 'int tpdf_epub_package_package_language(void *epub_package_package, void **out, size_t *out_len)'
+    extern 'int tpdf_epub_package_package_media_overlay(void *epub_package_package, const char *id, void **out, size_t *out_len)'
     extern 'int tpdf_epub_package_package_nav(void *epub_package_package, void **out)'
     extern 'int tpdf_epub_package_package_path(void *epub_package_package, void **out, size_t *out_len)'
     extern 'int tpdf_epub_package_package_rendition_layout(void *epub_package_package, int *out)'
@@ -419,6 +427,92 @@ module TinkerPdf
   # algorithm:: The algorithm its `<EncryptionMethod>` names, or `None` where it has none: XML Encryption allows the algorithm to be implied by the key.
   EncryptedResource = Values.struct(1459, 'EncryptedResource', path: 't', algorithm: '?t')
 
+  # One media overlay document (EPUB 3.3 §9.2).
+  #
+  # path:: Its path in the container.
+  # documents:: The paths of the content documents whose manifest items name it.
+  # duration:: How long it is, in seconds, by the package.
+  # sequences:: Its sequences, the `body` first and each before those that are in it.
+  # phrases:: Its phrases, in the order that they are played in.
+  MediaOverlay = Values.struct(1465, 'MediaOverlay', path: 't', documents: '[t', duration: '?r', sequences: '[#1471;', phrases: '[#1469;')
+
+  # The narration of a book: its media overlays, and what its package says of them
+  # (EPUB 3.3 §9.3.5).
+  #
+  # overlays:: The overlay documents, in the order that a reader comes to the text of each: that of the spine, and after it that of the manifest for one whose content document the spine does not name, as the navigation document may be.
+  # duration:: How long all of it is, in seconds, by the package (`media:duration`).
+  # narrators:: Who reads it (`media:narrator`).
+  # active_class:: The class that the style sheets have for the element that is being read (`media:active-class`).
+  # playback_active_class:: The class that they have for the root of a document that is being read (`media:playback-active-class`).
+  # defects:: What of it was not read or names what is not there, in the order that it was met, each thing once for the document that it is of.
+  MediaOverlays = Values.struct(1466, 'MediaOverlays', overlays: '[#1465;', duration: '?r', narrators: '[t', active_class: '?t', playback_active_class: '?t', defects: '[#1468;')
+
+  # A clip of an audio file.
+  #
+  # href:: The reference to the file, as it is written.
+  # path:: The file's path in the container, or `None` for one that is not in one: an overlay may name a remote resource (§3.6).
+  # begin:: Where it begins in the file, in seconds.
+  # end:: Where it ends, in seconds, or `None` where it goes on to the end of the file.
+  # found:: Whether the container has the file. Of one that is not in it this says nothing.
+  OverlayClip = Values.struct(1467, 'OverlayClip', href: 't', path: '?t', begin: 'r', end: '?r', found: 'b')
+
+  # Something of a book's narration that is not as it says.
+  #
+  # item:: The path of the overlay document that it is in, or, for one that names no overlay (`OverlayProblem::NoOverlay`), of the content document.
+  # problem:: What is wrong.
+  # count:: How many times it is.
+  OverlayDefect = Values.struct(1468, 'OverlayDefect', item: 't', problem: '#1470;', count: 'z')
+
+  # A phrase of an overlay, a `par`: a part of the text and what is heard while it is shown.
+  #
+  # id:: Its `id`.
+  # sequence:: The place in `MediaOverlay::sequences` of the innermost sequence it is in.
+  # text:: The part of the text. Each phrase is to have one.
+  # audio:: What is heard. A phrase with none may be spoken by the reader itself (§9.3.2.4).
+  # semantics:: What it is, by the tokens of its `epub:type`.
+  OverlayPhrase = Values.struct(1469, 'OverlayPhrase', id: '?t', sequence: 'z', text: '?#1472;', audio: '?#1467;', semantics: '[t')
+
+  # What can be wrong with a book's narration.
+  #
+  # NO_OVERLAY:: A content document's `media-overlay` names no item of the manifest.
+  # MISSING:: The container has not got the overlay document, or it cannot be read out of it.
+  # UNREADABLE:: It is no SMIL document, or its markup ends in the middle: what comes before that is read.
+  # NO_TEXT:: A phrase has no text, or names nothing that a container could hold.
+  # DOCUMENT_MISSING:: A phrase or a sequence names a content document that the container has not got.
+  # ELEMENT_MISSING:: It names an element that is not in the document.
+  # AUDIO_MISSING:: A clip names an audio file that the container has not got, or none.
+  # CLOCK:: A time is none that SMIL has: the clip is as it would be without it.
+  # CLIP_ENDS_FIRST:: A clip ends where it begins, or before that: it goes on to the end of the file.
+  OverlayProblem = Values.constants(
+    NO_OVERLAY: 0,
+    MISSING: 1,
+    UNREADABLE: 2,
+    NO_TEXT: 3,
+    DOCUMENT_MISSING: 4,
+    ELEMENT_MISSING: 5,
+    AUDIO_MISSING: 6,
+    CLOCK: 7,
+    CLIP_ENDS_FIRST: 8
+  )
+
+  # A sequence of an overlay, a `body` or a `seq`: a part of the text with a structure of
+  # its own, such as a table or a footnote, which a reader may offer to skip.
+  #
+  # id:: Its `id`.
+  # parent:: The place in `MediaOverlay::sequences` of the one it is in: of none for the body.
+  # text:: The part of the text that it is of (`epub:textref`).
+  # semantics:: What it is, by the tokens of its `epub:type`.
+  # first:: The place in `MediaOverlay::phrases` of the first phrase that is in it.
+  # after:: The place of the first phrase after it, which is where playing goes on where it is skipped.
+  OverlaySequence = Values.struct(1471, 'OverlaySequence', id: '?t', parent: '?z', text: '?#1472;', semantics: '[t', first: 'z', after: 'z')
+
+  # A part of a content document that an overlay names.
+  #
+  # path:: The content document's path in the container.
+  # fragment:: What is after the `#`: the `id` of an element, as a rule. Without one it is all of the document.
+  # found:: Whether the container has the document, and the document an element with the `id`.
+  OverlayText = Values.struct(1472, 'OverlayText', path: 't', fragment: '?t', found: 'b')
+
   class BoxLayoutLimits
     # The facade's default, to set the fields of.
     def self.default
@@ -722,6 +816,14 @@ module TinkerPdf
       end
     end
 
+    # The `id` of the item that is the media overlay document of the item with an
+    # `id` (§9.3.5.1), or `None` for one that names none.
+    def media_overlay(id)
+      Crossing.open do |call|
+        call.answer('?t') { |out, out_length| Native.tpdf_epub_package_package_media_overlay(call.lend(self, 419, 'epub_package_package'), call.text(id, 'id'), out, out_length) }
+      end
+    end
+
     # The item carrying the `nav` property, which is the navigation document
     # (§6.3).
     def nav
@@ -798,6 +900,27 @@ module TinkerPdf
     end
   end
 
+  class MediaOverlay
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1465;') { |out| Native.tpdf_media_overlay_default(out) } }
+    end
+  end
+
+  class MediaOverlays
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1466;') { |out| Native.tpdf_media_overlays_default(out) } }
+    end
+
+    # Reads the narration of the book that these are the bytes of.
+    def self.read(book)
+      Crossing.open do |call|
+        call.answer('#1466;') { |out| Native.tpdf_media_overlays_read(call.bytes(book, 'book'), book.bytesize, out) }
+      end
+    end
+  end
+
   class Ocf
     # The archive underneath, for a caller that wants its warnings or its
     # spend.
@@ -864,6 +987,34 @@ module TinkerPdf
       Crossing.open do |call|
         call.answer('[#411;') { |out| Native.tpdf_ocf_warnings(call.lend(self, 410, 'ocf'), out) }
       end
+    end
+  end
+
+  class OverlayClip
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1467;') { |out| Native.tpdf_overlay_clip_default(out) } }
+    end
+  end
+
+  class OverlayPhrase
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1469;') { |out| Native.tpdf_overlay_phrase_default(out) } }
+    end
+  end
+
+  class OverlaySequence
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1471;') { |out| Native.tpdf_overlay_sequence_default(out) } }
+    end
+  end
+
+  class OverlayText
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1472;') { |out| Native.tpdf_overlay_text_default(out) } }
     end
   end
 

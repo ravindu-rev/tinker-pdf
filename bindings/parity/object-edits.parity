@@ -53,3 +53,9 @@ fails inspect::find(looked, "Root//")
 let labels = inspect::Labels::of(looked)
 show labels.objects()
 show labels.path(labels.objects()[0])
+
+# Where the bytes of a file go.
+let audit = space_audit::audit(looked, 3)
+show audit
+show audit.bytes(space_audit::SpaceUse::Fonts)
+every space_audit::SpaceUse

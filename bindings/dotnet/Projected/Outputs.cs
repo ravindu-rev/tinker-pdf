@@ -299,7 +299,7 @@ public sealed partial record Svg(string Markup, double Width, double Height, IRe
 
 /// <summary>How a page is written as SVG. See <c>Page::to_svg</c>.</summary>
 /// <param name="Annotations">Whether annotations' appearances are written after the content, as <c>crate::RenderOptions::annotations</c> decides for a render. On by default.</param>
-/// <param name="RasterScale">Pixels per point for what is rasterised — a shading no gradient can state exactly, a tiling pattern. 2 by default, which is 144 dpi; clamped to <c>0.25..=16</c>, and a value that is not a finite positive number is read as the default.</param>
+/// <param name="RasterScale">Pixels per point for what is rasterised — a shading no gradient can state exactly, a tiling pattern, a soft mask no <c>&lt;mask&gt;</c> of vectors states. 2 by default, which is 144 dpi; clamped to <c>0.25..=16</c>, and a value that is not a finite positive number is read as the default.</param>
 /// <param name="MaxBytes">The most markup the writer may produce, in bytes of elements: see the module documentation's *How large the output may be*. <c>MAX_SVG_BYTES</c> by default, and never more — a larger value is read as that cap, so this lowers the ceiling and cannot raise it.</param>
 public sealed partial record SvgOptions(bool Annotations, double RasterScale, ulong MaxBytes) : IValue
 {
@@ -328,13 +328,6 @@ public abstract partial record SvgWarning : IValue
     /// <param name="What">What was.</param>
     /// <param name="Name">Its resource name: the shading <c>sh</c> painted, or the pattern a fill or a stroke was painted with, in the scope it was drawn in.</param>
     public sealed record Rasterised(global::TinkerPdf.Rasterised What, string Name) : SvgWarning;
-
-    /// <summary>
-    /// A soft mask (11.6.5) was declined — SVG's <c>&lt;mask&gt;</c> is refused by
-    /// <c>tinker-pdf-svg</c> — and what it masked is drawn unmasked.
-    /// </summary>
-    /// <param name="Group">The mask's transparency group, the <c>/SMask</c> dictionary's <c>/G</c>, by reference; <c>None</c> for one reached without one. The group rather than the <c>ExtGState</c> that installed it, because a device is handed the state a <c>gs</c> made and never the <c>gs</c>.</param>
-    public sealed record SoftMaskRefused(ObjRef? Group) : SvgWarning;
 
     /// <summary>
     /// A blend mode other than <c>Normal</c> (11.3.5) — <c>feBlend</c>, a <c>&lt;filter&gt;</c> —
@@ -372,6 +365,16 @@ public abstract partial record SvgWarning : IValue
     /// </summary>
     /// <param name="Value">What a render of the page says, in the renderer's own words, about something the writer met too: a font with no outline, an image this build cannot decode (a grey placeholder stands in for it, as on a render), a shading or pattern it does not paint, an image decoded with damage tolerated, a hidden layer, a text clip with no glyphs — and whatever the renderer said while drawing a rasterised paint.</param>
     public sealed record Render(RenderWarning Value) : SvgWarning;
+
+    /// <summary>
+    /// A soft mask (11.6.5) written as one picture of its values at
+    /// <c>SvgOptions::raster_scale</c> rather than as vectors: one whose <c>/TR</c> is
+    /// no straight line, whose group has a blend mode or a knockout that its
+    /// values depend on, or whose content is more than a reader of the file
+    /// would expand for everything it masks.
+    /// </summary>
+    /// <param name="Group">The mask's transparency group, the <c>/SMask</c> dictionary's <c>/G</c>, by reference; <c>None</c> for one reached without one. The group rather than the <c>ExtGState</c> that installed it, because a device is handed the state a <c>gs</c> made and never the <c>gs</c>.</param>
+    public sealed record SoftMaskRasterised(ObjRef? Group) : SvgWarning;
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
@@ -1519,12 +1522,12 @@ internal static partial class Codec
         return arm switch
         {
             0 => r.Done<SvgWarning>(fields - 2, new SvgWarning.Rasterised((Rasterised)r.Arm(1300), r.Text())),
-            1 => r.Done<SvgWarning>(fields - 1, new SvgWarning.SoftMaskRefused(r.Option(Codec.ReadObjRef))),
             2 => r.Done<SvgWarning>(fields - 1, new SvgWarning.BlendModeRefused(r.Text())),
             3 => r.Done<SvgWarning>(fields - 1, new SvgWarning.KnockoutRefused(r.Text())),
             4 => r.Done<SvgWarning>(fields - 1, new SvgWarning.AppearanceKnockoutRefused(r.Uint())),
             5 => r.Done<SvgWarning>(fields - 1, new SvgWarning.Truncated(r.Uint())),
             6 => r.Done<SvgWarning>(fields - 1, new SvgWarning.Render(Codec.ReadRenderWarning(r))),
+            7 => r.Done<SvgWarning>(fields - 1, new SvgWarning.SoftMaskRasterised(r.Option(Codec.ReadObjRef))),
             _ => throw r.Unknown("SvgWarning", arm),
         };
     }
@@ -1537,10 +1540,6 @@ internal static partial class Codec
                 w.Record(1320, 0, 2);
                 w.Arm(1300, (int)arm.What);
                 w.Text(arm.Name);
-                break;
-            case SvgWarning.SoftMaskRefused arm:
-                w.Record(1320, 1, 1);
-                w.Option(arm.Group, Codec.Write);
                 break;
             case SvgWarning.BlendModeRefused arm:
                 w.Record(1320, 2, 1);
@@ -1561,6 +1560,10 @@ internal static partial class Codec
             case SvgWarning.Render arm:
                 w.Record(1320, 6, 1);
                 Codec.Write(w, arm.Value);
+                break;
+            case SvgWarning.SoftMaskRasterised arm:
+                w.Record(1320, 7, 1);
+                w.Option(arm.Group, Codec.Write);
                 break;
         }
     }

@@ -1485,6 +1485,23 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_IGNORED_RIGHT = 1462,
   TPDF_TYPE_USAGE_RIGHT = 1463,
   TPDF_TYPE_USAGE_RIGHTS = 1464,
+  TPDF_TYPE_MEDIA_OVERLAY = 1465,
+  TPDF_TYPE_MEDIA_OVERLAYS = 1466,
+  TPDF_TYPE_OVERLAY_CLIP = 1467,
+  TPDF_TYPE_OVERLAY_DEFECT = 1468,
+  TPDF_TYPE_OVERLAY_PHRASE = 1469,
+  TPDF_TYPE_OVERLAY_PROBLEM = 1470,
+  TPDF_TYPE_OVERLAY_SEQUENCE = 1471,
+  TPDF_TYPE_OVERLAY_TEXT = 1472,
+  TPDF_TYPE_OBJECT_SPACE = 1473,
+  TPDF_TYPE_SPACE_AUDIT = 1474,
+  TPDF_TYPE_SPACE_TAKEN = 1475,
+  TPDF_TYPE_SPACE_USE = 1476,
+  TPDF_TYPE_ACTION_ERROR = 1477,
+  TPDF_TYPE_ACTION_PLACE = 1478,
+  TPDF_TYPE_DOCUMENT_EVENT = 1479,
+  TPDF_TYPE_PAGE_EVENT = 1480,
+  TPDF_TYPE_UNWRITABLE_ACTION = 1481,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -1974,6 +1991,11 @@ typedef TpdfValue TpdfUnreached;
 typedef TpdfValue TpdfEncryptedResource;
 typedef TpdfValue TpdfClearSignatureError;
 typedef TpdfValue TpdfIgnoredRight;
+typedef TpdfValue TpdfOverlayDefect;
+typedef TpdfValue TpdfObjectSpace;
+typedef TpdfValue TpdfSpaceTaken;
+typedef TpdfValue TpdfActionError;
+typedef TpdfValue TpdfUnwritableAction;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -45503,7 +45525,7 @@ static inline void tpdf_svg_set_warnings(TpdfSvg *of, TpdfValue *warnings) { tpd
 /* Whether annotations' appearances are written after the content, as `crate::RenderOptions::annotations` decides for a render. On by default. */
 static inline int tpdf_svg_options_annotations(const TpdfSvgOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
 
-/* Pixels per point for what is rasterised — a shading no gradient can state exactly, a tiling pattern. 2 by default, which is 144 dpi; clamped to `0.25..=16`, and a value that is not a finite positive number is read as the default. */
+/* Pixels per point for what is rasterised — a shading no gradient can state exactly, a tiling pattern, a soft mask no `<mask>` of vectors states. 2 by default, which is 144 dpi; clamped to `0.25..=16`, and a value that is not a finite positive number is read as the default. */
 static inline double tpdf_svg_options_raster_scale(const TpdfSvgOptions *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
 
 /* The most markup the writer may produce, in bytes of elements: see the module documentation's *How large the output may be*. `MAX_SVG_BYTES` by default, and never more — a larger value is read as that cap, so this lowers the ceiling and cannot raise it. */
@@ -45518,8 +45540,6 @@ static inline void tpdf_svg_options_set_max_bytes(TpdfSvgOptions *of, uint64_t m
 typedef enum TpdfSvgWarningKind {
   /* Drawn as an embedded raster at `SvgOptions::raster_scale` rather than as vectors. */
   TPDF_SVG_WARNING_RASTERISED = 0,
-  /* A soft mask (11.6.5) was declined — SVG's `<mask>` is refused by `tinker-pdf-svg` — and what it masked is drawn unmasked. */
-  TPDF_SVG_WARNING_SOFT_MASK_REFUSED = 1,
   /* A blend mode other than `Normal` (11.3.5) — `feBlend`, a `<filter>` — drawn with the normal one. */
   TPDF_SVG_WARNING_BLEND_MODE_REFUSED = 2,
   /* A knockout transparency group (11.4.5), drawn as an ordinary one. */
@@ -45530,6 +45550,8 @@ typedef enum TpdfSvgWarningKind {
   TPDF_SVG_WARNING_TRUNCATED = 5,
   /* What a render of the page says, in the renderer's own words, about something the writer met too: a font with no outline, an image this build cannot decode (a grey placeholder stands in for it, as on a render), a shading or pattern it does not paint, an image decoded with damage tolerated, a hidden layer, a text clip with no glyphs — and whatever the renderer said while drawing a rasterised paint. */
   TPDF_SVG_WARNING_RENDER = 6,
+  /* A soft mask (11.6.5) written as one picture of its values at `SvgOptions::raster_scale` rather than as vectors: one whose `/TR` is no straight line, whose group has a blend mode or a knockout that its values depend on, or whose content is more than a reader of the file would expand for everything it masks. */
+  TPDF_SVG_WARNING_SOFT_MASK_RASTERISED = 7,
 } TpdfSvgWarningKind;
 
 static inline TpdfSvgWarningKind tpdf_svg_warning_kind(const TpdfSvgWarning *of) { return (TpdfSvgWarningKind)tpdf_value_arm(of); }
@@ -45544,15 +45566,6 @@ static inline TpdfSvgWarning *tpdf_svg_warning_new_rasterised(int what, const ch
   TpdfSvgWarning *of = tpdf_value_new_record(1320, 0);
   tpdf_value_push(of, tpdf_value_new_arm(1300, (uint16_t)what));
   tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
-  return of;
-}
-
-/* The mask's transparency group, the `/SMask` dictionary's `/G`, by reference; `None` for one reached without one. The group rather than the `ExtGState` that installed it, because a device is handed the state a `gs` made and never the `gs`. */
-static inline const TpdfObjRef *tpdf_svg_warning_soft_mask_refused_group(const TpdfSvgWarning *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_SVG_WARNING_SOFT_MASK_REFUSED ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
-
-static inline TpdfSvgWarning *tpdf_svg_warning_new_soft_mask_refused(TpdfObjRef *group) {
-  TpdfSvgWarning *of = tpdf_value_new_record(1320, 1);
-  tpdf_value_push(of, group);
   return of;
 }
 
@@ -45598,6 +45611,15 @@ static inline const TpdfRenderWarning *tpdf_svg_warning_render_value(const TpdfS
 static inline TpdfSvgWarning *tpdf_svg_warning_new_render(TpdfRenderWarning *value) {
   TpdfSvgWarning *of = tpdf_value_new_record(1320, 6);
   tpdf_value_push(of, value);
+  return of;
+}
+
+/* The mask's transparency group, the `/SMask` dictionary's `/G`, by reference; `None` for one reached without one. The group rather than the `ExtGState` that installed it, because a device is handed the state a `gs` made and never the `gs`. */
+static inline const TpdfObjRef *tpdf_svg_warning_soft_mask_rasterised_group(const TpdfSvgWarning *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_SVG_WARNING_SOFT_MASK_RASTERISED ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfSvgWarning *tpdf_svg_warning_new_soft_mask_rasterised(TpdfObjRef *group) {
+  TpdfSvgWarning *of = tpdf_value_new_record(1320, 7);
+  tpdf_value_push(of, group);
   return of;
 }
 
@@ -50223,6 +50245,530 @@ static inline void tpdf_usage_rights_set_restricts(TpdfUsageRights *of, int rest
 static inline void tpdf_usage_rights_set_message(TpdfUsageRights *of, const char *message) { tpdf_value_set(of, 2, (message ? tpdf_value_new_text(message, strlen(message)) : NULL)); }
 static inline void tpdf_usage_rights_set_version(TpdfUsageRights *of, const char *version) { tpdf_value_set(of, 3, (version ? tpdf_value_new_text(version, strlen(version)) : NULL)); }
 static inline void tpdf_usage_rights_set_ignored(TpdfUsageRights *of, TpdfValue *ignored) { tpdf_value_set(of, 4, ignored); }
+
+/* ---- epub::overlays::MediaOverlay.
+ * One media overlay document (EPUB 3.3 §9.2). */
+
+/* Its path in the container. */
+static inline const char *tpdf_media_overlay_path(const TpdfMediaOverlay *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The paths of the content documents whose manifest items name it. */
+static inline const TpdfValue *tpdf_media_overlay_documents(const TpdfMediaOverlay *of) { return tpdf_value_at(of, 1); }
+
+/* How long it is, in seconds, by the package. */
+static inline int tpdf_media_overlay_duration(const TpdfMediaOverlay *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* Its sequences, the `body` first and each before those that are in it. */
+static inline const TpdfValue *tpdf_media_overlay_sequences(const TpdfMediaOverlay *of) { return tpdf_value_at(of, 3); }
+
+/* Its phrases, in the order that they are played in. */
+static inline const TpdfValue *tpdf_media_overlay_phrases(const TpdfMediaOverlay *of) { return tpdf_value_at(of, 4); }
+
+static inline TpdfMediaOverlay *tpdf_media_overlay_new(const char *path, TpdfValue *documents, int has_duration, double duration, TpdfValue *sequences, TpdfValue *phrases) {
+  TpdfMediaOverlay *of = tpdf_value_new_record(1465, 0);
+  tpdf_value_push(of, tpdf_value_new_text(path, strlen(path)));
+  tpdf_value_push(of, documents);
+  tpdf_value_push(of, (has_duration ? tpdf_value_new_real(duration) : NULL));
+  tpdf_value_push(of, sequences);
+  tpdf_value_push(of, phrases);
+  return of;
+}
+static inline void tpdf_media_overlay_set_path(TpdfMediaOverlay *of, const char *path) { tpdf_value_set(of, 0, tpdf_value_new_text(path, strlen(path))); }
+static inline void tpdf_media_overlay_set_documents(TpdfMediaOverlay *of, TpdfValue *documents) { tpdf_value_set(of, 1, documents); }
+static inline void tpdf_media_overlay_set_duration(TpdfMediaOverlay *of, int has_duration, double duration) { tpdf_value_set(of, 2, (has_duration ? tpdf_value_new_real(duration) : NULL)); }
+static inline void tpdf_media_overlay_set_sequences(TpdfMediaOverlay *of, TpdfValue *sequences) { tpdf_value_set(of, 3, sequences); }
+static inline void tpdf_media_overlay_set_phrases(TpdfMediaOverlay *of, TpdfValue *phrases) { tpdf_value_set(of, 4, phrases); }
+
+/* ---- epub::overlays::MediaOverlays.
+ * The narration of a book: its media overlays, and what its package says of them
+ * (EPUB 3.3 §9.3.5). */
+
+/* The overlay documents, in the order that a reader comes to the text of each: that of the spine, and after it that of the manifest for one whose content document the spine does not name, as the navigation document may be. */
+static inline const TpdfValue *tpdf_media_overlays_overlays(const TpdfMediaOverlays *of) { return tpdf_value_at(of, 0); }
+
+/* How long all of it is, in seconds, by the package (`media:duration`). */
+static inline int tpdf_media_overlays_duration(const TpdfMediaOverlays *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* Who reads it (`media:narrator`). */
+static inline const TpdfValue *tpdf_media_overlays_narrators(const TpdfMediaOverlays *of) { return tpdf_value_at(of, 2); }
+
+/* The class that the style sheets have for the element that is being read (`media:active-class`). */
+static inline const char *tpdf_media_overlays_active_class(const TpdfMediaOverlays *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* The class that they have for the root of a document that is being read (`media:playback-active-class`). */
+static inline const char *tpdf_media_overlays_playback_active_class(const TpdfMediaOverlays *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* What of it was not read or names what is not there, in the order that it was met, each thing once for the document that it is of. */
+static inline const TpdfValue *tpdf_media_overlays_defects(const TpdfMediaOverlays *of) { return tpdf_value_at(of, 5); }
+
+static inline TpdfMediaOverlays *tpdf_media_overlays_new(TpdfValue *overlays, int has_duration, double duration, TpdfValue *narrators, const char *active_class, const char *playback_active_class, TpdfValue *defects) {
+  TpdfMediaOverlays *of = tpdf_value_new_record(1466, 0);
+  tpdf_value_push(of, overlays);
+  tpdf_value_push(of, (has_duration ? tpdf_value_new_real(duration) : NULL));
+  tpdf_value_push(of, narrators);
+  tpdf_value_push(of, (active_class ? tpdf_value_new_text(active_class, strlen(active_class)) : NULL));
+  tpdf_value_push(of, (playback_active_class ? tpdf_value_new_text(playback_active_class, strlen(playback_active_class)) : NULL));
+  tpdf_value_push(of, defects);
+  return of;
+}
+static inline void tpdf_media_overlays_set_overlays(TpdfMediaOverlays *of, TpdfValue *overlays) { tpdf_value_set(of, 0, overlays); }
+static inline void tpdf_media_overlays_set_duration(TpdfMediaOverlays *of, int has_duration, double duration) { tpdf_value_set(of, 1, (has_duration ? tpdf_value_new_real(duration) : NULL)); }
+static inline void tpdf_media_overlays_set_narrators(TpdfMediaOverlays *of, TpdfValue *narrators) { tpdf_value_set(of, 2, narrators); }
+static inline void tpdf_media_overlays_set_active_class(TpdfMediaOverlays *of, const char *active_class) { tpdf_value_set(of, 3, (active_class ? tpdf_value_new_text(active_class, strlen(active_class)) : NULL)); }
+static inline void tpdf_media_overlays_set_playback_active_class(TpdfMediaOverlays *of, const char *playback_active_class) { tpdf_value_set(of, 4, (playback_active_class ? tpdf_value_new_text(playback_active_class, strlen(playback_active_class)) : NULL)); }
+static inline void tpdf_media_overlays_set_defects(TpdfMediaOverlays *of, TpdfValue *defects) { tpdf_value_set(of, 5, defects); }
+
+/* ---- epub::overlays::OverlayClip.
+ * A clip of an audio file. */
+
+/* The reference to the file, as it is written. */
+static inline const char *tpdf_overlay_clip_href(const TpdfOverlayClip *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The file's path in the container, or `None` for one that is not in one: an overlay may name a remote resource (§3.6). */
+static inline const char *tpdf_overlay_clip_path(const TpdfOverlayClip *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* Where it begins in the file, in seconds. */
+static inline double tpdf_overlay_clip_begin(const TpdfOverlayClip *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+/* Where it ends, in seconds, or `None` where it goes on to the end of the file. */
+static inline int tpdf_overlay_clip_end(const TpdfOverlayClip *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* Whether the container has the file. Of one that is not in it this says nothing. */
+static inline int tpdf_overlay_clip_found(const TpdfOverlayClip *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+static inline TpdfOverlayClip *tpdf_overlay_clip_new(const char *href, const char *path, double begin, int has_end, double end, int found) {
+  TpdfOverlayClip *of = tpdf_value_new_record(1467, 0);
+  tpdf_value_push(of, tpdf_value_new_text(href, strlen(href)));
+  tpdf_value_push(of, (path ? tpdf_value_new_text(path, strlen(path)) : NULL));
+  tpdf_value_push(of, tpdf_value_new_real(begin));
+  tpdf_value_push(of, (has_end ? tpdf_value_new_real(end) : NULL));
+  tpdf_value_push(of, tpdf_value_new_bool(found));
+  return of;
+}
+static inline void tpdf_overlay_clip_set_href(TpdfOverlayClip *of, const char *href) { tpdf_value_set(of, 0, tpdf_value_new_text(href, strlen(href))); }
+static inline void tpdf_overlay_clip_set_path(TpdfOverlayClip *of, const char *path) { tpdf_value_set(of, 1, (path ? tpdf_value_new_text(path, strlen(path)) : NULL)); }
+static inline void tpdf_overlay_clip_set_begin(TpdfOverlayClip *of, double begin) { tpdf_value_set(of, 2, tpdf_value_new_real(begin)); }
+static inline void tpdf_overlay_clip_set_end(TpdfOverlayClip *of, int has_end, double end) { tpdf_value_set(of, 3, (has_end ? tpdf_value_new_real(end) : NULL)); }
+static inline void tpdf_overlay_clip_set_found(TpdfOverlayClip *of, int found) { tpdf_value_set(of, 4, tpdf_value_new_bool(found)); }
+
+/* ---- epub::overlays::OverlayDefect.
+ * Something of a book's narration that is not as it says. */
+
+/* The path of the overlay document that it is in, or, for one that names no overlay (`OverlayProblem::NoOverlay`), of the content document. */
+static inline const char *tpdf_overlay_defect_item(const TpdfOverlayDefect *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What is wrong. */
+static inline int tpdf_overlay_defect_problem(const TpdfOverlayDefect *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* How many times it is. */
+static inline uint64_t tpdf_overlay_defect_count(const TpdfOverlayDefect *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+static inline TpdfOverlayDefect *tpdf_overlay_defect_new(const char *item, int problem, uint64_t count) {
+  TpdfOverlayDefect *of = tpdf_value_new_record(1468, 0);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, tpdf_value_new_arm(1470, (uint16_t)problem));
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+static inline void tpdf_overlay_defect_set_item(TpdfOverlayDefect *of, const char *item) { tpdf_value_set(of, 0, tpdf_value_new_text(item, strlen(item))); }
+static inline void tpdf_overlay_defect_set_problem(TpdfOverlayDefect *of, int problem) { tpdf_value_set(of, 1, tpdf_value_new_arm(1470, (uint16_t)problem)); }
+static inline void tpdf_overlay_defect_set_count(TpdfOverlayDefect *of, uint64_t count) { tpdf_value_set(of, 2, tpdf_value_new_uint(count)); }
+
+/* ---- epub::overlays::OverlayPhrase.
+ * A phrase of an overlay, a `par`: a part of the text and what is heard while it is shown. */
+
+/* Its `id`. */
+static inline const char *tpdf_overlay_phrase_id(const TpdfOverlayPhrase *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The place in `MediaOverlay::sequences` of the innermost sequence it is in. */
+static inline uint64_t tpdf_overlay_phrase_sequence(const TpdfOverlayPhrase *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The part of the text. Each phrase is to have one. */
+static inline const TpdfOverlayText *tpdf_overlay_phrase_text(const TpdfOverlayPhrase *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What is heard. A phrase with none may be spoken by the reader itself (§9.3.2.4). */
+static inline const TpdfOverlayClip *tpdf_overlay_phrase_audio(const TpdfOverlayPhrase *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What it is, by the tokens of its `epub:type`. */
+static inline const TpdfValue *tpdf_overlay_phrase_semantics(const TpdfOverlayPhrase *of) { return tpdf_value_at(of, 4); }
+
+static inline TpdfOverlayPhrase *tpdf_overlay_phrase_new(const char *id, uint64_t sequence, TpdfOverlayText *text, TpdfOverlayClip *audio, TpdfValue *semantics) {
+  TpdfOverlayPhrase *of = tpdf_value_new_record(1469, 0);
+  tpdf_value_push(of, (id ? tpdf_value_new_text(id, strlen(id)) : NULL));
+  tpdf_value_push(of, tpdf_value_new_uint(sequence));
+  tpdf_value_push(of, text);
+  tpdf_value_push(of, audio);
+  tpdf_value_push(of, semantics);
+  return of;
+}
+static inline void tpdf_overlay_phrase_set_id(TpdfOverlayPhrase *of, const char *id) { tpdf_value_set(of, 0, (id ? tpdf_value_new_text(id, strlen(id)) : NULL)); }
+static inline void tpdf_overlay_phrase_set_sequence(TpdfOverlayPhrase *of, uint64_t sequence) { tpdf_value_set(of, 1, tpdf_value_new_uint(sequence)); }
+static inline void tpdf_overlay_phrase_set_text(TpdfOverlayPhrase *of, TpdfOverlayText *text) { tpdf_value_set(of, 2, text); }
+static inline void tpdf_overlay_phrase_set_audio(TpdfOverlayPhrase *of, TpdfOverlayClip *audio) { tpdf_value_set(of, 3, audio); }
+static inline void tpdf_overlay_phrase_set_semantics(TpdfOverlayPhrase *of, TpdfValue *semantics) { tpdf_value_set(of, 4, semantics); }
+
+/* ---- epub::overlays::OverlayProblem.
+ * What can be wrong with a book's narration. */
+
+typedef enum TpdfOverlayProblemKind {
+  /* A content document's `media-overlay` names no item of the manifest. */
+  TPDF_OVERLAY_PROBLEM_NO_OVERLAY = 0,
+  /* The container has not got the overlay document, or it cannot be read out of it. */
+  TPDF_OVERLAY_PROBLEM_MISSING = 1,
+  /* It is no SMIL document, or its markup ends in the middle: what comes before that is read. */
+  TPDF_OVERLAY_PROBLEM_UNREADABLE = 2,
+  /* A phrase has no text, or names nothing that a container could hold. */
+  TPDF_OVERLAY_PROBLEM_NO_TEXT = 3,
+  /* A phrase or a sequence names a content document that the container has not got. */
+  TPDF_OVERLAY_PROBLEM_DOCUMENT_MISSING = 4,
+  /* It names an element that is not in the document. */
+  TPDF_OVERLAY_PROBLEM_ELEMENT_MISSING = 5,
+  /* A clip names an audio file that the container has not got, or none. */
+  TPDF_OVERLAY_PROBLEM_AUDIO_MISSING = 6,
+  /* A time is none that SMIL has: the clip is as it would be without it. */
+  TPDF_OVERLAY_PROBLEM_CLOCK = 7,
+  /* A clip ends where it begins, or before that: it goes on to the end of the file. */
+  TPDF_OVERLAY_PROBLEM_CLIP_ENDS_FIRST = 8,
+} TpdfOverlayProblemKind;
+
+/* ---- epub::overlays::OverlaySequence.
+ * A sequence of an overlay, a `body` or a `seq`: a part of the text with a structure of
+ * its own, such as a table or a footnote, which a reader may offer to skip. */
+
+/* Its `id`. */
+static inline const char *tpdf_overlay_sequence_id(const TpdfOverlaySequence *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The place in `MediaOverlay::sequences` of the one it is in: of none for the body. */
+static inline int tpdf_overlay_sequence_parent(const TpdfOverlaySequence *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* The part of the text that it is of (`epub:textref`). */
+static inline const TpdfOverlayText *tpdf_overlay_sequence_text(const TpdfOverlaySequence *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What it is, by the tokens of its `epub:type`. */
+static inline const TpdfValue *tpdf_overlay_sequence_semantics(const TpdfOverlaySequence *of) { return tpdf_value_at(of, 3); }
+
+/* The place in `MediaOverlay::phrases` of the first phrase that is in it. */
+static inline uint64_t tpdf_overlay_sequence_first(const TpdfOverlaySequence *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* The place of the first phrase after it, which is where playing goes on where it is skipped. */
+static inline uint64_t tpdf_overlay_sequence_after(const TpdfOverlaySequence *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+static inline TpdfOverlaySequence *tpdf_overlay_sequence_new(const char *id, int has_parent, uint64_t parent, TpdfOverlayText *text, TpdfValue *semantics, uint64_t first, uint64_t after) {
+  TpdfOverlaySequence *of = tpdf_value_new_record(1471, 0);
+  tpdf_value_push(of, (id ? tpdf_value_new_text(id, strlen(id)) : NULL));
+  tpdf_value_push(of, (has_parent ? tpdf_value_new_uint(parent) : NULL));
+  tpdf_value_push(of, text);
+  tpdf_value_push(of, semantics);
+  tpdf_value_push(of, tpdf_value_new_uint(first));
+  tpdf_value_push(of, tpdf_value_new_uint(after));
+  return of;
+}
+static inline void tpdf_overlay_sequence_set_id(TpdfOverlaySequence *of, const char *id) { tpdf_value_set(of, 0, (id ? tpdf_value_new_text(id, strlen(id)) : NULL)); }
+static inline void tpdf_overlay_sequence_set_parent(TpdfOverlaySequence *of, int has_parent, uint64_t parent) { tpdf_value_set(of, 1, (has_parent ? tpdf_value_new_uint(parent) : NULL)); }
+static inline void tpdf_overlay_sequence_set_text(TpdfOverlaySequence *of, TpdfOverlayText *text) { tpdf_value_set(of, 2, text); }
+static inline void tpdf_overlay_sequence_set_semantics(TpdfOverlaySequence *of, TpdfValue *semantics) { tpdf_value_set(of, 3, semantics); }
+static inline void tpdf_overlay_sequence_set_first(TpdfOverlaySequence *of, uint64_t first) { tpdf_value_set(of, 4, tpdf_value_new_uint(first)); }
+static inline void tpdf_overlay_sequence_set_after(TpdfOverlaySequence *of, uint64_t after) { tpdf_value_set(of, 5, tpdf_value_new_uint(after)); }
+
+/* ---- epub::overlays::OverlayText.
+ * A part of a content document that an overlay names. */
+
+/* The content document's path in the container. */
+static inline const char *tpdf_overlay_text_path(const TpdfOverlayText *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What is after the `#`: the `id` of an element, as a rule. Without one it is all of the document. */
+static inline const char *tpdf_overlay_text_fragment(const TpdfOverlayText *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* Whether the container has the document, and the document an element with the `id`. */
+static inline int tpdf_overlay_text_found(const TpdfOverlayText *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+static inline TpdfOverlayText *tpdf_overlay_text_new(const char *path, const char *fragment, int found) {
+  TpdfOverlayText *of = tpdf_value_new_record(1472, 0);
+  tpdf_value_push(of, tpdf_value_new_text(path, strlen(path)));
+  tpdf_value_push(of, (fragment ? tpdf_value_new_text(fragment, strlen(fragment)) : NULL));
+  tpdf_value_push(of, tpdf_value_new_bool(found));
+  return of;
+}
+static inline void tpdf_overlay_text_set_path(TpdfOverlayText *of, const char *path) { tpdf_value_set(of, 0, tpdf_value_new_text(path, strlen(path))); }
+static inline void tpdf_overlay_text_set_fragment(TpdfOverlayText *of, const char *fragment) { tpdf_value_set(of, 1, (fragment ? tpdf_value_new_text(fragment, strlen(fragment)) : NULL)); }
+static inline void tpdf_overlay_text_set_found(TpdfOverlayText *of, int found) { tpdf_value_set(of, 2, tpdf_value_new_bool(found)); }
+
+/* ---- space_audit::ObjectSpace.
+ * An object, and how much of the file it takes. */
+
+/* The object. `Labels` says what leads to it. */
+static inline const TpdfObjRef *tpdf_object_space_object(const TpdfObjectSpace *of) { return tpdf_value_at(of, 0); }
+
+/* What it is for. */
+static inline int tpdf_object_space_of(const TpdfObjectSpace *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* Its bytes, from its number to its `endobj`. One in an object stream takes as large a part of that as of what it holds. */
+static inline uint64_t tpdf_object_space_bytes(const TpdfObjectSpace *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+static inline TpdfObjectSpace *tpdf_object_space_new(TpdfObjRef *object, int of_, uint64_t bytes) {
+  TpdfObjectSpace *of = tpdf_value_new_record(1473, 0);
+  tpdf_value_push(of, object);
+  tpdf_value_push(of, tpdf_value_new_arm(1476, (uint16_t)of_));
+  tpdf_value_push(of, tpdf_value_new_uint(bytes));
+  return of;
+}
+static inline void tpdf_object_space_set_object(TpdfObjectSpace *of, TpdfObjRef *object) { tpdf_value_set(of, 0, object); }
+static inline void tpdf_object_space_set_of(TpdfObjectSpace *of, int of_) { tpdf_value_set(of, 1, tpdf_value_new_arm(1476, (uint16_t)of_)); }
+static inline void tpdf_object_space_set_bytes(TpdfObjectSpace *of, uint64_t bytes) { tpdf_value_set(of, 2, tpdf_value_new_uint(bytes)); }
+
+/* ---- space_audit::SpaceAudit.
+ * Where the bytes of a file go (`audit`). */
+
+/* The length of the file. */
+static inline uint64_t tpdf_space_audit_length(const TpdfSpaceAudit *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Each use that takes some of it, the largest first. They add up to the length. */
+static inline const TpdfValue *tpdf_space_audit_uses(const TpdfSpaceAudit *of) { return tpdf_value_at(of, 1); }
+
+/* The objects that take the most, the largest first. */
+static inline const TpdfValue *tpdf_space_audit_largest(const TpdfSpaceAudit *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfSpaceAudit *tpdf_space_audit_new(uint64_t length, TpdfValue *uses, TpdfValue *largest) {
+  TpdfSpaceAudit *of = tpdf_value_new_record(1474, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(length));
+  tpdf_value_push(of, uses);
+  tpdf_value_push(of, largest);
+  return of;
+}
+static inline void tpdf_space_audit_set_length(TpdfSpaceAudit *of, uint64_t length) { tpdf_value_set(of, 0, tpdf_value_new_uint(length)); }
+static inline void tpdf_space_audit_set_uses(TpdfSpaceAudit *of, TpdfValue *uses) { tpdf_value_set(of, 1, uses); }
+static inline void tpdf_space_audit_set_largest(TpdfSpaceAudit *of, TpdfValue *largest) { tpdf_value_set(of, 2, largest); }
+
+/* ---- space_audit::SpaceTaken.
+ * How much of a file one use takes. */
+
+/* The use. */
+static inline int tpdf_space_taken_of(const TpdfSpaceTaken *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* The bytes, of the file as it is: compressed, and encrypted where it is. */
+static inline uint64_t tpdf_space_taken_bytes(const TpdfSpaceTaken *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The objects. */
+static inline uint32_t tpdf_space_taken_objects(const TpdfSpaceTaken *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+static inline TpdfSpaceTaken *tpdf_space_taken_new(int of_, uint64_t bytes, uint32_t objects) {
+  TpdfSpaceTaken *of = tpdf_value_new_record(1475, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1476, (uint16_t)of_));
+  tpdf_value_push(of, tpdf_value_new_uint(bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(objects));
+  return of;
+}
+static inline void tpdf_space_taken_set_of(TpdfSpaceTaken *of, int of_) { tpdf_value_set(of, 0, tpdf_value_new_arm(1476, (uint16_t)of_)); }
+static inline void tpdf_space_taken_set_bytes(TpdfSpaceTaken *of, uint64_t bytes) { tpdf_value_set(of, 1, tpdf_value_new_uint(bytes)); }
+static inline void tpdf_space_taken_set_objects(TpdfSpaceTaken *of, uint32_t objects) { tpdf_value_set(of, 2, tpdf_value_new_uint(objects)); }
+
+/* ---- space_audit::SpaceUse.
+ * What bytes of a file are for. */
+
+typedef enum TpdfSpaceUseKind {
+  /* Images, their masks, and what their decoders read beside them (8.9). */
+  TPDF_SPACE_USE_IMAGES = 0,
+  /* Fonts: their dictionaries, programs, widths, encodings and character maps (9.5 to 9.10). */
+  TPDF_SPACE_USE_FONTS = 1,
+  /* What pages, forms and patterns draw, and the lists of what they draw it with (7.8, 8.10, 8.7.3). */
+  TPDF_SPACE_USE_CONTENT = 2,
+  /* Colours and their profiles, shadings, functions and graphics states (8.4, 8.6, 8.7.4, 7.10). */
+  TPDF_SPACE_USE_GRAPHICS = 3,
+  /* The logical structure (14.7). */
+  TPDF_SPACE_USE_STRUCTURE = 4,
+  /* The interactive form: its fields, and the looks of its widgets (12.7). */
+  TPDF_SPACE_USE_FORMS = 5,
+  /* The other annotations, their looks, and what they play (12.5, 13). */
+  TPDF_SPACE_USE_ANNOTATIONS = 6,
+  /* The metadata of the document and of its parts, and the information dictionary (14.3). */
+  TPDF_SPACE_USE_METADATA = 7,
+  /* The pages in small (12.3.4). */
+  TPDF_SPACE_USE_THUMBNAILS = 8,
+  /* The files in the file, and what is said of them (7.11). */
+  TPDF_SPACE_USE_ATTACHMENTS = 9,
+  /* The rest of the document: its catalog, its pages, its outline, its names, its actions and its layers. */
+  TPDF_SPACE_USE_DOCUMENT = 10,
+  /* Where the objects are: tables, their streams and trailers, and what a linearized file says of itself (7.5.4, 7.5.5, 7.5.8, Annex F). */
+  TPDF_SPACE_USE_CROSS_REFERENCE = 11,
+  /* Objects of the file that nothing in the document leads to, as far as it can be read: of one that is locked, those too that only an object stream leads to. */
+  TPDF_SPACE_USE_UNREFERENCED = 12,
+  /* Objects that a later revision replaced or freed (7.5.6). */
+  TPDF_SPACE_USE_OLD_REVISIONS = 13,
+  /* The header, comments, and the white space between objects. */
+  TPDF_SPACE_USE_SPACING = 14,
+  /* Bytes that are none of these, and object streams that cannot be read. */
+  TPDF_SPACE_USE_UNKNOWN = 15,
+} TpdfSpaceUseKind;
+
+/* ---- form_actions::ActionError.
+ * Why actions were not set (`DocumentEditor::set_actions`), or a script of the document was
+ * not (`DocumentEditor::set_document_script`). Nothing is changed then. */
+
+typedef enum TpdfActionErrorKind {
+  /* The document has no catalog to say it in. */
+  TPDF_ACTION_ERROR_NO_CATALOG = 0,
+  /* It has no page at this place. */
+  TPDF_ACTION_ERROR_NO_SUCH_PAGE = 1,
+  /* It has no field of this name. */
+  TPDF_ACTION_ERROR_NO_SUCH_FIELD = 2,
+  /* The object is no annotation, or one of a type that has no action of the kind. */
+  TPDF_ACTION_ERROR_NOT_THERE = 3,
+  /* The link would do nothing (12.5.6.5): one that is to do nothing is taken out. */
+  TPDF_ACTION_ERROR_LINK_TO_NOTHING = 4,
+  /* An annotation has no action for this: it is done to a field. */
+  TPDF_ACTION_ERROR_OF_A_FIELD = 5,
+  /* What is done to the document, and what a field is formatted, changed, validated and calculated by, can be a script alone (Tables 196 and 197), and this is the type of an action that is none. */
+  TPDF_ACTION_ERROR_NOT_A_SCRIPT = 6,
+  /* An action says less than its type asks for, or what no reader would find. */
+  TPDF_ACTION_ERROR_UNWRITABLE = 7,
+  /* The scripts of the document cannot be written again as a tree (7.9.6): there would be more than are read, or not all that there are can be, and those would be lost. */
+  TPDF_ACTION_ERROR_SCRIPTS = 8,
+} TpdfActionErrorKind;
+
+static inline TpdfActionErrorKind tpdf_action_error_kind(const TpdfActionError *of) { return (TpdfActionErrorKind)tpdf_value_arm(of); }
+
+/* It has no page at this place. */
+static inline uint32_t tpdf_action_error_no_such_page_value(const TpdfActionError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ACTION_ERROR_NO_SUCH_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* It has no field of this name. */
+static inline const char *tpdf_action_error_no_such_field_value(const TpdfActionError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ACTION_ERROR_NO_SUCH_FIELD ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The object is no annotation, or one of a type that has no action of the kind. */
+static inline const TpdfObjRef *tpdf_action_error_not_there_value(const TpdfActionError *of) { return (tpdf_value_arm(of) == TPDF_ACTION_ERROR_NOT_THERE ? tpdf_value_at(of, 0) : NULL); }
+
+/* The link would do nothing (12.5.6.5): one that is to do nothing is taken out. */
+static inline const TpdfObjRef *tpdf_action_error_link_to_nothing_value(const TpdfActionError *of) { return (tpdf_value_arm(of) == TPDF_ACTION_ERROR_LINK_TO_NOTHING ? tpdf_value_at(of, 0) : NULL); }
+
+/* An annotation has no action for this: it is done to a field. */
+static inline int tpdf_action_error_of_a_field_value(const TpdfActionError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ACTION_ERROR_OF_A_FIELD ? tpdf_value_at(of, 0) : NULL)); }
+
+/* What is done to the document, and what a field is formatted, changed, validated and calculated by, can be a script alone (Tables 196 and 197), and this is the type of an action that is none. */
+static inline const char *tpdf_action_error_not_a_script_value(const TpdfActionError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ACTION_ERROR_NOT_A_SCRIPT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* An action says less than its type asks for, or what no reader would find. */
+static inline const TpdfUnwritableAction *tpdf_action_error_unwritable_value(const TpdfActionError *of) { return (tpdf_value_arm(of) == TPDF_ACTION_ERROR_UNWRITABLE ? tpdf_value_at(of, 0) : NULL); }
+
+/* The scripts of the document cannot be written again as a tree (7.9.6): there would be more than are read, or not all that there are can be, and those would be lost. */
+static inline const TpdfTreeWriteError *tpdf_action_error_scripts_value(const TpdfActionError *of) { return (tpdf_value_arm(of) == TPDF_ACTION_ERROR_SCRIPTS ? tpdf_value_at(of, 0) : NULL); }
+
+/* ---- form_actions::ActionPlace.
+ * Where a document has an action, which is what sets it off (12.6.3). */
+
+typedef enum TpdfActionPlaceKind {
+  /* The document is opened: the catalog's `/OpenAction` (7.7.2 Table 28). */
+  TPDF_ACTION_PLACE_OPEN = 0,
+  /* Something is done to the document: the catalog's `/AA`. */
+  TPDF_ACTION_PLACE_DOCUMENT = 1,
+  /* A page is opened or closed: its `/AA`. */
+  TPDF_ACTION_PLACE_PAGE = 2,
+  /* Something is done to a field: its `/AA`, or, for what is done to an annotation, that of each of its widgets. */
+  TPDF_ACTION_PLACE_FIELD = 3,
+  /* An annotation is activated: the `/A` of a link, a widget or a screen, or a link's `/Dest`. */
+  TPDF_ACTION_PLACE_ANNOTATION = 4,
+  /* Something else is done to an annotation: the `/AA` of a widget or a screen. */
+  TPDF_ACTION_PLACE_ANNOTATION_EVENT = 5,
+} TpdfActionPlaceKind;
+
+static inline TpdfActionPlaceKind tpdf_action_place_kind(const TpdfActionPlace *of) { return (TpdfActionPlaceKind)tpdf_value_arm(of); }
+
+static inline TpdfActionPlace *tpdf_action_place_new_open(void) {
+  TpdfActionPlace *of = tpdf_value_new_record(1478, 0);
+  return of;
+}
+
+/* Something is done to the document: the catalog's `/AA`. */
+static inline int tpdf_action_place_document_value(const TpdfActionPlace *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ACTION_PLACE_DOCUMENT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfActionPlace *tpdf_action_place_new_document(int value) {
+  TpdfActionPlace *of = tpdf_value_new_record(1478, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(1479, (uint16_t)value));
+  return of;
+}
+
+/* Which page, from zero. */
+static inline uint32_t tpdf_action_place_page_page(const TpdfActionPlace *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ACTION_PLACE_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* What is done to it. */
+static inline int tpdf_action_place_page_event(const TpdfActionPlace *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ACTION_PLACE_PAGE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfActionPlace *tpdf_action_place_new_page(uint32_t page, int event) {
+  TpdfActionPlace *of = tpdf_value_new_record(1478, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, tpdf_value_new_arm(1480, (uint16_t)event));
+  return of;
+}
+
+/* The field's fully qualified name (12.7.3.2). */
+static inline const char *tpdf_action_place_field_name(const TpdfActionPlace *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ACTION_PLACE_FIELD ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What is done to it. */
+static inline int tpdf_action_place_field_event(const TpdfActionPlace *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ACTION_PLACE_FIELD ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfActionPlace *tpdf_action_place_new_field(const char *name, int event) {
+  TpdfActionPlace *of = tpdf_value_new_record(1478, 3);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, tpdf_value_new_arm(871, (uint16_t)event));
+  return of;
+}
+
+/* An annotation is activated: the `/A` of a link, a widget or a screen, or a link's `/Dest`. */
+static inline const TpdfObjRef *tpdf_action_place_annotation_value(const TpdfActionPlace *of) { return (tpdf_value_arm(of) == TPDF_ACTION_PLACE_ANNOTATION ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfActionPlace *tpdf_action_place_new_annotation(TpdfObjRef *value) {
+  TpdfActionPlace *of = tpdf_value_new_record(1478, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The annotation. */
+static inline const TpdfObjRef *tpdf_action_place_annotation_event_annotation(const TpdfActionPlace *of) { return (tpdf_value_arm(of) == TPDF_ACTION_PLACE_ANNOTATION_EVENT ? tpdf_value_at(of, 0) : NULL); }
+
+/* What is done to it: one of those that are not a field's (`FieldEvent::is_of_the_field`). */
+static inline int tpdf_action_place_annotation_event_event(const TpdfActionPlace *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ACTION_PLACE_ANNOTATION_EVENT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfActionPlace *tpdf_action_place_new_annotation_event(TpdfObjRef *annotation, int event) {
+  TpdfActionPlace *of = tpdf_value_new_record(1478, 5);
+  tpdf_value_push(of, annotation);
+  tpdf_value_push(of, tpdf_value_new_arm(871, (uint16_t)event));
+  return of;
+}
+
+/* ---- form_actions::DocumentEvent.
+ * What is done to a document that it can have an action for (12.6.3 Table 197). The action has
+ * to be a script. */
+
+typedef enum TpdfDocumentEventKind {
+  /* It is about to be closed: `/WC`. */
+  TPDF_DOCUMENT_EVENT_WILL_CLOSE = 0,
+  /* It is about to be saved: `/WS`. */
+  TPDF_DOCUMENT_EVENT_WILL_SAVE = 1,
+  /* It was saved: `/DS`. */
+  TPDF_DOCUMENT_EVENT_DID_SAVE = 2,
+  /* It is about to be printed: `/WP`. */
+  TPDF_DOCUMENT_EVENT_WILL_PRINT = 3,
+  /* It was printed: `/DP`. */
+  TPDF_DOCUMENT_EVENT_DID_PRINT = 4,
+} TpdfDocumentEventKind;
+
+/* ---- form_actions::PageEvent.
+ * What is done to a page that it can have an action for (12.6.3 Table 195). */
+
+typedef enum TpdfPageEventKind {
+  /* It is opened, by going to it or as the first that is shown: `/O`. */
+  TPDF_PAGE_EVENT_OPENED = 0,
+  /* It is closed, by going to another: `/C`. */
+  TPDF_PAGE_EVENT_CLOSED = 1,
+} TpdfPageEventKind;
+
+/* ---- form_actions::UnwritableAction.
+ * An action that no dictionary can be written for
+ * (`crate::DocumentEditor::set_actions`). */
+
+/* The type of the action: its `/S`. */
+static inline const char *tpdf_unwritable_action_subtype(const TpdfUnwritableAction *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The entry that the action states nothing for though its table asks for it, or what no reader would find there. It is `S` for a type that is not one of those the engine knows. */
+static inline const char *tpdf_unwritable_action_entry(const TpdfUnwritableAction *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
 
 #ifdef __cplusplus
 }  /* extern "C" */

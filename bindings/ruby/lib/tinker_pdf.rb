@@ -1818,6 +1818,27 @@ module TinkerPdf
     # `signature::ClearSignatureError::Locked`: Another signature locks the field (12.8.2.4), or has a lock that is not read whole
     # since the document's signatures say too much (`super::CoverageDefect::Unread`).
     CLEAR_SIGNATURE_ERROR_LOCKED = 650
+    # `form_actions::ActionError::NoCatalog`: The document has no catalog to say it in.
+    ACTION_ERROR_NO_CATALOG = 651
+    # `form_actions::ActionError::NoSuchPage`: It has no page at this place.
+    ACTION_ERROR_NO_SUCH_PAGE = 652
+    # `form_actions::ActionError::NoSuchField`: It has no field of this name.
+    ACTION_ERROR_NO_SUCH_FIELD = 653
+    # `form_actions::ActionError::NotThere`: The object is no annotation, or one of a type that has no action of the kind.
+    ACTION_ERROR_NOT_THERE = 654
+    # `form_actions::ActionError::LinkToNothing`: The link would do nothing (12.5.6.5): one that is to do nothing is taken out.
+    ACTION_ERROR_LINK_TO_NOTHING = 655
+    # `form_actions::ActionError::OfAField`: An annotation has no action for this: it is done to a field.
+    ACTION_ERROR_OF_A_FIELD = 656
+    # `form_actions::ActionError::NotAScript`: What is done to the document, and what a field is formatted, changed, validated and
+    # calculated by, can be a script alone (Tables 196 and 197), and this is the type of an
+    # action that is none.
+    ACTION_ERROR_NOT_A_SCRIPT = 657
+    # `form_actions::ActionError::Unwritable`: An action says less than its type asks for, or what no reader would find.
+    ACTION_ERROR_UNWRITABLE = 658
+    # `form_actions::ActionError::Scripts`: The scripts of the document cannot be written again as a tree (7.9.6): there would be more
+    # than are read, or not all that there are can be, and those would be lost.
+    ACTION_ERROR_SCRIPTS = 659
     # </projected statuses>
   end
 

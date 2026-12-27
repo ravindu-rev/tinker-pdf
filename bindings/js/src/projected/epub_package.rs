@@ -444,6 +444,147 @@ export interface EncryptedResource {
    */
   algorithm?: string;
 }
+/** One media overlay document (EPUB 3.3 §9.2). */
+export interface MediaOverlay {
+  /** Its path in the container. */
+  path: string;
+  /** The paths of the content documents whose manifest items name it. */
+  documents: string[];
+  /** How long it is, in seconds, by the package. */
+  duration?: number;
+  /** Its sequences, the `body` first and each before those that are in it. */
+  sequences: OverlaySequence[];
+  /** Its phrases, in the order that they are played in. */
+  phrases: OverlayPhrase[];
+}
+/**
+ * The narration of a book: its media overlays, and what its package says of them
+ * (EPUB 3.3 §9.3.5).
+ */
+export interface MediaOverlays {
+  /**
+   * The overlay documents, in the order that a reader comes to the text of each: that
+   * of the spine, and after it that of the manifest for one whose content document the
+   * spine does not name, as the navigation document may be.
+   */
+  overlays: MediaOverlay[];
+  /** How long all of it is, in seconds, by the package (`media:duration`). */
+  duration?: number;
+  /** Who reads it (`media:narrator`). */
+  narrators: string[];
+  /**
+   * The class that the style sheets have for the element that is being read
+   * (`media:active-class`).
+   */
+  activeClass?: string;
+  /**
+   * The class that they have for the root of a document that is being read
+   * (`media:playback-active-class`).
+   */
+  playbackActiveClass?: string;
+  /**
+   * What of it was not read or names what is not there, in the order that it was met,
+   * each thing once for the document that it is of.
+   */
+  defects: OverlayDefect[];
+}
+/** A clip of an audio file. */
+export interface OverlayClip {
+  /** The reference to the file, as it is written. */
+  href: string;
+  /**
+   * The file's path in the container, or `None` for one that is not in one: an overlay
+   * may name a remote resource (§3.6).
+   */
+  path?: string;
+  /** Where it begins in the file, in seconds. */
+  begin: number;
+  /** Where it ends, in seconds, or `None` where it goes on to the end of the file. */
+  end?: number;
+  /** Whether the container has the file. Of one that is not in it this says nothing. */
+  found: boolean;
+}
+/** Something of a book's narration that is not as it says. */
+export interface OverlayDefect {
+  /**
+   * The path of the overlay document that it is in, or, for one that names no overlay
+   * (`OverlayProblem::NoOverlay`), of the content document.
+   */
+  item: string;
+  /** What is wrong. */
+  problem: OverlayProblem;
+  /** How many times it is. */
+  count: number;
+}
+/** A phrase of an overlay, a `par`: a part of the text and what is heard while it is shown. */
+export interface OverlayPhrase {
+  /** Its `id`. */
+  id?: string;
+  /** The place in `MediaOverlay::sequences` of the innermost sequence it is in. */
+  sequence: number;
+  /** The part of the text. Each phrase is to have one. */
+  text?: OverlayText;
+  /** What is heard. A phrase with none may be spoken by the reader itself (§9.3.2.4). */
+  audio?: OverlayClip;
+  /** What it is, by the tokens of its `epub:type`. */
+  semantics: string[];
+}
+/** What can be wrong with a book's narration. */
+export type OverlayProblem =
+  /** A content document's `media-overlay` names no item of the manifest. */
+  | "no_overlay"
+  /** The container has not got the overlay document, or it cannot be read out of it. */
+  | "missing"
+  /**
+   * It is no SMIL document, or its markup ends in the middle: what comes before that is
+   * read.
+   */
+  | "unreadable"
+  /** A phrase has no text, or names nothing that a container could hold. */
+  | "no_text"
+  /** A phrase or a sequence names a content document that the container has not got. */
+  | "document_missing"
+  /** It names an element that is not in the document. */
+  | "element_missing"
+  /** A clip names an audio file that the container has not got, or none. */
+  | "audio_missing"
+  /** A time is none that SMIL has: the clip is as it would be without it. */
+  | "clock"
+  /** A clip ends where it begins, or before that: it goes on to the end of the file. */
+  | "clip_ends_first";
+/**
+ * A sequence of an overlay, a `body` or a `seq`: a part of the text with a structure of
+ * its own, such as a table or a footnote, which a reader may offer to skip.
+ */
+export interface OverlaySequence {
+  /** Its `id`. */
+  id?: string;
+  /** The place in `MediaOverlay::sequences` of the one it is in: of none for the body. */
+  parent?: number;
+  /** The part of the text that it is of (`epub:textref`). */
+  text?: OverlayText;
+  /** What it is, by the tokens of its `epub:type`. */
+  semantics: string[];
+  /** The place in `MediaOverlay::phrases` of the first phrase that is in it. */
+  first: number;
+  /**
+   * The place of the first phrase after it, which is where playing goes on where it is
+   * skipped.
+   */
+  after: number;
+}
+/** A part of a content document that an overlay names. */
+export interface OverlayText {
+  /** The content document's path in the container. */
+  path: string;
+  /**
+   * What is after the `#`: the `id` of an element, as a rule. Without one it is all of
+   * the document.
+   */
+  fragment?: string;
+  /** Whether the container has the document, and the document an element with the `id`. */
+  found: boolean;
+}
 "##;
 
 /// What `encryption.xml` said.
@@ -806,6 +947,22 @@ pub fn epub_ocf_resolve_reference(
     )
 }
 
+/// Reads the narration of the book that these are the bytes of.
+#[wasm_bindgen(js_name = mediaOverlaysRead, unchecked_return_type = "MediaOverlays")]
+pub fn media_overlays_read(
+    #[wasm_bindgen(js_name = book, unchecked_param_type = "Uint8Array")] book: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let book = crossing::node(book, "y", "book")?;
+    let book: Vec<u8> = crossing::made(&book, "book", &cx)?;
+    crossing::give(
+        tinker_pdf::epub::overlays::MediaOverlays::read(&book)
+            .map_err(|error| crossing::refused(error, "#55;", &cx))?,
+        "#1466;",
+        &cx,
+    )
+}
+
 /// Whether this is an EPUB content document (§6), which is the only thing a
 /// spine item may be.
 #[wasm_bindgen(js_name = coreMediaTypeContentDocument, unchecked_return_type = "boolean")]
@@ -949,6 +1106,24 @@ impl PdfEpubPackagePackage {
         let cx = Cx::new();
         let own = crossing::lent(self, "epubPackagePackage")?;
         crossing::give(tinker_pdf::epub::package::Package::language(own), "?t", &cx)
+    }
+
+    /// The `id` of the item that is the media overlay document of the item with an
+    /// `id` (§9.3.5.1), or `None` for one that names none.
+    #[wasm_bindgen(js_name = mediaOverlay, unchecked_return_type = "string | undefined")]
+    pub fn media_overlay(
+        &self,
+        #[wasm_bindgen(js_name = id, unchecked_param_type = "string")] id: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "epubPackagePackage")?;
+        let id = crossing::node(id, "t", "id")?;
+        let id: &str = crossing::made(&id, "id", &cx)?;
+        crossing::give(
+            tinker_pdf::epub::package::Package::media_overlay(own, id),
+            "?t",
+            &cx,
+        )
     }
 
     /// The item carrying the `nav` property, which is the navigation document

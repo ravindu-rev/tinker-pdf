@@ -45,20 +45,41 @@ final class NativeActions {
     static final Native.Function tpdf_document_action_chain =
             Native.lazy("tpdf_document_action_chain", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_document_actions_at =
+            Native.lazy("tpdf_document_actions_at", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_document_actions_of =
             Native.lazy("tpdf_document_actions_of", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_editor_document_scripts =
+            Native.lazy("tpdf_editor_document_scripts", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_editor_perform =
             Native.lazy("tpdf_editor_perform", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_editor_remove_document_script =
+            Native.lazy("tpdf_editor_remove_document_script", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_editor_reset_fields =
             Native.lazy("tpdf_editor_reset_fields", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_editor_set_actions =
+            Native.lazy("tpdf_editor_set_actions", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_editor_set_document_script =
+            Native.lazy("tpdf_editor_set_document_script", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_document_event_key =
+            Native.lazy("tpdf_document_event_key", Native.INT, Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_field_selection_among =
             Native.lazy("tpdf_field_selection_among", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_file_path_parse =
             Native.lazy("tpdf_file_path_parse", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_page_event_key =
+            Native.lazy("tpdf_page_event_key", Native.INT, Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_form_actions_import_data =
             Native.lazy("tpdf_form_actions_import_data", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.LONG, Native.ADDRESS);

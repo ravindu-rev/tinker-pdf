@@ -691,6 +691,12 @@ final class Projected {
         Labels labels_ = Labels.of(looked_);
         shown.line(Shown.list(labels_.objects(), v0 -> v0.show()));
         shown.line(Shown.option(labels_.path(labels_.objects().get(0)), v0 -> v0.show()));
+        SpaceAudit audit_ = SpaceAuditModule.audit(looked_, 3L);
+        shown.line(audit_.show());
+        shown.line(Shown.unsigned(audit_.bytes(SpaceUse.FONTS)));
+        for (SpaceUse one_ : java.util.List.of(SpaceUse.IMAGES, SpaceUse.FONTS, SpaceUse.CONTENT, SpaceUse.GRAPHICS, SpaceUse.STRUCTURE, SpaceUse.FORMS, SpaceUse.ANNOTATIONS, SpaceUse.METADATA, SpaceUse.THUMBNAILS, SpaceUse.ATTACHMENTS, SpaceUse.DOCUMENT, SpaceUse.CROSS_REFERENCE, SpaceUse.UNREFERENCED, SpaceUse.OLD_REVISIONS, SpaceUse.SPACING, SpaceUse.UNKNOWN)) {
+            shown.line(Shown.arm(1476, one_));
+        }
     }
 
     private static void sourcesScript(Shown shown) {
@@ -1644,6 +1650,14 @@ final class Projected {
         shown.fails(() -> EpubObfuscation.adobeKey("no uuid"), e -> Shown.arm(404, ((KeyDefect) e)));
         shown.line(Shown.bytes(EpubObfuscation.deobfuscate(Obfuscation.IDPF, "id", new byte[] {116, 119, 101, 108, 118, 101, 32, 98, 121, 116, 101, 115})));
         EpubOcfEncryption said_ = EpubOcf.parseEncryption(new byte[] {60, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 32, 120, 109, 108, 110, 115, 61, 34, 117, 114, 110, 58, 111, 97, 115, 105, 115, 58, 110, 97, 109, 101, 115, 58, 116, 99, 58, 111, 112, 101, 110, 100, 111, 99, 117, 109, 101, 110, 116, 58, 120, 109, 108, 110, 115, 58, 99, 111, 110, 116, 97, 105, 110, 101, 114, 34, 47, 62}, EpubLimits.defaults());
+        shown.line(MediaOverlays.read_(Shown.file("testdata/formats/book.epub")).show());
+        shown.fails(() -> MediaOverlays.read_(new byte[] {110, 111, 32, 98, 111, 111, 107}), e -> Shown.arm(55, ((ArchiveRefusal) e)));
+        for (MediaOverlay one_ : java.util.List.of(new MediaOverlay("t1\u00e9", java.util.List.of("t3\u00e9", "t4\u00e9"), 5.75, java.util.List.of(new OverlaySequence(null, null, null, java.util.List.of("t13\u00e9", "t14\u00e9"), 15L, 16L), new OverlaySequence("t19\u00e9", 21L, new OverlayText("t24\u00e9", null, false), java.util.List.of("t28\u00e9", "t29\u00e9"), 30L, 31L)), java.util.List.of(new OverlayPhrase(null, 35L, null, null, java.util.List.of("t39\u00e9", "t40\u00e9")), new OverlayPhrase("t43\u00e9", 44L, new OverlayText("t47\u00e9", null, true), new OverlayClip("t52\u00e9", null, 53.75, null, false), java.util.List.of("t58\u00e9", "t59\u00e9")))), new MediaOverlay("t60\u00e9", java.util.List.of("t62\u00e9", "t63\u00e9"), null, java.util.List.of(new OverlaySequence("t68\u00e9", 70L, new OverlayText("t73\u00e9", null, true), java.util.List.of("t77\u00e9", "t78\u00e9"), 79L, 80L), new OverlaySequence(null, null, null, java.util.List.of("t86\u00e9", "t87\u00e9"), 88L, 89L)), java.util.List.of(new OverlayPhrase("t93\u00e9", 94L, new OverlayText("t97\u00e9", null, true), new OverlayClip("t102\u00e9", null, 103.75, null, false), java.util.List.of("t108\u00e9", "t109\u00e9")), new OverlayPhrase(null, 112L, null, null, java.util.List.of("t116\u00e9", "t117\u00e9")))))) {
+            shown.line(one_.show());
+        }
+        for (OverlayProblem one_ : java.util.List.of(OverlayProblem.NO_OVERLAY, OverlayProblem.MISSING, OverlayProblem.UNREADABLE, OverlayProblem.NO_TEXT, OverlayProblem.DOCUMENT_MISSING, OverlayProblem.ELEMENT_MISSING, OverlayProblem.AUDIO_MISSING, OverlayProblem.CLOCK, OverlayProblem.CLIP_ENDS_FIRST)) {
+            shown.line(Shown.arm(1470, one_));
+        }
         book_.archive();
         shown.line(Shown.object(388));
         shown.tries(() -> { var v = book_.encryption(); return Shown.object(405); }, e -> Shown.arm(55, ((ArchiveRefusal) e)));
@@ -1655,6 +1669,7 @@ final class Projected {
         shown.line(Shown.list(package_.defects(), v0 -> Shown.arm(420, v0)));
         shown.line(Shown.option(package_.itemById("t11\u00e9"), v0 -> v0.show()));
         shown.line(Shown.option(package_.language(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(package_.mediaOverlay("t12\u00e9"), v0 -> Shown.text(v0)));
         shown.line(Shown.option(package_.nav(), v0 -> v0.show()));
         shown.line(Shown.text(package_.path()));
         shown.line(Shown.arm(423, package_.renditionLayout()));
@@ -4211,6 +4226,32 @@ final class Projected {
         shown.line(Shown.bool(empty_.push(FormDataValue.fromFields(doc_.formFields()))));
         shown.line(Shown.bool(empty_.pushCopy(doc_)));
         shown.line(Shown.text(empty_.toCsv()));
+        Editor acting_ = Shown.givenEdit(doc_);
+        acting_.setActions(new ActionPlace.Open(), java.util.List.of(new PdfAction.Uri(new byte[] {104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47})));
+        acting_.setActions(new ActionPlace.Page(0L, PageEvent.OPENED), java.util.List.of(new PdfAction.Named(new byte[] {78, 101, 120, 116, 80, 97, 103, 101})));
+        shown.fails(() -> acting_.setActions(new ActionPlace.Page(99L, PageEvent.CLOSED), java.util.List.of()), e -> ((ActionError) e).show());
+        shown.fails(() -> acting_.setActions(new ActionPlace.Document(DocumentEvent.WILL_SAVE), java.util.List.of(new PdfAction.Uri(new byte[] {104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47}))), e -> ((ActionError) e).show());
+        shown.fails(() -> acting_.setActions(new ActionPlace.Open(), java.util.List.of(new PdfAction.Named(new byte[] {}))), e -> ((ActionError) e).show());
+        acting_.setDocumentScript("first", "var a = 1;");
+        shown.line(Shown.list(acting_.documentScripts(), v0 -> v0.show()));
+        shown.line(Shown.bool(acting_.removeDocumentScript("first")));
+        shown.line(Shown.bool(acting_.removeDocumentScript("first")));
+        Document acted_ = Shown.givenOpen(Shown.givenSaved(acting_));
+        shown.line(Shown.list(acted_.actionsAt(new ActionPlace.Open()), v0 -> v0.show()));
+        shown.line(Shown.list(acted_.actionsAt(new ActionPlace.Page(0L, PageEvent.OPENED)), v0 -> v0.show()));
+        shown.line(Shown.bytes(DocumentEvent.DID_PRINT.key()));
+        shown.line(Shown.bytes(PageEvent.CLOSED.key()));
+        for (ActionPlace one_ : java.util.List.of(new ActionPlace.Open(), new ActionPlace.Document(DocumentEvent.WILL_SAVE), new ActionPlace.Page(2L, PageEvent.OPENED), new ActionPlace.Field("t4\u00e9", FieldEvent.UP), new ActionPlace.Annotation(new ObjRef(7L, 8)), new ActionPlace.AnnotationEvent(new ObjRef(10L, 11), FieldEvent.BLUR))) {
+            shown.line(one_.show());
+        }
+        for (DocumentEvent one_ : java.util.List.of(DocumentEvent.WILL_CLOSE, DocumentEvent.WILL_SAVE, DocumentEvent.DID_SAVE, DocumentEvent.WILL_PRINT, DocumentEvent.DID_PRINT)) {
+            shown.line(Shown.arm(1479, one_));
+            shown.line(Shown.bytes(one_.key()));
+        }
+        for (PageEvent one_ : java.util.List.of(PageEvent.OPENED, PageEvent.CLOSED)) {
+            shown.line(Shown.arm(1480, one_));
+            shown.line(Shown.bytes(one_.key()));
+        }
         shown.line(Shown.bool(empty_.isEmpty()));
         shown.line(Shown.unsigned(empty_.len()));
         shown.tries(() -> { var v = empty_.toJson(); return Shown.text(v); }, e -> ((ExportError) e).show());
@@ -4758,7 +4799,7 @@ final class Projected {
         shown.line(list_.vectorData(VectorOptions.defaults()).show());
         ImageRecoding recoding_ = ImageRecoding.new_(new ContinuousCodec.Jpeg(JpegTables.preset(JpegPreset.ANNEX_K_HALVED)), BilevelCodec.CCITT_G4).withMaxPpi(150.0).withThresholdPpi(200.0).withResampling(Resampling.BICUBIC).withMeasuredAt(MeasuredAt.LARGEST).withJpegProcess(JpegProcess.PROGRESSIVE).withJpegHuffman(JpegHuffman.OPTIMISED);
         shown.line(recoding_.show());
-        for (SvgWarning one_ : java.util.List.of(new SvgWarning.Rasterised(Rasterised.SHADING, "t2\u00e9"), new SvgWarning.SoftMaskRefused(null), new SvgWarning.BlendModeRefused("t4\u00e9"), new SvgWarning.KnockoutRefused("t5\u00e9"), new SvgWarning.AppearanceKnockoutRefused(6L), new SvgWarning.Truncated(7L), new SvgWarning.Render(new RenderWarning.EmptyTextClip()))) {
+        for (SvgWarning one_ : java.util.List.of(new SvgWarning.Rasterised(Rasterised.SHADING, "t2\u00e9"), new SvgWarning.BlendModeRefused("t3\u00e9"), new SvgWarning.KnockoutRefused("t4\u00e9"), new SvgWarning.AppearanceKnockoutRefused(5L), new SvgWarning.Truncated(6L), new SvgWarning.Render(new RenderWarning.PageScaledDown(7.75, 8.75)), new SvgWarning.SoftMaskRasterised(new ObjRef(12L, 13)))) {
             shown.line(one_.show());
         }
         for (VectorWarning one_ : java.util.List.of(new VectorWarning.Truncated(1L, 2L))) {

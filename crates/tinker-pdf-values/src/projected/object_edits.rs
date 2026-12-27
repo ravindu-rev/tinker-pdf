@@ -178,3 +178,130 @@ impl<'a> Make<'a> for tinker_pdf::inspect::Labels {
         object(node, 1371, "a Labels")
     }
 }
+
+impl Take for tinker_pdf::space_audit::ObjectSpace {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1473,
+            arm: 0,
+            fields: vec![
+                Take::take(self.object, cx),
+                Take::take(self.of, cx),
+                Take::take(self.bytes, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::space_audit::ObjectSpace {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1473, "a ObjectSpace")?;
+        over(fields, 3)?;
+        Ok(tinker_pdf::space_audit::ObjectSpace {
+            object: field(fields, 0, "object", cx, None)?,
+            of: field(fields, 1, "of", cx, None)?,
+            bytes: field(fields, 2, "bytes", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::space_audit::SpaceAudit {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1474,
+            arm: 0,
+            fields: vec![
+                Take::take(self.length, cx),
+                Take::take(self.uses, cx),
+                Take::take(self.largest, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::space_audit::SpaceAudit {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1474, "a SpaceAudit")?;
+        over(fields, 3)?;
+        let mut own = <tinker_pdf::space_audit::SpaceAudit>::default();
+        set(fields, 0, "length", cx, &mut own.length)?;
+        set(fields, 1, "uses", cx, &mut own.uses)?;
+        set(fields, 2, "largest", cx, &mut own.largest)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::space_audit::SpaceTaken {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1475,
+            arm: 0,
+            fields: vec![
+                Take::take(self.of, cx),
+                Take::take(self.bytes, cx),
+                Take::take(self.objects, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::space_audit::SpaceTaken {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1475, "a SpaceTaken")?;
+        over(fields, 3)?;
+        Ok(tinker_pdf::space_audit::SpaceTaken {
+            of: field(fields, 0, "of", cx, None)?,
+            bytes: field(fields, 1, "bytes", cx, None)?,
+            objects: field(fields, 2, "objects", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::space_audit::SpaceUse {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::space_audit::SpaceUse::Images => 0,
+            tinker_pdf::space_audit::SpaceUse::Fonts => 1,
+            tinker_pdf::space_audit::SpaceUse::Content => 2,
+            tinker_pdf::space_audit::SpaceUse::Graphics => 3,
+            tinker_pdf::space_audit::SpaceUse::Structure => 4,
+            tinker_pdf::space_audit::SpaceUse::Forms => 5,
+            tinker_pdf::space_audit::SpaceUse::Annotations => 6,
+            tinker_pdf::space_audit::SpaceUse::Metadata => 7,
+            tinker_pdf::space_audit::SpaceUse::Thumbnails => 8,
+            tinker_pdf::space_audit::SpaceUse::Attachments => 9,
+            tinker_pdf::space_audit::SpaceUse::Document => 10,
+            tinker_pdf::space_audit::SpaceUse::CrossReference => 11,
+            tinker_pdf::space_audit::SpaceUse::Unreferenced => 12,
+            tinker_pdf::space_audit::SpaceUse::OldRevisions => 13,
+            tinker_pdf::space_audit::SpaceUse::Spacing => 14,
+            tinker_pdf::space_audit::SpaceUse::Unknown => 15,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1476, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::space_audit::SpaceUse {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1476, "a SpaceUse")? {
+            0 => tinker_pdf::space_audit::SpaceUse::Images,
+            1 => tinker_pdf::space_audit::SpaceUse::Fonts,
+            2 => tinker_pdf::space_audit::SpaceUse::Content,
+            3 => tinker_pdf::space_audit::SpaceUse::Graphics,
+            4 => tinker_pdf::space_audit::SpaceUse::Structure,
+            5 => tinker_pdf::space_audit::SpaceUse::Forms,
+            6 => tinker_pdf::space_audit::SpaceUse::Annotations,
+            7 => tinker_pdf::space_audit::SpaceUse::Metadata,
+            8 => tinker_pdf::space_audit::SpaceUse::Thumbnails,
+            9 => tinker_pdf::space_audit::SpaceUse::Attachments,
+            10 => tinker_pdf::space_audit::SpaceUse::Document,
+            11 => tinker_pdf::space_audit::SpaceUse::CrossReference,
+            12 => tinker_pdf::space_audit::SpaceUse::Unreferenced,
+            13 => tinker_pdf::space_audit::SpaceUse::OldRevisions,
+            14 => tinker_pdf::space_audit::SpaceUse::Spacing,
+            15 => tinker_pdf::space_audit::SpaceUse::Unknown,
+            other => return Err(no_arm(other, "a SpaceUse")),
+        })
+    }
+}

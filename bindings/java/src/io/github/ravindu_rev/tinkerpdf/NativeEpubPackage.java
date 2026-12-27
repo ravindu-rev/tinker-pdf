@@ -30,6 +30,24 @@ final class NativeEpubPackage {
     static final Native.Function tpdf_epub_package_package_free =
             Native.lazy("tpdf_epub_package_package_free", Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_media_overlay_default =
+            Native.lazy("tpdf_media_overlay_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_media_overlays_default =
+            Native.lazy("tpdf_media_overlays_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_overlay_clip_default =
+            Native.lazy("tpdf_overlay_clip_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_overlay_phrase_default =
+            Native.lazy("tpdf_overlay_phrase_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_overlay_sequence_default =
+            Native.lazy("tpdf_overlay_sequence_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_overlay_text_default =
+            Native.lazy("tpdf_overlay_text_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_epub_nav_from_navigation_document =
             Native.lazy("tpdf_epub_nav_from_navigation_document", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -96,6 +114,9 @@ final class NativeEpubPackage {
     static final Native.Function tpdf_epub_ocf_resolve_reference =
             Native.lazy("tpdf_epub_ocf_resolve_reference", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_media_overlays_read =
+            Native.lazy("tpdf_media_overlays_read", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
     static final Native.Function tpdf_core_media_type_content_document =
             Native.lazy("tpdf_core_media_type_content_document", Native.INT, Native.INT, Native.ADDRESS);
 
@@ -125,6 +146,9 @@ final class NativeEpubPackage {
 
     static final Native.Function tpdf_epub_package_package_language =
             Native.lazy("tpdf_epub_package_package_language", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_epub_package_package_media_overlay =
+            Native.lazy("tpdf_epub_package_package_media_overlay", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_nav =
             Native.lazy("tpdf_epub_package_package_nav", Native.INT, Native.ADDRESS, Native.ADDRESS);

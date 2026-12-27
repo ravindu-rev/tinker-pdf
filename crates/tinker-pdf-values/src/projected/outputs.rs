@@ -264,7 +264,6 @@ impl Take for tinker_pdf::SvgWarning {
             tinker_pdf::SvgWarning::Rasterised { what: a0, name: a1 } => {
                 (0, vec![Take::take(a0, cx), Take::take(a1, cx)])
             }
-            tinker_pdf::SvgWarning::SoftMaskRefused { group: a0 } => (1, vec![Take::take(a0, cx)]),
             tinker_pdf::SvgWarning::BlendModeRefused { mode: a0 } => (2, vec![Take::take(a0, cx)]),
             tinker_pdf::SvgWarning::KnockoutRefused { form: a0 } => (3, vec![Take::take(a0, cx)]),
             tinker_pdf::SvgWarning::AppearanceKnockoutRefused { annotation: a0 } => {
@@ -272,6 +271,9 @@ impl Take for tinker_pdf::SvgWarning {
             }
             tinker_pdf::SvgWarning::Truncated { limit: a0 } => (5, vec![Take::take(a0, cx)]),
             tinker_pdf::SvgWarning::Render(a0) => (6, vec![Take::take(a0, cx)]),
+            tinker_pdf::SvgWarning::SoftMaskRasterised { group: a0 } => {
+                (7, vec![Take::take(a0, cx)])
+            }
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -291,12 +293,6 @@ impl<'a> Make<'a> for tinker_pdf::SvgWarning {
                 tinker_pdf::SvgWarning::Rasterised {
                     what: field(fields, 0, "what", cx, None)?,
                     name: field(fields, 1, "name", cx, None)?,
-                }
-            }
-            1 => {
-                over(fields, 1)?;
-                tinker_pdf::SvgWarning::SoftMaskRefused {
-                    group: field(fields, 0, "group", cx, None)?,
                 }
             }
             2 => {
@@ -326,6 +322,12 @@ impl<'a> Make<'a> for tinker_pdf::SvgWarning {
             6 => {
                 over(fields, 1)?;
                 tinker_pdf::SvgWarning::Render(field(fields, 0, "value", cx, None)?)
+            }
+            7 => {
+                over(fields, 1)?;
+                tinker_pdf::SvgWarning::SoftMaskRasterised {
+                    group: field(fields, 0, "group", cx, None)?,
+                }
             }
             other => return Err(no_arm(other, "a SvgWarning")),
         })

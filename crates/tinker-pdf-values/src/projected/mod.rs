@@ -329,6 +329,13 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1447 => <tinker_pdf::PwgMediaPosition>::default().take(cx),
         1455 => <tinker_pdf::PwgVendor>::default().take(cx),
         1464 => <tinker_pdf::signature::UsageRights>::default().take(cx),
+        1465 => <tinker_pdf::epub::overlays::MediaOverlay>::default().take(cx),
+        1466 => <tinker_pdf::epub::overlays::MediaOverlays>::default().take(cx),
+        1467 => <tinker_pdf::epub::overlays::OverlayClip>::default().take(cx),
+        1469 => <tinker_pdf::epub::overlays::OverlayPhrase>::default().take(cx),
+        1471 => <tinker_pdf::epub::overlays::OverlaySequence>::default().take(cx),
+        1472 => <tinker_pdf::epub::overlays::OverlayText>::default().take(cx),
+        1474 => <tinker_pdf::space_audit::SpaceAudit>::default().take(cx),
         _ => return None,
     })
 }

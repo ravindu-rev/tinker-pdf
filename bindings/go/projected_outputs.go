@@ -286,7 +286,8 @@ type SvgOptions struct {
 	// default.
 	Annotations bool
 	// RasterScale: Pixels per point for what is rasterised — a shading no gradient can
-	// state exactly, a tiling pattern. 2 by default, which is 144 dpi;
+	// state exactly, a tiling pattern, a soft mask no `<mask>` of vectors
+	// states. 2 by default, which is 144 dpi;
 	// clamped to `0.25..=16`, and a value that is not a finite positive
 	// number is read as the default.
 	RasterScale float64
@@ -322,7 +323,7 @@ func DefaultSvgOptions() (answer SvgOptions, err error) {
 
 // SvgWarning: Something the page drew that the SVG says differently or not at all.
 //
-// It is one of SvgWarningRasterised, SvgWarningSoftMaskRefused, SvgWarningBlendModeRefused, SvgWarningKnockoutRefused, SvgWarningAppearanceKnockoutRefused, SvgWarningTruncated, SvgWarningRender.
+// It is one of SvgWarningRasterised, SvgWarningBlendModeRefused, SvgWarningKnockoutRefused, SvgWarningAppearanceKnockoutRefused, SvgWarningTruncated, SvgWarningRender, SvgWarningSoftMaskRasterised.
 type SvgWarning interface {
 	Value
 	isSvgWarning()
@@ -344,23 +345,6 @@ func (v SvgWarningRasterised) write(w *blockWriter) {
 	w.record(1320, 0, 2)
 	w.arm(1300, int(v.What))
 	w.text(v.Name)
-}
-
-// SvgWarningSoftMaskRefused: A soft mask (11.6.5) was declined — SVG's `<mask>` is refused by
-// `tinker-pdf-svg` — and what it masked is drawn unmasked.
-type SvgWarningSoftMaskRefused struct {
-	// Group: The mask's transparency group, the `/SMask` dictionary's `/G`, by
-	// reference; `None` for one reached without one. The group rather
-	// than the `ExtGState` that installed it, because a device is handed
-	// the state a `gs` made and never the `gs`.
-	Group *ObjRef
-}
-
-func (SvgWarningSoftMaskRefused) isSvgWarning() {}
-
-func (v SvgWarningSoftMaskRefused) write(w *blockWriter) {
-	w.record(1320, 1, 1)
-	writeOption(w, v.Group, func(w *blockWriter, v ObjRef) { v.write(w) })
 }
 
 // SvgWarningBlendModeRefused: A blend mode other than `Normal` (11.3.5) — `feBlend`, a `<filter>` —
@@ -444,16 +428,32 @@ func (v SvgWarningRender) write(w *blockWriter) {
 	w.value(v.Value)
 }
 
+// SvgWarningSoftMaskRasterised: A soft mask (11.6.5) written as one picture of its values at
+// `SvgOptions::raster_scale` rather than as vectors: one whose `/TR` is
+// no straight line, whose group has a blend mode or a knockout that its
+// values depend on, or whose content is more than a reader of the file
+// would expand for everything it masks.
+type SvgWarningSoftMaskRasterised struct {
+	// Group: The mask's transparency group, the `/SMask` dictionary's `/G`, by
+	// reference; `None` for one reached without one. The group rather
+	// than the `ExtGState` that installed it, because a device is handed
+	// the state a `gs` made and never the `gs`.
+	Group *ObjRef
+}
+
+func (SvgWarningSoftMaskRasterised) isSvgWarning() {}
+
+func (v SvgWarningSoftMaskRasterised) write(w *blockWriter) {
+	w.record(1320, 7, 1)
+	writeOption(w, v.Group, func(w *blockWriter, v ObjRef) { v.write(w) })
+}
+
 func readSvgWarning(r *blockReader) SvgWarning {
 	arm, fields := r.arms(1320)
 	switch arm {
 	case 0:
 		v := SvgWarningRasterised{What: readArm[Rasterised](r, 1300), Name: r.text()}
 		r.skip(fields - 2)
-		return v
-	case 1:
-		v := SvgWarningSoftMaskRefused{Group: readOption(r, readObjRef)}
-		r.skip(fields - 1)
 		return v
 	case 2:
 		v := SvgWarningBlendModeRefused{Mode: r.text()}
@@ -473,6 +473,10 @@ func readSvgWarning(r *blockReader) SvgWarning {
 		return v
 	case 6:
 		v := SvgWarningRender{Value: readRenderWarning(r)}
+		r.skip(fields - 1)
+		return v
+	case 7:
+		v := SvgWarningSoftMaskRasterised{Group: readOption(r, readObjRef)}
 		r.skip(fields - 1)
 		return v
 	}

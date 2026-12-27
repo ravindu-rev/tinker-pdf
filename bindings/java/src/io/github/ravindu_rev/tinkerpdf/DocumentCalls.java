@@ -1007,6 +1007,20 @@ abstract class DocumentCalls extends Held {
     }
 
     /**
+     * What <code>place</code> sets off, in the order in which it is performed (12.6.2, 12.6.3): as the
+     * document is opened, as something is done to it, to a page, a field or an annotation, or as
+     * an annotation is activated. Nothing, where the document has no such place, or nothing is
+     * done there. <code>crate::DocumentEditor::set_actions</code> writes it.
+     */
+    public java.util.List<PdfAction> actionsAt(ActionPlace place) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeActions.tpdf_document_actions_at, call.lend(this), call.value(place::write), out);
+            return call.take(out, r -> r.list(PdfAction::read));
+        }
+    }
+
+    /**
      * What activating the object <code>holder</code> sets off, in the order in which it is performed
      * (12.6.2): the actions of a link, of another annotation or of an entry of the outline,
      * which is where its <code>/Dest</code> says to go, or its <code>/A</code> and all that follows that.

@@ -318,6 +318,131 @@ func (v *Labels) lent() *C.TpdfLabels {
 	return v.ptr
 }
 
+// ObjectSpace: An object, and how much of the file it takes.
+type ObjectSpace struct {
+	// Object: The object. `Labels` says what leads to it.
+	Object ObjRef
+	// Of: What it is for.
+	Of SpaceUse
+	// Bytes: Its bytes, from its number to its `endobj`. One in an object stream takes as large a part
+	// of that as of what it holds.
+	Bytes uint64
+}
+
+func (v ObjectSpace) write(w *blockWriter) {
+	w.record(1473, 0, 3)
+	v.Object.write(w)
+	w.arm(1476, int(v.Of))
+	w.uint(v.Bytes)
+}
+
+func readObjectSpace(r *blockReader) ObjectSpace {
+	more := r.record(1473, 3)
+	v := ObjectSpace{Object: readObjRef(r), Of: readArm[SpaceUse](r, 1476), Bytes: readUint[uint64](r)}
+	r.skip(more)
+	return v
+}
+
+// SpaceAudit: Where the bytes of a file go (`audit`).
+type SpaceAudit struct {
+	// Length: The length of the file.
+	Length uint64
+	// Uses: Each use that takes some of it, the largest first. They add up to the length.
+	Uses []SpaceTaken
+	// Largest: The objects that take the most, the largest first.
+	Largest []ObjectSpace
+}
+
+func (v SpaceAudit) write(w *blockWriter) {
+	w.record(1474, 0, 3)
+	w.uint(v.Length)
+	writeList(w, v.Uses, func(w *blockWriter, v SpaceTaken) { v.write(w) })
+	writeList(w, v.Largest, func(w *blockWriter, v ObjectSpace) { v.write(w) })
+}
+
+func readSpaceAudit(r *blockReader) SpaceAudit {
+	more := r.record(1474, 3)
+	v := SpaceAudit{Length: readUint[uint64](r), Uses: readList(r, readSpaceTaken), Largest: readList(r, readObjectSpace)}
+	r.skip(more)
+	return v
+}
+
+// DefaultSpaceAudit is the facade's default SpaceAudit, to set the fields of.
+func DefaultSpaceAudit() (answer SpaceAudit, err error) {
+	var out *C.TpdfSpaceAudit
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_space_audit_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readSpaceAudit)
+}
+
+// SpaceTaken: How much of a file one use takes.
+type SpaceTaken struct {
+	// Of: The use.
+	Of SpaceUse
+	// Bytes: The bytes, of the file as it is: compressed, and encrypted where it is.
+	Bytes uint64
+	// Objects: The objects.
+	Objects uint32
+}
+
+func (v SpaceTaken) write(w *blockWriter) {
+	w.record(1475, 0, 3)
+	w.arm(1476, int(v.Of))
+	w.uint(v.Bytes)
+	w.uint(uint64(v.Objects))
+}
+
+func readSpaceTaken(r *blockReader) SpaceTaken {
+	more := r.record(1475, 3)
+	v := SpaceTaken{Of: readArm[SpaceUse](r, 1476), Bytes: readUint[uint64](r), Objects: readUint[uint32](r)}
+	r.skip(more)
+	return v
+}
+
+// SpaceUse: What bytes of a file are for.
+type SpaceUse int
+
+// The arms of SpaceUse.
+const (
+	// SpaceUseImages: Images, their masks, and what their decoders read beside them (8.9).
+	SpaceUseImages SpaceUse = 0
+	// SpaceUseFonts: Fonts: their dictionaries, programs, widths, encodings and character maps (9.5 to 9.10).
+	SpaceUseFonts SpaceUse = 1
+	// SpaceUseContent: What pages, forms and patterns draw, and the lists of what they draw it with (7.8, 8.10,
+	// 8.7.3).
+	SpaceUseContent SpaceUse = 2
+	// SpaceUseGraphics: Colours and their profiles, shadings, functions and graphics states (8.4, 8.6, 8.7.4, 7.10).
+	SpaceUseGraphics SpaceUse = 3
+	// SpaceUseStructure: The logical structure (14.7).
+	SpaceUseStructure SpaceUse = 4
+	// SpaceUseForms: The interactive form: its fields, and the looks of its widgets (12.7).
+	SpaceUseForms SpaceUse = 5
+	// SpaceUseAnnotations: The other annotations, their looks, and what they play (12.5, 13).
+	SpaceUseAnnotations SpaceUse = 6
+	// SpaceUseMetadata: The metadata of the document and of its parts, and the information dictionary (14.3).
+	SpaceUseMetadata SpaceUse = 7
+	// SpaceUseThumbnails: The pages in small (12.3.4).
+	SpaceUseThumbnails SpaceUse = 8
+	// SpaceUseAttachments: The files in the file, and what is said of them (7.11).
+	SpaceUseAttachments SpaceUse = 9
+	// SpaceUseDocument: The rest of the document: its catalog, its pages, its outline, its names, its actions and
+	// its layers.
+	SpaceUseDocument SpaceUse = 10
+	// SpaceUseCrossReference: Where the objects are: tables, their streams and trailers, and what a linearized file says
+	// of itself (7.5.4, 7.5.5, 7.5.8, Annex F).
+	SpaceUseCrossReference SpaceUse = 11
+	// SpaceUseUnreferenced: Objects of the file that nothing in the document leads to, as far as it can be read: of
+	// one that is locked, those too that only an object stream leads to.
+	SpaceUseUnreferenced SpaceUse = 12
+	// SpaceUseOldRevisions: Objects that a later revision replaced or freed (7.5.6).
+	SpaceUseOldRevisions SpaceUse = 13
+	// SpaceUseSpacing: The header, comments, and the white space between objects.
+	SpaceUseSpacing SpaceUse = 14
+	// SpaceUseUnknown: Bytes that are none of these, and object streams that cannot be read.
+	SpaceUseUnknown SpaceUse = 15
+)
+
 // GraftMap: A map for copying this document's objects and pages into another's
 // editor, so that what they share there they share here:
 func (v *Document) GraftMap() (answer *GraftMap, err error) {
@@ -844,4 +969,27 @@ func InspectSpelled(document *Document, value PdfObject) (answer string, err err
 		return
 	}
 	return *takeText(out, outLen), nil
+}
+
+// Bytes: The bytes that `of` takes, zero where it takes none.
+func (v SpaceAudit) Bytes(of SpaceUse) (answer uint64, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	var out C.uint64_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_space_audit_bytes(c_v, C.int(of), &out) }); err != nil {
+		return
+	}
+	return uint64(out), nil
+}
+
+// SpaceAuditAudit: Where the bytes of the file `document` was opened from go, and the `largest` objects of it. A
+// document that was no PDF is the one it was written as.
+func SpaceAuditAudit(document *Document, largest uint64) (answer SpaceAudit, err error) {
+	defer runtime.KeepAlive(document)
+	var out *C.TpdfSpaceAudit
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_space_audit_audit(document.lent(), C.uint64_t(largest), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readSpaceAudit)
 }

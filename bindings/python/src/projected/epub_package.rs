@@ -465,6 +465,22 @@ fn epub_ocf_resolve_reference(
     )
 }
 
+/// Reads the narration of the book that these are the bytes of.
+#[pyfunction]
+#[pyo3(name = "read", signature = (book))]
+fn media_overlays_read(py: Python<'_>, book: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let book = crossing::node(book, "y", "book")?;
+    let book: Vec<u8> = crossing::made(&book, "book", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::epub::overlays::MediaOverlays::read(&book)
+            .map_err(|error| crossing::refused(py, error, "#55;", &cx))?,
+        "#1466;",
+        &cx,
+    )
+}
+
 /// Whether this is an EPUB content document (§6), which is the only thing a
 /// spine item may be.
 #[pyfunction]
@@ -655,6 +671,28 @@ fn epub_package_package_language(
     crossing::give(
         py,
         py.detach(|| tinker_pdf::epub::package::Package::language(this)),
+        "?t",
+        &cx,
+    )
+}
+
+/// The `id` of the item that is the media overlay document of the item with an
+/// `id` (§9.3.5.1), or `None` for one that names none.
+#[pyfunction]
+#[pyo3(name = "media_overlay", signature = (this, id))]
+fn epub_package_package_media_overlay(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::epub_package::PyEpubPackagePackage>,
+    id: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "epub_package_package")?;
+    let id = crossing::node(id, "t", "id")?;
+    let id: &str = crossing::made(&id, "id", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::epub::package::Package::media_overlay(this, id)),
         "?t",
         &cx,
     )
@@ -1145,6 +1183,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "resolve_reference",
         wrap_pyfunction!(epub_ocf_resolve_reference, module)?.into_any(),
     )?;
+    static_method(
+        module,
+        "MediaOverlays",
+        "read",
+        wrap_pyfunction!(media_overlays_read, module)?.into_any(),
+    )?;
     method(
         module,
         "CoreMediaType",
@@ -1204,6 +1248,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "EpubPackagePackage",
         "language",
         wrap_pyfunction!(epub_package_package_language, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "EpubPackagePackage",
+        "media_overlay",
+        wrap_pyfunction!(epub_package_package_media_overlay, module)?.into_any(),
     )?;
     method(
         module,

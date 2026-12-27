@@ -1071,6 +1071,156 @@ public sealed partial class JoinedCopy : IDisposable
     }
 }
 
+/// <summary>
+/// Why actions were not set (<c>DocumentEditor::set_actions</c>), or a script of the document was
+/// not (<c>DocumentEditor::set_document_script</c>). Nothing is changed then.
+/// </summary>
+public abstract partial record ActionError : IValue
+{
+    private ActionError() { }
+
+    /// <summary>The document has no catalog to say it in.</summary>
+    public sealed record NoCatalog() : ActionError;
+
+    /// <summary>It has no page at this place.</summary>
+    /// <param name="Value">It has no page at this place.</param>
+    public sealed record NoSuchPage(uint Value) : ActionError;
+
+    /// <summary>It has no field of this name.</summary>
+    /// <param name="Value">It has no field of this name.</param>
+    public sealed record NoSuchField(string Value) : ActionError;
+
+    /// <summary>The object is no annotation, or one of a type that has no action of the kind.</summary>
+    /// <param name="Value">The object is no annotation, or one of a type that has no action of the kind.</param>
+    public sealed record NotThere(ObjRef Value) : ActionError;
+
+    /// <summary>The link would do nothing (12.5.6.5): one that is to do nothing is taken out.</summary>
+    /// <param name="Value">The link would do nothing (12.5.6.5): one that is to do nothing is taken out.</param>
+    public sealed record LinkToNothing(ObjRef Value) : ActionError;
+
+    /// <summary>An annotation has no action for this: it is done to a field.</summary>
+    /// <param name="Value">An annotation has no action for this: it is done to a field.</param>
+    public sealed record OfAField(FieldEvent Value) : ActionError;
+
+    /// <summary>
+    /// What is done to the document, and what a field is formatted, changed, validated and
+    /// calculated by, can be a script alone (Tables 196 and 197), and this is the type of an
+    /// action that is none.
+    /// </summary>
+    /// <param name="Value">What is done to the document, and what a field is formatted, changed, validated and calculated by, can be a script alone (Tables 196 and 197), and this is the type of an action that is none.</param>
+    public sealed record NotAScript(string Value) : ActionError;
+
+    /// <summary>An action says less than its type asks for, or what no reader would find.</summary>
+    /// <param name="Value">An action says less than its type asks for, or what no reader would find.</param>
+    public sealed record Unwritable(UnwritableAction Value) : ActionError;
+
+    /// <summary>
+    /// The scripts of the document cannot be written again as a tree (7.9.6): there would be more
+    /// than are read, or not all that there are can be, and those would be lost.
+    /// </summary>
+    /// <param name="Value">The scripts of the document cannot be written again as a tree (7.9.6): there would be more than are read, or not all that there are can be, and those would be lost.</param>
+    public sealed record Scripts(TreeWriteError Value) : ActionError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>Where a document has an action, which is what sets it off (12.6.3).</summary>
+public abstract partial record ActionPlace : IValue
+{
+    private ActionPlace() { }
+
+    /// <summary>The document is opened: the catalog's <c>/OpenAction</c> (7.7.2 Table 28).</summary>
+    public sealed record Open() : ActionPlace;
+
+    /// <summary>Something is done to the document: the catalog's <c>/AA</c>.</summary>
+    /// <param name="Value">Something is done to the document: the catalog's <c>/AA</c>.</param>
+    public sealed record Document(DocumentEvent Value) : ActionPlace;
+
+    /// <summary>A page is opened or closed: its <c>/AA</c>.</summary>
+    /// <param name="PageValue">Which page, from zero.</param>
+    /// <param name="Event">What is done to it.</param>
+    public sealed record Page(uint PageValue, PageEvent Event) : ActionPlace;
+
+    /// <summary>
+    /// Something is done to a field: its <c>/AA</c>, or, for what is done to an annotation, that of
+    /// each of its widgets.
+    /// </summary>
+    /// <param name="Name">The field's fully qualified name (12.7.3.2).</param>
+    /// <param name="Event">What is done to it.</param>
+    public sealed record Field(string Name, FieldEvent Event) : ActionPlace;
+
+    /// <summary>An annotation is activated: the <c>/A</c> of a link, a widget or a screen, or a link's <c>/Dest</c>.</summary>
+    /// <param name="Value">An annotation is activated: the <c>/A</c> of a link, a widget or a screen, or a link's <c>/Dest</c>.</param>
+    public sealed record Annotation(ObjRef Value) : ActionPlace;
+
+    /// <summary>Something else is done to an annotation: the <c>/AA</c> of a widget or a screen.</summary>
+    /// <param name="AnnotationValue">The annotation.</param>
+    /// <param name="Event">What is done to it: one of those that are not a field's (<c>FieldEvent::is_of_the_field</c>).</param>
+    public sealed record AnnotationEvent(ObjRef AnnotationValue, FieldEvent Event) : ActionPlace;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// What is done to a document that it can have an action for (12.6.3 Table 197). The action has
+/// to be a script.
+/// </summary>
+public enum DocumentEvent
+{
+    /// <summary>It is about to be closed: <c>/WC</c>.</summary>
+    WillClose = 0,
+    /// <summary>It is about to be saved: <c>/WS</c>.</summary>
+    WillSave = 1,
+    /// <summary>It was saved: <c>/DS</c>.</summary>
+    DidSave = 2,
+    /// <summary>It is about to be printed: <c>/WP</c>.</summary>
+    WillPrint = 3,
+    /// <summary>It was printed: <c>/DP</c>.</summary>
+    DidPrint = 4,
+}
+
+/// <summary>The calls of <see cref="DocumentEvent"/>.</summary>
+public static partial class DocumentEventCalls
+{
+    /// <summary>The key that its action is under in the catalog's additional-actions dictionary.</summary>
+    public static byte[] Key(this DocumentEvent self)
+    {
+        Native.Check(Native.tpdf_document_event_key((int)self, out var answer));
+        return Buffers.Take(answer);
+    }
+}
+
+/// <summary>What is done to a page that it can have an action for (12.6.3 Table 195).</summary>
+public enum PageEvent
+{
+    /// <summary>It is opened, by going to it or as the first that is shown: <c>/O</c>.</summary>
+    Opened = 0,
+    /// <summary>It is closed, by going to another: <c>/C</c>.</summary>
+    Closed = 1,
+}
+
+/// <summary>The calls of <see cref="PageEvent"/>.</summary>
+public static partial class PageEventCalls
+{
+    /// <summary>The key that its action is under in the page's additional-actions dictionary.</summary>
+    public static byte[] Key(this PageEvent self)
+    {
+        Native.Check(Native.tpdf_page_event_key((int)self, out var answer));
+        return Buffers.Take(answer);
+    }
+}
+
+/// <summary>
+/// An action that no dictionary can be written for
+/// (<c>crate::DocumentEditor::set_actions</c>).
+/// </summary>
+/// <param name="Subtype">The type of the action: its <c>/S</c>.</param>
+/// <param name="Entry">The entry that the action states nothing for though its table asks for it, or what no reader would find there. It is <c>S</c> for a type that is not one of those the engine knows.</param>
+public sealed partial record UnwritableAction(string Subtype, string Entry) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -1082,6 +1232,19 @@ public sealed partial class Document
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_document_action_chain(call.Lend(Handle), call.Value(w => Codec.Write(w, entry)), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadPdfAction));
+    }
+
+    /// <summary>
+    /// What <c>place</c> sets off, in the order in which it is performed (12.6.2, 12.6.3): as the
+    /// document is opened, as something is done to it, to a page, a field or an annotation, or as
+    /// an annotation is activated. Nothing, where the document has no such place, or nothing is
+    /// done there. <c>crate::DocumentEditor::set_actions</c> writes it.
+    /// </summary>
+    public IReadOnlyList<PdfAction> ActionsAt(ActionPlace place)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_document_actions_at(call.Lend(Handle), call.Value(w => Codec.Write(w, place)), out var answer));
         return Crossing.Take(answer, r => r.List(Codec.ReadPdfAction));
     }
 
@@ -1101,6 +1264,18 @@ public sealed partial class Document
 public sealed partial class Editor
 {
     /// <summary>
+    /// The scripts that are run as the document is opened (<c>/Names /JavaScript</c>, 7.7.4), as this
+    /// editor has them, in the order of their names, which is the order they are run in.
+    /// <c>crate::form::document_scripts</c> is a document's.
+    /// </summary>
+    public IReadOnlyList<DocumentScript> DocumentScripts()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_editor_document_scripts(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadDocumentScript));
+    }
+
+    /// <summary>
     /// Performs <c>action</c> where it is on the document alone, and hands it back where it is
     /// not: the engine opens no file, asks no network, starts no program, plays nothing and
     /// runs no script.
@@ -1113,6 +1288,17 @@ public sealed partial class Editor
     }
 
     /// <summary>
+    /// Has the document no longer run the script called <c>name</c> as it is opened, and says whether
+    /// it did.
+    /// </summary>
+    public bool RemoveDocumentScript(string name)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_editor_remove_document_script(call.Lend(Handle), Native.Text(name, nameof(name)), out var answer));
+        return answer != 0;
+    }
+
+    /// <summary>
     /// Restores the fields that <c>fields</c> is of to their default values (12.7.5.3), with
     /// those beneath the ones it lists. What it lists that is no field is passed over:
     /// <c>DocumentEditor::perform</c> says which that is.
@@ -1122,6 +1308,27 @@ public sealed partial class Editor
         using var call = new Crossing();
         Native.Check(Native.tpdf_editor_reset_fields(call.Lend(Handle), call.Value(w => Codec.Write(w, fields)), out var answer));
         return Crossing.Take(answer, r => r.List(Codec.ReadSkippedWidget));
+    }
+
+    /// <summary>
+    /// Has <c>place</c> set off <c>actions</c>, one after the other (12.6.2), and nothing else, or, with
+    /// none, nothing at all. <c>crate::actions_at</c> reads them back.
+    /// </summary>
+    public void SetActions(ActionPlace place, IReadOnlyList<PdfAction> actions)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_editor_set_actions(call.Lend(Handle), call.Value(w => Codec.Write(w, place)), call.Value(w => w.List(actions, Codec.Write))));
+    }
+
+    /// <summary>
+    /// Has the document run <c>script</c> as it is opened (7.7.4, 12.6.4.16), under <c>name</c>: in the
+    /// place of the one that it has under it, or beside those that it has. The functions it
+    /// defines are there for every other script of the document.
+    /// </summary>
+    public void SetDocumentScript(string name, string script)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_editor_set_document_script(call.Lend(Handle), Native.Text(name, nameof(name)), Native.Text(script, nameof(script))));
     }
 }
 
@@ -2157,6 +2364,124 @@ internal static partial class Codec
     internal static JoinedCopy ReadJoinedCopy(BlockReader r) => JoinedCopy.Own(r.Object(Native.tpdf_joined_copy_take));
 
     internal static void Write(BlockWriter w, JoinedCopy v) => w.Object(v.Handle, Native.tpdf_joined_copy_value);
+
+    internal static ActionError ReadActionError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1477);
+        return arm switch
+        {
+            0 => r.Done<ActionError>(fields - 0, new ActionError.NoCatalog()),
+            1 => r.Done<ActionError>(fields - 1, new ActionError.NoSuchPage(checked((uint)r.Uint()))),
+            2 => r.Done<ActionError>(fields - 1, new ActionError.NoSuchField(r.Text())),
+            3 => r.Done<ActionError>(fields - 1, new ActionError.NotThere(Codec.ReadObjRef(r))),
+            4 => r.Done<ActionError>(fields - 1, new ActionError.LinkToNothing(Codec.ReadObjRef(r))),
+            5 => r.Done<ActionError>(fields - 1, new ActionError.OfAField((FieldEvent)r.Arm(871))),
+            6 => r.Done<ActionError>(fields - 1, new ActionError.NotAScript(r.Text())),
+            7 => r.Done<ActionError>(fields - 1, new ActionError.Unwritable(Codec.ReadUnwritableAction(r))),
+            8 => r.Done<ActionError>(fields - 1, new ActionError.Scripts(Codec.ReadTreeWriteError(r))),
+            _ => throw r.Unknown("ActionError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, ActionError v)
+    {
+        switch (v)
+        {
+            case ActionError.NoCatalog arm:
+                w.Record(1477, 0, 0);
+                break;
+            case ActionError.NoSuchPage arm:
+                w.Record(1477, 1, 1);
+                w.Uint(arm.Value);
+                break;
+            case ActionError.NoSuchField arm:
+                w.Record(1477, 2, 1);
+                w.Text(arm.Value);
+                break;
+            case ActionError.NotThere arm:
+                w.Record(1477, 3, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case ActionError.LinkToNothing arm:
+                w.Record(1477, 4, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case ActionError.OfAField arm:
+                w.Record(1477, 5, 1);
+                w.Arm(871, (int)arm.Value);
+                break;
+            case ActionError.NotAScript arm:
+                w.Record(1477, 6, 1);
+                w.Text(arm.Value);
+                break;
+            case ActionError.Unwritable arm:
+                w.Record(1477, 7, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case ActionError.Scripts arm:
+                w.Record(1477, 8, 1);
+                Codec.Write(w, arm.Value);
+                break;
+        }
+    }
+
+    internal static ActionPlace ReadActionPlace(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1478);
+        return arm switch
+        {
+            0 => r.Done<ActionPlace>(fields - 0, new ActionPlace.Open()),
+            1 => r.Done<ActionPlace>(fields - 1, new ActionPlace.Document((DocumentEvent)r.Arm(1479))),
+            2 => r.Done<ActionPlace>(fields - 2, new ActionPlace.Page(checked((uint)r.Uint()), (PageEvent)r.Arm(1480))),
+            3 => r.Done<ActionPlace>(fields - 2, new ActionPlace.Field(r.Text(), (FieldEvent)r.Arm(871))),
+            4 => r.Done<ActionPlace>(fields - 1, new ActionPlace.Annotation(Codec.ReadObjRef(r))),
+            5 => r.Done<ActionPlace>(fields - 2, new ActionPlace.AnnotationEvent(Codec.ReadObjRef(r), (FieldEvent)r.Arm(871))),
+            _ => throw r.Unknown("ActionPlace", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, ActionPlace v)
+    {
+        switch (v)
+        {
+            case ActionPlace.Open arm:
+                w.Record(1478, 0, 0);
+                break;
+            case ActionPlace.Document arm:
+                w.Record(1478, 1, 1);
+                w.Arm(1479, (int)arm.Value);
+                break;
+            case ActionPlace.Page arm:
+                w.Record(1478, 2, 2);
+                w.Uint(arm.PageValue);
+                w.Arm(1480, (int)arm.Event);
+                break;
+            case ActionPlace.Field arm:
+                w.Record(1478, 3, 2);
+                w.Text(arm.Name);
+                w.Arm(871, (int)arm.Event);
+                break;
+            case ActionPlace.Annotation arm:
+                w.Record(1478, 4, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case ActionPlace.AnnotationEvent arm:
+                w.Record(1478, 5, 2);
+                Codec.Write(w, arm.AnnotationValue);
+                w.Arm(871, (int)arm.Event);
+                break;
+        }
+    }
+
+    internal static UnwritableAction ReadUnwritableAction(BlockReader r)
+        => r.Done(r.Record(1481) - 2, new UnwritableAction(r.Text(), r.Text()));
+
+    internal static void Write(BlockWriter w, UnwritableAction v)
+    {
+        w.Record(1481, 0, 2);
+        w.Text(v.Subtype);
+        w.Text(v.Entry);
+    }
 }
 
 internal static partial class Native
@@ -2201,19 +2526,40 @@ internal static partial class Native
     internal static extern int tpdf_document_action_chain(IntPtr document, IntPtr entry, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_document_actions_at(IntPtr document, IntPtr place, out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_document_actions_of(IntPtr document, IntPtr holder, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_editor_document_scripts(IntPtr editor, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_editor_perform(IntPtr editor, IntPtr action, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_editor_remove_document_script(IntPtr editor, byte[]? name, out int @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_editor_reset_fields(IntPtr editor, IntPtr fields, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_editor_set_actions(IntPtr editor, IntPtr place, IntPtr actions);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_editor_set_document_script(IntPtr editor, byte[]? name, byte[]? script);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_document_event_key(int documentEvent, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_field_selection_among(IntPtr fieldSelection, IntPtr doc, IntPtr fields, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_file_path_parse(byte[]? text, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_page_event_key(int pageEvent, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_form_actions_import_data(IntPtr editor, byte[]? file, nuint fileLen, out IntPtr @out);

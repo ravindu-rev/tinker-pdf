@@ -217,6 +217,48 @@ pub type TpdfSpineItem = TpdfValue;
 /// without a key, and this build has none.
 pub type TpdfEncryptedResource = TpdfValue;
 
+/// `epub::overlays::MediaOverlay`.
+///
+/// One media overlay document (EPUB 3.3 §9.2).
+pub type TpdfMediaOverlay = TpdfValue;
+
+/// `epub::overlays::MediaOverlays`.
+///
+/// The narration of a book: its media overlays, and what its package says of them
+/// (EPUB 3.3 §9.3.5).
+pub type TpdfMediaOverlays = TpdfValue;
+
+/// `epub::overlays::OverlayClip`.
+///
+/// A clip of an audio file.
+pub type TpdfOverlayClip = TpdfValue;
+
+/// `epub::overlays::OverlayDefect`.
+///
+/// Something of a book's narration that is not as it says.
+pub type TpdfOverlayDefect = TpdfValue;
+
+/// `epub::overlays::OverlayPhrase`.
+///
+/// A phrase of an overlay, a `par`: a part of the text and what is heard while it is shown.
+pub type TpdfOverlayPhrase = TpdfValue;
+
+/// `epub::overlays::OverlayProblem`.
+///
+/// What can be wrong with a book's narration.
+pub type TpdfOverlayProblem = TpdfValue;
+
+/// `epub::overlays::OverlaySequence`.
+///
+/// A sequence of an overlay, a `body` or a `seq`: a part of the text with a structure of
+/// its own, such as a table or a footnote, which a reader may offer to skip.
+pub type TpdfOverlaySequence = TpdfValue;
+
+/// `epub::overlays::OverlayText`.
+///
+/// A part of a content document that an overlay names.
+pub type TpdfOverlayText = TpdfValue;
+
 /// The facade's default of `BoxLayoutLimits`, to set the fields of.
 ///
 /// # Safety
@@ -285,6 +327,120 @@ pub unsafe extern "C" fn tpdf_epub_limits_default(out: *mut *mut TpdfEpubLimits)
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::epub::Limits>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `epub::overlays::MediaOverlay`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_media_overlay_default(out: *mut *mut TpdfMediaOverlay) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            <tinker_pdf::epub::overlays::MediaOverlay>::default(),
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// The facade's default of `epub::overlays::MediaOverlays`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_media_overlays_default(
+    out: *mut *mut TpdfMediaOverlays,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            <tinker_pdf::epub::overlays::MediaOverlays>::default(),
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// The facade's default of `epub::overlays::OverlayClip`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_overlay_clip_default(out: *mut *mut TpdfOverlayClip) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            <tinker_pdf::epub::overlays::OverlayClip>::default(),
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// The facade's default of `epub::overlays::OverlayPhrase`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_overlay_phrase_default(
+    out: *mut *mut TpdfOverlayPhrase,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            <tinker_pdf::epub::overlays::OverlayPhrase>::default(),
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// The facade's default of `epub::overlays::OverlaySequence`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_overlay_sequence_default(
+    out: *mut *mut TpdfOverlaySequence,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            <tinker_pdf::epub::overlays::OverlaySequence>::default(),
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// The facade's default of `epub::overlays::OverlayText`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_overlay_text_default(out: *mut *mut TpdfOverlayText) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            <tinker_pdf::epub::overlays::OverlayText>::default(),
+            cx,
+        );
         Ok(())
     })
 }
@@ -863,6 +1019,34 @@ pub unsafe extern "C" fn tpdf_epub_ocf_resolve_reference(
     })
 }
 
+/// `epub::overlays::MediaOverlays::read`.
+///
+/// Reads the narration of the book that these are the bytes of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_media_overlays_read(
+    book: *const u8,
+    book_len: usize,
+    out: *mut *mut TpdfMediaOverlays,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let book: Vec<u8> = crossing::there(crossing::bytes(book, book_len), "book")?
+            .to_vec()
+            .into();
+        crossing::hand(
+            out,
+            tinker_pdf::epub::overlays::MediaOverlays::read(&book)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `epub::package::CoreMediaType::content_document`.
 ///
 /// Whether this is an EPUB content document (§6), which is the only thing a
@@ -1122,6 +1306,35 @@ pub unsafe extern "C" fn tpdf_epub_package_package_language(
             out,
             out_len,
             tinker_pdf::epub::package::Package::language(epub_package_package)
+                .map(|own| own.to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `epub::package::Package::media_overlay`.
+///
+/// The `id` of the item that is the media overlay document of the item with an
+/// `id` (§9.3.5.1), or `None` for one that names none.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_epub_package_package_media_overlay(
+    epub_package_package: *const TpdfEpubPackagePackage,
+    id: *const c_char,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let epub_package_package = crossing::held(epub_package_package, "epub_package_package")?;
+        let id: &str = crossing::there(crossing::text(id, "id")?, "id")?.into();
+        crossing::hand_text(
+            out,
+            out_len,
+            tinker_pdf::epub::package::Package::media_overlay(epub_package_package, id)
                 .map(|own| own.to_string()),
         );
         Ok(())

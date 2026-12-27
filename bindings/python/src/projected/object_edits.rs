@@ -892,6 +892,49 @@ fn inspect_spelled(
     )
 }
 
+/// The bytes that `of` takes, zero where it takes none.
+#[pyfunction]
+#[pyo3(name = "bytes", signature = (this, of))]
+fn space_audit_bytes(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    of: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1474;", "space_audit")?;
+    let this: tinker_pdf::space_audit::SpaceAudit = crossing::made(&this, "space_audit", &cx)?;
+    let of = crossing::node(of, "#1476;", "of")?;
+    let of: tinker_pdf::space_audit::SpaceUse = crossing::made(&of, "of", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::space_audit::SpaceAudit::bytes(&this, of),
+        "u64",
+        &cx,
+    )
+}
+
+/// Where the bytes of the file `document` was opened from go, and the `largest` objects of it. A
+/// document that was no PDF is the one it was written as.
+#[pyfunction]
+#[pyo3(name = "audit", signature = (document, largest))]
+fn space_audit_audit(
+    py: Python<'_>,
+    document: &Bound<'_, crate::objects::PyDocument>,
+    largest: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let document = document.try_borrow()?;
+    let document = crossing::lent(&*document, "document")?;
+    let largest = crossing::node(largest, "z", "largest")?;
+    let largest: usize = crossing::made(&largest, "largest", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::space_audit::audit(document, largest)),
+        "#1474;",
+        &cx,
+    )
+}
+
 /// Puts what the area has in the module.
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyGraftMap>()?;
@@ -1141,6 +1184,18 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "inspect",
         "spelled",
         wrap_pyfunction!(inspect_spelled, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "SpaceAudit",
+        "bytes",
+        wrap_pyfunction!(space_audit_bytes, module)?.into_any(),
+    )?;
+    add(
+        module,
+        "space_audit",
+        "audit",
+        wrap_pyfunction!(space_audit_audit, module)?.into_any(),
     )?;
     Ok(())
 }

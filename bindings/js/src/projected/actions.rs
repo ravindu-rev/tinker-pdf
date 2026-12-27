@@ -573,6 +573,87 @@ export interface FormBatchJoined {
    */
   merged: Merged;
 }
+/**
+ * Why actions were not set (`DocumentEditor::set_actions`), or a script of the document was
+ * not (`DocumentEditor::set_document_script`). Nothing is changed then.
+ */
+export type ActionError =
+  /** The document has no catalog to say it in. */
+  | { kind: "no_catalog" }
+  /** It has no page at this place. */
+  | { kind: "no_such_page"; value: number }
+  /** It has no field of this name. */
+  | { kind: "no_such_field"; value: string }
+  /** The object is no annotation, or one of a type that has no action of the kind. */
+  | { kind: "not_there"; value: ObjRef }
+  /** The link would do nothing (12.5.6.5): one that is to do nothing is taken out. */
+  | { kind: "link_to_nothing"; value: ObjRef }
+  /** An annotation has no action for this: it is done to a field. */
+  | { kind: "of_a_field"; value: FieldEvent }
+  /**
+   * What is done to the document, and what a field is formatted, changed, validated and
+   * calculated by, can be a script alone (Tables 196 and 197), and this is the type of an
+   * action that is none.
+   */
+  | { kind: "not_a_script"; value: string }
+  /** An action says less than its type asks for, or what no reader would find. */
+  | { kind: "unwritable"; value: UnwritableAction }
+  /**
+   * The scripts of the document cannot be written again as a tree (7.9.6): there would be more
+   * than are read, or not all that there are can be, and those would be lost.
+   */
+  | { kind: "scripts"; value: TreeWriteError };
+/** Where a document has an action, which is what sets it off (12.6.3). */
+export type ActionPlace =
+  /** The document is opened: the catalog's `/OpenAction` (7.7.2 Table 28). */
+  | { kind: "open" }
+  /** Something is done to the document: the catalog's `/AA`. */
+  | { kind: "document"; value: DocumentEvent }
+  /** A page is opened or closed: its `/AA`. */
+  | { kind: "page"; page: number; event: PageEvent }
+  /**
+   * Something is done to a field: its `/AA`, or, for what is done to an annotation, that of
+   * each of its widgets.
+   */
+  | { kind: "field"; name: string; event: FieldEvent }
+  /** An annotation is activated: the `/A` of a link, a widget or a screen, or a link's `/Dest`. */
+  | { kind: "annotation"; value: ObjRef }
+  /** Something else is done to an annotation: the `/AA` of a widget or a screen. */
+  | { kind: "annotation_event"; annotation: ObjRef; event: FieldEvent };
+/**
+ * What is done to a document that it can have an action for (12.6.3 Table 197). The action has
+ * to be a script.
+ */
+export type DocumentEvent =
+  /** It is about to be closed: `/WC`. */
+  | "will_close"
+  /** It is about to be saved: `/WS`. */
+  | "will_save"
+  /** It was saved: `/DS`. */
+  | "did_save"
+  /** It is about to be printed: `/WP`. */
+  | "will_print"
+  /** It was printed: `/DP`. */
+  | "did_print";
+/** What is done to a page that it can have an action for (12.6.3 Table 195). */
+export type PageEvent =
+  /** It is opened, by going to it or as the first that is shown: `/O`. */
+  | "opened"
+  /** It is closed, by going to another: `/C`. */
+  | "closed";
+/**
+ * An action that no dictionary can be written for
+ * (`crate::DocumentEditor::set_actions`).
+ */
+export interface UnwritableAction {
+  /** The type of the action: its `/S`. */
+  subtype: string;
+  /**
+   * The entry that the action states nothing for though its table asks for it, or what no
+   * reader would find there. It is `S` for a type that is not one of those the engine knows.
+   */
+  entry: string;
+}
 "##;
 
 /// Values for the fields of a form, a row for each copy of it.
@@ -626,6 +707,23 @@ impl PdfDocument {
         )
     }
 
+    /// What `place` sets off, in the order in which it is performed (12.6.2, 12.6.3): as the
+    /// document is opened, as something is done to it, to a page, a field or an annotation, or as
+    /// an annotation is activated. Nothing, where the document has no such place, or nothing is
+    /// done there. `crate::DocumentEditor::set_actions` writes it.
+    #[wasm_bindgen(js_name = actionsAt, unchecked_return_type = "PdfAction[]")]
+    pub fn actions_at(
+        &self,
+        #[wasm_bindgen(js_name = place, unchecked_param_type = "ActionPlace")] place: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "document")?;
+        cx.names_of(&own);
+        let place = crossing::node(place, "#1478;", "place")?;
+        let place: tinker_pdf::form_actions::ActionPlace = crossing::made(&place, "place", &cx)?;
+        crossing::give(tinker_pdf::Document::actions_at(own, &place), "[#848;", &cx)
+    }
+
     /// What activating the object `holder` sets off, in the order in which it is performed
     /// (12.6.2): the actions of a link, of another annotation or of an entry of the outline,
     /// which is where its `/Dest` says to go, or its `/A` and all that follows that.
@@ -647,6 +745,20 @@ use crate::objects::PdfEditor;
 
 #[wasm_bindgen]
 impl PdfEditor {
+    /// The scripts that are run as the document is opened (`/Names /JavaScript`, 7.7.4), as this
+    /// editor has them, in the order of their names, which is the order they are run in.
+    /// `crate::form::document_scripts` is a document's.
+    #[wasm_bindgen(js_name = documentScripts, unchecked_return_type = "DocumentScript[]")]
+    pub fn document_scripts(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "editor")?;
+        crossing::give(
+            tinker_pdf::DocumentEditor::document_scripts(own),
+            "[#67;",
+            &cx,
+        )
+    }
+
     /// Performs `action` where it is on the document alone, and hands it back where it is
     /// not: the engine opens no file, asks no network, starts no program, plays nothing and
     /// runs no script.
@@ -663,6 +775,25 @@ impl PdfEditor {
         crossing::give(
             tinker_pdf::DocumentEditor::perform(own, action),
             "#969;",
+            &cx,
+        )
+    }
+
+    /// Has the document no longer run the script called `name` as it is opened, and says whether
+    /// it did.
+    #[wasm_bindgen(js_name = removeDocumentScript, unchecked_return_type = "boolean")]
+    pub fn remove_document_script(
+        &mut self,
+        #[wasm_bindgen(js_name = name, unchecked_param_type = "string")] name: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "editor")?;
+        let name = crossing::node(name, "t", "name")?;
+        let name: &str = crossing::made(&name, "name", &cx)?;
+        crossing::give(
+            tinker_pdf::DocumentEditor::remove_document_script(own, name)
+                .map_err(|error| crossing::refused(error, "#1477;", &cx))?,
+            "b",
             &cx,
         )
     }
@@ -686,6 +817,62 @@ impl PdfEditor {
             &cx,
         )
     }
+
+    /// Has `place` set off `actions`, one after the other (12.6.2), and nothing else, or, with
+    /// none, nothing at all. `crate::actions_at` reads them back.
+    #[wasm_bindgen(js_name = setActions, unchecked_return_type = "undefined")]
+    pub fn set_actions(
+        &mut self,
+        #[wasm_bindgen(js_name = place, unchecked_param_type = "ActionPlace")] place: &JsValue,
+        #[wasm_bindgen(js_name = actions, unchecked_param_type = "PdfAction[]")] actions: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "editor")?;
+        cx.names_of(&own);
+        let place = crossing::node(place, "#1478;", "place")?;
+        let place: tinker_pdf::form_actions::ActionPlace = crossing::made(&place, "place", &cx)?;
+        let actions = crossing::node(actions, "[#848;", "actions")?;
+        let actions: Vec<tinker_pdf::Action> = crossing::made(&actions, "actions", &cx)?;
+        tinker_pdf::DocumentEditor::set_actions(own, &place, &actions)
+            .map_err(|error| crossing::refused(error, "#1477;", &cx))?;
+        crossing::give((), "n", &cx)
+    }
+
+    /// Has the document run `script` as it is opened (7.7.4, 12.6.4.16), under `name`: in the
+    /// place of the one that it has under it, or beside those that it has. The functions it
+    /// defines are there for every other script of the document.
+    #[wasm_bindgen(js_name = setDocumentScript, unchecked_return_type = "undefined")]
+    pub fn set_document_script(
+        &mut self,
+        #[wasm_bindgen(js_name = name, unchecked_param_type = "string")] name: &JsValue,
+        #[wasm_bindgen(js_name = script, unchecked_param_type = "string")] script: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "editor")?;
+        let name = crossing::node(name, "t", "name")?;
+        let name: &str = crossing::made(&name, "name", &cx)?;
+        let script = crossing::node(script, "t", "script")?;
+        let script: &str = crossing::made(&script, "script", &cx)?;
+        tinker_pdf::DocumentEditor::set_document_script(own, name, script)
+            .map_err(|error| crossing::refused(error, "#1477;", &cx))?;
+        crossing::give((), "n", &cx)
+    }
+}
+
+/// The key that its action is under in the catalog's additional-actions dictionary.
+#[wasm_bindgen(js_name = documentEventKey, unchecked_return_type = "Uint8Array")]
+pub fn document_event_key(
+    #[wasm_bindgen(js_name = documentEvent, unchecked_param_type = "DocumentEvent")] document_event: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let document_event = crossing::node(document_event, "#1479;", "documentEvent")?;
+    let document_event: tinker_pdf::form_actions::DocumentEvent =
+        crossing::made(&document_event, "documentEvent", &cx)?;
+    crossing::give(
+        tinker_pdf::form_actions::DocumentEvent::key(document_event),
+        "y",
+        &cx,
+    )
 }
 
 /// Which of `fields`, the fields of the form that `doc` has, this is of.
@@ -725,6 +912,22 @@ pub fn file_path_parse(
     crossing::give(
         tinker_pdf::form_actions::FilePath::parse(text),
         "#958;",
+        &cx,
+    )
+}
+
+/// The key that its action is under in the page's additional-actions dictionary.
+#[wasm_bindgen(js_name = pageEventKey, unchecked_return_type = "Uint8Array")]
+pub fn page_event_key(
+    #[wasm_bindgen(js_name = pageEvent, unchecked_param_type = "PageEvent")] page_event: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let page_event = crossing::node(page_event, "#1480;", "pageEvent")?;
+    let page_event: tinker_pdf::form_actions::PageEvent =
+        crossing::made(&page_event, "pageEvent", &cx)?;
+    crossing::give(
+        tinker_pdf::form_actions::PageEvent::key(page_event),
+        "y",
         &cx,
     )
 }

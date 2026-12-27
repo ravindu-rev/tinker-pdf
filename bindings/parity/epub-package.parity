@@ -21,4 +21,9 @@ show epub::obfuscation::idpf_key("urn:uuid:1")
 fails epub::obfuscation::adobe_key("no uuid")
 show epub::obfuscation::deobfuscate(epub::ocf::Obfuscation::Idpf, "id", b"twelve bytes")
 let said = epub::ocf::parse_encryption(b"<encryption xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"/>", epub::Limits::DEFAULT)
+
+# What is heard with a book: none of this one.
+show epub::overlays::MediaOverlays::read(@testdata/formats/book.epub)
+fails epub::overlays::MediaOverlays::read(b"no book")
+every epub::overlays::MediaOverlay epub::overlays::OverlayProblem
 rest

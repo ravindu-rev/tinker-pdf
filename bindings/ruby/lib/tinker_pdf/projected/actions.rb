@@ -17,11 +17,18 @@ module TinkerPdf
     extern 'int tpdf_joined_copy_value(void *joined_copy, void **out)'
     extern 'int tpdf_pdf_action_subtype(void *pdf_action, void **out)'
     extern 'int tpdf_document_action_chain(void *document, void *entry, void **out)'
+    extern 'int tpdf_document_actions_at(void *document, void *place, void **out)'
     extern 'int tpdf_document_actions_of(void *document, void *holder, void **out)'
+    extern 'int tpdf_editor_document_scripts(void *editor, void **out)'
     extern 'int tpdf_editor_perform(void *editor, void *action, void **out)'
+    extern 'int tpdf_editor_remove_document_script(void *editor, const char *name, int *out)'
     extern 'int tpdf_editor_reset_fields(void *editor, void *fields, void **out)'
+    extern 'int tpdf_editor_set_actions(void *editor, void *place, void *actions)'
+    extern 'int tpdf_editor_set_document_script(void *editor, const char *name, const char *script)'
+    extern 'int tpdf_document_event_key(int document_event, void **out)'
     extern 'int tpdf_field_selection_among(void *field_selection, void *doc, void *fields, void **out)'
     extern 'int tpdf_file_path_parse(const char *text, void **out)'
+    extern 'int tpdf_page_event_key(int page_event, void **out)'
     extern 'int tpdf_form_actions_import_data(void *editor, const uint8_t *file, size_t file_len, void **out)'
     extern 'int tpdf_form_actions_import_file(void *editor, void *file, void **out)'
     extern 'int tpdf_form_actions_import_file_with(void *editor, void *file, void *files, void **out)'
@@ -546,6 +553,81 @@ module TinkerPdf
   # A copy of a form in a document of several (`Joined`).
   JoinedCopy = Values.object(989, free: :tpdf_joined_copy_free, take: :tpdf_joined_copy_take, value: :tpdf_joined_copy_value)
 
+  # Why actions were not set (`DocumentEditor::set_actions`), or a script of the document was
+  # not (`DocumentEditor::set_document_script`). Nothing is changed then.
+  #
+  # NoCatalog:: The document has no catalog to say it in.
+  # NoSuchPage:: It has no page at this place.
+  # NoSuchField:: It has no field of this name.
+  # NotThere:: The object is no annotation, or one of a type that has no action of the kind.
+  # LinkToNothing:: The link would do nothing (12.5.6.5): one that is to do nothing is taken out.
+  # OfAField:: An annotation has no action for this: it is done to a field.
+  # NotAScript:: What is done to the document, and what a field is formatted, changed, validated and calculated by, can be a script alone (Tables 196 and 197), and this is the type of an action that is none.
+  # Unwritable:: An action says less than its type asks for, or what no reader would find.
+  # Scripts:: The scripts of the document cannot be written again as a tree (7.9.6): there would be more than are read, or not all that there are can be, and those would be lost.
+  ActionError = Values.arms(
+    1477, 'ActionError',
+    NoCatalog: [0, {}],
+    NoSuchPage: [1, { value: 'u32' }],
+    NoSuchField: [2, { value: 't' }],
+    NotThere: [3, { value: '#31;' }],
+    LinkToNothing: [4, { value: '#31;' }],
+    OfAField: [5, { value: '#871;' }],
+    NotAScript: [6, { value: 't' }],
+    Unwritable: [7, { value: '#1481;' }],
+    Scripts: [8, { value: '#51;' }]
+  )
+
+  # Where a document has an action, which is what sets it off (12.6.3).
+  #
+  # Open:: The document is opened: the catalog's `/OpenAction` (7.7.2 Table 28).
+  # Document:: Something is done to the document: the catalog's `/AA`.
+  # Page:: A page is opened or closed: its `/AA`.
+  # Field:: Something is done to a field: its `/AA`, or, for what is done to an annotation, that of each of its widgets.
+  # Annotation:: An annotation is activated: the `/A` of a link, a widget or a screen, or a link's `/Dest`.
+  # AnnotationEvent:: Something else is done to an annotation: the `/AA` of a widget or a screen.
+  ActionPlace = Values.arms(
+    1478, 'ActionPlace',
+    Open: [0, {}],
+    Document: [1, { value: '#1479;' }],
+    Page: [2, { page: 'u32', event: '#1480;' }],
+    Field: [3, { name: 't', event: '#871;' }],
+    Annotation: [4, { value: '#31;' }],
+    AnnotationEvent: [5, { annotation: '#31;', event: '#871;' }]
+  )
+
+  # What is done to a document that it can have an action for (12.6.3 Table 197). The action has
+  # to be a script.
+  #
+  # WILL_CLOSE:: It is about to be closed: `/WC`.
+  # WILL_SAVE:: It is about to be saved: `/WS`.
+  # DID_SAVE:: It was saved: `/DS`.
+  # WILL_PRINT:: It is about to be printed: `/WP`.
+  # DID_PRINT:: It was printed: `/DP`.
+  DocumentEvent = Values.constants(
+    WILL_CLOSE: 0,
+    WILL_SAVE: 1,
+    DID_SAVE: 2,
+    WILL_PRINT: 3,
+    DID_PRINT: 4
+  )
+
+  # What is done to a page that it can have an action for (12.6.3 Table 195).
+  #
+  # OPENED:: It is opened, by going to it or as the first that is shown: `/O`.
+  # CLOSED:: It is closed, by going to another: `/C`.
+  PageEvent = Values.constants(
+    OPENED: 0,
+    CLOSED: 1
+  )
+
+  # An action that no dictionary can be written for
+  # (`crate::DocumentEditor::set_actions`).
+  #
+  # subtype:: The type of the action: its `/S`.
+  # entry:: The entry that the action states nothing for though its table asks for it, or what no reader would find there. It is `S` for a type that is not one of those the engine knows.
+  UnwritableAction = Values.struct(1481, 'UnwritableAction', subtype: 't', entry: 't')
+
   class Document
     # The actions that the value of an entry sets off, as `Document::actions_of` has
     # those of an annotation: of the catalog's `/OpenAction`, which may be a destination
@@ -553,6 +635,16 @@ module TinkerPdf
     def action_chain(entry)
       Crossing.open do |call|
         call.answer('[#848;') { |out| Native.tpdf_document_action_chain(call.lend(self, 17, 'document'), call.value(entry, '#75;', 'entry'), out) }
+      end
+    end
+
+    # What `place` sets off, in the order in which it is performed (12.6.2, 12.6.3): as the
+    # document is opened, as something is done to it, to a page, a field or an annotation, or as
+    # an annotation is activated. Nothing, where the document has no such place, or nothing is
+    # done there. `crate::DocumentEditor::set_actions` writes it.
+    def actions_at(place)
+      Crossing.open do |call|
+        call.answer('[#848;') { |out| Native.tpdf_document_actions_at(call.lend(self, 17, 'document'), call.value(place, '#1478;', 'place'), out) }
       end
     end
 
@@ -566,7 +658,25 @@ module TinkerPdf
     end
   end
 
+  module DocumentEvent
+    # The key that its action is under in the catalog's additional-actions dictionary.
+    def self.key(arm)
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_document_event_key(call.integer(arm, 'i32', 'document_event'), out) }
+      end
+    end
+  end
+
   class Editor
+    # The scripts that are run as the document is opened (`/Names /JavaScript`, 7.7.4), as this
+    # editor has them, in the order of their names, which is the order they are run in.
+    # `crate::form::document_scripts` is a document's.
+    def document_scripts
+      Crossing.open do |call|
+        call.answer('[#67;') { |out| Native.tpdf_editor_document_scripts(call.lend(self, 19, 'editor'), out) }
+      end
+    end
+
     # Performs `action` where it is on the document alone, and hands it back where it is
     # not: the engine opens no file, asks no network, starts no program, plays nothing and
     # runs no script.
@@ -576,12 +686,37 @@ module TinkerPdf
       end
     end
 
+    # Has the document no longer run the script called `name` as it is opened, and says whether
+    # it did.
+    def remove_document_script(name)
+      Crossing.open do |call|
+        call.answer('b') { |out| Native.tpdf_editor_remove_document_script(call.lend(self, 19, 'editor'), call.text(name, 'name'), out) }
+      end
+    end
+
     # Restores the fields that `fields` is of to their default values (12.7.5.3), with
     # those beneath the ones it lists. What it lists that is no field is passed over:
     # `DocumentEditor::perform` says which that is.
     def reset_fields(fields)
       Crossing.open do |call|
         call.answer('[#913;') { |out| Native.tpdf_editor_reset_fields(call.lend(self, 19, 'editor'), call.value(fields, '#957;', 'fields'), out) }
+      end
+    end
+
+    # Has `place` set off `actions`, one after the other (12.6.2), and nothing else, or, with
+    # none, nothing at all. `crate::actions_at` reads them back.
+    def set_actions(place, actions)
+      Crossing.open do |call|
+        call.answer('n') { Native.tpdf_editor_set_actions(call.lend(self, 19, 'editor'), call.value(place, '#1478;', 'place'), call.value(actions, '[#848;', 'actions')) }
+      end
+    end
+
+    # Has the document run `script` as it is opened (7.7.4, 12.6.4.16), under `name`: in the
+    # place of the one that it has under it, or beside those that it has. The functions it
+    # defines are there for every other script of the document.
+    def set_document_script(name, script)
+      Crossing.open do |call|
+        call.answer('n') { Native.tpdf_editor_set_document_script(call.lend(self, 19, 'editor'), call.text(name, 'name'), call.text(script, 'script')) }
       end
     end
   end
@@ -865,6 +1000,15 @@ module TinkerPdf
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#965;') { |out| Native.tpdf_movie_playing_default(out) } }
+    end
+  end
+
+  module PageEvent
+    # The key that its action is under in the page's additional-actions dictionary.
+    def self.key(arm)
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_page_event_key(call.integer(arm, 'i32', 'page_event'), out) }
+      end
     end
   end
 

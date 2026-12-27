@@ -303,6 +303,34 @@ pub unsafe extern "C" fn tpdf_joined_copy_value(
     })
 }
 
+/// `form_actions::ActionError`.
+///
+/// Why actions were not set (`DocumentEditor::set_actions`), or a script of the document was
+/// not (`DocumentEditor::set_document_script`). Nothing is changed then.
+pub type TpdfActionError = TpdfValue;
+
+/// `form_actions::ActionPlace`.
+///
+/// Where a document has an action, which is what sets it off (12.6.3).
+pub type TpdfActionPlace = TpdfValue;
+
+/// `form_actions::DocumentEvent`.
+///
+/// What is done to a document that it can have an action for (12.6.3 Table 197). The action has
+/// to be a script.
+pub type TpdfDocumentEvent = TpdfValue;
+
+/// `form_actions::PageEvent`.
+///
+/// What is done to a page that it can have an action for (12.6.3 Table 195).
+pub type TpdfPageEvent = TpdfValue;
+
+/// `form_actions::UnwritableAction`.
+///
+/// An action that no dictionary can be written for
+/// (`crate::DocumentEditor::set_actions`).
+pub type TpdfUnwritableAction = TpdfValue;
+
 /// The facade's default of `form_actions::Applied`, to set the fields of.
 ///
 /// # Safety
@@ -466,6 +494,33 @@ pub unsafe extern "C" fn tpdf_document_action_chain(
     })
 }
 
+/// `Document::actions_at`.
+///
+/// What `place` sets off, in the order in which it is performed (12.6.2, 12.6.3): as the
+/// document is opened, as something is done to it, to a page, a field or an annotation, or as
+/// an annotation is activated. Nothing, where the document has no such place, or nothing is
+/// done there. `crate::DocumentEditor::set_actions` writes it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_actions_at(
+    document: *const TpdfDocument,
+    place: *const TpdfActionPlace,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        cx.names_of(&document);
+        let place: tinker_pdf::form_actions::ActionPlace =
+            crossing::made(crossing::given(place, "place")?, "place", cx)?;
+        crossing::hand(out, tinker_pdf::Document::actions_at(document, &place), cx);
+        Ok(())
+    })
+}
+
 /// `Document::actions_of`.
 ///
 /// What activating the object `holder` sets off, in the order in which it is performed
@@ -488,6 +543,32 @@ pub unsafe extern "C" fn tpdf_document_actions_of(
         let holder: tinker_pdf::ObjRef =
             crossing::made(crossing::given(holder, "holder")?, "holder", cx)?;
         crossing::hand(out, tinker_pdf::Document::actions_of(document, holder), cx);
+        Ok(())
+    })
+}
+
+/// `DocumentEditor::document_scripts`.
+///
+/// The scripts that are run as the document is opened (`/Names /JavaScript`, 7.7.4), as this
+/// editor has them, in the order of their names, which is the order they are run in.
+/// `crate::form::document_scripts` is a document's.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_editor_document_scripts(
+    editor: *const TpdfEditor,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let editor = crossing::held(editor, "editor")?;
+        crossing::hand(
+            out,
+            tinker_pdf::DocumentEditor::document_scripts(editor),
+            cx,
+        );
         Ok(())
     })
 }
@@ -518,6 +599,32 @@ pub unsafe extern "C" fn tpdf_editor_perform(
     })
 }
 
+/// `DocumentEditor::remove_document_script`.
+///
+/// Has the document no longer run the script called `name` as it is opened, and says whether
+/// it did.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_editor_remove_document_script(
+    editor: *mut TpdfEditor,
+    name: *const c_char,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let editor = crossing::changed(editor, "editor")?;
+        let name: &str = crossing::there(crossing::text(name, "name")?, "name")?.into();
+        *out = crossing::plain(
+            tinker_pdf::DocumentEditor::remove_document_script(editor, name)
+                .map_err(|error| crossing::refused(error, cx))?,
+        );
+        Ok(())
+    })
+}
+
 /// `DocumentEditor::reset_fields`.
 ///
 /// Restores the fields that `fields` is of to their default values (12.7.5.3), with
@@ -542,6 +649,83 @@ pub unsafe extern "C" fn tpdf_editor_reset_fields(
             out,
             tinker_pdf::DocumentEditor::reset_fields(editor, &fields),
             cx,
+        );
+        Ok(())
+    })
+}
+
+/// `DocumentEditor::set_actions`.
+///
+/// Has `place` set off `actions`, one after the other (12.6.2), and nothing else, or, with
+/// none, nothing at all. `crate::actions_at` reads them back.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_editor_set_actions(
+    editor: *mut TpdfEditor,
+    place: *const TpdfActionPlace,
+    actions: *const TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        let editor = crossing::changed(editor, "editor")?;
+        cx.names_of(&editor);
+        let place: tinker_pdf::form_actions::ActionPlace =
+            crossing::made(crossing::given(place, "place")?, "place", cx)?;
+        let actions: Vec<tinker_pdf::Action> =
+            crossing::made(crossing::given(actions, "actions")?, "actions", cx)?;
+        tinker_pdf::DocumentEditor::set_actions(editor, &place, &actions)
+            .map_err(|error| crossing::refused(error, cx))?;
+        Ok(())
+    })
+}
+
+/// `DocumentEditor::set_document_script`.
+///
+/// Has the document run `script` as it is opened (7.7.4, 12.6.4.16), under `name`: in the
+/// place of the one that it has under it, or beside those that it has. The functions it
+/// defines are there for every other script of the document.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_editor_set_document_script(
+    editor: *mut TpdfEditor,
+    name: *const c_char,
+    script: *const c_char,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        let editor = crossing::changed(editor, "editor")?;
+        let name: &str = crossing::there(crossing::text(name, "name")?, "name")?.into();
+        let script: &str = crossing::there(crossing::text(script, "script")?, "script")?.into();
+        tinker_pdf::DocumentEditor::set_document_script(editor, name, script)
+            .map_err(|error| crossing::refused(error, cx))?;
+        Ok(())
+    })
+}
+
+/// `form_actions::DocumentEvent::key`.
+///
+/// The key that its action is under in the catalog's additional-actions dictionary.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_event_key(
+    document_event: c_int,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let document_event = crossing::arm(1479, document_event);
+        let document_event: tinker_pdf::form_actions::DocumentEvent =
+            crossing::made(&document_event, "document_event", cx)?;
+        crossing::hand_bytes(
+            out,
+            Some(tinker_pdf::form_actions::DocumentEvent::key(document_event).to_vec()),
         );
         Ok(())
     })
@@ -600,6 +784,31 @@ pub unsafe extern "C" fn tpdf_file_path_parse(
         crossing::ready(out)?;
         let text: &str = crossing::there(crossing::text(text, "text")?, "text")?.into();
         crossing::hand(out, tinker_pdf::form_actions::FilePath::parse(text), cx);
+        Ok(())
+    })
+}
+
+/// `form_actions::PageEvent::key`.
+///
+/// The key that its action is under in the page's additional-actions dictionary.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_page_event_key(
+    page_event: c_int,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let page_event = crossing::arm(1480, page_event);
+        let page_event: tinker_pdf::form_actions::PageEvent =
+            crossing::made(&page_event, "page_event", cx)?;
+        crossing::hand_bytes(
+            out,
+            Some(tinker_pdf::form_actions::PageEvent::key(page_event).to_vec()),
+        );
         Ok(())
     })
 }

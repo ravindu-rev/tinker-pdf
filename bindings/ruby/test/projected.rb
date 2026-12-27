@@ -657,6 +657,12 @@ module Projected
     the_labels = TinkerPdf::Labels.of(the_looked)
     shown.line(TinkerPdf::Values.show(the_labels.objects, '[#31;'))
     shown.line(TinkerPdf::Values.show(the_labels.path(the_labels.objects[0]), '?#78;'))
+    the_audit = TinkerPdf::SpaceAuditModule.audit(the_looked, 3)
+    shown.line(TinkerPdf::Values.show(the_audit, '#1474;'))
+    shown.line(TinkerPdf::Values.show(the_audit.bytes(TinkerPdf::SpaceUse::FONTS), 'u64'))
+    [TinkerPdf::SpaceUse::IMAGES, TinkerPdf::SpaceUse::FONTS, TinkerPdf::SpaceUse::CONTENT, TinkerPdf::SpaceUse::GRAPHICS, TinkerPdf::SpaceUse::STRUCTURE, TinkerPdf::SpaceUse::FORMS, TinkerPdf::SpaceUse::ANNOTATIONS, TinkerPdf::SpaceUse::METADATA, TinkerPdf::SpaceUse::THUMBNAILS, TinkerPdf::SpaceUse::ATTACHMENTS, TinkerPdf::SpaceUse::DOCUMENT, TinkerPdf::SpaceUse::CROSS_REFERENCE, TinkerPdf::SpaceUse::UNREFERENCED, TinkerPdf::SpaceUse::OLD_REVISIONS, TinkerPdf::SpaceUse::SPACING, TinkerPdf::SpaceUse::UNKNOWN].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1476;'))
+    end
   end
 
   def self.sources_script(shown)
@@ -1555,6 +1561,14 @@ module Projected
     shown.fails('#404;') { TinkerPdf::EpubObfuscation.adobe_key("no uuid") }
     shown.line(TinkerPdf::Values.show(TinkerPdf::EpubObfuscation.deobfuscate(TinkerPdf::Obfuscation::IDPF, "id", "\x74\x77\x65\x6c\x76\x65\x20\x62\x79\x74\x65\x73".b), 'y'))
     the_said = TinkerPdf::EpubOcf.parse_encryption("\x3c\x65\x6e\x63\x72\x79\x70\x74\x69\x6f\x6e\x20\x78\x6d\x6c\x6e\x73\x3d\x22\x75\x72\x6e\x3a\x6f\x61\x73\x69\x73\x3a\x6e\x61\x6d\x65\x73\x3a\x74\x63\x3a\x6f\x70\x65\x6e\x64\x6f\x63\x75\x6d\x65\x6e\x74\x3a\x78\x6d\x6c\x6e\x73\x3a\x63\x6f\x6e\x74\x61\x69\x6e\x65\x72\x22\x2f\x3e".b, TinkerPdf::EpubLimits.default)
+    shown.line(TinkerPdf::Values.show(TinkerPdf::MediaOverlays.read(Shown.file('testdata/formats/book.epub')), '#1466;'))
+    shown.fails('#55;') { TinkerPdf::MediaOverlays.read("\x6e\x6f\x20\x62\x6f\x6f\x6b".b) }
+    [TinkerPdf::MediaOverlay.new(path: "t1\u{e9}", documents: ["t3\u{e9}", "t4\u{e9}"], duration: 5.75, sequences: [TinkerPdf::OverlaySequence.new(id: nil, parent: nil, text: nil, semantics: ["t13\u{e9}", "t14\u{e9}"], first: 15, after: 16), TinkerPdf::OverlaySequence.new(id: "t19\u{e9}", parent: 21, text: TinkerPdf::OverlayText.new(path: "t24\u{e9}", fragment: nil, found: false), semantics: ["t28\u{e9}", "t29\u{e9}"], first: 30, after: 31)], phrases: [TinkerPdf::OverlayPhrase.new(id: nil, sequence: 35, text: nil, audio: nil, semantics: ["t39\u{e9}", "t40\u{e9}"]), TinkerPdf::OverlayPhrase.new(id: "t43\u{e9}", sequence: 44, text: TinkerPdf::OverlayText.new(path: "t47\u{e9}", fragment: nil, found: true), audio: TinkerPdf::OverlayClip.new(href: "t52\u{e9}", path: nil, begin: 53.75, end: nil, found: false), semantics: ["t58\u{e9}", "t59\u{e9}"])]), TinkerPdf::MediaOverlay.new(path: "t60\u{e9}", documents: ["t62\u{e9}", "t63\u{e9}"], duration: nil, sequences: [TinkerPdf::OverlaySequence.new(id: "t68\u{e9}", parent: 70, text: TinkerPdf::OverlayText.new(path: "t73\u{e9}", fragment: nil, found: true), semantics: ["t77\u{e9}", "t78\u{e9}"], first: 79, after: 80), TinkerPdf::OverlaySequence.new(id: nil, parent: nil, text: nil, semantics: ["t86\u{e9}", "t87\u{e9}"], first: 88, after: 89)], phrases: [TinkerPdf::OverlayPhrase.new(id: "t93\u{e9}", sequence: 94, text: TinkerPdf::OverlayText.new(path: "t97\u{e9}", fragment: nil, found: true), audio: TinkerPdf::OverlayClip.new(href: "t102\u{e9}", path: nil, begin: 103.75, end: nil, found: false), semantics: ["t108\u{e9}", "t109\u{e9}"]), TinkerPdf::OverlayPhrase.new(id: nil, sequence: 112, text: nil, audio: nil, semantics: ["t116\u{e9}", "t117\u{e9}"])])].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1465;'))
+    end
+    [TinkerPdf::OverlayProblem::NO_OVERLAY, TinkerPdf::OverlayProblem::MISSING, TinkerPdf::OverlayProblem::UNREADABLE, TinkerPdf::OverlayProblem::NO_TEXT, TinkerPdf::OverlayProblem::DOCUMENT_MISSING, TinkerPdf::OverlayProblem::ELEMENT_MISSING, TinkerPdf::OverlayProblem::AUDIO_MISSING, TinkerPdf::OverlayProblem::CLOCK, TinkerPdf::OverlayProblem::CLIP_ENDS_FIRST].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1470;'))
+    end
     the_book.archive
     shown.line('object 388')
     shown.tries(405, '#55;') { the_book.encryption }
@@ -1566,6 +1580,7 @@ module Projected
     shown.line(TinkerPdf::Values.show(the_package.defects, '[#420;'))
     shown.line(TinkerPdf::Values.show(the_package.item_by_id("t11\u{e9}"), '?#418;'))
     shown.line(TinkerPdf::Values.show(the_package.language, '?t'))
+    shown.line(TinkerPdf::Values.show(the_package.media_overlay("t12\u{e9}"), '?t'))
     shown.line(TinkerPdf::Values.show(the_package.nav, '?#418;'))
     shown.line(TinkerPdf::Values.show(the_package.path, 't'))
     shown.line(TinkerPdf::Values.show(the_package.rendition_layout, '#423;'))
@@ -4023,6 +4038,32 @@ module Projected
     shown.line(TinkerPdf::Values.show(the_empty.push(TinkerPdf::FormDataValue.from_fields(the_doc.form_fields)), 'b'))
     shown.line(TinkerPdf::Values.show(the_empty.push_copy(the_doc), 'b'))
     shown.line(TinkerPdf::Values.show(the_empty.to_csv, 't'))
+    the_acting = Shown.given_edit(the_doc)
+    the_acting.set_actions(TinkerPdf::ActionPlace::Open.new, [TinkerPdf::PdfAction::Uri.new(value: "\x68\x74\x74\x70\x73\x3a\x2f\x2f\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x2f".b)])
+    the_acting.set_actions(TinkerPdf::ActionPlace::Page.new(page: 0, event: TinkerPdf::PageEvent::OPENED), [TinkerPdf::PdfAction::Named.new(value: "\x4e\x65\x78\x74\x50\x61\x67\x65".b)])
+    shown.fails('#1477;') { the_acting.set_actions(TinkerPdf::ActionPlace::Page.new(page: 99, event: TinkerPdf::PageEvent::CLOSED), []) }
+    shown.fails('#1477;') { the_acting.set_actions(TinkerPdf::ActionPlace::Document.new(value: TinkerPdf::DocumentEvent::WILL_SAVE), [TinkerPdf::PdfAction::Uri.new(value: "\x68\x74\x74\x70\x73\x3a\x2f\x2f\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d\x2f".b)]) }
+    shown.fails('#1477;') { the_acting.set_actions(TinkerPdf::ActionPlace::Open.new, [TinkerPdf::PdfAction::Named.new(value: "".b)]) }
+    the_acting.set_document_script("first", "var a = 1;")
+    shown.line(TinkerPdf::Values.show(the_acting.document_scripts, '[#67;'))
+    shown.line(TinkerPdf::Values.show(the_acting.remove_document_script("first"), 'b'))
+    shown.line(TinkerPdf::Values.show(the_acting.remove_document_script("first"), 'b'))
+    the_acted = Shown.given_open(Shown.given_saved(the_acting))
+    shown.line(TinkerPdf::Values.show(the_acted.actions_at(TinkerPdf::ActionPlace::Open.new), '[#848;'))
+    shown.line(TinkerPdf::Values.show(the_acted.actions_at(TinkerPdf::ActionPlace::Page.new(page: 0, event: TinkerPdf::PageEvent::OPENED)), '[#848;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::DocumentEvent.key(TinkerPdf::DocumentEvent::DID_PRINT), 'y'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::PageEvent.key(TinkerPdf::PageEvent::CLOSED), 'y'))
+    [TinkerPdf::ActionPlace::Open.new, TinkerPdf::ActionPlace::Document.new(value: TinkerPdf::DocumentEvent::WILL_SAVE), TinkerPdf::ActionPlace::Page.new(page: 2, event: TinkerPdf::PageEvent::OPENED), TinkerPdf::ActionPlace::Field.new(name: "t4\u{e9}", event: TinkerPdf::FieldEvent::UP), TinkerPdf::ActionPlace::Annotation.new(value: TinkerPdf::ObjRef.new(num: 7, gen: 8)), TinkerPdf::ActionPlace::AnnotationEvent.new(annotation: TinkerPdf::ObjRef.new(num: 10, gen: 11), event: TinkerPdf::FieldEvent::BLUR)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1478;'))
+    end
+    [TinkerPdf::DocumentEvent::WILL_CLOSE, TinkerPdf::DocumentEvent::WILL_SAVE, TinkerPdf::DocumentEvent::DID_SAVE, TinkerPdf::DocumentEvent::WILL_PRINT, TinkerPdf::DocumentEvent::DID_PRINT].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1479;'))
+      shown.line(TinkerPdf::Values.show(TinkerPdf::DocumentEvent.key(the_one), 'y'))
+    end
+    [TinkerPdf::PageEvent::OPENED, TinkerPdf::PageEvent::CLOSED].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1480;'))
+      shown.line(TinkerPdf::Values.show(TinkerPdf::PageEvent.key(the_one), 'y'))
+    end
     shown.line(TinkerPdf::Values.show(the_empty.is_empty, 'b'))
     shown.line(TinkerPdf::Values.show(the_empty.len, 'z'))
     shown.tries('t', '#981;') { the_empty.to_json }
@@ -4564,7 +4605,7 @@ module Projected
     shown.line(TinkerPdf::Values.show(the_list.vector_data(TinkerPdf::VectorOptions.default), '#1331;'))
     the_recoding = TinkerPdf::ImageRecoding.new_value(TinkerPdf::ContinuousCodec::Jpeg.new(value: TinkerPdf::JpegTables.preset(TinkerPdf::JpegPreset::ANNEX_K_HALVED)), TinkerPdf::BilevelCodec::CCITT_G4).with_max_ppi(150.0).with_threshold_ppi(200.0).with_resampling(TinkerPdf::Resampling::BICUBIC).with_measured_at(TinkerPdf::MeasuredAt::LARGEST).with_jpeg_process(TinkerPdf::JpegProcess::PROGRESSIVE).with_jpeg_huffman(TinkerPdf::JpegHuffman::OPTIMISED)
     shown.line(TinkerPdf::Values.show(the_recoding, '#494;'))
-    [TinkerPdf::SvgWarning::Rasterised.new(what: TinkerPdf::Rasterised::SHADING, name: "t2\u{e9}"), TinkerPdf::SvgWarning::SoftMaskRefused.new(group: nil), TinkerPdf::SvgWarning::BlendModeRefused.new(mode: "t4\u{e9}"), TinkerPdf::SvgWarning::KnockoutRefused.new(form: "t5\u{e9}"), TinkerPdf::SvgWarning::AppearanceKnockoutRefused.new(annotation: 6), TinkerPdf::SvgWarning::Truncated.new(limit: 7), TinkerPdf::SvgWarning::Render.new(value: TinkerPdf::RenderWarning::EmptyTextClip.new)].each do |the_one|
+    [TinkerPdf::SvgWarning::Rasterised.new(what: TinkerPdf::Rasterised::SHADING, name: "t2\u{e9}"), TinkerPdf::SvgWarning::BlendModeRefused.new(mode: "t3\u{e9}"), TinkerPdf::SvgWarning::KnockoutRefused.new(form: "t4\u{e9}"), TinkerPdf::SvgWarning::AppearanceKnockoutRefused.new(annotation: 5), TinkerPdf::SvgWarning::Truncated.new(limit: 6), TinkerPdf::SvgWarning::Render.new(value: TinkerPdf::RenderWarning::PageScaledDown.new(requested: 7.75, applied: 8.75)), TinkerPdf::SvgWarning::SoftMaskRasterised.new(group: TinkerPdf::ObjRef.new(num: 12, gen: 13))].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1320;'))
     end
     [TinkerPdf::VectorWarning::Truncated.new(kept: 1, painted: 2)].each do |the_one|

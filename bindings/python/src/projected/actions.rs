@@ -59,6 +59,31 @@ fn document_action_chain(
     )
 }
 
+/// What `place` sets off, in the order in which it is performed (12.6.2, 12.6.3): as the
+/// document is opened, as something is done to it, to a page, a field or an annotation, or as
+/// an annotation is activated. Nothing, where the document has no such place, or nothing is
+/// done there. `crate::DocumentEditor::set_actions` writes it.
+#[pyfunction]
+#[pyo3(name = "actions_at", signature = (this, place))]
+fn document_actions_at(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyDocument>,
+    place: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "document")?;
+    cx.names_of(&this);
+    let place = crossing::node(place, "#1478;", "place")?;
+    let place: tinker_pdf::form_actions::ActionPlace = crossing::made(&place, "place", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::Document::actions_at(this, &place)),
+        "[#848;",
+        &cx,
+    )
+}
+
 /// What activating the object `holder` sets off, in the order in which it is performed
 /// (12.6.2): the actions of a link, of another annotation or of an entry of the outline,
 /// which is where its `/Dest` says to go, or its `/A` and all that follows that.
@@ -79,6 +104,26 @@ fn document_actions_of(
         py,
         py.detach(|| tinker_pdf::Document::actions_of(this, holder)),
         "[#848;",
+        &cx,
+    )
+}
+
+/// The scripts that are run as the document is opened (`/Names /JavaScript`, 7.7.4), as this
+/// editor has them, in the order of their names, which is the order they are run in.
+/// `crate::form::document_scripts` is a document's.
+#[pyfunction]
+#[pyo3(name = "document_scripts", signature = (this))]
+fn document_editor_document_scripts(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyEditor>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "editor")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::DocumentEditor::document_scripts(this)),
+        "[#67;",
         &cx,
     )
 }
@@ -107,6 +152,29 @@ fn document_editor_perform(
     )
 }
 
+/// Has the document no longer run the script called `name` as it is opened, and says whether
+/// it did.
+#[pyfunction]
+#[pyo3(name = "remove_document_script", signature = (this, name))]
+fn document_editor_remove_document_script(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyEditor>,
+    name: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "editor")?;
+    let name = crossing::node(name, "t", "name")?;
+    let name: &str = crossing::made(&name, "name", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::DocumentEditor::remove_document_script(this, name))
+            .map_err(|error| crossing::refused(py, error, "#1477;", &cx))?,
+        "b",
+        &cx,
+    )
+}
+
 /// Restores the fields that `fields` is of to their default values (12.7.5.3), with
 /// those beneath the ones it lists. What it lists that is no field is passed over:
 /// `DocumentEditor::perform` says which that is.
@@ -126,6 +194,68 @@ fn document_editor_reset_fields(
         py,
         py.detach(|| tinker_pdf::DocumentEditor::reset_fields(this, &fields)),
         "[#913;",
+        &cx,
+    )
+}
+
+/// Has `place` set off `actions`, one after the other (12.6.2), and nothing else, or, with
+/// none, nothing at all. `crate::actions_at` reads them back.
+#[pyfunction]
+#[pyo3(name = "set_actions", signature = (this, place, actions))]
+fn document_editor_set_actions(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyEditor>,
+    place: &Bound<'_, PyAny>,
+    actions: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "editor")?;
+    cx.names_of(&this);
+    let place = crossing::node(place, "#1478;", "place")?;
+    let place: tinker_pdf::form_actions::ActionPlace = crossing::made(&place, "place", &cx)?;
+    let actions = crossing::node(actions, "[#848;", "actions")?;
+    let actions: Vec<tinker_pdf::Action> = crossing::made(&actions, "actions", &cx)?;
+    py.detach(|| tinker_pdf::DocumentEditor::set_actions(this, &place, &actions))
+        .map_err(|error| crossing::refused(py, error, "#1477;", &cx))?;
+    crossing::give(py, (), "n", &cx)
+}
+
+/// Has the document run `script` as it is opened (7.7.4, 12.6.4.16), under `name`: in the
+/// place of the one that it has under it, or beside those that it has. The functions it
+/// defines are there for every other script of the document.
+#[pyfunction]
+#[pyo3(name = "set_document_script", signature = (this, name, script))]
+fn document_editor_set_document_script(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyEditor>,
+    name: &Bound<'_, PyAny>,
+    script: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "editor")?;
+    let name = crossing::node(name, "t", "name")?;
+    let name: &str = crossing::made(&name, "name", &cx)?;
+    let script = crossing::node(script, "t", "script")?;
+    let script: &str = crossing::made(&script, "script", &cx)?;
+    py.detach(|| tinker_pdf::DocumentEditor::set_document_script(this, name, script))
+        .map_err(|error| crossing::refused(py, error, "#1477;", &cx))?;
+    crossing::give(py, (), "n", &cx)
+}
+
+/// The key that its action is under in the catalog's additional-actions dictionary.
+#[pyfunction]
+#[pyo3(name = "key", signature = (this))]
+fn document_event_key(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1479;", "document_event")?;
+    let this: tinker_pdf::form_actions::DocumentEvent =
+        crossing::made(&this, "document_event", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::form_actions::DocumentEvent::key(this),
+        "y",
         &cx,
     )
 }
@@ -172,6 +302,16 @@ fn file_path_parse(py: Python<'_>, text: &Bound<'_, PyAny>) -> PyResult<Py<PyAny
         "#958;",
         &cx,
     )
+}
+
+/// The key that its action is under in the page's additional-actions dictionary.
+#[pyfunction]
+#[pyo3(name = "key", signature = (this))]
+fn page_event_key(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1480;", "page_event")?;
+    let this: tinker_pdf::form_actions::PageEvent = crossing::made(&this, "page_event", &cx)?;
+    crossing::give(py, tinker_pdf::form_actions::PageEvent::key(this), "y", &cx)
 }
 
 /// Imports `file`, an FDF file, into the form that `editor` has, as an import-data action does
@@ -776,8 +916,20 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "Document",
+        "actions_at",
+        wrap_pyfunction!(document_actions_at, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Document",
         "actions_of",
         wrap_pyfunction!(document_actions_of, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Editor",
+        "document_scripts",
+        wrap_pyfunction!(document_editor_document_scripts, module)?.into_any(),
     )?;
     method(
         module,
@@ -788,8 +940,32 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "Editor",
+        "remove_document_script",
+        wrap_pyfunction!(document_editor_remove_document_script, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Editor",
         "reset_fields",
         wrap_pyfunction!(document_editor_reset_fields, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Editor",
+        "set_actions",
+        wrap_pyfunction!(document_editor_set_actions, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Editor",
+        "set_document_script",
+        wrap_pyfunction!(document_editor_set_document_script, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "DocumentEvent",
+        "key",
+        wrap_pyfunction!(document_event_key, module)?.into_any(),
     )?;
     method(
         module,
@@ -802,6 +978,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "FilePath",
         "parse",
         wrap_pyfunction!(file_path_parse, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PageEvent",
+        "key",
+        wrap_pyfunction!(page_event_key, module)?.into_any(),
     )?;
     add(
         module,

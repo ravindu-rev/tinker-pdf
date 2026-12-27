@@ -121,6 +121,7 @@ internal static partial class Codec
         1442 => Codec.ReadPrintMarksError(r),
         1445 => Codec.ReadPwgError(r),
         1460 => Codec.ReadClearSignatureError(r),
+        1477 => Codec.ReadActionError(r),
         _ => null,
     };
 }

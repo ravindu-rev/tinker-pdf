@@ -13,6 +13,19 @@ true
 <20:a21a0568de42847e>
 ["the package's unique identifier is no UUID", 404.1]
 <12:2cc098cba7b389a8>
+1466.0{[], none, [], none, none, []}
+["a container this build does not read", 55.0]
+1465.0{"t1\xc3\xa9", ["t3\xc3\xa9", "t4\xc3\xa9"], r4017000000000000, [1471.0{none, none, none, ["t13\xc3\xa9", "t14\xc3\xa9"], 15, 16}, 1471.0{"t19\xc3\xa9", 21, 1472.0{"t24\xc3\xa9", none, false}, ["t28\xc3\xa9", "t29\xc3\xa9"], 30, 31}], [1469.0{none, 35, none, none, ["t39\xc3\xa9", "t40\xc3\xa9"]}, 1469.0{"t43\xc3\xa9", 44, 1472.0{"t47\xc3\xa9", none, true}, 1467.0{"t52\xc3\xa9", none, r404ae00000000000, none, false}, ["t58\xc3\xa9", "t59\xc3\xa9"]}]}
+1465.0{"t60\xc3\xa9", ["t62\xc3\xa9", "t63\xc3\xa9"], none, [1471.0{"t68\xc3\xa9", 70, 1472.0{"t73\xc3\xa9", none, true}, ["t77\xc3\xa9", "t78\xc3\xa9"], 79, 80}, 1471.0{none, none, none, ["t86\xc3\xa9", "t87\xc3\xa9"], 88, 89}], [1469.0{"t93\xc3\xa9", 94, 1472.0{"t97\xc3\xa9", none, true}, 1467.0{"t102\xc3\xa9", none, r4059f00000000000, none, false}, ["t108\xc3\xa9", "t109\xc3\xa9"]}, 1469.0{none, 112, none, none, ["t116\xc3\xa9", "t117\xc3\xa9"]}]}
+1470.0
+1470.1
+1470.2
+1470.3
+1470.4
+1470.5
+1470.6
+1470.7
+1470.8
 object 388
 object 405
 false
@@ -23,6 +36,7 @@ none
 []
 none
 "en"
+none
 418.0{"nav", "nav.xhtml", "EPUB/nav.xhtml", "application/xhtml+xml", 416.0, ["nav"], none}
 "EPUB/package.opf"
 423.0

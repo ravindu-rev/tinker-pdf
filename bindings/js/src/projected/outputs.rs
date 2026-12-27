@@ -176,7 +176,8 @@ export interface SvgOptions {
   annotations: boolean;
   /**
    * Pixels per point for what is rasterised — a shading no gradient can
-   * state exactly, a tiling pattern. 2 by default, which is 144 dpi;
+   * state exactly, a tiling pattern, a soft mask no `<mask>` of vectors
+   * states. 2 by default, which is 144 dpi;
    * clamped to `0.25..=16`, and a value that is not a finite positive
    * number is read as the default.
    */
@@ -196,11 +197,6 @@ export type SvgWarning =
    * than as vectors.
    */
   | { kind: "rasterised"; what: Rasterised; name: string }
-  /**
-   * A soft mask (11.6.5) was declined — SVG's `<mask>` is refused by
-   * `tinker-pdf-svg` — and what it masked is drawn unmasked.
-   */
-  | { kind: "soft_mask_refused"; group?: ObjRef }
   /**
    * A blend mode other than `Normal` (11.3.5) — `feBlend`, a `<filter>` —
    * drawn with the normal one.
@@ -227,7 +223,15 @@ export type SvgWarning =
    * with damage tolerated, a hidden layer, a text clip with no glyphs —
    * and whatever the renderer said while drawing a rasterised paint.
    */
-  | { kind: "render"; value: RenderWarning };
+  | { kind: "render"; value: RenderWarning }
+  /**
+   * A soft mask (11.6.5) written as one picture of its values at
+   * `SvgOptions::raster_scale` rather than as vectors: one whose `/TR` is
+   * no straight line, whose group has a blend mode or a knockout that its
+   * values depend on, or whose content is more than a reader of the file
+   * would expand for everything it masks.
+   */
+  | { kind: "soft_mask_rasterised"; group?: ObjRef };
 /**
  * How `crate::Page::vector_data` and `crate::DisplayList::vector_data`
  * read a page.

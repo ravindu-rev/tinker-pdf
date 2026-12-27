@@ -1,5 +1,5 @@
 [351.0{"EPUB/one.xhtml", none, none, none}, 351.0{"EPUB/two.xhtml", none, none, none}]
-397.0{5, 2, 1501, 61, 102, 53, 52, 143, 0, 2, 0, 0}
+397.0{5, 2, 2126, 76, 135, 53, 52, 143, 0, 2, 0, 0}
 347.0
 "Two Panels"
 none

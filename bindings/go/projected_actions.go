@@ -2400,6 +2400,353 @@ func (v *JoinedCopy) write(w *blockWriter) {
 	w.object(func(out **C.TpdfValue) C.enum_TpdfStatus { return C.tpdf_joined_copy_value(v.lent(), out) })
 }
 
+// ActionError: Why actions were not set (`DocumentEditor::set_actions`), or a script of the document was
+// not (`DocumentEditor::set_document_script`). Nothing is changed then.
+//
+// It is one of ActionErrorNoCatalog, ActionErrorNoSuchPage, ActionErrorNoSuchField, ActionErrorNotThere, ActionErrorLinkToNothing, ActionErrorOfAField, ActionErrorNotAScript, ActionErrorUnwritable, ActionErrorScripts.
+type ActionError interface {
+	Value
+	isActionError()
+}
+
+// ActionErrorNoCatalog: The document has no catalog to say it in.
+type ActionErrorNoCatalog struct{}
+
+func (ActionErrorNoCatalog) isActionError() {}
+
+func (v ActionErrorNoCatalog) write(w *blockWriter) {
+	w.record(1477, 0, 0)
+}
+
+// ActionErrorNoSuchPage: It has no page at this place.
+type ActionErrorNoSuchPage struct {
+	// Value: It has no page at this place.
+	Value uint32
+}
+
+func (ActionErrorNoSuchPage) isActionError() {}
+
+func (v ActionErrorNoSuchPage) write(w *blockWriter) {
+	w.record(1477, 1, 1)
+	w.uint(uint64(v.Value))
+}
+
+// ActionErrorNoSuchField: It has no field of this name.
+type ActionErrorNoSuchField struct {
+	// Value: It has no field of this name.
+	Value string
+}
+
+func (ActionErrorNoSuchField) isActionError() {}
+
+func (v ActionErrorNoSuchField) write(w *blockWriter) {
+	w.record(1477, 2, 1)
+	w.text(v.Value)
+}
+
+// ActionErrorNotThere: The object is no annotation, or one of a type that has no action of the kind.
+type ActionErrorNotThere struct {
+	// Value: The object is no annotation, or one of a type that has no action of the kind.
+	Value ObjRef
+}
+
+func (ActionErrorNotThere) isActionError() {}
+
+func (v ActionErrorNotThere) write(w *blockWriter) {
+	w.record(1477, 3, 1)
+	v.Value.write(w)
+}
+
+// ActionErrorLinkToNothing: The link would do nothing (12.5.6.5): one that is to do nothing is taken out.
+type ActionErrorLinkToNothing struct {
+	// Value: The link would do nothing (12.5.6.5): one that is to do nothing is taken out.
+	Value ObjRef
+}
+
+func (ActionErrorLinkToNothing) isActionError() {}
+
+func (v ActionErrorLinkToNothing) write(w *blockWriter) {
+	w.record(1477, 4, 1)
+	v.Value.write(w)
+}
+
+// ActionErrorOfAField: An annotation has no action for this: it is done to a field.
+type ActionErrorOfAField struct {
+	// Value: An annotation has no action for this: it is done to a field.
+	Value FieldEvent
+}
+
+func (ActionErrorOfAField) isActionError() {}
+
+func (v ActionErrorOfAField) write(w *blockWriter) {
+	w.record(1477, 5, 1)
+	w.arm(871, int(v.Value))
+}
+
+// ActionErrorNotAScript: What is done to the document, and what a field is formatted, changed, validated and
+// calculated by, can be a script alone (Tables 196 and 197), and this is the type of an
+// action that is none.
+type ActionErrorNotAScript struct {
+	// Value: What is done to the document, and what a field is formatted, changed, validated and
+	// calculated by, can be a script alone (Tables 196 and 197), and this is the type of an
+	// action that is none.
+	Value string
+}
+
+func (ActionErrorNotAScript) isActionError() {}
+
+func (v ActionErrorNotAScript) write(w *blockWriter) {
+	w.record(1477, 6, 1)
+	w.text(v.Value)
+}
+
+// ActionErrorUnwritable: An action says less than its type asks for, or what no reader would find.
+type ActionErrorUnwritable struct {
+	// Value: An action says less than its type asks for, or what no reader would find.
+	Value UnwritableAction
+}
+
+func (ActionErrorUnwritable) isActionError() {}
+
+func (v ActionErrorUnwritable) write(w *blockWriter) {
+	w.record(1477, 7, 1)
+	v.Value.write(w)
+}
+
+// ActionErrorScripts: The scripts of the document cannot be written again as a tree (7.9.6): there would be more
+// than are read, or not all that there are can be, and those would be lost.
+type ActionErrorScripts struct {
+	// Value: The scripts of the document cannot be written again as a tree (7.9.6): there would be more
+	// than are read, or not all that there are can be, and those would be lost.
+	Value TreeWriteError
+}
+
+func (ActionErrorScripts) isActionError() {}
+
+func (v ActionErrorScripts) write(w *blockWriter) {
+	w.record(1477, 8, 1)
+	w.value(v.Value)
+}
+
+func readActionError(r *blockReader) ActionError {
+	arm, fields := r.arms(1477)
+	switch arm {
+	case 0:
+		v := ActionErrorNoCatalog{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := ActionErrorNoSuchPage{Value: readUint[uint32](r)}
+		r.skip(fields - 1)
+		return v
+	case 2:
+		v := ActionErrorNoSuchField{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 3:
+		v := ActionErrorNotThere{Value: readObjRef(r)}
+		r.skip(fields - 1)
+		return v
+	case 4:
+		v := ActionErrorLinkToNothing{Value: readObjRef(r)}
+		r.skip(fields - 1)
+		return v
+	case 5:
+		v := ActionErrorOfAField{Value: readArm[FieldEvent](r, 871)}
+		r.skip(fields - 1)
+		return v
+	case 6:
+		v := ActionErrorNotAScript{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 7:
+		v := ActionErrorUnwritable{Value: readUnwritableAction(r)}
+		r.skip(fields - 1)
+		return v
+	case 8:
+		v := ActionErrorScripts{Value: readTreeWriteError(r)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("ActionError", arm))
+}
+
+// ActionPlace: Where a document has an action, which is what sets it off (12.6.3).
+//
+// It is one of ActionPlaceOpen, ActionPlaceDocument, ActionPlacePage, ActionPlaceField, ActionPlaceAnnotation, ActionPlaceAnnotationEvent.
+type ActionPlace interface {
+	Value
+	isActionPlace()
+}
+
+// ActionPlaceOpen: The document is opened: the catalog's `/OpenAction` (7.7.2 Table 28).
+type ActionPlaceOpen struct{}
+
+func (ActionPlaceOpen) isActionPlace() {}
+
+func (v ActionPlaceOpen) write(w *blockWriter) {
+	w.record(1478, 0, 0)
+}
+
+// ActionPlaceDocument: Something is done to the document: the catalog's `/AA`.
+type ActionPlaceDocument struct {
+	// Value: Something is done to the document: the catalog's `/AA`.
+	Value DocumentEvent
+}
+
+func (ActionPlaceDocument) isActionPlace() {}
+
+func (v ActionPlaceDocument) write(w *blockWriter) {
+	w.record(1478, 1, 1)
+	w.arm(1479, int(v.Value))
+}
+
+// ActionPlacePage: A page is opened or closed: its `/AA`.
+type ActionPlacePage struct {
+	// Page: Which page, from zero.
+	Page uint32
+	// Event: What is done to it.
+	Event PageEvent
+}
+
+func (ActionPlacePage) isActionPlace() {}
+
+func (v ActionPlacePage) write(w *blockWriter) {
+	w.record(1478, 2, 2)
+	w.uint(uint64(v.Page))
+	w.arm(1480, int(v.Event))
+}
+
+// ActionPlaceField: Something is done to a field: its `/AA`, or, for what is done to an annotation, that of
+// each of its widgets.
+type ActionPlaceField struct {
+	// Name: The field's fully qualified name (12.7.3.2).
+	Name string
+	// Event: What is done to it.
+	Event FieldEvent
+}
+
+func (ActionPlaceField) isActionPlace() {}
+
+func (v ActionPlaceField) write(w *blockWriter) {
+	w.record(1478, 3, 2)
+	w.text(v.Name)
+	w.arm(871, int(v.Event))
+}
+
+// ActionPlaceAnnotation: An annotation is activated: the `/A` of a link, a widget or a screen, or a link's `/Dest`.
+type ActionPlaceAnnotation struct {
+	// Value: An annotation is activated: the `/A` of a link, a widget or a screen, or a link's `/Dest`.
+	Value ObjRef
+}
+
+func (ActionPlaceAnnotation) isActionPlace() {}
+
+func (v ActionPlaceAnnotation) write(w *blockWriter) {
+	w.record(1478, 4, 1)
+	v.Value.write(w)
+}
+
+// ActionPlaceAnnotationEvent: Something else is done to an annotation: the `/AA` of a widget or a screen.
+type ActionPlaceAnnotationEvent struct {
+	// Annotation: The annotation.
+	Annotation ObjRef
+	// Event: What is done to it: one of those that are not a field's
+	// (`FieldEvent::is_of_the_field`).
+	Event FieldEvent
+}
+
+func (ActionPlaceAnnotationEvent) isActionPlace() {}
+
+func (v ActionPlaceAnnotationEvent) write(w *blockWriter) {
+	w.record(1478, 5, 2)
+	v.Annotation.write(w)
+	w.arm(871, int(v.Event))
+}
+
+func readActionPlace(r *blockReader) ActionPlace {
+	arm, fields := r.arms(1478)
+	switch arm {
+	case 0:
+		v := ActionPlaceOpen{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := ActionPlaceDocument{Value: readArm[DocumentEvent](r, 1479)}
+		r.skip(fields - 1)
+		return v
+	case 2:
+		v := ActionPlacePage{Page: readUint[uint32](r), Event: readArm[PageEvent](r, 1480)}
+		r.skip(fields - 2)
+		return v
+	case 3:
+		v := ActionPlaceField{Name: r.text(), Event: readArm[FieldEvent](r, 871)}
+		r.skip(fields - 2)
+		return v
+	case 4:
+		v := ActionPlaceAnnotation{Value: readObjRef(r)}
+		r.skip(fields - 1)
+		return v
+	case 5:
+		v := ActionPlaceAnnotationEvent{Annotation: readObjRef(r), Event: readArm[FieldEvent](r, 871)}
+		r.skip(fields - 2)
+		return v
+	}
+	panic(r.unknown("ActionPlace", arm))
+}
+
+// DocumentEvent: What is done to a document that it can have an action for (12.6.3 Table 197). The action has
+// to be a script.
+type DocumentEvent int
+
+// The arms of DocumentEvent.
+const (
+	// DocumentEventWillClose: It is about to be closed: `/WC`.
+	DocumentEventWillClose DocumentEvent = 0
+	// DocumentEventWillSave: It is about to be saved: `/WS`.
+	DocumentEventWillSave DocumentEvent = 1
+	// DocumentEventDidSave: It was saved: `/DS`.
+	DocumentEventDidSave DocumentEvent = 2
+	// DocumentEventWillPrint: It is about to be printed: `/WP`.
+	DocumentEventWillPrint DocumentEvent = 3
+	// DocumentEventDidPrint: It was printed: `/DP`.
+	DocumentEventDidPrint DocumentEvent = 4
+)
+
+// PageEvent: What is done to a page that it can have an action for (12.6.3 Table 195).
+type PageEvent int
+
+// The arms of PageEvent.
+const (
+	// PageEventOpened: It is opened, by going to it or as the first that is shown: `/O`.
+	PageEventOpened PageEvent = 0
+	// PageEventClosed: It is closed, by going to another: `/C`.
+	PageEventClosed PageEvent = 1
+)
+
+// UnwritableAction: An action that no dictionary can be written for
+// (`crate::DocumentEditor::set_actions`).
+type UnwritableAction struct {
+	// Subtype: The type of the action: its `/S`.
+	Subtype string
+	// Entry: The entry that the action states nothing for though its table asks for it, or what no
+	// reader would find there. It is `S` for a type that is not one of those the engine knows.
+	Entry string
+}
+
+func (v UnwritableAction) write(w *blockWriter) {
+	w.record(1481, 0, 2)
+	w.text(v.Subtype)
+	w.text(v.Entry)
+}
+
+func readUnwritableAction(r *blockReader) UnwritableAction {
+	more := r.record(1481, 2)
+	v := UnwritableAction{Subtype: r.text(), Entry: r.text()}
+	r.skip(more)
+	return v
+}
+
 // PdfActionSubtype: The type of the action: its `/S`.
 func PdfActionSubtype(v PdfAction) (answer []byte, err error) {
 	c := new(crossing)
@@ -2427,6 +2774,22 @@ func (v *Document) ActionChain(entry PdfObject) (answer []PdfAction, err error) 
 	return takeValue(out, func(r *blockReader) []PdfAction { return readList(r, readPdfAction) })
 }
 
+// ActionsAt: What `place` sets off, in the order in which it is performed (12.6.2, 12.6.3): as the
+// document is opened, as something is done to it, to a page, a field or an annotation, or as
+// an annotation is activated. Nothing, where the document has no such place, or nothing is
+// done there. `crate::DocumentEditor::set_actions` writes it.
+func (v *Document) ActionsAt(place ActionPlace) (answer []PdfAction, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_place := c.value(func(w *blockWriter) { w.value(place) })
+	var out *C.TpdfValue
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_document_actions_at(v.lent(), c_place, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []PdfAction { return readList(r, readPdfAction) })
+}
+
 // ActionsOf: What activating the object `holder` sets off, in the order in which it is performed
 // (12.6.2): the actions of a link, of another annotation or of an entry of the outline,
 // which is where its `/Dest` says to go, or its `/A` and all that follows that.
@@ -2440,6 +2803,18 @@ func (v *Document) ActionsOf(holder ObjRef) (answer []PdfAction, err error) {
 		return
 	}
 	return takeValue(out, func(r *blockReader) []PdfAction { return readList(r, readPdfAction) })
+}
+
+// DocumentScripts: The scripts that are run as the document is opened (`/Names /JavaScript`, 7.7.4), as this
+// editor has them, in the order of their names, which is the order they are run in.
+// `crate::form::document_scripts` is a document's.
+func (v *Editor) DocumentScripts() (answer []DocumentScript, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_editor_document_scripts(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []DocumentScript { return readList(r, readDocumentScript) })
 }
 
 // Perform: Performs `action` where it is on the document alone, and hands it back where it is
@@ -2457,6 +2832,20 @@ func (v *Editor) Perform(action PdfAction) (answer Performed, err error) {
 	return takeValue(out, readPerformed)
 }
 
+// RemoveDocumentScript: Has the document no longer run the script called `name` as it is opened, and says whether
+// it did.
+func (v *Editor) RemoveDocumentScript(name string) (answer bool, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_name := c.text("name", name)
+	var out C.int
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_editor_remove_document_script(v.lent(), c_name, &out) }); err != nil {
+		return
+	}
+	return out != 0, nil
+}
+
 // ResetFields: Restores the fields that `fields` is of to their default values (12.7.5.3), with
 // those beneath the ones it lists. What it lists that is no field is passed over:
 // `DocumentEditor::perform` says which that is.
@@ -2470,6 +2859,38 @@ func (v *Editor) ResetFields(fields FieldSelection) (answer []SkippedWidgetValue
 		return
 	}
 	return takeValue(out, func(r *blockReader) []SkippedWidgetValue { return readList(r, readSkippedWidgetValue) })
+}
+
+// SetActions: Has `place` set off `actions`, one after the other (12.6.2), and nothing else, or, with
+// none, nothing at all. `crate::actions_at` reads them back.
+func (v *Editor) SetActions(place ActionPlace, actions []PdfAction) (err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_place := c.value(func(w *blockWriter) { w.value(place) })
+	c_actions := c.value(func(w *blockWriter) { writeList(w, actions, func(w *blockWriter, v PdfAction) { w.value(v) }) })
+	return c.run(func() C.enum_TpdfStatus { return C.tpdf_editor_set_actions(v.lent(), c_place, c_actions) })
+}
+
+// SetDocumentScript: Has the document run `script` as it is opened (7.7.4, 12.6.4.16), under `name`: in the
+// place of the one that it has under it, or beside those that it has. The functions it
+// defines are there for every other script of the document.
+func (v *Editor) SetDocumentScript(name string, script string) (err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_name := c.text("name", name)
+	c_script := c.text("script", script)
+	return c.run(func() C.enum_TpdfStatus { return C.tpdf_editor_set_document_script(v.lent(), c_name, c_script) })
+}
+
+// Key: The key that its action is under in the catalog's additional-actions dictionary.
+func (v DocumentEvent) Key() (answer []byte, err error) {
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_event_key(C.int(v), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
 }
 
 // FieldSelectionAmong: Which of `fields`, the fields of the form that `doc` has, this is of.
@@ -2496,6 +2917,15 @@ func FilePathParse(text string) (answer FilePath, err error) {
 		return
 	}
 	return takeValue(out, readFilePath)
+}
+
+// Key: The key that its action is under in the page's additional-actions dictionary.
+func (v PageEvent) Key() (answer []byte, err error) {
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_page_event_key(C.int(v), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
 }
 
 // FormActionsImportData: Imports `file`, an FDF file, into the form that `editor` has, as an import-data action does
