@@ -35,6 +35,7 @@ use tinker_pdf_crypto::Permissions;
 use tinker_pdf_filters::FilterError;
 
 use crate::decrypt::{self, Decryptor, EncryptParams, IdentityDecryptor};
+use crate::headers::{self, ByteAt, Headers};
 use crate::host_security::{self, HandlerFault, SecurityHandler};
 use crate::lexer::Lexer;
 use crate::limits;
@@ -44,7 +45,7 @@ use crate::parse::{parse_indirect_at, parse_object_at, ParsedIndirect};
 use crate::repair::{find_from, next_object_header, rfind_from, ScanIndex};
 use crate::resolve::Looked;
 use crate::security::{AuthError, AuthLevel, EncryptionReport, FileKeyError, OpenedBy};
-use crate::source::{Backing, ByteSource, Bytes, Missed, Misses, SourceMiss};
+use crate::source::{Backing, ByteSource, Bytes, Missed, Misses, SourceMiss, Viewed};
 use crate::store::{LockExt, MutexExt, ResolveCtx, SlotStore};
 use crate::streams::ChainNames;
 use crate::validate::hints;
@@ -258,6 +259,10 @@ pub struct CosDocument {
     sections: usize,
     /// Whether the chain goes on past what the open would read of it.
     chain_cut: bool,
+    /// What is remembered of the headers that entries lead to, where one takes
+    /// more than a look at the next few bytes: the open's look at them all, and
+    /// the loads of the objects that it did not find.
+    headers: Mutex<Headers>,
     store: SlotStore,
     objstm: ObjStmCache,
     /// The repair scanner's index, when the ladder needed one.
@@ -603,6 +608,7 @@ impl CosDocument {
             completed: OnceLock::new(),
             awaited: Mutex::new(None),
             unsealed: OnceLock::new(),
+            headers: Mutex::default(),
             store: SlotStore::new(),
             objstm: ObjStmCache::new(),
             scan: RwLock::new(None),
@@ -647,9 +653,9 @@ impl CosDocument {
         backing: &Backing,
         sink: &mut WarningSink,
     ) -> Option<(XrefTable, Dict, Revision)> {
-        let Backing::Segments(segments) = backing else {
+        if !matches!(backing, Backing::Segments(_)) {
             return None;
-        };
+        }
         let missed = Missed::new();
         let view = backing.view(&missed);
         let start = xref::startxref(&view, sink)?;
@@ -708,7 +714,8 @@ impl CosDocument {
         if !locatable {
             return None;
         }
-        let validation = validate_with(backing.len(), &mut table, 0, |at| segments.header_at(at));
+        let view = backing.view(&missed);
+        let validation = validate(&view, &mut table, 0, &mut Headers::default(), sink);
         if !validation.failures.is_empty() {
             return None;
         }
@@ -850,6 +857,7 @@ impl CosDocument {
         let usable = built.sections > 0 && !table.is_empty() && root_locatable(&table, &trailer);
         let mut failures = Vec::new();
         let mut offset_entries = 0usize;
+        let mut headers = Headers::default();
         // Deferred on a streamed source, and only there. The eager pass
         // probes every type-1 offset against its `N G obj` header, which
         // means reading a byte near every object in the file -- the one
@@ -862,16 +870,14 @@ impl CosDocument {
         // eager answer. Segments are probed where each header lies. A table that is
         // discarded whatever it says is not probed.
         if usable && !is_repaired {
-            let validation = match (&held, &backing) {
-                (Some(buffer), _) => Some(validate(buffer, &mut table, shift)),
-                (None, Backing::Segments(segments)) => {
-                    Some(validate_with(backing.len(), &mut table, shift, |at| {
-                        segments.header_at(at)
-                    }))
-                }
+            let missed = Missed::new();
+            let view = match (&held, &backing) {
+                (Some(buffer), _) => Some(Bytes::Whole(buffer)),
+                (None, Backing::Segments(_)) => Some(backing.view(&missed)),
                 (None, _) => None,
             };
-            if let Some(validation) = validation {
+            if let Some(view) = view {
+                let validation = validate(&view, &mut table, shift, &mut headers, sink);
                 failures = validation.failures;
                 offset_entries = validation.offsets;
             }
@@ -969,6 +975,7 @@ impl CosDocument {
             completed: OnceLock::new(),
             awaited: Mutex::new(None),
             unsealed: OnceLock::new(),
+            headers: Mutex::new(headers),
             store: SlotStore::new(),
             objstm: ObjStmCache::new(),
             scan: RwLock::new(scan),
@@ -1303,18 +1310,17 @@ impl CosDocument {
     }
 
     /// Hands `seen` the `N G obj` header at each probe's offset, as
-    /// [`xref::object_header_at`] finds it in the whole file, with the probe's
-    /// index. The probes are sorted by offset, and every offset lies inside
-    /// the document.
+    /// [`Headers`] finds it in the whole file, with the probe's index. The
+    /// probes are sorted by offset, and every offset lies inside the document.
     ///
     /// Each run of probes that fits in [`limits::VALIDATION_WINDOW`] is one
     /// read, from the first offset to [`limits::HEADER_PROBE_WINDOW`] past the
     /// last, so neighbours share a read and the bytes between distant ones are
-    /// never asked for. A header whose lexing runs into the end of what is
-    /// held, short of the document's end, doubles the window until the lexing
-    /// stops inside it; what a grown window holds serves the runs it reaches,
-    /// so no byte is read twice. Every read goes straight to the source and is
-    /// dropped by the next run: the chunk cache never sees one.
+    /// never asked for. A header that runs into the end of what is held, short
+    /// of the document's end, doubles the window until it is decided inside
+    /// it; what a grown window holds serves the runs it reaches, so no byte is
+    /// read twice. Every read goes straight to the source and is dropped by a
+    /// later run: the chunk cache never sees one.
     fn headers_through_windows(
         &self,
         probes: &[(u64, usize)],
@@ -1322,9 +1328,13 @@ impl CosDocument {
     ) -> Result<(), SourceMiss> {
         let len = self.buffer.len();
         let reach = |at: u64| at.saturating_add(limits::HEADER_PROBE_WINDOW).min(len);
-        // The bytes `base..base + held.len()` of the document.
-        let mut held: Vec<u8> = Vec::new();
-        let mut base = 0u64;
+        let mut held = Transient {
+            source: &self.buffer,
+            len,
+            bytes: Vec::new(),
+            base: 0,
+            from: 0,
+        };
         let mut next = 0usize;
         while let Some(&(start, _)) = probes.get(next) {
             let mut end = reach(start);
@@ -1336,48 +1346,35 @@ impl CosDocument {
                 end = reach(at);
                 count += 1;
             }
-            let held_end = base.saturating_add(held.len() as u64);
-            if (base..=held_end).contains(&start) {
-                // A window an earlier probe grew reaches this run. What it
-                // holds before the run is done with.
-                let done = usize::try_from(start.saturating_sub(base)).unwrap_or(usize::MAX);
-                held.drain(..done.min(held.len()));
-                if end > held_end {
-                    held.extend(self.buffer.read_transient(held_end..end)?);
+            held.reach(start, end)?;
+            let run = probes.get(next..next + count).unwrap_or_default();
+            self.with_headers(|headers| {
+                let mut last: Option<(u64, Option<ObjRef>)> = None;
+                for &(at, index) in run {
+                    let header = match last {
+                        Some((before, header)) if before == at => header,
+                        _ => headers.at(&mut held, at)?,
+                    };
+                    last = Some((at, header));
+                    seen(index, header);
                 }
-            } else {
-                held = self.buffer.read_transient(start..end)?;
-            }
-            base = start;
-            let mut last: Option<(u64, Option<ObjRef>)> = None;
-            for &(at, index) in probes.get(next..next + count).unwrap_or_default() {
-                let header = match last {
-                    Some((before, header)) if before == at => header,
-                    _ => loop {
-                        let (header, stop) =
-                            xref::object_header_within(&held, at.saturating_sub(base));
-                        let held_end = base.saturating_add(held.len() as u64);
-                        if stop < held.len() as u64 || held_end >= len {
-                            break header;
-                        }
-                        let more = (held.len() as u64).max(limits::HEADER_PROBE_WINDOW);
-                        let grown = self
-                            .buffer
-                            .read_transient(held_end..held_end.saturating_add(more).min(len))?;
-                        if grown.is_empty() {
-                            // Inside the document a read is whole or a miss,
-                            // so this is the end of the bytes, not a stall.
-                            break header;
-                        }
-                        held.extend(grown);
-                    },
-                };
-                last = Some((at, header));
-                seen(index, header);
-            }
+                Ok(())
+            })?;
             next += count;
         }
         Ok(())
+    }
+
+    /// Hands `look` what is remembered of the headers of this document's file,
+    /// and keeps with it what it finds.
+    ///
+    /// No lock is held meanwhile, for a look may read from the source. Two at
+    /// one time each remember by themselves, and are joined.
+    fn with_headers<T>(&self, look: impl FnOnce(&mut Headers) -> T) -> T {
+        let mut headers = core::mem::take(&mut *self.headers.lock_safe());
+        let found = look(&mut headers);
+        self.headers.lock_safe().join(headers);
+        found
     }
 
     /// Everything this layer had to tolerate, in the order it happened.
@@ -2140,7 +2137,7 @@ impl CosDocument {
         let found = xref::offset_candidates(len, hint_at, params.shift)
             .into_iter()
             .find_map(|at| {
-                self.parse_windowed(at, &missed, &mut WarningSink::new())
+                self.parse_windowed(at, None, &missed, &mut WarningSink::new())
                     .map(|(p, _)| (at, p))
             });
         let Some((at, parsed)) = found else {
@@ -2371,12 +2368,13 @@ impl CosDocument {
         let until = from.saturating_add(want).min(window.bytes().len() as u64);
 
         let mut found: Vec<(ObjRef, u64)> = Vec::new();
+        let mut headers = Headers::default();
         let mut at = from;
         while let Some(header_at) = next_object_header(window.bytes(), at) {
             if header_at >= until {
                 break;
             }
-            let Some(reference) = xref::object_header_at(window.bytes(), header_at) else {
+            let Ok(Some(reference)) = headers.at(&mut window.bytes(), header_at) else {
                 break;
             };
             if found.len() >= limits::MAX_HINTED_PAGE_OBJECTS {
@@ -2800,7 +2798,7 @@ impl CosDocument {
             }
             XrefEntry::Offset { offset, .. } if !self.is_encrypted() => {
                 let missed = Missed::new();
-                let (parsed, _) = self.parse_windowed(offset, &missed, &mut sink)?;
+                let (parsed, _) = self.parse_windowed(offset, Some(num), &missed, &mut sink)?;
                 let end = match &parsed.object {
                     Object::Stream(stream) => stream.data_start,
                     _ => parsed.end_offset,
@@ -2812,9 +2810,7 @@ impl CosDocument {
                 for _header in ["num", "gen", "obj"] {
                     lexer.next_token(&mut sink);
                 }
-                (parsed.reference.num == num)
-                    .then(|| self.stated_at(window.bytes(), lexer.offset()))
-                    .flatten()
+                self.stated_at(window.bytes(), lexer.offset())
             }
             _ => None,
         }
@@ -2943,17 +2939,23 @@ impl CosDocument {
     /// A document opened from a buffer gets the whole buffer as its window and
     /// takes one pass, exactly as it always did.
     ///
+    /// The header is looked at before anything behind it is read: there is
+    /// nothing here for `num`, where one is asked for, when it names another
+    /// object, however long that is and however many entries lead to it.
+    ///
     /// Bytes that are not here yet are noted in `missed` rather than swallowed,
     /// so nothing publishes a null the host could still fix.
     fn parse_windowed(
         &self,
         offset: u64,
+        num: Option<u32>,
         missed: &Missed,
         sink: &mut WarningSink,
     ) -> Option<(ParsedIndirect, Vec<Warning>)> {
         let view = self.buffer.view(missed);
         let mut want = limits::OBJECT_WINDOW;
         let mut ceiling = self.head_ceiling(offset);
+        let mut is_first = true;
         loop {
             let asked = match ceiling {
                 Some(end) => want.min(end.saturating_sub(offset)).max(1),
@@ -2962,13 +2964,35 @@ impl CosDocument {
             let window = view.window(offset, asked)?;
             let reaches_end = window.end() >= self.buffer.len();
             let local_at = window.local(offset)?;
+            if core::mem::take(&mut is_first) {
+                let header = match headers::nearby(window.bytes(), local_at, reaches_end) {
+                    Ok(header) => header,
+                    Err(_) => self.with_headers(|headers| {
+                        let before = headers.gone();
+                        let header = headers.at(&mut Viewed::of(&view), offset);
+                        sink.scanned(headers.gone().saturating_sub(before));
+                        header.ok().flatten()
+                    }),
+                };
+                if header.is_none_or(|header| num.is_some_and(|num| num != header.num)) {
+                    return None;
+                }
+            }
             let mut local = WarningSink::new();
             let parsed = parse_indirect_at(window.bytes(), local_at, &self.names.table, &mut local);
             // A window that turns out too short is parsed again, larger: both
             // parses are the load's steps, and only the last one's warnings
             // are the object's.
             sink.add_steps(local.steps());
-            let mut parsed = parsed?;
+            let Some(mut parsed) = parsed else {
+                // The header is there, and does not end in so short a window.
+                if reaches_end {
+                    return None;
+                }
+                ceiling = None;
+                want = want.saturating_mul(2);
+                continue;
+            };
             let consumed = match &parsed.object {
                 Object::Stream(stream) => stream.data_start,
                 _ => parsed.end_offset,
@@ -3013,10 +3037,7 @@ impl CosDocument {
         sink: &mut WarningSink,
     ) -> Option<(Object, u64)> {
         count::touched(num);
-        let (parsed, warnings) = self.parse_windowed(offset, ctx.noted(), sink)?;
-        if parsed.reference.num != num {
-            return None;
-        }
+        let (parsed, warnings) = self.parse_windowed(offset, Some(num), ctx.noted(), sink)?;
         count::parsed();
         sink.extend(warnings);
         let read_to = match &parsed.object {
@@ -3531,21 +3552,24 @@ struct Validation {
 /// Eager rather than lazy on purpose: the ladder must be decided by the bytes
 /// alone, not by which objects a caller happened to read first, or "it opened
 /// cleanly" would depend on the reader's access pattern.
-fn validate(buffer: &[u8], table: &mut XrefTable, shift: u64) -> Validation {
-    validate_with(buffer.len() as u64, table, shift, |at| {
-        xref::object_header_at(buffer, at)
-    })
-}
-
-/// [`validate`] over a document of `len` bytes whose header at an offset
-/// `header_at` reads: the same probes in the same order, wherever the bytes
-/// lie.
-fn validate_with(
-    len: u64,
+///
+/// The bytes of `view` are all in hand, in one buffer or in segments: the same
+/// probes in the same order, wherever they lie. What each goes over to find
+/// its header is remembered in `headers` for the others, since any number of
+/// entries may lead into one run of white space.
+fn validate(
+    view: &Bytes<'_>,
     table: &mut XrefTable,
     shift: u64,
-    mut header_at: impl FnMut(u64) -> Option<ObjRef>,
+    headers: &mut Headers,
+    sink: &mut WarningSink,
 ) -> Validation {
+    let len = view.len();
+    let mut bytes = Viewed::of(view);
+    let mut header_at = |at: u64| match view {
+        Bytes::Whole(buffer) => headers.at(&mut &buffer[..], at).unwrap_or_default(),
+        _ => headers.at(&mut bytes, at).unwrap_or_default(),
+    };
     let mut failures = Vec::new();
     let mut fixes = Vec::new();
     let mut offsets = 0usize;
@@ -3568,7 +3592,79 @@ fn validate_with(
     for (num, entry) in fixes {
         table.replace(num, entry);
     }
+    sink.scanned(headers.gone());
     Validation { failures, offsets }
+}
+
+/// The bytes of a document read from its source for a pass over it in order,
+/// which keeps none of them.
+struct Transient<'a> {
+    source: &'a Backing,
+    len: u64,
+    /// The bytes from `base` on that are held.
+    bytes: Vec<u8>,
+    base: u64,
+    /// Where what was asked for last begins.
+    from: u64,
+}
+
+impl Transient<'_> {
+    fn end(&self) -> u64 {
+        self.base.saturating_add(self.bytes.len() as u64)
+    }
+
+    /// Goes on to `start..end`, which begins at or after what was asked for
+    /// before it. Bytes that are held already are not read again.
+    fn reach(&mut self, start: u64, end: u64) -> Result<(), SourceMiss> {
+        self.from = start;
+        if !(self.base..=self.end()).contains(&start) {
+            self.bytes = self.source.read_transient(start..end)?;
+            self.base = start;
+            return Ok(());
+        }
+        // What is before `start` is done with. It goes once it is half of what
+        // is held, so that a long run of bytes is not moved for each part of it.
+        let done = usize::try_from(start.saturating_sub(self.base)).unwrap_or(usize::MAX);
+        if done >= self.bytes.len() / 2 {
+            self.bytes.drain(..done.min(self.bytes.len()));
+            self.base = start;
+        }
+        if end > self.end() {
+            let more = self.source.read_transient(self.end()..end)?;
+            self.bytes.extend(more);
+        }
+        Ok(())
+    }
+}
+
+impl ByteAt for Transient<'_> {
+    type Missing = SourceMiss;
+
+    fn byte(&mut self, at: u64) -> Result<Option<u8>, SourceMiss> {
+        let held = |bytes: &[u8], base: u64| {
+            let local = usize::try_from(at.checked_sub(base)?).ok()?;
+            bytes.get(local).copied()
+        };
+        loop {
+            if let Some(byte) = held(&self.bytes, self.base) {
+                return Ok(Some(byte));
+            }
+            let end = self.end();
+            if at >= self.len {
+                return Ok(None);
+            }
+            let more = end.saturating_sub(self.from);
+            let more = more.max(limits::HEADER_PROBE_WINDOW);
+            let upto = end.saturating_add(more).min(self.len);
+            let grown = self.source.read_transient(end..upto)?;
+            if grown.is_empty() {
+                // Inside the document a read is whole or a miss, so this is the
+                // end of the bytes, not a stall.
+                return Ok(None);
+            }
+            self.bytes.extend(grown);
+        }
+    }
 }
 
 /// The first string of a trailer's `/ID` (14.4), from which an encrypted
@@ -4403,6 +4499,97 @@ mod tests {
                 );
             }
             assert_eq!(doc.buffer.retained(), held, "{how}: and nothing kept");
+        }
+    }
+
+    /// **An object a long way behind what its entry leads to is read wherever the
+    /// bytes lie.** The entry leads to a comment before it that is longer than
+    /// the window an object is read in ([`limits::OBJECT_WINDOW`]): a header that
+    /// is not in the window is not one that is not there.
+    #[test]
+    fn an_object_a_window_behind_its_entry_is_read() {
+        for pad in [40, 1_000, 1_020, 5_000, 70_000] {
+            let fixture = Fixture {
+                pad,
+                lead: vec![3],
+                ..Fixture::honest(&["(it)", "(that)"])
+            };
+            let bytes = fixture.bytes();
+            let (first, second) = bytes.split_at(bytes.len() / 2);
+            let in_segments = CosDocument::open_appended(first, second).expect("it opens");
+            for (how, doc) in [
+                ("buffered", buffered(&bytes)),
+                ("streamed", streamed(&bytes)),
+                ("shredded", shredded(&bytes)),
+                ("in segments", in_segments),
+            ] {
+                for (num, text) in [(3, b"it".to_vec()), (4, b"that".to_vec())] {
+                    let object = doc.get(ObjRef::new(num, 0)).expect("it reads");
+                    let is = object.as_string().map(|string| string.bytes.clone());
+                    assert_eq!(is, Some(text), "{how}, {pad} bytes before it: {num}");
+                }
+                assert_eq!(
+                    doc.complete_validation(),
+                    LadderLevel::Trust,
+                    "{how}, {pad}"
+                );
+                assert!(doc.warnings().is_empty(), "{how}, {pad}");
+            }
+        }
+    }
+
+    /// **What many entries lead into is gone over once wherever the bytes lie**:
+    /// six thousand entries lead into one run of white space or of comments, each
+    /// to a byte of its own, and the looks at them all go over a few hundred bytes
+    /// for each and the file a few times, in a buffer, in segments and through
+    /// windows, where they would be a hundred and eighty million by themselves.
+    #[test]
+    fn a_run_that_many_entries_lead_into_is_gone_over_once() {
+        let blanks = b" ".repeat(60_000);
+        for (name, run) in [
+            ("white space", blanks.clone()),
+            ("comments", b"%\n".repeat(30_000)),
+            ("a comment", [&b"%"[..], &blanks, b"\n"].concat()),
+        ] {
+            let mut bytes = b"%PDF-1.7\n".to_vec();
+            let mut offsets = Vec::new();
+            for object in [
+                "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj ",
+                "2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj ",
+            ] {
+                offsets.push(bytes.len());
+                bytes.extend_from_slice(object.as_bytes());
+            }
+            let begins = bytes.len();
+            offsets.extend((0..6_000).map(|at| begins + 10 * at));
+            bytes.extend_from_slice(&run);
+            bytes.extend_from_slice(b"3 0 obj (it) endobj\n");
+            let table = bytes.len();
+            let size = offsets.len() + 1;
+            let entries = offsets.iter().map(|at| format!("{at:010} 00000 n \n"));
+            let entries = entries.collect::<String>();
+            let end = format!(
+                "xref\n0 {size}\n0000000000 65535 f \n{entries}trailer\n\
+                 << /Size {size} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n"
+            );
+            bytes.extend_from_slice(end.as_bytes());
+            let (first, second) = bytes.split_at(begins + run.len() / 2);
+            let in_segments = CosDocument::open_appended(first, second).expect("it opens");
+            for (how, doc) in [
+                ("buffered", buffered(&bytes)),
+                ("in segments", in_segments),
+                ("streamed", streamed(&bytes)),
+            ] {
+                assert_eq!(
+                    doc.complete_validation(),
+                    LadderLevel::Rescan,
+                    "{name}, {how}"
+                );
+                let gone = doc.headers.lock_safe().gone();
+                assert!(gone > 0 && gone < 4_000_000, "{name}, {how}: {gone}");
+                let object = doc.get(ObjRef::new(3, 0)).expect("it reads");
+                assert!(object.as_string().is_some(), "{name}, {how}");
+            }
         }
     }
 

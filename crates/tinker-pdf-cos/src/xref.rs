@@ -21,7 +21,9 @@ use crate::doc::DocNames;
 use crate::lexer::{Keyword, Lexer, TokenKind};
 use crate::limits;
 use crate::name::Name;
-use crate::object::{Dict, ObjRef, Object};
+#[cfg(test)]
+use crate::object::ObjRef;
+use crate::object::{Dict, Object};
 use crate::parse::{parse_indirect_at, parse_object_at};
 use crate::repair::{find_from, rfind_from};
 use crate::resolve::Looked;
@@ -243,42 +245,23 @@ pub(crate) struct XrefBuild {
     pub cut: bool,
 }
 
-/// The `N G obj` header at `offset`, if there is one.
+/// The `N G obj` header at `offset`, if there is one: the first three tokens
+/// that the lexer reads from there.
 ///
-/// Deliberately cheap: three tokens, no object body, because this runs once
-/// per cross-reference entry when the document opens.
+/// What the tests hold [`crate::headers::Headers`] to, which reads the headers
+/// of a document: a token may be as long as the file, and any number of
+/// entries may lead into one.
+#[cfg(test)]
 pub(crate) fn object_header_at(buf: &[u8], offset: u64) -> Option<ObjRef> {
     let mut scratch = WarningSink::new();
-    header_tokens(&mut Lexer::at(buf, offset), &mut scratch)
-}
-
-/// [`object_header_at`], and where in `buf` its lexing stopped.
-///
-/// The second number is what lets a window of a document stand in for the
-/// whole of it. Nothing the lexer decides turns on a byte past the offset it
-/// stops at, so a decision that stopped short of the window's end is the
-/// decision the whole buffer gives, and one that ran into the end, a number or
-/// a keyword cut short, a comment or a run of white space with no end in
-/// sight, is not a decision yet.
-pub(crate) fn object_header_within(buf: &[u8], offset: u64) -> (Option<ObjRef>, u64) {
-    let mut scratch = WarningSink::new();
     let mut lexer = Lexer::at(buf, offset);
-    let header = header_tokens(&mut lexer, &mut scratch);
-    (header, lexer.offset())
-}
-
-/// The three tokens both read, inlined into each: the buffered open's
-/// validation calls [`object_header_at`] once per entry, and this keeps a call
-/// per entry out of that loop.
-#[inline(always)]
-fn header_tokens(lexer: &mut Lexer<'_>, scratch: &mut WarningSink) -> Option<ObjRef> {
-    let TokenKind::Int(num) = lexer.next_token(scratch).kind else {
+    let TokenKind::Int(num) = lexer.next_token(&mut scratch).kind else {
         return None;
     };
-    let TokenKind::Int(gen) = lexer.next_token(scratch).kind else {
+    let TokenKind::Int(gen) = lexer.next_token(&mut scratch).kind else {
         return None;
     };
-    if lexer.next_token(scratch).kind != TokenKind::Keyword(Keyword::Obj) {
+    if lexer.next_token(&mut scratch).kind != TokenKind::Keyword(Keyword::Obj) {
         return None;
     }
     Some(ObjRef::new(
@@ -1187,6 +1170,7 @@ pub(crate) fn offset_candidates(buf_len: u64, raw: u64, shift: u64) -> Vec<u64> 
 mod tests {
     use super::*;
     use crate::doc::DocNames;
+    use crate::headers::nearby;
 
     fn build_at(buf: &[u8], start: u64) -> (XrefBuild, Vec<WarningKind>) {
         let names = DocNames::new();
@@ -1577,12 +1561,11 @@ mod tests {
     /// A header decided short of a window's end is the whole buffer's, at
     /// every offset and wherever the window is cut.
     ///
-    /// The windowed verdict trusts a probe only when its lexing stopped inside
-    /// the window, and grows the window otherwise. So for every offset and
-    /// every cut after it, a lexing that stopped before the cut must have
-    /// found what the whole buffer finds: a number or a keyword cut short,
-    /// `<` before `<`, `>` before `>`, a `#` escape, a comment or white space
-    /// with no end yet, are each a lexing that ran into the cut.
+    /// The windowed verdict trusts a look only when it is decided inside the
+    /// window, and grows the window otherwise. So for every offset and every
+    /// cut after it, a look that is decided before the cut must have found
+    /// what the whole buffer finds: a number or the word cut short, a comment
+    /// or white space with no end yet, are each a look that ran into the cut.
     #[test]
     fn a_header_decided_inside_a_window_is_the_whole_buffers() {
         let buf: &[u8] = b"12 0 obj 12 0 objx 4294967296 0 obj 7 65536 obj -3 0 obj \
@@ -1595,8 +1578,7 @@ mod tests {
             let whole = object_header_at(buf, at as u64);
             whole_found += usize::from(whole.is_some());
             for cut in at + 1..=buf.len() {
-                let (header, stop) = object_header_within(&buf[..cut], at as u64);
-                if stop < cut as u64 {
+                if let Ok(header) = nearby(&buf[..cut], at as u64, false) {
                     decided += 1;
                     assert_eq!(
                         header,
@@ -1606,11 +1588,12 @@ mod tests {
                     );
                 }
             }
-            assert_eq!(
-                object_header_within(buf, at as u64).0,
-                whole,
-                "and the whole buffer is its own window, at {at}"
-            );
+            if let Ok(header) = nearby(buf, at as u64, true) {
+                assert_eq!(
+                    header, whole,
+                    "and the whole buffer is its own window, at {at}"
+                );
+            }
         }
         assert!(decided > 1000, "most cuts decide something: {decided}");
         assert!(

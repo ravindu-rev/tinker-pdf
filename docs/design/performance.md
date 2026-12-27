@@ -224,7 +224,7 @@ already carries it.
 | `tokens_lexed` | a token cos's lexer produced, for an object, a section, a trailer, an object stream's prologue or a repair scan's parse — a window read again counts again (`docs/design/resource-exhaustion.md`, "The counters") | cos's parse path, into the `WarningSink` each parse is handed, and out through `CosDocument::open_counted` and `get_counted` | built |
 | `xref_entries_read` | a row of a classic table's subsection or of a cross-reference stream, on every section of the `/Prev` chain | the same | built |
 | `objects_parsed` | an indirect object parsed, from the file, a window, the repair scan or an object stream | the same | built |
-| `bytes_scanned` | a byte the repair scan's keyword searches looked through, a step rather than a quantity | the same, from the searches' own count, which the repair pass's unit test reads too | built |
+| `bytes_scanned` | a byte the repair scan's keyword searches looked through, or one gone over from where an entry leads to a header that is not among the next few, a step rather than a quantity | the same, from the searches' own count, which the repair pass's unit test reads too, and from the looks' (`headers.rs`) | built |
 | `content_tokens_read` | a token the content interpreter took from its tokenizer, nested content included, and one read of a stream to tell what else it draws | `tinker-pdf-content`'s interpreter, in its own state, added once a run by `interpret_counted` and by what runs operators on from a state (`interpret_from`, `state_after`, `whole::read`); and the facade's reading of what draws a document's streams (`drawers.rs`) | built |
 | `operators_run` | an operator the content interpreter ran, nested content included | the same | built |
 | `shading_functions_evaluated` | a shading's function evaluated for a colour: once a table entry where a sweep reads it through a colour table, once a colour asked of it otherwise | the renderer | built |
@@ -250,7 +250,7 @@ already carries it.
 quantities — `most_decodes_of_one_stream`, `bytes_decoded`, and every byte or
 pixel figure a later row adds — because a byte total grows with the page and
 can hide a step count that grows with the document. `bytes_scanned` is in: a
-byte the repair scan looked through is a step it took, not output. A page loop whose `page(i)`
+byte that was looked through is a step taken, not output. A page loop whose `page(i)`
 reads `i + 1` nodes, over pages that decode 20 kB each, is 4.29 times as
 much work at 4 000 pages as at 1 000 when its bytes are summed in, inside A2's
 4.4, and 15.99 times without them. A row that adds a counter says which kind it
@@ -4325,8 +4325,8 @@ repair scanner — joins the segments once and keeps the join, as a chunked
 backing keeps its whole. The segments are in hand, so a document over them
 takes every decision a buffered open takes where a streamed one differs: the
 chain is walked at open, every type-1 entry is probed against its header then
-(through the segments, a header across a seam gathered), the ladder is decided
-then, no hint table is read and no fetch is declared.
+(through the segments, a header across a seam read on from one to the next), the
+ladder is decided then, no hint table is read and no fetch is declared.
 `CosDocument::open_appended(original, update)` is the open over two segments:
 the document `CosDocument::open` gives the joined bytes, object for object,
 without the join.

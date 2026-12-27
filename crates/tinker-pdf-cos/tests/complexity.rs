@@ -369,6 +369,93 @@ fn the_repair_scan_over_a_damaged_file_costs_work_linear_in_its_objects() {
     holds_the_law("repair scan", &repaired(500), &repaired(2_000));
 }
 
+/// The runs of bytes that n entries lead into, a byte of its own for each: what a look at one
+/// entry's header has to go over before it knows what is there, or would by reading a token.
+fn runs(n: usize) -> [(&'static str, Vec<u8>); 7] {
+    let len = 10 * n;
+    let of = |piece: &[u8]| piece.repeat(len / piece.len());
+    let mut lines = b"% a line of it".to_vec();
+    lines.resize(99, b' ');
+    lines.push(b'\n');
+    [
+        ("white space", of(b" ")),
+        ("lines of comments", of(&lines)),
+        ("empty comments", of(b"%\n")),
+        ("a comment", [&b"%"[..], &of(b" "), b"\n"].concat()),
+        ("zeros", of(b"0")),
+        ("digits", [&of(b"7")[..], b"\n"].concat()),
+        ("strings that do not end", [&of(b"(")[..], b"\n"].concat()),
+    ]
+}
+
+/// A document of `honest` objects that are where their entries lead, behind a catalog and a page
+/// tree, and one more behind `run`, into which the entries of `lying` others lead. Its bytes, and
+/// the numbers of the others.
+fn led_astray(honest: u32, lying: u32, run: &[u8]) -> (Vec<u8>, Vec<u32>) {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    let bodies = with_catalog((0..honest).map(|_| "null".to_string()));
+    for (index, body) in bodies.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+    }
+    let begins = out.len();
+    let next = offsets.len() + 1;
+    out.extend_from_slice(run);
+    out.extend_from_slice(format!("{next} 0 obj\n(it)\nendobj\n").as_bytes());
+    offsets.push(begins);
+    let step = run.len() / lying as usize;
+    offsets.extend((0..lying as usize).map(|at| begins + at * step));
+    let size = offsets.len() + 1;
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {size}\n0000000000 65535 f \n").as_bytes());
+    for offset in &offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    let trailer = format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+    out.extend_from_slice(trailer.as_bytes());
+    let first = u32::try_from(next + 1).expect("a small number");
+    (out, (first..first + lying).collect())
+}
+
+/// **What entries lead into is gone over once and not once for each of them.** Fifty thousand
+/// entries of a file of one megabyte or of three lead into one run of white space, of comments,
+/// of digits, or of strings that do not end, each to a byte of its own. The file opens in a dozen
+/// steps for each of its bytes, whether they are most of its entries, for which it is scanned
+/// for its objects, or fewer than those that are right, which are looked at one by one; and in
+/// as many the objects are read that they are of, of which there is none.
+///
+/// By themselves the looks would go over half the run each, which is four thousand steps for
+/// each byte of the file.
+#[test]
+fn entries_that_lead_into_one_run_cost_work_linear_in_the_file() {
+    let n = 50_000u32;
+    for at in 0..runs(100).len() {
+        for ladder in [LadderLevel::Rescan, LadderLevel::Patch] {
+            let measured = [n / K as u32, n].map(|n| {
+                let honest = if ladder == LadderLevel::Patch {
+                    n + 8
+                } else {
+                    1
+                };
+                let (name, run) = &runs(n as usize)[at];
+                let (file, lying) = led_astray(honest, n, run);
+                let read = measure(&file, &lying, ladder);
+                for object in &read.objects {
+                    assert_eq!(**object, Object::Null, "{name}: no such object");
+                }
+                // Some two hundred bytes for each entry, at the open and at the read of it, and
+                // the file as often as a scan looks through it.
+                let most = 12 * file.len() as u64;
+                assert!(read.stats.work() < most, "{name}: {:?}", read.stats);
+                (name.to_string(), read)
+            });
+            let [(name, small), (_, large)] = &measured;
+            holds_the_law(&format!("{name}, {ladder:?}"), small, large);
+        }
+    }
+}
+
 /// The counters are the parse's own: a document read twice through the
 /// counted door costs nothing the second time, because the store answers, and
 /// the open alone counts the sections it read.

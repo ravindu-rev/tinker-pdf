@@ -41,6 +41,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+use crate::headers::{ByteAt, Further};
 use crate::store::{LockExt, MutexExt};
 
 /// A range a source could not supply.
@@ -553,33 +554,6 @@ impl Segments {
             }
         });
         Arc::clone(whole)
-    }
-
-    /// The `N G obj` header at `at`, as [`crate::xref::object_header_at`]
-    /// finds it in the joined bytes.
-    ///
-    /// Lexed in the segment that holds `at`; only a lexing that runs into a
-    /// seam is lexed again over a window gathered across it, grown until the
-    /// lexing stops inside what is held or the document ends — nothing the
-    /// lexer decides turns on a byte past where it stops, so a stop inside a
-    /// segment is the joined bytes' decision.
-    pub(crate) fn header_at(&self, at: u64) -> Option<crate::ObjRef> {
-        let (start, part) = self.holding(at)?;
-        let (header, stop) = crate::xref::object_header_within(part, at.saturating_sub(start));
-        let last = start.saturating_add(part.len() as u64) >= self.len;
-        if stop < part.len() as u64 || last {
-            return header;
-        }
-        let mut want = crate::limits::HEADER_PROBE_WINDOW;
-        loop {
-            let end = at.saturating_add(want).min(self.len);
-            let held = self.copy(at, end);
-            let (header, stop) = crate::xref::object_header_within(&held, 0);
-            if stop < held.len() as u64 || end >= self.len {
-                return header;
-            }
-            want = want.saturating_mul(2);
-        }
     }
 }
 
@@ -1139,6 +1113,57 @@ impl Bytes<'_> {
     }
 }
 
+/// The bytes of a view for a look at the headers in them
+/// ([`crate::headers::Headers`]): a window of it, and the next where a look
+/// goes past its end.
+///
+/// A window of a buffer is the buffer and one of a segment the segment, with
+/// nothing copied; one of a source is twice as long as the one before it, as
+/// every window that turns out too short is.
+pub(crate) struct Viewed<'v, 'b> {
+    view: &'v Bytes<'b>,
+    window: Option<Window<'v>>,
+    want: u64,
+}
+
+impl<'v, 'b> Viewed<'v, 'b> {
+    pub(crate) fn of(view: &'v Bytes<'b>) -> Viewed<'v, 'b> {
+        Viewed {
+            view,
+            window: None,
+            want: match view {
+                Bytes::Whole(_) | Bytes::Segmented(_) => 1,
+                Bytes::Streamed(..) => crate::limits::OBJECT_WINDOW,
+            },
+        }
+    }
+
+    fn held(&self, at: u64) -> Option<u8> {
+        let window = self.window.as_ref()?;
+        let local = usize::try_from(window.local(at)?).ok()?;
+        window.bytes().get(local).copied()
+    }
+}
+
+impl ByteAt for Viewed<'_, '_> {
+    /// Bytes that are not here, which the view has noted.
+    type Missing = Further;
+
+    fn byte(&mut self, at: u64) -> Result<Option<u8>, Further> {
+        if let Some(byte) = self.held(at) {
+            return Ok(Some(byte));
+        }
+        if at >= self.view.len() {
+            return Ok(None);
+        }
+        self.window = Some(self.view.window(at, self.want).ok_or(Further)?);
+        if matches!(self.view, Bytes::Streamed(..)) {
+            self.want = self.want.saturating_mul(2);
+        }
+        Ok(self.held(at))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// **The link model charges a latency a read and the bandwidth a byte**,
@@ -1170,6 +1195,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::headers::Headers;
 
     /// A source that answers nothing, for the miss path.
     struct Absent {
@@ -1644,13 +1670,13 @@ mod tests {
                         None => assert!(start > len, "{range:?} over {cut:?}"),
                     }
                 }
-                if let Backing::Segments(segments) = &segmented {
-                    assert_eq!(
-                        segments.header_at(start),
-                        crate::xref::object_header_at(&text, start),
-                        "the header at {start} over {cut:?}"
-                    );
-                }
+                let missed = Missed::new();
+                let view = segmented.view(&missed);
+                assert_eq!(
+                    Headers::default().at(&mut Viewed::of(&view), start),
+                    Ok(crate::xref::object_header_at(&text, start)),
+                    "the header at {start} over {cut:?}"
+                );
             }
             assert_eq!(
                 segmented.materialise().ok().as_deref(),

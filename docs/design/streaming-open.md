@@ -1197,12 +1197,13 @@ same way.
   first, sorts the pairs by offset and reads them in runs. A run is one read,
   from its first offset to `HEADER_PROBE_WINDOW` (32 bytes) past its last, and
   holds every offset whose probe ends within `VALIDATION_WINDOW` (64 KiB) of its
-  first (`limits.rs`). Each header is lexed in the window by the three tokens
-  `object_header_at` reads, through `xref::object_header_within`, which also
-  says where the lexing stopped. A lexing that ran into the window's end short
-  of the document's, behind a comment or white space or in a token that runs
-  on, doubles the window until it stops inside, and the bytes a grown window
-  holds serve the runs it reaches, so no byte is read twice. The reads go
+  first (`limits.rs`). Each header is read in the window by the look that the
+  buffered pass has (`headers.rs`, `Headers`). One that comes to the window's
+  end short of the document's, behind a comment or white space or in a number
+  that runs on, doubles the window until it is decided inside, and the bytes a
+  grown window holds serve the runs it reaches, so no byte is read twice; what
+  many entries lead into is gone over once for all of them, as in the buffered
+  pass. The reads go
   straight to the source through `Backing::read_transient` and are dropped with
   the run, so the chunk cache holds what it held, nothing is fetched whole and
   the pass warns nothing. An entry passes when some candidate's header names

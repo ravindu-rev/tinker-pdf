@@ -431,6 +431,45 @@ fn an_object_is_where_its_entry_leads() {
     assert_eq!(audit.bytes(SpaceUse::Unknown), "a-word".len() as u64);
 }
 
+/// **What is gone over for one entry is not gone over for each**: a hundred thousand entries
+/// lead into one white space of a million bytes, each to a byte of its own, and one of them is
+/// right, for one object stands behind it. The file opens and is audited in as many steps as it
+/// has bytes, some times over, where looking behind each entry by itself is fifty thousand
+/// million.
+#[test]
+fn a_white_space_that_every_entry_leads_into_is_gone_over_once() {
+    let mut out = String::from("%PDF-1.7\n");
+    let catalog = out.len();
+    out.push_str("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    let pages = out.len();
+    out.push_str("2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    let space = out.len();
+    out.push_str(&" ".repeat(1_000_000));
+    out.push_str("3 0 obj\n(it)\nendobj\n");
+    let table = out.len();
+    let entry = |at: usize| format!("{at:010} 00000 n \n");
+    let many = 100_000;
+    write!(
+        out,
+        "xref\n0 {}\n0000000000 65535 f \n{}{}{}trailer\n<< /Size {} /Root 1 0 R >>\n\
+         startxref\n{table}\n%%EOF\n",
+        many + 3,
+        entry(catalog),
+        entry(pages),
+        (0..many).map(|at| entry(space + at)).collect::<String>(),
+        many + 3,
+    )
+    .expect("a string takes it");
+    let audit = audited("one white space", out.as_bytes()).expect("it opens");
+    let third = "3 0 obj\n(it)\nendobj".len() as u64;
+    let objects = objects(&audit);
+    assert_eq!(
+        objects[&3].iter().map(|(_, bytes)| bytes).sum::<u64>(),
+        third
+    );
+    assert!(audit.bytes(SpaceUse::Spacing) > 1_000_000);
+}
+
 /// What an object stream takes is given to the objects in it, and one that a password seals is
 /// known no better than that.
 #[test]

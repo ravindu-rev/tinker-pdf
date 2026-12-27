@@ -306,8 +306,11 @@ pub struct Stats {
     ///
     /// Counted with `tokens_lexed`.
     pub objects_parsed: u64,
-    /// Bytes the repair scan's keyword searches examined, one step a byte: a
-    /// search that remembered its answer examines nothing again.
+    /// Bytes looked through rather than lexed, one step a byte: those the repair
+    /// scan's keyword searches examined, where a search that remembered its
+    /// answer examines nothing again, and those gone over between where a
+    /// cross-reference entry leads and a header that is not among the next few,
+    /// where one look goes by what another remembered.
     ///
     /// Counted with `tokens_lexed`.
     pub bytes_scanned: u64,
@@ -741,7 +744,7 @@ impl Stats {
     /// masks, `pixels_rendered` and `cache_bytes_held` — because a byte,
     /// sample, pixel or decode total grows with the page and its images and
     /// would hide a step count that grows with the document. `bytes_scanned`
-    /// is in: each of its bytes is a step the repair scan took, not output.
+    /// is in: each of its bytes is a step that was taken, not output.
     /// The two pool counts are out too: they say on which thread a part ran,
     /// and the part's own steps are counted where they were taken, so a page
     /// walked on a pool totals what the same page rendered alone does.

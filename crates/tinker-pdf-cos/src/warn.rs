@@ -1022,6 +1022,11 @@ impl WarningSink {
         self.steps.objects = self.steps.objects.saturating_add(1);
     }
 
+    /// So many bytes gone over for a header that was not among the next few.
+    pub(crate) fn scanned(&mut self, bytes: u64) {
+        self.steps.scanned = self.steps.scanned.saturating_add(bytes);
+    }
+
     /// The steps a parse took with a sink of its own — a probe's, a scratch
     /// one whose warnings are dropped — which are this one's work all the same.
     pub(crate) fn add_steps(&mut self, steps: ParseSteps) {

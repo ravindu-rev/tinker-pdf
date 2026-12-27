@@ -262,8 +262,8 @@ pub const XREF_SECTION_WINDOW: u64 = 8192;
 ///
 /// `4294967295 65535 obj` and the byte that ends it are twenty-one, so an
 /// honest header is decided inside this. A header behind white space or a
-/// comment, or a token that runs on, makes the window double until the lexing
-/// stops inside it, so the window is what a probe *costs* and never what a
+/// comment, or a number that runs on, makes the window double until it is
+/// decided inside it, so the window is what a probe *costs* and never what a
 /// header may be.
 pub const HEADER_PROBE_WINDOW: u64 = 32;
 
@@ -275,8 +275,8 @@ pub const HEADER_PROBE_WINDOW: u64 = 32;
 /// objects costs a read per run rather than per object, and one whose objects
 /// sit between megabytes of image data costs a read per header and none of the
 /// data. Nothing it reads is kept. A run's read is bounded by this; only a
-/// header whose lexing runs past the bytes read grows them, by doubling, until
-/// the lexing stops inside.
+/// header that runs past the bytes read grows them, by doubling, until it is
+/// decided inside.
 pub const VALIDATION_WINDOW: u64 = 64 * 1024;
 
 /// Bytes at the start of the buffer searched for the `%PDF-` header (7.5.2).
