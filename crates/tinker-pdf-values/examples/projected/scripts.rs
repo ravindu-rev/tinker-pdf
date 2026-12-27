@@ -37007,6 +37007,9 @@ fn openers_script(out: &mut Shown) {
         Node::Arm { of: 1545, arm: 9 },
         Node::Arm { of: 1545, arm: 10 },
         Node::Arm { of: 1545, arm: 11 },
+        Node::Arm { of: 1545, arm: 12 },
+        Node::Arm { of: 1545, arm: 13 },
+        Node::Arm { of: 1545, arm: 14 },
     ])) {
         out.show(the_one);
         out.show(&answer(|cx| {

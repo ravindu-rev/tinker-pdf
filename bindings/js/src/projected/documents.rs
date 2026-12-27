@@ -111,7 +111,8 @@ export type CalcError =
   | { kind: "document_script"; name: string; reason: ScriptError }
   /**
    * The `ScriptPolicy` this pass ran under does not allow that trigger
-   * class, and there was a script of that class to run.
+   * class, and there was a script of that class to run. A build without the
+   * feature `scripts` has nothing to run one with, and refuses each so.
    */
   | { kind: "refused"; trigger: Trigger; subject: string };
 /**

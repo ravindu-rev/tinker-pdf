@@ -91,7 +91,8 @@ public sealed interface CalcError extends Value {
 
     /**
      * The <code>ScriptPolicy</code> this pass ran under does not allow that trigger
-     * class, and there was a script of that class to run.
+     * class, and there was a script of that class to run. A build without the
+     * feature <code>scripts</code> has nothing to run one with, and refuses each so.
      *
      * @param trigger Which class was refused.
      * @param subject What carried it: a field's fully qualified name (12.7.3.2), or a document-level script's name-tree key.

@@ -60,6 +60,7 @@ fn unchecked(reason: &Unchecked) -> String {
     match reason {
         Unchecked::NoCms => "no-cms",
         Unchecked::CoverageUnusable => "coverage-unusable",
+        Unchecked::Unreadable(_) => "unreadable",
         Unchecked::NoSigner => "no-signer",
         Unchecked::UnsupportedAlgorithm(_) => "unsupported-algorithm",
         Unchecked::SignerCertificateMissing => "signer-certificate-missing",

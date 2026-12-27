@@ -290,7 +290,8 @@ func (v CalcErrorDocumentScript) write(w *blockWriter) {
 }
 
 // CalcErrorRefused: The `ScriptPolicy` this pass ran under does not allow that trigger
-// class, and there was a script of that class to run.
+// class, and there was a script of that class to run. A build without the
+// feature `scripts` has nothing to run one with, and refuses each so.
 type CalcErrorRefused struct {
 	// Trigger: Which class was refused.
 	Trigger Trigger

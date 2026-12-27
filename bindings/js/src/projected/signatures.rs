@@ -560,7 +560,12 @@ export type Unchecked =
    * its length, all of them together (`MAX_SIGNATURE_WORK_MULTIPLE`), and
    * there was nothing left for this.
    */
-  | { kind: "too_much_to_verify" };
+  | { kind: "too_much_to_verify" }
+  /**
+   * What is there for the signature, or for the token of its time, does not
+   * read as one (RFC 5652, RFC 3161). The string says what it stops at.
+   */
+  | { kind: "unreadable"; value: string };
 /** Everything the four questions came back with. */
 export interface Verdict {
   /** Which bytes it covers, from the `/ByteRange` checked against the file. */

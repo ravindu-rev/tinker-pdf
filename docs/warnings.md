@@ -1627,6 +1627,7 @@ Why a check did not produce an answer.
 | --- | --- | --- |
 | `NoCms` | There was no CMS to check against. | Have the document signed again: there is no signature in the field. |
 | `CoverageUnusable` | The `/ByteRange` does not describe a range of this file, so there are no covered bytes to digest. | Ask whoever signed the document for the file that they signed: this one was changed or cut. |
+| `Unreadable` | What is there for the signature, or for the token of its time, does not read as one (RFC 5652, RFC 3161). The string says what it stops at. | Ask whoever signed the document for the file that they signed, or have it signed again: what is in this one is damaged or cut. |
 | `NoSigner` | The `SignedData` carries no `SignerInfo`. | Have the document signed again: nobody signed what is there. |
 | `UnsupportedAlgorithm` | The signer names an algorithm this build does not implement. | Verify the signature with a program that has that algorithm. |
 | `SignerCertificateMissing` | The signer's certificate is not in the blob, so there is no key. | Ask whoever signed the document for their certificate, and have it signed again with it. |

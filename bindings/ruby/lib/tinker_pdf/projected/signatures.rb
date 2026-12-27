@@ -352,6 +352,7 @@ module TinkerPdf
   # ContentNotEncapsulated:: The signature is `adbe.pkcs7.sha1` (12.8.3.3.1), whose `SignedData` must encapsulate the SHA-1 digest of the covered bytes — and this one is detached, so there is no document digest in it to compare.
   # NoMessageDigest:: The signer has signed attributes and no `messageDigest` among them, which RFC 5652 §5.3 requires wherever there are any. The signature is over the attributes, and the attributes name no content, so nothing the signature covers binds the document — or, for a timestamp token, its `TSTInfo`. The signature over the attributes may well verify; that proves the key signed *them*, and nothing else.
   # TooMuchToVerify:: The document's signatures take more to verify than is done for a file of its length, all of them together (`MAX_SIGNATURE_WORK_MULTIPLE`), and there was nothing left for this.
+  # Unreadable:: What is there for the signature, or for the token of its time, does not read as one (RFC 5652, RFC 3161). The string says what it stops at.
   Unchecked = Values.arms(
     1327, 'Unchecked',
     NoCms: [0, {}],
@@ -364,7 +365,8 @@ module TinkerPdf
     NoSignedAttributes: [7, {}],
     ContentNotEncapsulated: [8, {}],
     NoMessageDigest: [9, {}],
-    TooMuchToVerify: [10, {}]
+    TooMuchToVerify: [10, {}],
+    Unreadable: [11, { value: 't' }]
   )
 
   # Everything the four questions came back with.

@@ -778,6 +778,9 @@ module TinkerPdf
   # TEXT:: `text`: plain texts, by `Document::open_text`.
   # HTML:: `html`: HTML and CSS, opened and made into documents (`FromHtml`), the layout API, HTML in a box on a page, and rich text shown in its own style.
   # SVG:: `svg`: SVG, opened, placed on a page (`Artwork`) and drawn as the glyphs of a colour font.
+  # OCR:: `ocr`: what a text recogniser found, read and laid over the pages it is of, `ocr`.
+  # SCRIPTS:: `scripts`: what runs the scripts of a form. Without it one that is to be run is refused as by a policy that runs none (`CalcError::Refused`).
+  # SIGNING:: `signing`: making a signature, a timestamp and the store that they are checked by (`DocumentEditor::save_signed`). Reading and checking them is in every build.
   BuildFeature = Values.constants(
     COMICS: 0,
     EPUB: 1,
@@ -790,7 +793,10 @@ module TinkerPdf
     MARKDOWN: 8,
     TEXT: 9,
     HTML: 10,
-    SVG: 11
+    SVG: 11,
+    OCR: 12,
+    SCRIPTS: 13,
+    SIGNING: 14
   )
 
   # The most bytes that taking one document out of its gzip files may inflate, over

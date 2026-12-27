@@ -3968,7 +3968,7 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
-        foreach (var @one in new BuildFeature[] { BuildFeature.Comics, BuildFeature.Epub, BuildFeature.Images, BuildFeature.Mobi, BuildFeature.Ofd, BuildFeature.Xps, BuildFeature.Fb2, BuildFeature.Mail, BuildFeature.Markdown, BuildFeature.Text, BuildFeature.Html, BuildFeature.Svg })
+        foreach (var @one in new BuildFeature[] { BuildFeature.Comics, BuildFeature.Epub, BuildFeature.Images, BuildFeature.Mobi, BuildFeature.Ofd, BuildFeature.Xps, BuildFeature.Fb2, BuildFeature.Mail, BuildFeature.Markdown, BuildFeature.Text, BuildFeature.Html, BuildFeature.Svg, BuildFeature.Ocr, BuildFeature.Scripts, BuildFeature.Signing })
         {
             shown.Line(Shown.Arm(1545, (int)@one));
             shown.Line(Shown.Bool(@one.IsOn()));

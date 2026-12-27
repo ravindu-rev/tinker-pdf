@@ -2396,6 +2396,19 @@ public enum BuildFeature
     /// of a colour font.
     /// </summary>
     Svg = 11,
+    /// <summary><c>ocr</c>: what a text recogniser found, read and laid over the pages it is of, <c>ocr</c>.</summary>
+    Ocr = 12,
+    /// <summary>
+    /// <c>scripts</c>: what runs the scripts of a form. Without it one that is to be run is refused as
+    /// by a policy that runs none (<c>CalcError::Refused</c>).
+    /// </summary>
+    Scripts = 13,
+    /// <summary>
+    /// <c>signing</c>: making a signature, a timestamp and the store that they are checked by
+    /// (<c>DocumentEditor::save_signed</c>). Reading and checking
+    /// them is in every build.
+    /// </summary>
+    Signing = 14,
 }
 
 /// <summary>The calls of <see cref="BuildFeature"/>.</summary>

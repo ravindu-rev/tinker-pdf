@@ -2346,7 +2346,7 @@ typedef enum TpdfCalcErrorKind {
   TPDF_CALC_ERROR_INVALID = 4,
   /* A document-level script (7.7.4) would not read as a name table of function definitions. Names the tree key it came under and why. */
   TPDF_CALC_ERROR_DOCUMENT_SCRIPT = 5,
-  /* The `ScriptPolicy` this pass ran under does not allow that trigger class, and there was a script of that class to run. */
+  /* The `ScriptPolicy` this pass ran under does not allow that trigger class, and there was a script of that class to run. A build without the feature `scripts` has nothing to run one with, and refuses each so. */
   TPDF_CALC_ERROR_REFUSED = 6,
 } TpdfCalcErrorKind;
 
@@ -46155,6 +46155,8 @@ typedef enum TpdfUncheckedKind {
   TPDF_UNCHECKED_NO_MESSAGE_DIGEST = 9,
   /* The document's signatures take more to verify than is done for a file of its length, all of them together (`MAX_SIGNATURE_WORK_MULTIPLE`), and there was nothing left for this. */
   TPDF_UNCHECKED_TOO_MUCH_TO_VERIFY = 10,
+  /* What is there for the signature, or for the token of its time, does not read as one (RFC 5652, RFC 3161). The string says what it stops at. */
+  TPDF_UNCHECKED_UNREADABLE = 11,
 } TpdfUncheckedKind;
 
 static inline TpdfUncheckedKind tpdf_unchecked_kind(const TpdfUnchecked *of) { return (TpdfUncheckedKind)tpdf_value_arm(of); }
@@ -46223,6 +46225,15 @@ static inline TpdfUnchecked *tpdf_unchecked_new_no_message_digest(void) {
 
 static inline TpdfUnchecked *tpdf_unchecked_new_too_much_to_verify(void) {
   TpdfUnchecked *of = tpdf_value_new_record(1327, 10);
+  return of;
+}
+
+/* What is there for the signature, or for the token of its time, does not read as one (RFC 5652, RFC 3161). The string says what it stops at. */
+static inline const char *tpdf_unchecked_unreadable_value(const TpdfUnchecked *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_UNCHECKED_UNREADABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfUnchecked *tpdf_unchecked_new_unreadable(const char *value) {
+  TpdfUnchecked *of = tpdf_value_new_record(1327, 11);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
   return of;
 }
 
@@ -53533,6 +53544,12 @@ typedef enum TpdfBuildFeatureKind {
   TPDF_BUILD_FEATURE_HTML = 10,
   /* `svg`: SVG, opened, placed on a page (`Artwork`) and drawn as the glyphs of a colour font. */
   TPDF_BUILD_FEATURE_SVG = 11,
+  /* `ocr`: what a text recogniser found, read and laid over the pages it is of, `ocr`. */
+  TPDF_BUILD_FEATURE_OCR = 12,
+  /* `scripts`: what runs the scripts of a form. Without it one that is to be run is refused as by a policy that runs none (`CalcError::Refused`). */
+  TPDF_BUILD_FEATURE_SCRIPTS = 13,
+  /* `signing`: making a signature, a timestamp and the store that they are checked by (`DocumentEditor::save_signed`). Reading and checking them is in every build. */
+  TPDF_BUILD_FEATURE_SIGNING = 14,
 } TpdfBuildFeatureKind;
 
 /* ---- ArchiveLimits.

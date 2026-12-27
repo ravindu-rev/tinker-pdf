@@ -136,6 +136,20 @@ public sealed interface Unchecked extends Value {
         }
     }
 
+    /**
+     * What is there for the signature, or for the token of its time, does not
+     * read as one (RFC 5652, RFC 3161). The string says what it stops at.
+     *
+     * @param value What is there for the signature, or for the token of its time, does not read as one (RFC 5652, RFC 3161). The string says what it stops at.
+     */
+    record Unreadable(String value) implements Unchecked {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(1327, 11, 1);
+            w.text(value);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static Unchecked read(BlockReader r) {
         int arm = r.record(1327);
@@ -151,6 +165,7 @@ public sealed interface Unchecked extends Value {
             case 8 -> r.done(r.more(0), new ContentNotEncapsulated());
             case 9 -> r.done(r.more(0), new NoMessageDigest());
             case 10 -> r.done(r.more(0), new TooMuchToVerify());
+            case 11 -> r.done(r.more(1), new Unreadable(r.text()));
             default -> throw BlockReader.unknown("Unchecked", arm);
         };
     }

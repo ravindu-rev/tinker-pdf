@@ -303,7 +303,8 @@ public enum Status
     CalcErrorDocumentScript = 23,
     /// <summary>
     /// <c>CalcError::Refused</c>: The <c>ScriptPolicy</c> this pass ran under does not allow that trigger
-    /// class, and there was a script of that class to run.
+    /// class, and there was a script of that class to run. A build without the
+    /// feature <c>scripts</c> has nothing to run one with, and refuses each so.
     /// </summary>
     CalcErrorRefused = 24,
     /// <summary>

@@ -2889,6 +2889,15 @@ const (
 	// BuildFeatureSvg: `svg`: SVG, opened, placed on a page (`Artwork`) and drawn as the glyphs
 	// of a colour font.
 	BuildFeatureSvg BuildFeature = 11
+	// BuildFeatureOcr: `ocr`: what a text recogniser found, read and laid over the pages it is of, `ocr`.
+	BuildFeatureOcr BuildFeature = 12
+	// BuildFeatureScripts: `scripts`: what runs the scripts of a form. Without it one that is to be run is refused as
+	// by a policy that runs none (`CalcError::Refused`).
+	BuildFeatureScripts BuildFeature = 13
+	// BuildFeatureSigning: `signing`: making a signature, a timestamp and the store that they are checked by
+	// (`DocumentEditor::save_signed`). Reading and checking
+	// them is in every build.
+	BuildFeatureSigning BuildFeature = 14
 )
 
 // BuildFeatureAll: Every one of them, those that this build has and those that it was made without.

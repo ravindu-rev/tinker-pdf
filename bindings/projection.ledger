@@ -9257,6 +9257,8 @@ type 1327 Unchecked
   arm ContentNotEncapsulated
   arm NoMessageDigest
   arm TooMuchToVerify
+  arm Unreadable
+    field value
 type 1328 Unsearched
   field attachment_path
   field reason
@@ -10869,6 +10871,9 @@ type 1545 BuildFeature
   arm Text
   arm Html
   arm Svg
+  arm Ocr
+  arm Scripts
+  arm Signing
 type 1546 ArchiveLimits
   field max_rar_entries
   field max_rar_header_bytes

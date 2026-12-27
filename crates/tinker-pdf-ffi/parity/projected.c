@@ -31268,6 +31268,9 @@ static void openers_script(void) {
   tpdf_value_push(m481, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_TEXT));
   tpdf_value_push(m481, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_HTML));
   tpdf_value_push(m481, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_SVG));
+  tpdf_value_push(m481, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_OCR));
+  tpdf_value_push(m481, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_SCRIPTS));
+  tpdf_value_push(m481, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_SIGNING));
   const TpdfValue *m482 = keep(m481);
   const TpdfValue *m483 = m482;
   for (size_t at_m483 = 0; at_m483 < tpdf_value_count(m483); at_m483++) {

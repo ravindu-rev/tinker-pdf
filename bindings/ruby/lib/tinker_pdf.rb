@@ -81,7 +81,8 @@ module TinkerPdf
     # function definitions. Names the tree key it came under and why.
     CALC_ERROR_DOCUMENT_SCRIPT = 23
     # `CalcError::Refused`: The `ScriptPolicy` this pass ran under does not allow that trigger
-    # class, and there was a script of that class to run.
+    # class, and there was a script of that class to run. A build without the
+    # feature `scripts` has nothing to run one with, and refuses each so.
     CALC_ERROR_REFUSED = 24
     # `DocumentError::PasswordRequired`: The document is encrypted and no password has been accepted yet.
     DOCUMENT_ERROR_PASSWORD_REQUIRED = 25

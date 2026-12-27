@@ -3607,7 +3607,7 @@ final class Projected {
         for (OfdWarning one_ : java.util.List.of(new OfdWarning.UnknownElement("t1\u00e9", "t2\u00e9"), new OfdWarning.RepeatedElement("t3\u00e9", "t4\u00e9"), new OfdWarning.UnknownAttribute("t5\u00e9", "t6\u00e9", "t7\u00e9"), new OfdWarning.UnknownValue("t8\u00e9", "t9\u00e9", "t10\u00e9"), new OfdWarning.BadValue("t11\u00e9", "t12\u00e9", "t13\u00e9"), new OfdWarning.Missing("t14\u00e9", "t15\u00e9"), new OfdWarning.RepeatedId("t16\u00e9", 17L), new OfdWarning.More(18L))) {
             shown.line(one_.show());
         }
-        for (BuildFeature one_ : java.util.List.of(BuildFeature.COMICS, BuildFeature.EPUB, BuildFeature.IMAGES, BuildFeature.MOBI, BuildFeature.OFD, BuildFeature.XPS, BuildFeature.FB2, BuildFeature.MAIL, BuildFeature.MARKDOWN, BuildFeature.TEXT, BuildFeature.HTML, BuildFeature.SVG)) {
+        for (BuildFeature one_ : java.util.List.of(BuildFeature.COMICS, BuildFeature.EPUB, BuildFeature.IMAGES, BuildFeature.MOBI, BuildFeature.OFD, BuildFeature.XPS, BuildFeature.FB2, BuildFeature.MAIL, BuildFeature.MARKDOWN, BuildFeature.TEXT, BuildFeature.HTML, BuildFeature.SVG, BuildFeature.OCR, BuildFeature.SCRIPTS, BuildFeature.SIGNING)) {
             shown.line(Shown.arm(1545, one_));
             shown.line(Shown.bool(one_.isOn()));
             shown.line(Shown.text(one_.nameValue()));

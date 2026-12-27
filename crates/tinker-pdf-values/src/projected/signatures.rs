@@ -858,6 +858,7 @@ impl Take for tinker_pdf::Unchecked {
             tinker_pdf::Unchecked::ContentNotEncapsulated => (8, vec![]),
             tinker_pdf::Unchecked::NoMessageDigest => (9, vec![]),
             tinker_pdf::Unchecked::TooMuchToVerify => (10, vec![]),
+            tinker_pdf::Unchecked::Unreadable(a0) => (11, vec![Take::take(a0, cx)]),
         };
         Node::Record {
             of: 1327,
@@ -914,6 +915,10 @@ impl<'a> Make<'a> for tinker_pdf::Unchecked {
             10 => {
                 over(fields, 0)?;
                 tinker_pdf::Unchecked::TooMuchToVerify
+            }
+            11 => {
+                over(fields, 1)?;
+                tinker_pdf::Unchecked::Unreadable(field(fields, 0, "value", cx, None)?)
             }
             other => return Err(no_arm(other, "a Unchecked")),
         })

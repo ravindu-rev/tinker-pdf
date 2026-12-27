@@ -133,7 +133,8 @@ public abstract partial record CalcError : IValue
 
     /// <summary>
     /// The <c>ScriptPolicy</c> this pass ran under does not allow that trigger
-    /// class, and there was a script of that class to run.
+    /// class, and there was a script of that class to run. A build without the
+    /// feature <c>scripts</c> has nothing to run one with, and refuses each so.
     /// </summary>
     /// <param name="Trigger">Which class was refused.</param>
     /// <param name="Subject">What carried it: a field's fully qualified name (12.7.3.2), or a document-level script's name-tree key.</param>

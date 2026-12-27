@@ -3441,7 +3441,7 @@ function openers_script(pdf, shown) {
   for (const one_ of [{ kind: "unknown_element", place: "t1\u00e9", name: "t2\u00e9" }, { kind: "repeated_element", place: "t3\u00e9", name: "t4\u00e9" }, { kind: "unknown_attribute", place: "t5\u00e9", name: "t6\u00e9", value: "t7\u00e9" }, { kind: "unknown_value", place: "t8\u00e9", name: "t9\u00e9", value: "t10\u00e9" }, { kind: "bad_value", place: "t11\u00e9", name: "t12\u00e9", value: "t13\u00e9" }, { kind: "missing", place: "t14\u00e9", name: "t15\u00e9" }, { kind: "repeated_id", place: "t16\u00e9", id: 17 }, { kind: "more", value: 18 }]) {
     shown.line(pdf.showValue(one_, "#1417;"));
   }
-  for (const one_ of ["comics", "epub", "images", "mobi", "ofd", "xps", "fb2", "mail", "markdown", "text", "html", "svg"]) {
+  for (const one_ of ["comics", "epub", "images", "mobi", "ofd", "xps", "fb2", "mail", "markdown", "text", "html", "svg", "ocr", "scripts", "signing"]) {
     shown.line(pdf.showValue(one_, "#1545;"));
     shown.line(pdf.showValue(pdf.buildFeatureIsOn(one_), "b"));
     shown.line(pdf.showValue(pdf.buildFeatureName(one_), "t"));

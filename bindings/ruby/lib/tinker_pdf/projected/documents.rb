@@ -107,7 +107,7 @@ module TinkerPdf
   # NoSuchField:: `formatted_value` was asked about a field the form does not have.
   # Invalid:: A field's own `/AA /V` validate action refused the value the pass computed for it (12.6.4.16 table 196).
   # DocumentScript:: A document-level script (7.7.4) would not read as a name table of function definitions. Names the tree key it came under and why.
-  # Refused:: The `ScriptPolicy` this pass ran under does not allow that trigger class, and there was a script of that class to run.
+  # Refused:: The `ScriptPolicy` this pass ran under does not allow that trigger class, and there was a script of that class to run. A build without the feature `scripts` has nothing to run one with, and refuses each so.
   CalcError = Values.arms(
     9, 'CalcError',
     Script: [0, { field: 't', reason: '#46;' }],

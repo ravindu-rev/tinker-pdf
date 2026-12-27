@@ -42,7 +42,20 @@ public enum BuildFeature {
      * <code>svg</code>: SVG, opened, placed on a page (<code>Artwork</code>) and drawn as the glyphs
      * of a colour font.
      */
-    SVG;
+    SVG,
+    /** <code>ocr</code>: what a text recogniser found, read and laid over the pages it is of, <code>ocr</code>. */
+    OCR,
+    /**
+     * <code>scripts</code>: what runs the scripts of a form. Without it one that is to be run is refused as
+     * by a policy that runs none (<code>CalcError::Refused</code>).
+     */
+    SCRIPTS,
+    /**
+     * <code>signing</code>: making a signature, a timestamp and the store that they are checked by
+     * (<code>DocumentEditor::save_signed</code>). Reading and checking
+     * them is in every build.
+     */
+    SIGNING;
 
     /** Every one of them, those that this build has and those that it was made without. */
     public static java.util.List<BuildFeature> all() {

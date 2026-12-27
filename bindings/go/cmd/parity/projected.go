@@ -11022,7 +11022,7 @@ func openersScript(out *shown) {
 			out.line(got(ShowValue(v)))
 		}
 	}
-	for _, one_ := range []BuildFeature{BuildFeatureComics, BuildFeatureEpub, BuildFeatureImages, BuildFeatureMobi, BuildFeatureOfd, BuildFeatureXps, BuildFeatureFb2, BuildFeatureMail, BuildFeatureMarkdown, BuildFeatureText, BuildFeatureHtml, BuildFeatureSvg} {
+	for _, one_ := range []BuildFeature{BuildFeatureComics, BuildFeatureEpub, BuildFeatureImages, BuildFeatureMobi, BuildFeatureOfd, BuildFeatureXps, BuildFeatureFb2, BuildFeatureMail, BuildFeatureMarkdown, BuildFeatureText, BuildFeatureHtml, BuildFeatureSvg, BuildFeatureOcr, BuildFeatureScripts, BuildFeatureSigning} {
 		_ = one_
 		{
 			v := one_

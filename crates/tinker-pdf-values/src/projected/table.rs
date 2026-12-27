@@ -12918,6 +12918,7 @@ pub static TYPES: &[Type] = &[
             (a(8, "ContentNotEncapsulated"), &[]),
             (a(9, "NoMessageDigest"), &[]),
             (a(10, "TooMuchToVerify"), &[]),
+            (a(11, "Unreadable"), &[f("value", "t")]),
         ]),
     ),
     Type::new(
@@ -15152,6 +15153,9 @@ pub static TYPES: &[Type] = &[
             a(9, "Text"),
             a(10, "Html"),
             a(11, "Svg"),
+            a(12, "Ocr"),
+            a(13, "Scripts"),
+            a(14, "Signing"),
         ]),
     ),
     Type::new(

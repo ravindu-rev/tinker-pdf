@@ -3381,7 +3381,7 @@ def openers_script(shown):
     for the_one in [tinker_pdf.OfdWarning("unknown_element", place="t1\u00e9", name="t2\u00e9"), tinker_pdf.OfdWarning("repeated_element", place="t3\u00e9", name="t4\u00e9"), tinker_pdf.OfdWarning("unknown_attribute", place="t5\u00e9", name="t6\u00e9", value="t7\u00e9"), tinker_pdf.OfdWarning("unknown_value", place="t8\u00e9", name="t9\u00e9", value="t10\u00e9"), tinker_pdf.OfdWarning("bad_value", place="t11\u00e9", name="t12\u00e9", value="t13\u00e9"), tinker_pdf.OfdWarning("missing", place="t14\u00e9", name="t15\u00e9"), tinker_pdf.OfdWarning("repeated_id", place="t16\u00e9", id=17), tinker_pdf.OfdWarning("more", value=18)]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1417;"))
-    for the_one in ["comics", "epub", "images", "mobi", "ofd", "xps", "fb2", "mail", "markdown", "text", "html", "svg"]:
+    for the_one in ["comics", "epub", "images", "mobi", "ofd", "xps", "fb2", "mail", "markdown", "text", "html", "svg", "ocr", "scripts", "signing"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1545;"))
         shown.line(tinker_pdf.show_value(tinker_pdf.BuildFeature.is_on(the_one), "b"))

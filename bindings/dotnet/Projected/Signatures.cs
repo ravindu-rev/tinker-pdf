@@ -749,6 +749,13 @@ public abstract partial record Unchecked : IValue
     /// </summary>
     public sealed record TooMuchToVerify() : Unchecked;
 
+    /// <summary>
+    /// What is there for the signature, or for the token of its time, does not
+    /// read as one (RFC 5652, RFC 3161). The string says what it stops at.
+    /// </summary>
+    /// <param name="Value">What is there for the signature, or for the token of its time, does not read as one (RFC 5652, RFC 3161). The string says what it stops at.</param>
+    public sealed record Unreadable(string Value) : Unchecked;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -1560,6 +1567,7 @@ internal static partial class Codec
             8 => r.Done<Unchecked>(fields - 0, new Unchecked.ContentNotEncapsulated()),
             9 => r.Done<Unchecked>(fields - 0, new Unchecked.NoMessageDigest()),
             10 => r.Done<Unchecked>(fields - 0, new Unchecked.TooMuchToVerify()),
+            11 => r.Done<Unchecked>(fields - 1, new Unchecked.Unreadable(r.Text())),
             _ => throw r.Unknown("Unchecked", arm),
         };
     }
@@ -1603,6 +1611,10 @@ internal static partial class Codec
                 break;
             case Unchecked.TooMuchToVerify arm:
                 w.Record(1327, 10, 0);
+                break;
+            case Unchecked.Unreadable arm:
+                w.Record(1327, 11, 1);
+                w.Text(arm.Value);
                 break;
         }
     }

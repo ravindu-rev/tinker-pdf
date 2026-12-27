@@ -1629,6 +1629,9 @@ impl Take for tinker_pdf::BuildFeature {
             tinker_pdf::BuildFeature::Text => 9,
             tinker_pdf::BuildFeature::Html => 10,
             tinker_pdf::BuildFeature::Svg => 11,
+            tinker_pdf::BuildFeature::Ocr => 12,
+            tinker_pdf::BuildFeature::Scripts => 13,
+            tinker_pdf::BuildFeature::Signing => 14,
             _ => return Node::Nothing,
         };
         Node::Arm { of: 1545, arm }
@@ -1650,6 +1653,9 @@ impl<'a> Make<'a> for tinker_pdf::BuildFeature {
             9 => tinker_pdf::BuildFeature::Text,
             10 => tinker_pdf::BuildFeature::Html,
             11 => tinker_pdf::BuildFeature::Svg,
+            12 => tinker_pdf::BuildFeature::Ocr,
+            13 => tinker_pdf::BuildFeature::Scripts,
+            14 => tinker_pdf::BuildFeature::Signing,
             other => return Err(no_arm(other, "a BuildFeature")),
         })
     }

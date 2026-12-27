@@ -1290,7 +1290,7 @@ func readTouched(r *blockReader) Touched {
 
 // Unchecked: Why a check did not produce an answer.
 //
-// It is one of UncheckedNoCms, UncheckedCoverageUnusable, UncheckedNoSigner, UncheckedUnsupportedAlgorithm, UncheckedSignerCertificateMissing, UncheckedUnsupportedKey, UncheckedMalformedSignatureValue, UncheckedNoSignedAttributes, UncheckedContentNotEncapsulated, UncheckedNoMessageDigest, UncheckedTooMuchToVerify.
+// It is one of UncheckedNoCms, UncheckedCoverageUnusable, UncheckedNoSigner, UncheckedUnsupportedAlgorithm, UncheckedSignerCertificateMissing, UncheckedUnsupportedKey, UncheckedMalformedSignatureValue, UncheckedNoSignedAttributes, UncheckedContentNotEncapsulated, UncheckedNoMessageDigest, UncheckedTooMuchToVerify, UncheckedUnreadable.
 type Unchecked interface {
 	Value
 	isUnchecked()
@@ -1433,6 +1433,21 @@ func (v UncheckedTooMuchToVerify) write(w *blockWriter) {
 	w.record(1327, 10, 0)
 }
 
+// UncheckedUnreadable: What is there for the signature, or for the token of its time, does not
+// read as one (RFC 5652, RFC 3161). The string says what it stops at.
+type UncheckedUnreadable struct {
+	// Value: What is there for the signature, or for the token of its time, does not
+	// read as one (RFC 5652, RFC 3161). The string says what it stops at.
+	Value string
+}
+
+func (UncheckedUnreadable) isUnchecked() {}
+
+func (v UncheckedUnreadable) write(w *blockWriter) {
+	w.record(1327, 11, 1)
+	w.text(v.Value)
+}
+
 func readUnchecked(r *blockReader) Unchecked {
 	arm, fields := r.arms(1327)
 	switch arm {
@@ -1479,6 +1494,10 @@ func readUnchecked(r *blockReader) Unchecked {
 	case 10:
 		v := UncheckedTooMuchToVerify{}
 		r.skip(fields - 0)
+		return v
+	case 11:
+		v := UncheckedUnreadable{Value: r.text()}
+		r.skip(fields - 1)
 		return v
 	}
 	panic(r.unknown("Unchecked", arm))
