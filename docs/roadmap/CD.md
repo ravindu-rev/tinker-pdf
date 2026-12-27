@@ -49,18 +49,6 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 | CD-02.7 | test | `::first-line` closed through CD-15.3's second layout pass. | `crates/tinker-pdf/tests/epub_reftest.rs` | `PseudoElementUnsupported` stops firing for `::first-line` on a reftest pair. | CD-15.3 |
 | CD-02.8 | test | `@page`'s size and margins closed through CD-16.2 and, for EPUB, CD-16.9 as H-13 rules. | `crates/tinker-pdf/tests/epub_reftest.rs` | `AtRuleUnsupported` stops firing for `@page` on a reftest pair, the page box as H-13 rules; in the default and `bundled-fonts` builds. | CD-16.9 |
 
-## CD-03 — EPUB text past 224 characters in a standard-14 fallback face, in a build without `bundled-fonts`
-
-**EPUB text past 224 characters in a standard-14 fallback face, in a build without `bundled-fonts`**
-
-**Exit criterion.** a default build that loses nothing past 224, or the owner's recorded decision that the default build cannot (footprint)
-
-**Doc:** — · **Depends on:** H-04
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| CD-03.1 | build | As H-04 decides: a face the default build carries for characters past a simple font's codes, keyed as an `/Identity-H` composite font within the footprint budget, or the owner's decision that it cannot recorded, with the counted ceiling kept. | `crates/tinker-pdf/src/epub/paint.rs`, `crates/tinker-pdf/tests/epub_fallback.rs`, `docs/features/epub.md` | A default build sets the 234 characters `epub_fallback.rs` sets with the feature, none lost and none a notdef, inside MS-06's footprint figure; or H-04's decision is recorded and the ceiling's assertion stays. | H-04 |
-
 ## CD-05 — Media overlays
 
 **Media overlays** carried into the PDF as rendition actions over the synchronised text, for a host to play
