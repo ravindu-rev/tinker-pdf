@@ -565,16 +565,23 @@ fn walk_view<R: Resolve + ?Sized, T>(
 pub(crate) struct PageIndex {
     pages: Vec<Page>,
     positions: HashMap<ObjRef, u32>,
+    /// Whether the walk that found them left out some of the tree.
+    is_cut: bool,
 }
 
 impl PageIndex {
-    /// The index of `pages`, a walk's list in document order.
-    fn new(pages: Vec<Page>) -> PageIndex {
+    /// The index of `pages`, a walk's list in document order, and whether the walk
+    /// left out some of the tree.
+    fn new((pages, is_cut): (Vec<Page>, bool)) -> PageIndex {
         let mut positions = HashMap::with_capacity(pages.len());
         for page in &pages {
             positions.entry(page.reference).or_insert(page.index);
         }
-        PageIndex { pages, positions }
+        PageIndex {
+            pages,
+            positions,
+            is_cut,
+        }
     }
 
     /// The pages, in document order.
@@ -611,7 +618,7 @@ fn indexed(doc: &CosDocument) -> Option<Arc<PageIndex>> {
 /// host has supplied the bytes.
 fn build(doc: &CosDocument, work: Option<&Work>) -> Arc<PageIndex> {
     let read = doc.misses().from_now();
-    let pages = collect_walked(doc, limits::MAX_PAGES, work);
+    let pages = collect_walked(doc, Limit::of(limits::MAX_PAGES), work);
     let claimed = doc
         .catalog()
         .and_then(|root| root.get_ref(Name::PAGES))
@@ -642,8 +649,13 @@ pub(crate) fn index_counted(doc: &CosDocument, work: Option<&Work>) -> Arc<PageI
 /// index of one walk made for this caller and not kept: what a reader that
 /// needs every page's position reads, without building the index itself.
 pub(crate) fn index_or_walked(doc: &CosDocument) -> Arc<PageIndex> {
-    indexed(doc)
-        .unwrap_or_else(|| Arc::new(PageIndex::new(collect_walked(doc, limits::MAX_PAGES, None))))
+    indexed(doc).unwrap_or_else(|| {
+        Arc::new(PageIndex::new(collect_walked(
+            doc,
+            Limit::of(limits::MAX_PAGES),
+            None,
+        )))
+    })
 }
 
 /// The reference of page `at` out of the document's page index, which this
@@ -734,7 +746,43 @@ pub fn collect_upto_counted(doc: &CosDocument, limit: usize, work: Option<&Work>
         tally_entries(work, pages.len());
         return pages;
     }
-    collect_walked(doc, limit, work)
+    collect_walked(doc, Limit::of(limit), work).0
+}
+
+/// Every page of a document as [`collect_counted`] has them, and whether that is
+/// not all the file states: a tree of more pages than [`limits::MAX_PAGES`], or of
+/// more ways to them than a walk follows.
+///
+/// Plumbing, for a verdict on the whole of a document.
+#[doc(hidden)]
+#[must_use]
+pub fn collect_and_cut(doc: &CosDocument, work: Option<&Work>) -> (Vec<Page>, bool) {
+    match indexed(doc) {
+        Some(index) => {
+            tally_entries(work, index.pages.len());
+            (index.pages.clone(), index.is_cut)
+        }
+        None => collect_walked(doc, Limit::of(limits::MAX_PAGES), work),
+    }
+}
+
+/// How many pages a walk of the tree goes for.
+#[derive(Clone, Copy)]
+struct Limit {
+    pages: usize,
+    /// Whether that is as many as are read of a document, so that what there is
+    /// past them is left out, and not only as many as the caller wants.
+    is_a_cap: bool,
+}
+
+impl Limit {
+    /// `pages`, and no more than [`limits::MAX_PAGES`].
+    fn of(pages: usize) -> Limit {
+        Limit {
+            pages: pages.min(limits::MAX_PAGES),
+            is_a_cap: pages >= limits::MAX_PAGES,
+        }
+    }
 }
 
 /// Counts `n` entries copied out of the index.
@@ -744,23 +792,23 @@ fn tally_entries(work: Option<&Work>, n: usize) {
     }
 }
 
-/// [`collect_upto_counted`]'s walk, which the index is built by. One that
-/// missed some of the tree says nothing of it: the next one meets what this one
-/// met.
-fn collect_walked(doc: &CosDocument, limit: usize, work: Option<&Work>) -> Vec<Page> {
+/// [`collect_upto_counted`]'s walk, which the index is built by, and whether it
+/// left out some of the tree. One that missed some of the tree says nothing of
+/// it: the next one meets what this one met.
+fn collect_walked(doc: &CosDocument, limit: Limit, work: Option<&Work>) -> (Vec<Page>, bool) {
     let read = doc.misses().from_now();
     let mut pages = Vec::new();
     let mut walked = Walked::default();
-    if limit == 0 {
-        return pages;
+    if limit.pages == 0 {
+        return (pages, false);
     }
     tally(work, Counter::PageWalks);
 
     let Some(root) = doc.catalog() else {
-        return pages;
+        return (pages, false);
     };
     let Some(tree) = root.get_ref(Name::PAGES) else {
-        return pages;
+        return (pages, false);
     };
 
     walk(
@@ -782,7 +830,7 @@ fn collect_walked(doc: &CosDocument, limit: usize, work: Option<&Work>) -> Vec<P
             doc.warn(WarningKind::PageTreeTruncated);
         }
     }
-    pages
+    (pages, walked.is_cut())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -791,17 +839,18 @@ fn walk(
     node: ObjRef,
     inherited: Inherited,
     depth: u32,
-    limit: usize,
+    limit: Limit,
     walked: &mut Walked,
     shared: &mut Shared,
     out: &mut Vec<Page>,
     work: Option<&Work>,
 ) {
-    if out.len() >= limit {
+    let is_full = out.len() >= limit.pages;
+    if is_full && !limit.is_a_cap {
         // The caller has what it asked for. Not truncation, so not a warning.
         return;
     }
-    if depth > limits::MAX_NEST_DEPTH || out.len() >= limits::MAX_PAGES {
+    if is_full || depth > limits::MAX_NEST_DEPTH {
         walked.cut();
         return;
     }
@@ -1429,6 +1478,31 @@ mod tests {
             .as_bytes(),
         );
         out
+    }
+
+    /// **A tree that has more pages than are read of a document is one that was
+    /// cut**, which the document warns of, and one of which a caller asked for the
+    /// first few is not.
+    #[test]
+    fn a_tree_of_more_pages_than_are_read_of_one_is_cut() {
+        let doc = CosDocument::open(pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>".to_string(),
+        ]))
+        .expect("it opens");
+        let read = |pages, is_a_cap| {
+            let (read, is_cut) = collect_walked(&doc, Limit { pages, is_a_cap }, None);
+            let is_said =
+                |warning: &crate::warn::Warning| warning.kind == WarningKind::PageTreeTruncated;
+            (read.len(), is_cut, doc.warnings().iter().any(is_said))
+        };
+        assert_eq!(read(3, true), (3, false, false));
+        assert_eq!(read(2, false), (2, false, false));
+        assert_eq!(read(2, true), (2, true, true));
+        assert!(!collect_and_cut(&doc, None).1);
     }
 
     /// `/UserUnit` (Table 30) is the page's own positive number, written

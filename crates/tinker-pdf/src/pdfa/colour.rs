@@ -48,20 +48,14 @@
 //!   requirement rather than a rule: **2** tests.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use tinker_pdf_color::icc;
-use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object};
+use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Resolve};
 
-use super::content::Named;
+use super::content::{Known, Named, Scope, XObjectKind};
 use super::{clauses, content, FindingKind, Flavour, Machinery, Part, Raw, RuleGroup};
-use crate::stats::Work;
-
-/// How many pages the `/Group` sweep visits.
-const MAX_PAGES: usize = 1 << 14;
-
-/// How many output intents are read.
-const MAX_INTENTS: usize = 64;
+use crate::copies::followed;
+use crate::judged::{Judging, UnreachedPart};
 
 /// The output-intent subtype ISO 19005 gives its own intent, in every part.
 ///
@@ -102,36 +96,36 @@ pub(super) fn rules(
     doc: &CosDocument,
     machinery: &Machinery,
     flavour: Option<Flavour>,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     if !machinery.reach(RuleGroup::Colour) {
         return;
     }
     let part = flavour.map(|f| f.part);
-    let destination = output_intents(doc, part, work, out);
+    let destination = output_intents(doc, part, judging, out);
     let mut used = Used::default();
-    scan(doc, work, &mut used);
+    scan(doc, judging, &mut used);
     gather_state_intents(doc, &mut used);
-    gather_group_spaces(doc, work, &mut used);
+    gather_group_spaces(doc, judging, &mut used);
     if part.is_some() && part != Some(Part::One) {
-        gather_blending_spaces(doc, work, &mut used);
+        gather_blending_spaces(doc, judging, &mut used);
     }
     device_spaces(&destination, &used, out);
     if part == Some(Part::One) {
-        annotation_colours(doc, &destination, out);
+        annotation_colours(doc, &destination, judging, out);
     }
-    icc_spaces(doc, &used, part, work, out);
+    icc_spaces(doc, &used, part, judging, out);
     rendering_intents(&used, out);
     xobject_entries(doc, &used, out);
     transfer_functions(doc, &used, out);
     if part == Some(Part::One) {
-        transparency(doc, &used, work, out);
+        transparency(doc, &used, judging, out);
     }
     undefined_operators(&used, out);
     if part.is_some() && part != Some(Part::One) {
-        separations_agree(doc, &used, work, out);
-        colorants_described(doc, &used, out);
+        separations_agree(doc, &used, judging, out);
+        colorants_described(doc, &used, judging, out);
     }
 }
 
@@ -149,32 +143,35 @@ pub(super) fn rules(
 /// different, and the same function written once directly and once by
 /// reference, or once deflated and once not, is the same. [`Comparison::same`]
 /// is that sentence. Part 1 states no such rule.
-fn separations_agree(
-    doc: &CosDocument,
-    used: &Used,
-    tally: Option<&Arc<Work>>,
-    out: &mut Vec<Raw>,
-) {
+fn separations_agree(doc: &CosDocument, used: &Used, judging: &Judging<'_>, out: &mut Vec<Raw>) {
+    judging.begin();
     let mut reported: BTreeSet<&[u8]> = BTreeSet::new();
-    let mut work = 0;
-    for (index, (name, alternate, tint, at)) in used.separations.iter().enumerate() {
+    // The first array of each name, which the others of it are held to.
+    let mut firsts: BTreeMap<&[u8], (&Object, &Object)> = BTreeMap::new();
+    for (name, alternate, tint, at) in &used.separations {
+        let Some((first_alternate, first_tint)) = firsts.get(name.as_slice()) else {
+            firsts.insert(name, (alternate, tint));
+            continue;
+        };
         if reported.contains(name.as_slice()) {
             continue;
         }
-        let Some((_, first_alternate, first_tint, _)) = used.separations[..index]
-            .iter()
-            .find(|(other, ..)| other == name)
-        else {
-            continue;
-        };
         let mut comparison = Comparison {
             doc,
             assumed: BTreeSet::new(),
-            work: &mut work,
-            tally,
+            is_cut: false,
+            judging,
         };
-        if !comparison.same(first_alternate, alternate, 0) || !comparison.same(first_tint, tint, 0)
-        {
+        let is_one =
+            comparison.same(first_alternate, alternate, 0) && comparison.same(first_tint, tint, 0);
+        // "The same" from a comparison that did not get to its end is no answer.
+        if comparison.is_cut || judging.is_spent() {
+            judging.miss(UnreachedPart::Colours, None, *at);
+        }
+        if judging.is_spent() {
+            return;
+        }
+        if !is_one {
             reported.insert(name);
             out.push(Raw {
                 rule: clauses::SEPARATIONS,
@@ -208,11 +205,14 @@ struct Comparison<'a> {
     /// It is per question, never per document: an assumption made while one
     /// pair of arrays was being compared is not evidence about another.
     assumed: BTreeSet<(ObjRef, ObjRef)>,
-    /// The rule's work so far, across every question it asks of the file.
-    work: &'a mut usize,
-    /// The validation's tally, when it is counting: each stream decoded to
-    /// compare counts.
-    tally: Option<&'a Arc<Work>>,
+    /// Whether some of the two was not compared: a nesting past
+    /// [`MAX_COMPARE_DEPTH`], or a stream that does not decode.
+    is_cut: bool,
+    /// What the rule may read, across every question it asks of the file.
+    /// Remembering the pairs already compared makes a question cost what its
+    /// two objects hold rather than how many paths reach them; this bounds what
+    /// they may hold.
+    judging: &'a Judging<'a>,
 }
 
 impl Comparison<'_> {
@@ -224,11 +224,16 @@ impl Comparison<'_> {
     /// compares by its dictionary less the entries that describe its encoding
     /// (`/Length`, `/Filter`, `/DecodeParms`, `/DL`) and by its decoded bytes.
     /// A comparison this build cannot finish — a stream that will not decode,
-    /// a nesting past [`MAX_COMPARE_DEPTH`], a rule past
-    /// [`MAX_COMPARE_WORK`] — answers "the same": a finding has to be one the
-    /// file shows, never one the reader failed to rule out.
+    /// a nesting past [`MAX_COMPARE_DEPTH`], a rule that has read all it may —
+    /// answers "the same": a finding has to be one the file shows, never one
+    /// the reader failed to rule out. That it did not finish the verdict says
+    /// ([`Comparison::is_cut`]).
     fn same(&mut self, a: &Object, b: &Object, depth: u32) -> bool {
-        if depth > MAX_COMPARE_DEPTH || !self.spend(1) {
+        if depth > MAX_COMPARE_DEPTH {
+            self.is_cut = true;
+            return true;
+        }
+        if !self.judging.looks() {
             return true;
         }
         if let (Some(x), Some(y)) = (a.as_objref(), b.as_objref()) {
@@ -260,17 +265,18 @@ impl Comparison<'_> {
                 if !self.same_dict(&x.dict, &y.dict, &encoding, depth) {
                     return false;
                 }
-                match (a.as_objref(), b.as_objref()) {
-                    (Some(x), Some(y)) => match (
-                        crate::stats::decoded(doc, x, self.tally),
-                        crate::stats::decoded(doc, y, self.tally),
-                    ) {
-                        // The decoded bytes are the rule's work too, a unit
-                        // a kibibyte, so a file of many large equal streams
-                        // spends the budget rather than the reader's time.
-                        (Ok(p), Ok(q)) => !self.spend(p.len() / 1024) || p == q,
-                        _ => true,
-                    },
+                match (doc.stream_named(a), doc.stream_named(b)) {
+                    (Some(x), Some(y)) if x == y => true,
+                    (Some(x), Some(y)) => {
+                        let data = self.judging.decoded(doc, x, None);
+                        match data.zip(self.judging.decoded(doc, y, None)) {
+                            Some((p, q)) => p == q,
+                            None => {
+                                self.is_cut = true;
+                                true
+                            }
+                        }
+                    }
                     _ => true,
                 }
             }
@@ -301,13 +307,6 @@ impl Comparison<'_> {
                 _ => false,
             })
     }
-
-    /// Charges `units` to the rule's budget: false once it is spent, and from
-    /// then on every comparison answers at once.
-    fn spend(&mut self, units: usize) -> bool {
-        *self.work = self.work.saturating_add(units);
-        *self.work <= MAX_COMPARE_WORK
-    }
 }
 
 /// The process colorants a `/DeviceN` space may name without describing
@@ -320,7 +319,8 @@ const PROCESS_COLORANTS: &[&[u8]] = &[b"Cyan", b"Magenta", b"Yellow", b"Black", 
 /// that is not a process one: DeviceCMYK's four, `/None`, and the components
 /// an `NChannel` space's `/Process` dictionary names — the same reading the
 /// writer's `ArchivalRefusal::UndescribedColorant` refuses at the call.
-fn colorants_described(doc: &CosDocument, used: &Used, out: &mut Vec<Raw>) {
+fn colorants_described(doc: &CosDocument, used: &Used, judging: &Judging<'_>, out: &mut Vec<Raw>) {
+    judging.begin();
     let mut reported: BTreeSet<Vec<u8>> = BTreeSet::new();
     for (members, at) in &used.device_n {
         let names = members.get(1).map(|n| doc.resolve(n));
@@ -331,7 +331,7 @@ fn colorants_described(doc: &CosDocument, used: &Used, out: &mut Vec<Raw>) {
         let attributes = attributes.as_deref().and_then(Object::as_dict);
         let colorants = attributes.map(|a| doc.resolve_key(a, doc.intern(b"Colorants")));
         let colorants = colorants.as_deref().and_then(Object::as_dict);
-        let process: Vec<Vec<u8>> = attributes
+        let process: BTreeSet<Vec<u8>> = attributes
             .map(|a| doc.resolve_key(a, doc.intern(b"Process")))
             .as_deref()
             .and_then(Object::as_dict)
@@ -341,12 +341,17 @@ fn colorants_described(doc: &CosDocument, used: &Used, out: &mut Vec<Raw>) {
             .map(|components| {
                 components
                     .iter()
+                    .take_while(|_| judging.looks())
                     .filter_map(|c| doc.resolve(c).as_name())
                     .filter_map(|n| doc.name_bytes(n).map(|b| b.to_vec()))
                     .collect()
             })
             .unwrap_or_default();
         for name in names {
+            if !judging.looks() {
+                judging.miss(UnreachedPart::Colours, None, *at);
+                return;
+            }
             let Some(name) = doc.resolve(name).as_name() else {
                 continue;
             };
@@ -354,7 +359,7 @@ fn colorants_described(doc: &CosDocument, used: &Used, out: &mut Vec<Raw>) {
                 continue;
             };
             if PROCESS_COLORANTS.contains(&bytes.as_ref())
-                || process.iter().any(|p| p.as_slice() == bytes.as_ref())
+                || process.contains(bytes.as_ref())
                 || colorants.is_some_and(|c| c.contains_key(name))
                 || reported.contains(bytes.as_ref())
             {
@@ -426,7 +431,7 @@ enum Destination {
 fn output_intents(
     doc: &CosDocument,
     part: Option<Part>,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) -> Destination {
     // Part 4's page-level fallback is applied at every exit, not only at the
@@ -435,7 +440,7 @@ fn output_intents(
     // fallback exists for. Three conforming fixtures were reported for it.
     let page_level = || {
         if part == Some(Part::Four) {
-            page_destination(doc, work)
+            page_destination(doc, judging)
         } else {
             Destination::Absent
         }
@@ -460,10 +465,16 @@ fn output_intents(
         return page_level();
     };
 
+    judging.begin();
     let mut profiles: BTreeSet<ObjRef> = BTreeSet::new();
     let mut destination = Destination::Absent;
-    for entry in entries.iter().take(MAX_INTENTS) {
+    for entry in entries {
         let at = entry.as_objref().or(catalog_ref);
+        if !judging.looks() {
+            judging.miss(UnreachedPart::Colours, None, at);
+            destination = Destination::Unreadable;
+            break;
+        }
         let resolved = doc.resolve(entry);
         let Some(intent) = resolved.as_dict() else {
             out.push(Raw {
@@ -505,7 +516,9 @@ fn output_intents(
             continue;
         };
         profiles.insert(profile_ref);
-        if let Ok(bytes) = crate::stats::decoded(doc, profile_ref, work) {
+        let bytes = judging.decoded(doc, profile_ref, None);
+        destination = profile_space(bytes.as_deref());
+        if let Some(bytes) = bytes {
             for (field, found) in header_defects(&bytes, OUTPUT_CLASSES, OUTPUT_SPACES, part) {
                 out.push(Raw {
                     rule: clauses::OUTPUT_INTENT,
@@ -513,8 +526,10 @@ fn output_intents(
                     kind: FindingKind::IccProfileHeader { field, found },
                 });
             }
+        } else if judging.is_spent() {
+            judging.miss(UnreachedPart::Colours, None, at);
+            break;
         }
-        destination = profile_space(doc, profile_ref, work);
     }
 
     if profiles.len() > 1 {
@@ -606,8 +621,13 @@ fn header_defects(
 
 /// The destination profile of a part 4 page-level output intent, if there is
 /// one.
-fn page_destination(doc: &CosDocument, work: Option<&Arc<Work>>) -> Destination {
-    for page in crate::stats::pages_upto(doc, MAX_PAGES, work) {
+fn page_destination(doc: &CosDocument, judging: &Judging<'_>) -> Destination {
+    judging.begin();
+    for page in judging.pages(doc) {
+        if !judging.looks() {
+            judging.miss(UnreachedPart::Pages, Some(page.index), None);
+            return Destination::Unreadable;
+        }
         let Ok(object) = doc.get(page.reference) else {
             continue;
         };
@@ -618,7 +638,11 @@ fn page_destination(doc: &CosDocument, work: Option<&Arc<Work>>) -> Destination 
         let Some(entries) = intents.as_array() else {
             continue;
         };
-        for entry in entries.iter().take(MAX_INTENTS) {
+        for entry in entries {
+            if !judging.looks() {
+                judging.miss(UnreachedPart::Colours, Some(page.index), None);
+                return Destination::Unreadable;
+            }
             let resolved = doc.resolve(entry);
             let Some(intent) = resolved.as_dict() else {
                 continue;
@@ -627,26 +651,24 @@ fn page_destination(doc: &CosDocument, work: Option<&Arc<Work>>) -> Destination 
                 continue;
             }
             if let Some(profile) = intent.get_ref(doc.intern(b"DestOutputProfile")) {
-                return profile_space(doc, profile, work);
+                return profile_space(judging.decoded(doc, profile, None).as_deref());
             }
         }
     }
     Destination::Absent
 }
 
-/// The data colour space of the profile behind `reference`.
+/// The data colour space of the profile that `bytes` are, where they could be
+/// had.
 ///
 /// The reach into `tinker-pdf-color`. A profile that will not parse is
 /// [`Destination::Unreadable`] rather than a finding, for the reason the module
 /// note gives: this parser refuses profiles it cannot build a transform from,
 /// and "cannot render" is not "does not conform".
-fn profile_space(doc: &CosDocument, reference: ObjRef, work: Option<&Arc<Work>>) -> Destination {
-    let Ok(bytes) = crate::stats::decoded(doc, reference, work) else {
-        return Destination::Unreadable;
-    };
-    match icc::Profile::parse(&bytes) {
-        Ok(profile) => Destination::Space(profile.space),
-        Err(_) => Destination::Unreadable,
+fn profile_space(bytes: Option<&[u8]>) -> Destination {
+    match bytes.map(icc::Profile::parse) {
+        Some(Ok(profile)) => Destination::Space(profile.space),
+        Some(Err(_)) | None => Destination::Unreadable,
     }
 }
 
@@ -670,7 +692,8 @@ pub(crate) struct Used {
     /// `CalGray`, `CalRGB`, `Lab` — and one object that did. No ISO 19005
     /// rule reads it; PDF/X-3's profile requirement does.
     pub(crate) independent: BTreeMap<&'static str, Option<ObjRef>>,
-    /// Rendering intents named, by the `ri` operator or an `/ExtGState`.
+    /// Rendering intents named that are none of the four, by the `ri` operator or
+    /// an `/ExtGState`.
     intents: BTreeMap<Vec<u8>, Option<ObjRef>>,
     /// Extended graphics states the pages selected.
     ext_g_states: Named,
@@ -693,24 +716,35 @@ pub(crate) struct Used {
     separations: Vec<(Vec<u8>, Object, Object, Option<ObjRef>)>,
     /// Every `/DeviceN` space met, as its array and where.
     device_n: Vec<(Vec<Object>, Option<ObjRef>)>,
+    /// The colour spaces met that are objects of their own, each of which says
+    /// what it says once, however many resources, images and spaces name it.
+    spaces: BTreeSet<ObjRef>,
+    /// What describes the colorants of `/DeviceN` spaces and is an object of its
+    /// own, the arrays and the dictionaries that hold them.
+    described: BTreeSet<ObjRef>,
 }
 
-/// How many `/Separation` and `/DeviceN` arrays one document contributes to
-/// the consistency rules.
-const MAX_SEPARATIONS: usize = 256;
+impl Used {
+    /// Whether `stated`, which describes colorants, is an object of its own that was
+    /// gone through already.
+    fn is_described(&mut self, stated: &Object) -> bool {
+        let own = stated.as_objref();
+        own.is_some_and(|own| !self.described.insert(own))
+    }
+}
+
+/// Takes `name`, which is none that there is, into `unknown` with where it was
+/// met first.
+fn take_unknown<T>(unknown: &mut BTreeMap<Vec<u8>, T>, name: &[u8], at: T) {
+    if unknown.len() < MAX_UNKNOWN_NAMES && !unknown.contains_key(name) {
+        unknown.insert(name.to_vec(), at);
+    }
+}
 
 /// How deep two tint transforms are compared before the comparison gives up
 /// and calls them the same — a stitching function nests functions, and a
 /// nesting deeper than this is not a colour.
 const MAX_COMPARE_DEPTH: u32 = 16;
-
-/// How much work the consistency rule spends comparing, across every pair of
-/// arrays it compares in one document: a unit an object compared and a unit a
-/// kibibyte of decoded stream. Remembering the pairs already compared makes a
-/// question cost what its two objects hold rather than how many paths reach
-/// them; this bounds what they may hold. A tint transform is tens of units,
-/// and two hundred and fifty-six of them a few thousand.
-const MAX_COMPARE_WORK: usize = 1 << 18;
 
 /// Every operator ISO 32000-1 Annex A Table A.1 lists — seventy-three, the
 /// same set PDF Reference 1.4 (ISO 19005-1's reference) and ISO 32000-2
@@ -727,8 +761,9 @@ const DEFINED_OPERATORS: &[&[u8]] = &[
     b"y", b"'", b"\"",
 ];
 
-/// How many distinct undefined operators one document contributes.
-const MAX_UNDEFINED_OPERATORS: usize = 64;
+/// How many distinct operators that nothing defines one document contributes,
+/// and how many rendering intents.
+const MAX_UNKNOWN_NAMES: usize = 64;
 
 /// The three uncalibrated spaces, spelled as the operators and the names spell
 /// them.
@@ -737,15 +772,15 @@ pub(crate) const DEVICE_RGB: &str = "DeviceRGB";
 const DEVICE_CMYK: &str = "DeviceCMYK";
 
 /// One walk, filling [`Used`].
-pub(crate) fn scan(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mut Used) {
-    content::walk(doc, work, &mut |op| {
-        if !DEFINED_OPERATORS.contains(&op.operator)
-            && (used.undefined.len() < MAX_UNDEFINED_OPERATORS
-                || used.undefined.contains_key(op.operator))
-        {
-            used.undefined
-                .entry(op.operator.to_vec())
-                .or_insert(op.container);
+pub(crate) fn scan(doc: &CosDocument, judging: &Judging<'_>, used: &mut Used) {
+    // The colour spaces that were selected by name, and the dictionaries of
+    // resources met: what one says is read once.
+    let mut spaces: Known<()> = Known::default();
+    let mut defaults: BTreeSet<Scope> = BTreeSet::new();
+    let mut met: Option<Scope> = None;
+    content::walk(doc, judging, &mut |op| {
+        if !DEFINED_OPERATORS.contains(&op.operator) {
+            take_unknown(&mut used.undefined, op.operator, op.container);
         }
         match op.operator {
             // 8.6.8: the colour operators that select a device space and a
@@ -769,14 +804,14 @@ pub(crate) fn scan(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mut Used)
                     used.devices.entry(space).or_insert(None);
                     return;
                 }
-                let Some(resources) = op.resources else {
-                    return;
-                };
-                colour_space_resource(doc, resources, name, used);
+                spaces.of(doc, op, Name::COLOR_SPACE, name, |space| {
+                    colour_space(doc, space, space.as_objref(), judging, used, 0);
+                    Some(())
+                });
             }
             b"ri" => {
-                if let Some(name) = op.name() {
-                    used.intents.entry(name.to_vec()).or_insert(None);
+                if let Some(name) = op.name().filter(|name| !RENDERING_INTENTS.contains(name)) {
+                    take_unknown(&mut used.intents, name, None);
                 }
             }
             b"gs" => {
@@ -784,36 +819,25 @@ pub(crate) fn scan(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mut Used)
                     used.ext_g_states.meet(doc, op, Name::EXT_G_STATE, name);
                 }
             }
-            b"Do" => {
-                let (Some(name), Some(resources)) = (op.name(), op.resources) else {
-                    return;
-                };
-                let Some(reference) = content::xobject(doc, resources, name) else {
-                    return;
-                };
-                let Ok(object) = doc.get(reference) else {
-                    return;
-                };
-                let Some(stream) = object.as_stream() else {
-                    return;
-                };
-                match name_of(doc, &stream.dict, b"Subtype").as_deref() {
-                    Some(b"Form") => {
-                        used.forms.insert(reference);
-                    }
-                    Some(b"Image") => {
-                        used.images.insert(reference);
-                        image_space(doc, &stream.dict, reference, used);
-                    }
-                    // 8.8.2 defines three subtypes and this is the third. It
-                    // used to be swallowed here, which is how a PostScript
-                    // XObject reached a page unreported.
-                    Some(b"PS") | None => {
-                        used.postscript.insert(reference);
-                    }
-                    _ => {}
+            b"Do" => match op.drawn {
+                Some(drawn) if drawn.kind == XObjectKind::Form => {
+                    used.forms.insert(drawn.object);
                 }
-            }
+                Some(drawn) if drawn.kind == XObjectKind::Image => {
+                    if used.images.insert(drawn.object) {
+                        image_space(doc, drawn.object, judging, used);
+                    }
+                }
+                // 8.8.2 defines three subtypes and this is the third. It
+                // used to be swallowed here, which is how a PostScript
+                // XObject reached a page unreported.
+                Some(drawn)
+                    if matches!(drawn.kind, XObjectKind::PostScript | XObjectKind::Unstated) =>
+                {
+                    used.postscript.insert(drawn.object);
+                }
+                _ => {}
+            },
             _ => {}
         }
         // 8.6.5.6: a `/Default…` entry in the resources' `/ColorSpace`
@@ -822,7 +846,12 @@ pub(crate) fn scan(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mut Used)
         // than per operator scope, which is a simplification and named as one:
         // a `/DefaultRGB` on one page excuses `DeviceRGB` on all of them here,
         // where the clause scopes it to the resource dictionary it is in.
-        if let Some(resources) = op.resources {
+        let is_new = |scope: Scope| {
+            let is_new = met != Some(scope) && defaults.insert(scope);
+            met = Some(scope);
+            is_new
+        };
+        if let Some(resources) = op.resources.filter(|_| op.scope().is_some_and(is_new)) {
             let spaces = doc.resolve_key(resources, doc.intern(b"ColorSpace"));
             if let Some(spaces) = spaces.as_dict() {
                 for (key, space) in [
@@ -849,33 +878,38 @@ fn device_name(name: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// A colour space named in the resources: a device name, an `ICCBased` array,
-/// or one of the families whose base or alternate space is what matters.
-fn colour_space_resource(doc: &CosDocument, resources: &Dict, name: &[u8], used: &mut Used) {
-    let spaces = doc.resolve_key(resources, doc.intern(b"ColorSpace"));
-    let Some(spaces) = spaces.as_dict() else {
-        return;
-    };
-    let value = doc.resolve_key(spaces, doc.intern(name));
-    let at = spaces.get_ref(doc.intern(name));
-    colour_space(doc, &value, at, used, 0);
-}
-
 /// How deep a colour space's base or alternate chain is followed.
 ///
 /// `/Indexed` over `/Separation` over `/DeviceN` over an alternate is legal and
-/// nests; a file that nests it a thousand deep is not describing a colour.
+/// nests; a file that nests it a thousand deep is not describing a colour. One
+/// that goes deeper was not read to its end, and the verdict says so.
 const MAX_SPACE_DEPTH: u32 = 8;
 
-/// One colour space object, recorded for whichever rule is about it.
+/// One colour space as something states it, recorded for whichever rule is about
+/// it: a device's name, an `ICCBased` array, or one of the families whose base or
+/// alternate space is what matters. One that is an object of its own is read
+/// once.
 fn colour_space(
     doc: &CosDocument,
-    value: &Object,
+    stated: &Object,
     at: Option<ObjRef>,
+    judging: &Judging<'_>,
     used: &mut Used,
     depth: u32,
 ) {
+    if stated
+        .as_objref()
+        .is_some_and(|own| !used.spaces.insert(own))
+    {
+        return;
+    }
+    let mut held = None;
+    let value = followed(doc, stated, &mut held);
     if depth > MAX_SPACE_DEPTH {
+        judging.miss(UnreachedPart::Colours, None, at);
+        return;
+    }
+    if !judging.looks() {
         return;
     }
     match value {
@@ -915,46 +949,26 @@ fn colour_space(
                 b"Separation" => {
                     record_separation(doc, members, at, used);
                     if let Some(alternate) = members.get(2) {
-                        let resolved = doc.resolve(alternate);
-                        colour_space(doc, &resolved, at, used, depth + 1);
+                        colour_space(doc, alternate, at, judging, used, depth + 1);
                     }
                 }
                 b"DeviceN" => {
-                    if used.device_n.len() < MAX_SEPARATIONS {
-                        used.device_n.push((members.clone(), at));
-                    }
-                    // 6.2.4.4: "All Separation arrays … (including those in
-                    // Colorants dictionaries)".
-                    let attributes = members.get(4).map(|a| doc.resolve(a));
-                    if let Some(colorants) = attributes
-                        .as_deref()
-                        .and_then(Object::as_dict)
-                        .map(|a| doc.resolve_key(a, doc.intern(b"Colorants")))
-                    {
-                        if let Some(colorants) = colorants.as_dict() {
-                            for (_, value) in colorants.entries() {
-                                let resolved = doc.resolve(value);
-                                if let Some(separation) = resolved.as_array() {
-                                    record_separation(doc, separation, at, used);
-                                }
-                            }
-                        }
+                    used.device_n.push((members.clone(), at));
+                    if let Some(attributes) = members.get(4) {
+                        colorants(doc, attributes, at, judging, used);
                     }
                     if let Some(alternate) = members.get(2) {
-                        let resolved = doc.resolve(alternate);
-                        colour_space(doc, &resolved, at, used, depth + 1);
+                        colour_space(doc, alternate, at, judging, used, depth + 1);
                     }
                 }
                 b"Indexed" | b"I" => {
                     if let Some(base) = members.get(1) {
-                        let resolved = doc.resolve(base);
-                        colour_space(doc, &resolved, at, used, depth + 1);
+                        colour_space(doc, base, at, judging, used, depth + 1);
                     }
                 }
                 b"Pattern" => {
                     if let Some(under) = members.get(1) {
-                        let resolved = doc.resolve(under);
-                        colour_space(doc, &resolved, at, used, depth + 1);
+                        colour_space(doc, under, at, judging, used, depth + 1);
                     }
                 }
                 _ => {
@@ -968,11 +982,44 @@ fn colour_space(
     }
 }
 
-/// One `/Separation` array, kept for the consistency rule.
-fn record_separation(doc: &CosDocument, members: &[Object], at: Option<ObjRef>, used: &mut Used) {
-    if used.separations.len() >= MAX_SEPARATIONS {
+/// The arrays that describe the colorants of a `/DeviceN` space, whose
+/// attributes are `attributes`: 6.2.4.4 is of "all Separation arrays …
+/// (including those in Colorants dictionaries)".
+fn colorants(
+    doc: &CosDocument,
+    attributes: &Object,
+    at: Option<ObjRef>,
+    judging: &Judging<'_>,
+    used: &mut Used,
+) {
+    // Whatever of these is an object of its own any number of spaces may name.
+    if used.is_described(attributes) {
         return;
     }
+    let attributes = doc.resolve(attributes);
+    let key = doc.intern(b"Colorants");
+    let Some(stated) = attributes.as_dict().and_then(|own| own.get(key)) else {
+        return;
+    };
+    if used.is_described(stated) {
+        return;
+    }
+    let stated = doc.resolve(stated);
+    for (_, described) in stated.as_dict().into_iter().flat_map(Dict::iter) {
+        if !judging.looks() {
+            return;
+        }
+        if used.is_described(described) {
+            continue;
+        }
+        if let Some(separation) = doc.resolve(described).as_array() {
+            record_separation(doc, separation, at, used);
+        }
+    }
+}
+
+/// One `/Separation` array, kept for the consistency rule.
+fn record_separation(doc: &CosDocument, members: &[Object], at: Option<ObjRef>, used: &mut Used) {
     let is_separation = members
         .first()
         .and_then(|first| doc.resolve(first).as_name())
@@ -992,19 +1039,54 @@ fn record_separation(doc: &CosDocument, members: &[Object], at: Option<ObjRef>, 
     }
 }
 
-/// An image XObject's `/ColorSpace`, which is a colour space like any other.
-fn image_space(doc: &CosDocument, dict: &Dict, at: ObjRef, used: &mut Used) {
+/// The `/ColorSpace` of the image `at`, which is a colour space like any other.
+fn image_space(doc: &CosDocument, at: ObjRef, judging: &Judging<'_>, used: &mut Used) {
+    let Ok(image) = doc.get(at) else {
+        return;
+    };
+    let Some(dict) = image.as_dict() else {
+        return;
+    };
     // 8.9.5.2: an image mask has no colour space, it has a stencil. Reading
     // one as `DeviceGray` would report every stencil in the corpus.
-    if doc
-        .resolve_key(dict, doc.intern(b"ImageMask"))
-        .as_bool()
-        .unwrap_or(false)
-    {
+    let is_mask = doc.resolve_key(dict, doc.intern(b"ImageMask")).as_bool();
+    if is_mask == Some(true) {
         return;
     }
-    let value = doc.resolve_key(dict, doc.intern(b"ColorSpace"));
-    colour_space(doc, &value, Some(at), used, 0);
+    if let Some(space) = dict.get(Name::COLOR_SPACE) {
+        colour_space(doc, space, Some(at), judging, used, 0);
+    }
+}
+
+/// Hands `read` the dictionary of every page and then of every form of `forms`,
+/// each of which may be a transparency group (11.6.6), with its object: one
+/// walk of the verdict's, which notes where it stopped.
+fn each_that_groups(
+    doc: &CosDocument,
+    judging: &Judging<'_>,
+    forms: &BTreeSet<ObjRef>,
+    mut read: impl FnMut(&Dict, ObjRef),
+) {
+    judging.begin();
+    let mut read_one = |object: ObjRef| {
+        if let Some(held) = doc.get(object).ok().as_deref().and_then(Object::as_dict) {
+            read(held, object);
+        }
+    };
+    for page in judging.pages(doc) {
+        if !judging.looks() {
+            judging.miss(UnreachedPart::Pages, Some(page.index), None);
+            return;
+        }
+        read_one(page.reference);
+    }
+    for form in forms {
+        if !judging.looks() {
+            judging.miss(UnreachedPart::Colours, None, Some(*form));
+            return;
+        }
+        read_one(*form);
+    }
 }
 
 /// The blending colour space of every transparency group the file renders.
@@ -1024,39 +1106,23 @@ fn image_space(doc: &CosDocument, dict: &Dict, at: ObjRef, used: &mut Used) {
 /// should err in when it cannot tell — and `6-2-4-3-t04-pass-i.pdf`, whose
 /// page group is `DeviceRGB` and whose form group is `ICCBased` CMYK, is the
 /// fixture that shows the difference between the two readings.
-fn gather_group_spaces(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mut Used) {
-    let mut dicts: Vec<Dict> = Vec::new();
-    for page in crate::stats::pages_upto(doc, MAX_PAGES, work) {
-        if let Some(dict) = doc
-            .get(page.reference)
-            .ok()
-            .and_then(|o| o.as_dict().cloned())
-        {
-            dicts.push(dict);
-        }
-    }
-    for reference in &used.forms {
-        if let Some(stream) = doc
-            .get(*reference)
-            .ok()
-            .and_then(|o| o.as_stream().cloned())
-        {
-            dicts.push(stream.dict);
-        }
-    }
-    for dict in &dicts {
+fn gather_group_spaces(doc: &CosDocument, judging: &Judging<'_>, used: &mut Used) {
+    let Used {
+        forms,
+        group_spaces,
+        ..
+    } = used;
+    each_that_groups(doc, judging, forms, |dict, _| {
         let group = doc.resolve_key(dict, doc.intern(b"Group"));
         let Some(group) = group.as_dict() else {
-            continue;
+            return;
         };
         if name_of(doc, group, b"S").as_deref() != Some(b"Transparency") {
-            continue;
+            return;
         }
         let space = doc.resolve_key(group, doc.intern(b"CS"));
-        if let Some(family) = independent_family(doc, &space) {
-            used.group_spaces.insert(family);
-        }
-    }
+        group_spaces.extend(independent_family(doc, &space));
+    });
 }
 
 /// The device family a **device-independent** colour space stands in for, if
@@ -1148,11 +1214,6 @@ fn device_spaces(destination: &Destination, used: &Used, out: &mut Vec<Raw>) {
 
 // ---- 6.2.3.3 / 6.3.2: an annotation's own colours -------------------------
 
-/// The most objects this rule will look at, so a file with a damaged
-/// cross-reference table cannot turn a validation into a sweep (ruling 1).
-/// The syntax group bounds its own walk the same way and for the same reason.
-const MAX_ANNOTATION_OBJECTS: usize = 200_000;
-
 /// ISO 19005-1 6.5.3 and its siblings, from the colour side.
 ///
 /// `/C` and `/IC` are an annotation's border and interior colours, and ISO
@@ -1181,9 +1242,15 @@ const MAX_ANNOTATION_OBJECTS: usize = 200_000;
 /// does with an annotation's own colour, it is not what part 1 does, and a
 /// rule extended past its evidence reports conforming files. `super::STAGED`
 /// names the gap rather than this build guessing at it.
-fn annotation_colours(doc: &CosDocument, destination: &Destination, out: &mut Vec<Raw>) {
+fn annotation_colours(
+    doc: &CosDocument,
+    destination: &Destination,
+    judging: &Judging<'_>,
+    out: &mut Vec<Raw>,
+) {
+    judging.begin();
     let mut seen: BTreeSet<u32> = BTreeSet::new();
-    for (num, entry) in doc.xref().iter().take(MAX_ANNOTATION_OBJECTS) {
+    for (num, entry) in doc.xref().iter() {
         let gen = match entry {
             tinker_pdf_cos::XrefEntry::Free { .. } => continue,
             tinker_pdf_cos::XrefEntry::Offset { gen, .. } => gen,
@@ -1193,6 +1260,10 @@ fn annotation_colours(doc: &CosDocument, destination: &Destination, out: &mut Ve
             continue;
         }
         let reference = ObjRef::new(num, gen);
+        if !judging.looks() {
+            judging.miss(UnreachedPart::Objects, None, Some(reference));
+            return;
+        }
         let Ok(object) = doc.get(reference) else {
             continue;
         };
@@ -1271,9 +1342,10 @@ fn icc_spaces(
     doc: &CosDocument,
     used: &Used,
     part: Option<Part>,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
+    judging.begin();
     for reference in &used.icc_streams {
         let Ok(object) = doc.get(*reference) else {
             continue;
@@ -1292,7 +1364,11 @@ fn icc_spaces(
             });
             continue;
         };
-        let Ok(bytes) = crate::stats::decoded(doc, *reference, work) else {
+        let Some(bytes) = judging.decoded(doc, *reference, None) else {
+            if judging.is_spent() {
+                judging.miss(UnreachedPart::Colours, None, Some(*reference));
+                return;
+            }
             continue;
         };
         for (field, found) in header_defects(&bytes, ICC_BASED_CLASSES, ICC_BASED_SPACES, part) {
@@ -1336,9 +1412,6 @@ fn icc_spaces(
 /// written in two places and a rule that knew only one would pass the other.
 fn rendering_intents(used: &Used, out: &mut Vec<Raw>) {
     for (intent, at) in &used.intents {
-        if RENDERING_INTENTS.contains(&intent.as_slice()) {
-            continue;
-        }
         out.push(Raw {
             rule: clauses::RENDERING_INTENTS,
             object: *at,
@@ -1520,44 +1593,20 @@ fn transfer_functions(doc: &CosDocument, used: &Used, out: &mut Vec<Raw>) {
 pub(crate) fn transparency(
     doc: &CosDocument,
     used: &Used,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
-    for page in crate::stats::pages_upto(doc, MAX_PAGES, work) {
-        let Ok(object) = doc.get(page.reference) else {
-            continue;
-        };
-        let Some(dict) = object.as_dict() else {
-            continue;
-        };
+    each_that_groups(doc, judging, &used.forms, |dict, object| {
         if is_transparency_group(doc, dict) {
             out.push(Raw {
                 rule: clauses::TRANSPARENCY,
-                object: Some(page.reference),
+                object: Some(object),
                 kind: FindingKind::TransparencyForbidden {
                     feature: "Group".to_string(),
                 },
             });
         }
-    }
-
-    for reference in &used.forms {
-        let Ok(object) = doc.get(*reference) else {
-            continue;
-        };
-        let Some(stream) = object.as_stream() else {
-            continue;
-        };
-        if is_transparency_group(doc, &stream.dict) {
-            out.push(Raw {
-                rule: clauses::TRANSPARENCY,
-                object: Some(*reference),
-                kind: FindingKind::TransparencyForbidden {
-                    feature: "Group".to_string(),
-                },
-            });
-        }
-    }
+    });
 
     // Rule 6.4-2, as veraPDF's published statement quotes ISO 19005-1 6.4
     // (with Cor.2:2011): "An XObject dictionary shall not contain the SMask
@@ -1584,6 +1633,7 @@ pub(crate) fn transparency(
         }
     }
 
+    judging.begin();
     used.ext_g_states.each(doc, |state, at| {
         let mask = doc.resolve_key(state, doc.intern(b"SMask"));
         let none = mask
@@ -1612,7 +1662,11 @@ pub(crate) fn transparency(
                 }
             }
             Object::Array(members) => {
-                for member in members.iter().take(MAX_INTENTS) {
+                for member in members {
+                    if !judging.looks() {
+                        judging.miss(UnreachedPart::Colours, None, Some(at));
+                        break;
+                    }
                     if let Some(bytes) = doc
                         .resolve(member)
                         .as_name()
@@ -1693,36 +1747,18 @@ pub(crate) fn transparency(
 /// that helper's own definition — so removing the guard failed nothing,
 /// because nothing it guarded against could happen. Both are gone. A line
 /// that looks load-bearing and is not is worse than no line.
-fn gather_blending_spaces(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mut Used) {
-    let mut dicts: Vec<(Dict, Option<ObjRef>)> = Vec::new();
-    for page in crate::stats::pages_upto(doc, MAX_PAGES, work) {
-        if let Some(dict) = doc
-            .get(page.reference)
-            .ok()
-            .and_then(|o| o.as_dict().cloned())
-        {
-            dicts.push((dict, Some(page.reference)));
-        }
-    }
+fn gather_blending_spaces(doc: &CosDocument, judging: &Judging<'_>, used: &mut Used) {
+    let Used { forms, devices, .. } = used;
     // An appearance stream's own group counts too: the suite states it as its
     // own fixture, "DeviceRGB is used as blending color space of the
     // transparency group in the annotation's appearance stream".
-    for reference in &used.forms {
-        if let Some(stream) = doc
-            .get(*reference)
-            .ok()
-            .and_then(|o| o.as_stream().cloned())
-        {
-            dicts.push((stream.dict, Some(*reference)));
-        }
-    }
-    for (dict, at) in &dicts {
+    each_that_groups(doc, judging, forms, |dict, at| {
         let group = doc.resolve_key(dict, doc.intern(b"Group"));
         let Some(group) = group.as_dict() else {
-            continue;
+            return;
         };
         if name_of(doc, group, b"S").as_deref() != Some(b"Transparency") {
-            continue;
+            return;
         }
         // 11.6.6 lets `/CS` be a name or an array. The array forms are
         // device-independent and `gather_group_spaces` has taken them already;
@@ -1733,16 +1769,16 @@ fn gather_blending_spaces(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mu
             .and_then(|name| doc.name_bytes(name))
             .map(|name| name.to_vec())
         else {
-            continue;
+            return;
         };
         let named = match family.as_slice() {
             b"DeviceGray" => DEVICE_GRAY,
             b"DeviceRGB" => DEVICE_RGB,
             b"DeviceCMYK" => DEVICE_CMYK,
-            _ => continue,
+            _ => return,
         };
-        used.devices.entry(named).or_insert(*at);
-    }
+        devices.entry(named).or_insert(Some(at));
+    });
 }
 
 /// Whether a page or form dictionary carries a transparency group (11.6.6).
@@ -1781,8 +1817,9 @@ fn gather_state_intents(doc: &CosDocument, used: &mut Used) {
         ..
     } = used;
     ext_g_states.each(doc, |state, at| {
-        if let Some(intent) = name_of(doc, state, b"RI") {
-            intents.entry(intent).or_insert(Some(at));
+        let intent = name_of(doc, state, b"RI");
+        if let Some(name) = intent.filter(|name| !RENDERING_INTENTS.contains(&name.as_slice())) {
+            take_unknown(intents, &name, Some(at));
         }
     });
 }

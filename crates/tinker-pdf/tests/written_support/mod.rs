@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use tinker_pdf::{
     ConformanceFinding, Defect, DefectKind, Document, FindingKind, ObjRef, PdfACoverage,
-    PdfAVerdict, PdfUaCoverage, PdfUaVerdict, Recipient, Tier, PDFA_STAGED,
+    PdfAVerdict, PdfUaCoverage, PdfUaVerdict, Recipient, Tier, Unreached, PDFA_STAGED,
 };
 
 /// How an encrypted document is opened: the two ways the facade authenticates.
@@ -282,6 +282,7 @@ fn profiles(doc: &Document, items: &mut Vec<held::Item>, notes: &mut Vec<(&'stat
                 .flavour
                 .map_or_else(|| "an unread PDF/A claim".to_string(), |f| f.to_string());
             hold("PDF/A", &claim, &verdict.findings, items);
+            hold_unreached("PDF/A", &claim, &verdict.unreached, items);
             notes.push((
                 "PDF/A",
                 format!(
@@ -300,6 +301,7 @@ fn profiles(doc: &Document, items: &mut Vec<held::Item>, notes: &mut Vec<(&'stat
                 .part
                 .map_or_else(|| "an unread PDF/UA claim".to_string(), |p| p.to_string());
             hold("PDF/UA", &claim, &verdict.findings, items);
+            hold_unreached("PDF/UA", &claim, &verdict.unreached, items);
             notes.push((
                 "PDF/UA",
                 format!(
@@ -317,6 +319,7 @@ fn profiles(doc: &Document, items: &mut Vec<held::Item>, notes: &mut Vec<(&'stat
             .flavour
             .map_or_else(|| format!("PDF/X `{}`", claimed.version), |f| f.to_string());
         hold("PDF/X", &claim, &verdict.findings, items);
+        hold_unreached("PDF/X", &claim, &verdict.unreached, items);
         let level = if verdict.flavour.is_some_and(|f| f.is_validated()) {
             "a level this build validates"
         } else {
@@ -379,6 +382,27 @@ fn hold(
             at: None,
             object: None,
             shown: format!("{claim} {finding}"),
+        });
+    }
+}
+
+/// What a profile's verdict did not get to, as the policy reads it: a claim that nobody has
+/// gone through to its end is no better than one that something is found against.
+fn hold_unreached(
+    verdict: &'static str,
+    claim: &str,
+    unreached: &[Unreached],
+    items: &mut Vec<held::Item>,
+) {
+    for unreached in unreached {
+        items.push(held::Item {
+            verdict,
+            owned: false,
+            class: format!("{claim} unreached {:?}", unreached.what),
+            exact: format!("{unreached:?}"),
+            at: None,
+            object: None,
+            shown: format!("{claim}: no rule was held to {unreached}"),
         });
     }
 }

@@ -93,6 +93,7 @@ mod images;
 pub mod impose;
 pub mod inspect;
 mod json;
+mod judged;
 mod kept;
 pub mod layers;
 pub mod layout_api;
@@ -237,6 +238,11 @@ pub use host_resources::{HostRefusal, HostResources, HostTally, ResourceName, Re
 pub use html::{FromHtml, HtmlError, HtmlReport, PageBox};
 pub use html_box::{HtmlBox, HtmlBoxError, LaidElement, LaidHtml, PlacedElement};
 pub use html_tree::{HtmlNode, HtmlTree, HtmlTreeError};
+/// A page's formulas, stated in its structure tree or read from what it
+/// draws, behind [`Page::math`] (`docs/design/math-extraction.md`).
+/// What a validator did not get to, of a verdict that stopped before the end of a document, and how
+/// far one goes.
+pub use judged::{Unreached, UnreachedPart, MAX_JUDGED_MULTIPLE};
 pub use layers::{LayerConfiguration, LayerNode, LayerTree, OptionalGroup};
 /// The encodings layout text is written in ([`TextEncoding`]): the Encoding
 /// Standard's single-byte and multi-byte encodings, by name, re-exported so a
@@ -253,8 +259,6 @@ pub use layout_text::{
 /// [`Page::detected_links`], and [`create_links`], which writes them as link
 /// annotations through a [`DocumentEditor`].
 pub use links::{create_links, DetectedLink, DetectedLinkKind, LinkOutcome};
-/// A page's formulas, stated in its structure tree or read from what it
-/// draws, behind [`Page::math`] (`docs/design/math-extraction.md`).
 pub use math::{
     MathElement, MathOptions, MathSource, MathWarning, MathZone, MAX_MATH_DEPTH, MAX_MATH_GLYPHS,
 };
@@ -4936,9 +4940,10 @@ impl Document {
 
     /// What this build makes of the document's PDF/A claim (ISO 19005).
     ///
-    /// A list of findings rather than a verdict: conformance is the list being
-    /// empty **and** [`PdfACoverage::is_complete`] being true, and until the
-    /// remaining rule groups land it is not. A caller reaching for a boolean
+    /// A list of findings rather than a verdict: conformance is
+    /// [`PdfAVerdict::found_nothing`], an empty list of findings from rules that
+    /// were held to the whole document ([`PdfAVerdict::unreached`]), **and**
+    /// [`PdfACoverage::is_complete`] being true. A caller reaching for a boolean
     /// should read both.
     #[must_use]
     pub fn validate_pdfa(&self) -> PdfAVerdict {
@@ -4984,7 +4989,9 @@ impl Document {
     /// not decide, as [`PdfUaVerdict::abstained`], each staged or
     /// undecidable with its reason. An empty finding list is "nothing this
     /// build decides was broken", never "it conforms": most of ISO 14289 is
-    /// a judgement about meaning no reader makes (`docs/design/pdfua.md`).
+    /// a judgement about meaning no reader makes (`docs/design/pdfua.md`). And
+    /// it is that of the whole document where [`PdfUaVerdict::unreached`] is
+    /// empty too, which names what no rule was held to.
     #[must_use]
     pub fn validate_pdfua(&self) -> PdfUaVerdict {
         pdfua::validate(self, PdfUaCoverage::IMPLEMENTED, None)
@@ -5016,7 +5023,8 @@ impl Document {
     /// this build did not decide. No annotated PDF/X corpus exists, so these
     /// rules have a false-positive bar and no false-negative one
     /// (`docs/design/pdfx.md`): an empty finding list is "nothing this build
-    /// looked for was broken", never "it conforms". A file claiming nothing is
+    /// looked for was broken", never "it conforms", and of the whole document
+    /// where [`PdfXVerdict::unreached`] is empty too. A file claiming nothing is
     /// not judged.
     #[must_use]
     pub fn validate_pdfx(&self) -> PdfXVerdict {

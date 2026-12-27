@@ -30,24 +30,9 @@ use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, ObjRef, Object, Rect
 
 use super::structure::MAX_FINDINGS_PER_RULE;
 use super::{clauses, UaRaw};
+use crate::judged::{Judging, UnreachedPart};
 use crate::pdfa::FindingKind;
-use crate::stats::Work;
 use crate::structure::{StructKid, StructureTree};
-
-/// How many pages the group visits.
-const MAX_PAGES: usize = 1 << 14;
-
-/// How many annotations one page contributes.
-const MAX_ANNOTATIONS: usize = 4096;
-
-/// How many `/Annots` entries the group reads across the whole document,
-/// duplicates included. An annotation is judged once and a shared array read
-/// once, which makes the walk's work what the file holds; this bounds what it
-/// may hold, as `MAX_ANNOTATION_OBJECTS` bounds the PDF/A colour group's
-/// annotation sweep. Without either, 1 024 pages sharing one `/Annots` of
-/// 4 096 entries — a 166 KB file — cost 13.6 s after the last finding the
-/// group would report.
-const MAX_ANNOTATION_ENTRIES: usize = 1 << 18;
 
 /// How many findings the group reports, across its rules.
 const MAX_FINDINGS: usize = MAX_FINDINGS_PER_RULE * 4;
@@ -89,13 +74,22 @@ struct Enclosing {
     alt: Option<String>,
 }
 
-/// Runs the group over every page, given the tree when there is one.
+/// Runs the group over every page, given the tree when there is one: one of the
+/// verdict's walks, which notes where it stopped.
+///
+/// An annotation is judged once and a shared array read once, which makes the
+/// walk's work what the file holds, and what the verdict may read bounds what
+/// it may hold: without the first, 1 024 pages sharing one `/Annots` of 4 096
+/// entries — a 166 KB file — cost seconds after the last finding the group
+/// would report.
 pub(super) fn rules(
     doc: &CosDocument,
     tree: Option<&StructureTree>,
-    work: Option<&std::sync::Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<UaRaw>,
 ) {
+    // What encloses an annotation may be in what the reader left out of the tree.
+    let is_cut = tree.is_some_and(StructureTree::is_cut);
     let mut enclosing: BTreeMap<ObjRef, Enclosing> = BTreeMap::new();
     if let Some(tree) = tree {
         for element in tree.elements() {
@@ -116,10 +110,14 @@ pub(super) fn rules(
     // that names one from many has not placed it many times.
     let mut arrays: BTreeSet<ObjRef> = BTreeSet::new();
     let mut judged: BTreeSet<ObjRef> = BTreeSet::new();
-    let mut entries = 0usize;
 
-    for page in crate::stats::pages_upto(doc, MAX_PAGES, work) {
+    judging.begin();
+    for page in judging.pages(doc) {
         if reported.full() {
+            break;
+        }
+        if !judging.looks() {
+            judging.miss(UnreachedPart::Annotations, Some(page.index), None);
             break;
         }
         let Ok(object) = doc.get(page.reference) else {
@@ -163,11 +161,11 @@ pub(super) fn rules(
         if read_before {
             continue;
         }
-        for entry in annots.iter().take(MAX_ANNOTATIONS) {
-            if entries >= MAX_ANNOTATION_ENTRIES {
-                break;
+        for entry in annots {
+            if !judging.looks() {
+                judging.miss(UnreachedPart::Annotations, Some(page.index), None);
+                return;
             }
-            entries += 1;
             // An annotation written in place has no object an /OBJR can name,
             // so nothing encloses it; it is judged by the same rules, under
             // the page's number.
@@ -208,7 +206,8 @@ pub(super) fn rules(
             // With no tree at all nothing encloses anything, and the missing
             // tree is the one finding worth having; each annotation reported
             // unenclosed beside it would be the same defect again.
-            if let Some((expected, rule)) = expected.filter(|_| tree.is_some()) {
+            let is_known = parent.is_some() || !is_cut;
+            if let Some((expected, rule)) = expected.filter(|_| tree.is_some() && is_known) {
                 if parent_type != Some(expected) {
                     reported.push(
                         UaRaw {
@@ -233,7 +232,7 @@ pub(super) fn rules(
                 b"Popup" => true,
                 _ => contents || parent_alt,
             };
-            if !described {
+            if !described && is_known {
                 reported.push(
                     UaRaw {
                         rule: clauses::ANNOTATION_TAGGING,

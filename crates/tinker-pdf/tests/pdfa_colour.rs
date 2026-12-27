@@ -1535,17 +1535,16 @@ fn a_tint_transform_reached_by_many_paths_is_compared_once() {
     assert_eq!(parallel_chains([red, blue], [red, red]).one_finding(), ink);
 }
 
-/// The comparison's work budget, which is what bounds it once no pair is
-/// compared twice: side A's level of `fan` functions names the leaves in a
-/// different order from each function, side B's in one order, so every leaf
-/// of A meets every leaf of B — `fan`² pairs, each a leaf's worth of work —
-/// before the last entry of the top-level `/Functions`, where the two sides
-/// differ. Sixteen leaves is well inside the budget and the difference is
-/// found; a hundred and sixty is past it, and a comparison that cannot finish
-/// answers "the same", as a nesting past the depth cap always has: a finding
-/// has to be one the file shows.
+/// A comparison goes to its end, however much there is before it: side A's level
+/// of `fan` functions names the leaves in a different order from each function,
+/// side B's in one order, so every leaf of A meets every leaf of B — `fan`² pairs,
+/// each a leaf's worth of work — before the last entry of the top-level
+/// `/Functions`, where the two sides differ, which is found. One that the verdict
+/// has no room to finish answers "the same", for a finding has to be one the file
+/// shows, and the verdict says that it did not
+/// ([`tinker_pdf::MAX_JUDGED_MULTIPLE`]).
 #[test]
-fn a_comparison_past_its_work_budget_answers_the_same() {
+fn a_comparison_goes_to_its_end_however_much_there_is_before_it() {
     let rotated = |fan: u32| {
         let mut fixture = two_spaces(
             "2",
@@ -1589,13 +1588,15 @@ fn a_comparison_past_its_work_budget_answers_the_same() {
         }
         fixture
     };
-    assert_eq!(
-        rotated(16).one_finding(),
-        FindingKind::SeparationsDisagree {
-            colorant: "Ink".to_string()
-        }
-    );
-    assert_eq!(rotated(160).findings(), Vec::<FindingKind>::new());
+    for fan in [16, 160] {
+        assert_eq!(
+            rotated(fan).one_finding(),
+            FindingKind::SeparationsDisagree {
+                colorant: "Ink".to_string()
+            },
+            "{fan}"
+        );
+    }
 }
 
 /// Rule 6.2.4.4-1: "For any spot colour used in a DeviceN or NChannel colour

@@ -49,15 +49,6 @@ pub(crate) fn pages(doc: &CosDocument, work: Option<&Arc<Work>>) -> Vec<cos_page
     cos_pages::collect_counted(doc, work.map(|work| &**work))
 }
 
-/// [`pages`], stopped at `limit` pages.
-pub(crate) fn pages_upto(
-    doc: &CosDocument,
-    limit: usize,
-    work: Option<&Arc<Work>>,
-) -> Vec<cos_pages::Page> {
-    cos_pages::collect_upto_counted(doc, limit, work.map(|work| &**work))
-}
-
 /// `r`'s bytes through its filter chain, the run counted into `work` when the
 /// operation is counting.
 pub(crate) fn decoded(

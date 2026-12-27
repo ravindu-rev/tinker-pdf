@@ -31,11 +31,13 @@
 //! excludes is [`FindingKind::AnnotationTypeForbidden`]. The corpus
 //! distinguishes them too, in its own fixtures' titles.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{CosDocument, Dict, ObjRef};
 
 use super::{clauses, FindingKind, Flavour, Level, Part, Raw};
+use crate::judged::Judging;
 
 /// The annotation types ISO 32000-1 12.5.6.1 defines, which is the reference
 /// specification for parts 1 to 3.
@@ -135,6 +137,7 @@ pub(super) fn rules(
     flavour: Option<Flavour>,
     dict: &Dict,
     at: ObjRef,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     let Some(flavour) = flavour else {
@@ -154,7 +157,7 @@ pub(super) fn rules(
     annotation_type(doc, flavour, subtype, dict, at, out);
     flags(doc, subtype, dict, at, out);
     opacity(doc, dict, at, out);
-    appearance(doc, flavour, subtype, dict, at, out);
+    appearance(doc, flavour, subtype, (dict, at), judging, out);
 }
 
 /// ISO 19005-1 6.5.2, ISO 19005-2/3 6.3.1, ISO 19005-4 6.3.1.
@@ -338,8 +341,8 @@ fn appearance(
     doc: &CosDocument,
     flavour: Flavour,
     subtype: Option<&[u8]>,
-    dict: &Dict,
-    at: ObjRef,
+    (dict, at): (&Dict, ObjRef),
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     let exempt = subtype.is_some_and(|name| {
@@ -388,7 +391,11 @@ fn appearance(
     // is a dictionary there and a stream everywhere else. The two are not
     // interchangeable and the corpus asserts it in both directions.
     let is_button = subtype == Some(&b"Widget"[..])
-        && field_type(doc, dict).is_some_and(|kind| kind.as_ref() == b"Btn");
+        && field_type(doc, dict, judging).is_some_and(|kind| kind.as_ref() == b"Btn");
+    if judging.is_spent() {
+        // Its field may be a button above where that was looked for.
+        return;
+    }
     if is_button {
         if normal.as_stream().is_some() || normal.as_dict().is_none() {
             out.push(Raw {
@@ -414,25 +421,28 @@ fn appearance(
 /// `/FT` off the widget alone reported `6-4-1-t01-pass-b`, a conforming part 4
 /// file whose two radio widgets have their `/FT` one level up.
 ///
-/// Bounded rather than followed to the end, because a `/Parent` chain in an
-/// untrusted file can be a cycle and ruling 1 forbids a rule that never
-/// returns. Four is past any real field tree's depth.
-fn field_type(doc: &CosDocument, dict: &Dict) -> Option<Arc<[u8]>> {
-    const MAX_FIELD_DEPTH: usize = 4;
-    let mut current = doc.resolve_key(dict, doc.intern(b"FT"));
-    if let Some(kind) = current.as_name().and_then(|kind| doc.name_bytes(kind)) {
-        return Some(kind);
-    }
-    let mut parent = doc.resolve_key(dict, doc.intern(b"Parent"));
-    for _ in 0..MAX_FIELD_DEPTH {
-        let field = parent.as_dict()?;
-        current = doc.resolve_key(field, doc.intern(b"FT"));
-        if let Some(kind) = current.as_name().and_then(|kind| doc.name_bytes(kind)) {
-            return Some(kind);
+/// Followed as far up as there are fields, each a look at one thing: a `/Parent`
+/// chain in an untrusted file can be a cycle, which ends where it comes back.
+fn field_type(doc: &CosDocument, dict: &Dict, judging: &Judging<'_>) -> Option<Arc<[u8]>> {
+    let type_of = |field: &Dict| {
+        let stated = doc.resolve_key(field, doc.intern(b"FT"));
+        stated.as_name().and_then(|kind| doc.name_bytes(kind))
+    };
+    let key = doc.intern(b"Parent");
+    let mut met = BTreeSet::new();
+    let mut found = type_of(dict);
+    let mut above = dict.get(key).cloned();
+    while let (None, Some(parent)) = (&found, &above) {
+        let is_met = parent.as_objref().is_some_and(|own| !met.insert(own));
+        if is_met || !judging.looks() {
+            break;
         }
-        parent = doc.resolve_key(field, doc.intern(b"Parent"));
+        let field = doc.resolve(parent);
+        let field = field.as_dict()?;
+        found = type_of(field);
+        above = field.get(key).cloned();
     }
-    None
+    found
 }
 
 /// Whether the annotation's `/Rect` is a single point.

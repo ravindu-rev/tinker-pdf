@@ -522,9 +522,33 @@ pub struct StructureTree {
     /// their sequences are in the entry of that key and not in their page's
     /// (14.7.4.4).
     listed: BTreeSet<u64>,
+    /// Whether some of the tree was left out for one of this reader's own caps.
+    is_cut: bool,
+}
+
+impl StructureWarning {
+    /// Whether it is that one of this reader's own caps was met, which says nothing against the
+    /// file.
+    pub(crate) fn is_a_cap(&self) -> bool {
+        matches!(
+            self,
+            StructureWarning::DepthCapped { .. }
+                | StructureWarning::ElementCapped
+                | StructureWarning::EntriesCapped
+                | StructureWarning::ValuesCapped
+                | StructureWarning::BytesCapped { .. }
+                | StructureWarning::KidsCapped { .. }
+        )
+    }
 }
 
 impl StructureTree {
+    /// Whether some of the tree was left out for one of this reader's own caps, so that what is
+    /// not here may be in the file.
+    pub(crate) fn is_cut(&self) -> bool {
+        self.is_cut
+    }
+
     /// How many structure elements the tree holds.
     #[must_use]
     pub fn element_count(&self) -> usize {
@@ -998,6 +1022,7 @@ pub(crate) fn bind_counted(
         warnings: Vec::new(),
         namespaces: BTreeMap::new(),
         listed: BTreeSet::new(),
+        is_cut: false,
         contents: HashMap::new(),
     };
     // `get`, not `resolve_key`: an indirect `/K` must arrive at the walk
@@ -1029,7 +1054,7 @@ pub(crate) fn bind_counted(
             namespaces.push(uri);
         }
     }
-    let (warnings, listed) = (walk.warnings, walk.listed);
+    let (warnings, listed, is_cut) = (walk.warnings, walk.listed, walk.is_cut);
 
     let (struct_parents, parent_tree) = read_parent_tree(doc, root, &pages);
 
@@ -1044,6 +1069,7 @@ pub(crate) fn bind_counted(
         struct_parents,
         parent_tree,
         listed,
+        is_cut,
     })
 }
 
@@ -1863,6 +1889,8 @@ struct Walk<'a> {
     namespaces: BTreeMap<ObjRef, bool>,
     /// [`StructureTree::listed`].
     listed: BTreeSet<u64>,
+    /// [`StructureTree::is_cut`].
+    is_cut: bool,
     /// The streams that the content of each page asked about so far is in, by the object
     /// that lists them: any number of pages may share one.
     contents: HashMap<ObjRef, HashSet<ObjRef>>,
@@ -1870,6 +1898,7 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn warn(&mut self, warning: StructureWarning) {
+        self.is_cut |= warning.is_a_cap();
         if self.warnings.len() < MAX_STRUCTURE_WARNINGS && !self.warnings.contains(&warning) {
             self.warnings.push(warning);
         }
@@ -1892,6 +1921,7 @@ impl Walk<'_> {
         let resolved = followed(self.doc, value, &mut held);
         if let Some(items) = resolved.as_array() {
             if items.len() > MAX_KIDS {
+                self.is_cut = true;
                 if let Some(element) = parent {
                     let kids = items.len();
                     self.warn(StructureWarning::KidsCapped { element, kids });
@@ -2065,6 +2095,7 @@ impl Walk<'_> {
         let page = self.page_of(dict).or(inherited_page);
 
         let kids = if depth >= MAX_STRUCTURE_DEPTH {
+            self.is_cut = true;
             if let Some(reference) = reference {
                 self.warn(StructureWarning::DepthCapped { element: reference });
             }

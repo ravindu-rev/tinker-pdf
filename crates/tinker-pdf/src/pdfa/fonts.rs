@@ -61,13 +61,11 @@ use std::sync::Arc;
 use tinker_pdf_cos::font::Font;
 use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Resolve};
 
+use super::codes::{Codes, DrawnCodes};
 use super::content::{self, Named, Op, Which};
 
 use super::{clauses, FindingKind, Flavour, Level, Machinery, Part, Raw, RuleGroup};
-use crate::stats::Work;
-
-/// How many font programs are parsed in one document.
-const MAX_PROGRAM_PARSES: usize = 4096;
+use crate::judged::{Judging, UnreachedPart};
 
 /// The `/Subtype` values a `/FontFile3` stream may declare (ISO 32000-1 9.9
 /// Table 126, as ISO 19005-1 6.3.4 admits them).
@@ -94,13 +92,13 @@ pub(super) fn rules(
     doc: &Arc<CosDocument>,
     machinery: &Machinery,
     flavour: Option<Flavour>,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     if !machinery.reach(RuleGroup::Fonts) {
         return;
     }
-    run(doc, flavour, work, out);
+    run(doc, flavour, judging, out);
 }
 
 /// The font rules, once the group has been reached for.
@@ -112,13 +110,19 @@ pub(super) fn rules(
 pub(crate) fn run(
     doc: &Arc<CosDocument>,
     flavour: Option<Flavour>,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
-    widths(doc, work, out);
-    let mut budget = MAX_PROGRAM_PARSES;
-    usage(doc, work).each(doc, |dict, at| {
-        font(doc, flavour, dict, at, &mut budget, work, out);
+    widths(doc, judging, out);
+    let used = usage(doc, judging);
+    judging.begin();
+    used.each(doc, |dict, at| {
+        if judging.looks() {
+            font(doc, flavour, dict, at, judging, out);
+        }
+        if judging.is_spent() {
+            judging.miss(UnreachedPart::Fonts, None, Some(at));
+        }
     });
 }
 
@@ -130,22 +134,22 @@ pub(crate) fn run(
 /// uses. The findings are this module's own, `FontNotEmbedded` among them,
 /// read exactly as [`run`] reads them: a Type 3 font has no program to embed,
 /// a composite font's program is its descendant's, and a `/FontFile3 null` is
-/// a key present and a program absent. A zero parse budget is what keeps the
-/// programs closed.
-pub(crate) fn embedding(doc: &CosDocument, work: Option<&Arc<Work>>, out: &mut Vec<Raw>) {
-    usage(doc, work).each(doc, |dict, at| embedded(doc, dict, at, work, out));
+/// a key present and a program absent. The programs stay closed.
+pub(crate) fn embedding(doc: &CosDocument, judging: &Judging<'_>, out: &mut Vec<Raw>) {
+    usage(doc, judging).each(doc, |dict, at| embedded(doc, dict, at, out));
 }
 
 /// The names that the document's resources have for the fonts that its pages draw with and that
 /// embed no program, each by the object that the finding about it names ([`embedding`]).
-pub(crate) fn unembedded(doc: &CosDocument) -> BTreeMap<Option<ObjRef>, BTreeSet<Vec<u8>>> {
-    let used = usage(doc, None);
+pub(crate) fn unembedded(
+    doc: &CosDocument,
+    judging: &Judging<'_>,
+) -> BTreeMap<Option<ObjRef>, BTreeSet<Vec<u8>>> {
+    let used = usage(doc, judging);
     let mut names: BTreeMap<Option<ObjRef>, BTreeSet<Vec<u8>>> = BTreeMap::new();
     let mut out = Vec::new();
     for (name, which) in used.by_name() {
-        used.read(doc, which, |dict, at| {
-            embedded(doc, dict, at, None, &mut out);
-        });
+        used.read(doc, which, |dict, at| embedded(doc, dict, at, &mut out));
         for raw in out.drain(..) {
             if matches!(raw.kind, FindingKind::FontNotEmbedded { .. }) {
                 names.entry(raw.object).or_default().insert(name.to_vec());
@@ -156,13 +160,7 @@ pub(crate) fn unembedded(doc: &CosDocument) -> BTreeMap<Option<ObjRef>, BTreeSet
 }
 
 /// [`embedding`], of the one font `dict`, which a finding names by `at`.
-fn embedded(
-    doc: &CosDocument,
-    dict: &Dict,
-    at: ObjRef,
-    work: Option<&Arc<Work>>,
-    out: &mut Vec<Raw>,
-) {
+fn embedded(doc: &CosDocument, dict: &Dict, at: ObjRef, out: &mut Vec<Raw>) {
     let subtype = name_of(doc, dict, b"Subtype").unwrap_or_default();
     let (descriptor_owner, at, program_subtype) = match subtype.as_slice() {
         b"Type3" => return,
@@ -183,18 +181,7 @@ fn embedded(
     };
     let descriptor = doc.resolve_key(&descriptor_owner, doc.intern(b"FontDescriptor"));
     match descriptor.as_dict() {
-        Some(descriptor) => {
-            let mut budget = 0usize;
-            embedded_program(
-                doc,
-                descriptor,
-                &program_subtype,
-                at,
-                &mut budget,
-                work,
-                out,
-            );
-        }
+        Some(descriptor) => embedded_program(doc, descriptor, &program_subtype, at, None, out),
         None => out.push(Raw {
             rule: clauses::FONT_EMBEDDING,
             object: Some(at),
@@ -214,9 +201,9 @@ fn embedded(
 /// whatever order the pages happened to reach the fonts in — a verdict is
 /// compared by tests and read by people, and both want it stable — and those
 /// of the fonts that are no objects after them.
-fn usage(doc: &CosDocument, work: Option<&Arc<Work>>) -> Named {
+fn usage(doc: &CosDocument, judging: &Judging<'_>) -> Named {
     let mut rendered = Named::default();
-    content::walk(doc, work, &mut |op| {
+    content::walk(doc, judging, &mut |op| {
         if !matches!(op.operator, b"Tj" | b"TJ" | b"'" | b"\"") {
             return;
         }
@@ -247,8 +234,7 @@ fn font(
     flavour: Option<Flavour>,
     dict: &Dict,
     at: ObjRef,
-    budget: &mut usize,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     let subtype = name_of(doc, dict, b"Subtype").unwrap_or_default();
@@ -256,7 +242,7 @@ fn font(
     unicode(doc, flavour, dict, &subtype, at, out);
 
     match subtype.as_slice() {
-        b"Type0" => composite(doc, flavour, dict, at, budget, work, out),
+        b"Type0" => composite(doc, flavour, dict, at, judging, out),
         // 9.6.5: a Type 3 font's glyphs *are* content streams, so there is no
         // program to embed and no descriptor to embed it in. The embedding
         // clause has nothing to say about one, and a rule that reported every
@@ -264,22 +250,20 @@ fn font(
         // a defect. Part 4 forbids Type 3 fonts outright; that is 6.2.10.2's
         // rule rather than this one's, and `super::STAGED` names it.
         b"Type3" => {}
-        _ => simple(doc, flavour, dict, &subtype, at, budget, work, out),
+        _ => simple(doc, flavour, dict, &subtype, at, judging, out),
     }
 }
 
 // ---- 6.3.4 / 6.2.11.4.1 Embedding -----------------------------------------
 
 /// A simple font: Type 1, its multiple-master variant, or TrueType.
-#[allow(clippy::too_many_arguments)]
 fn simple(
     doc: &CosDocument,
     flavour: Option<Flavour>,
     dict: &Dict,
     subtype: &[u8],
     at: ObjRef,
-    budget: &mut usize,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     encoding(doc, flavour, dict, subtype, at, out);
@@ -301,7 +285,7 @@ fn simple(
         });
         return;
     };
-    embedded_program(doc, descriptor, subtype, at, budget, work, out);
+    embedded_program(doc, descriptor, subtype, at, Some(judging), out);
 }
 
 /// The descriptor's font-file keys, against the `/Subtype` that named it.
@@ -311,14 +295,14 @@ fn simple(
 /// Three findings come out of that one sentence and they are different
 /// problems: nothing is embedded at all, something is embedded under a key
 /// this font subtype does not admit, or the right key holds bytes that are not
-/// the format it names.
+/// the format it names. The last takes the program itself, which stays closed
+/// where there is no `judging`.
 fn embedded_program(
     doc: &CosDocument,
     descriptor: &Dict,
     subtype: &[u8],
     at: ObjRef,
-    budget: &mut usize,
-    work: Option<&Arc<Work>>,
+    judging: Option<&Judging<'_>>,
     out: &mut Vec<Raw>,
 ) {
     let mut embedded = false;
@@ -372,15 +356,13 @@ fn embedded_program(
 
         // The reach. Everything above this line is the object graph; this is
         // the font program, and it is half of why the group exists as a group.
-        if *budget == 0 {
-            continue;
-        }
-        *budget -= 1;
-        let Ok(bytes) = crate::stats::decoded(doc, program_ref, work) else {
+        let Some(bytes) = judging.and_then(|judging| judging.decoded(doc, program_ref, None))
+        else {
             // A stream whose filter chain will not run is a defect the syntax
             // group and the reader's own warnings already speak about. Saying
             // it a third time under a font clause would be attributing a
-            // filter's problem to a font.
+            // filter's problem to a font. That the program was not read, the
+            // verdict says.
             continue;
         };
         if !parses_as(key, &program_subtype, &bytes) {
@@ -708,15 +690,14 @@ fn composite(
     flavour: Option<Flavour>,
     dict: &Dict,
     at: ObjRef,
-    budget: &mut usize,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     let reading = match flavour.map(|f| f.part) {
         Some(Part::One) | None => CMapReading::PDF_A_1,
         Some(_) => CMapReading::TABLE_118,
     };
-    for (object, kind) in cmap_findings(doc, dict, at, reading, work) {
+    for (object, kind) in cmap_findings(doc, dict, at, reading, judging) {
         let rule = match kind {
             FindingKind::CidSystemInfoMismatch { .. } => clauses::CID_SYSTEM_INFO,
             _ => clauses::CMAPS,
@@ -750,7 +731,7 @@ fn composite(
     let descriptor = doc.resolve_key(descendant, doc.intern(b"FontDescriptor"));
     match descriptor.as_dict() {
         Some(descriptor) => {
-            embedded_program(doc, descriptor, &subtype, reference, budget, work, out);
+            embedded_program(doc, descriptor, &subtype, reference, Some(judging), out);
         }
         None => out.push(Raw {
             rule: clauses::FONT_EMBEDDING,
@@ -841,27 +822,14 @@ fn cid_to_gid(doc: &CosDocument, descendant: &Dict, at: ObjRef, out: &mut Vec<Ra
 
 // ---- 6.3.6 / 6.2.11.5 / 6.2.10.5 Font metrics -----------------------------
 
-/// How many distinct codes one font contributes to the width rule.
-const MAX_CODES_PER_FONT: usize = 1 << 12;
-
-/// How many fonts the width rule reads programs for.
-const MAX_WIDTH_FONTS: usize = 1 << 10;
-
 /// The tolerance veraPDF's published test gives the comparison, in 1/1000
 /// em: `Math.abs(widthFromFontProgram - widthFromDictionary) <= 1`. The save
 /// door's embedding pass warns past it and holds what it writes to it
 /// (`crate::embed`), so a face the warning passes is one this rule passes.
 pub(crate) const WIDTH_TOLERANCE: f64 = 1.0;
 
-/// One font the pages drew with at a visible rendering mode, and the codes.
-struct Drawn {
-    /// The page or form scope it was drawn in, which is what decides which
-    /// glyph of the program a code selects.
-    scope: crate::resources::PageResources,
-    /// The resource name it was drawn under, in that scope.
-    name: Vec<u8>,
-    codes: BTreeSet<u32>,
-}
+/// What asking which glyph a code selects counts of what the rule may read.
+const SELECTION: usize = 64;
 
 /// ISO 19005-1 6.3.6, ISO 19005-2/3 6.2.11.5, ISO 19005-4 6.2.10.5: "For
 /// every font embedded in a conforming file and used for rendering, the glyph
@@ -886,100 +854,72 @@ struct Drawn {
 /// `widthFromDictionary == null` exempts. A Type 1 program, whose charstrings
 /// are addressed by name rather than by a glyph index, is not judged; nor is
 /// a Type 3 font, which has no program.
-fn widths(doc: &Arc<CosDocument>, work: Option<&Arc<Work>>, out: &mut Vec<Raw>) {
-    let mut fonts = Named::default();
-    let mut drawn: BTreeMap<Which, Drawn> = BTreeMap::new();
-    content::walk(doc, work, &mut |op| {
-        if !matches!(op.operator, b"Tj" | b"TJ" | b"'" | b"\"")
-            || op.mode == content::RENDER_MODE_INVISIBLE
-        {
-            return;
+fn widths(doc: &Arc<CosDocument>, judging: &Judging<'_>, out: &mut Vec<Raw>) {
+    let is_visible = |op: &Op<'_>| op.mode != content::RENDER_MODE_INVISIBLE;
+    let drawn = DrawnCodes::of(doc, judging, is_visible, |_| true);
+    judging.begin();
+    drawn.each(doc, |which, dict, at, codes| {
+        if judging.looks() {
+            let entry = drawn.fonts().entry(which);
+            let kind = entry.and_then(|entry| width_disagreement(doc, dict, entry, codes, judging));
+            out.extend(kind.map(|kind| Raw {
+                rule: clauses::FONT_METRICS,
+                object: Some(at),
+                kind,
+            }));
         }
-        let (Some(name), Some(resources)) = (op.font, op.resources) else {
-            return;
-        };
-        let Some(which) = font_of(doc, op, &mut fonts) else {
-            return;
-        };
-        if !drawn.contains_key(&which) {
-            if drawn.len() >= MAX_WIDTH_FONTS {
-                return;
-            }
-            drawn.insert(
-                which,
-                Drawn {
-                    scope: crate::resources::PageResources::from_dict_in(
-                        doc,
-                        resources.clone(),
-                        None,
-                        crate::resources::Operation::new(work.cloned()),
-                    ),
-                    name: name.to_vec(),
-                    codes: BTreeSet::new(),
-                },
-            );
-        }
-        let Some(entry) = drawn.get_mut(&which) else {
-            return;
-        };
-        for token in op.operands {
-            if let tinker_pdf_content::Token::String(bytes) = token {
-                for (code, _, _) in
-                    tinker_pdf_content::FontSource::decode(&entry.scope, &entry.name, bytes)
-                {
-                    if entry.codes.len() < MAX_CODES_PER_FONT {
-                        entry.codes.insert(code);
-                    }
-                }
-            }
+        if judging.is_spent() {
+            judging.miss(UnreachedPart::Fonts, None, Some(at));
         }
     });
-
-    for (which, entry) in &drawn {
-        fonts.read(doc, *which, |dict, at| {
-            let font = tinker_pdf_cos::font::read(doc, dict);
-            if let Some(kind) = width_disagreement(doc, &font, entry, work) {
-                out.push(Raw {
-                    rule: clauses::FONT_METRICS,
-                    object: Some(at),
-                    kind,
-                });
-            }
-        });
-    }
 }
 
-/// The first code of `drawn` whose width in the font dictionary is another than
-/// in the program, as what [`widths`] finds. One per font: it says that the
-/// dictionary and the program describe different faces, and a finding per glyph
-/// would be the same statement many times.
+/// The first code of `codes` whose width in the font dictionary `dict` is
+/// another than in the program, as what [`widths`] finds. One per font: it says
+/// that the dictionary and the program describe different faces, and a finding
+/// per glyph would be the same statement many times.
+///
+/// `entry` is the font as a resource, for the glyph that a code selects is the
+/// font's alone to say, whatever else stands in the resources it was drawn with.
 fn width_disagreement(
-    doc: &CosDocument,
-    font: &Font,
-    drawn: &Drawn,
-    work: Option<&Arc<Work>>,
+    doc: &Arc<CosDocument>,
+    dict: &Dict,
+    entry: Object,
+    codes: &Codes,
+    judging: &Judging<'_>,
 ) -> Option<FindingKind> {
-    let bytes = crate::stats::decoded(doc, font.program()?.stream, work).ok()?;
+    const NAME: &[u8] = b"F";
+    let font: Font = tinker_pdf_cos::font::read(doc, dict);
+    let bytes = judging.decoded(doc, font.program()?.stream, None)?;
+    // What says which glyph a code selects reads both once more.
+    judging.takes(bytes.len() + 2 * font.bytes_read());
     let metrics = ProgramMetrics::read(&bytes)?;
-    let id = tinker_pdf_content::FontSource::font_id(&drawn.scope, &drawn.name);
-    drawn.codes.iter().find_map(|code| {
-        let (dictionary, stated) = font.width_of(*code);
-        if !stated {
-            return None;
-        }
-        let selection = drawn.scope.selection(id, *code)?;
-        if !selection.stated || selection.glyph == 0 {
-            return None;
-        }
-        let program = metrics.advance(selection.glyph)?;
-        ((program - dictionary).abs() > WIDTH_TOLERANCE).then(|| {
-            FindingKind::GlyphWidthInconsistent {
-                code: *code,
-                dictionary: dictionary.round() as i64,
-                program: program.round() as i64,
+    let fonts = Dict::from_entries([(doc.intern(NAME), entry)]);
+    let resources = Dict::from_entries([(Name::FONT, Object::Dict(fonts))]);
+    let operation = crate::resources::Operation::new(judging.work().cloned());
+    let scope = crate::resources::PageResources::from_dict_in(doc, resources, None, operation);
+    let id = tinker_pdf_content::FontSource::font_id(&scope, NAME);
+    let codes = codes.iter().take_while(|_| judging.takes(SELECTION));
+    codes
+        .filter_map(|code| {
+            let (dictionary, stated) = font.width_of(code);
+            if !stated {
+                return None;
             }
+            let selection = scope.selection(id, code)?;
+            if !selection.stated || selection.glyph == 0 {
+                return None;
+            }
+            let program = metrics.advance(selection.glyph)?;
+            ((program - dictionary).abs() > WIDTH_TOLERANCE).then(|| {
+                FindingKind::GlyphWidthInconsistent {
+                    code,
+                    dictionary: dictionary.round() as i64,
+                    program: program.round() as i64,
+                }
+            })
         })
-    })
+        .next()
 }
 
 /// A font program's advances in 1/1000 em, whichever outline format it is:
@@ -1128,10 +1068,6 @@ pub(crate) const PREDEFINED_CMAPS: &[&[u8]] = &[
     b"UniKS-UTF16-V",
 ];
 
-/// How many tokens of an embedded CMap program are read for its `/WMode`
-/// and its `usecmap`.
-const MAX_CMAP_TOKENS: usize = 1 << 16;
-
 /// The two CMaps ISO 19005-1 lets a file leave unembedded.
 const IDENTITY_CMAPS: &[&[u8]] = &[b"Identity-H", b"Identity-V"];
 
@@ -1199,7 +1135,7 @@ pub(crate) fn cmap_findings(
     font: &Dict,
     at: ObjRef,
     reading: CMapReading,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
 ) -> Vec<(ObjRef, FindingKind)> {
     let mut out = Vec::new();
     let key = doc.intern(b"Encoding");
@@ -1223,13 +1159,14 @@ pub(crate) fn cmap_findings(
             // 7.3.8: a stream is indirect, so the entry is a reference.
             let named = font.get(key).and_then(|entry| doc.stream_named(entry));
             let reference = named.unwrap_or(at);
-            let program = crate::stats::decoded(doc, reference, work).unwrap_or_default();
-            let (program_mode, used) = cmap_program(&program);
+            let program = judging.decoded(doc, reference, None);
+            let (program_mode, used) = program.as_deref().map(cmap_program).unzip();
             let dictionary_mode = doc
                 .resolve_key(&stream.dict, doc.intern(b"WMode"))
                 .as_int()
                 .unwrap_or(0);
-            if dictionary_mode != program_mode {
+            // A program that was not read says neither.
+            if let Some(program_mode) = program_mode.filter(|mode| *mode != dictionary_mode) {
                 out.push((
                     reference,
                     FindingKind::CMapWritingModeMismatch {
@@ -1238,7 +1175,7 @@ pub(crate) fn cmap_findings(
                     },
                 ));
             }
-            let mut referenced: Vec<Vec<u8>> = used.into_iter().collect();
+            let mut referenced: Vec<Vec<u8>> = used.into_iter().flatten().collect();
             match doc
                 .resolve_key(&stream.dict, doc.intern(b"UseCMap"))
                 .as_ref()
@@ -1298,12 +1235,7 @@ fn cmap_program(program: &[u8]) -> (i64, BTreeSet<Vec<u8>>) {
     let mut used = BTreeSet::new();
     let mut previous: Vec<Token> = Vec::new();
     let mut tokenizer = Tokenizer::new(program);
-    let mut seen = 0usize;
     while let Some(token) = tokenizer.next_token() {
-        seen += 1;
-        if seen > MAX_CMAP_TOKENS {
-            break;
-        }
         if let Token::Operator(operator) = &token {
             match (operator.as_slice(), previous.as_slice()) {
                 // `/WMode 1 def`: the first definition is the CMap's own.

@@ -5,7 +5,10 @@
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use tinker_pdf::{DefectCategory, DestKind, DocumentBuilder, Encryption, Target, WriteOptions};
+use tinker_pdf::{
+    ArchivalLevel, ArchivalPart, ArchivalProfile, DefectCategory, DestKind, DeviceSpace,
+    DocumentBuilder, Encryption, Target, WriteOptions, SRGB_PROFILE,
+};
 
 #[path = "../../../crates/tinker-pdf/tests/written_support/mod.rs"]
 mod written_support;
@@ -262,6 +265,66 @@ fn of_several_the_first_is_what_it_exits_with() {
 }
 
 /// The help states the contract: the status of each category, beside its name.
+/// **A file that its standard's rules were not held to the end of has not passed**, though they
+/// find nothing in what they read: the content of its page is torn where it is compressed, which
+/// is said, and the status is that of a file that failed.
+#[test]
+fn a_file_that_was_not_judged_to_its_end_has_not_passed() {
+    let mut builder = DocumentBuilder::archival(ArchivalProfile {
+        part: ArchivalPart::Two,
+        level: Some(ArchivalLevel::B),
+        destination_profile: SRGB_PROFILE.to_vec(),
+        destination_space: DeviceSpace::Rgb,
+        output_condition: "sRGB IEC 61966-2-1".to_string(),
+        language: None,
+    });
+    builder.add_page(200.0, 100.0, |page| {
+        for at in 0..40 {
+            page.fill_rect(10.0 + 2.0 * f64::from(at), 10.0, 1.0, 50.0, 0.25);
+        }
+    });
+    let bytes = builder.finish_archival().expect("nothing is refused");
+    let bytes = authored("an archived page", bytes);
+    let bytes = bytes.editor().save(&WriteOptions {
+        compress: true,
+        ..WriteOptions::default()
+    });
+    authored("an archived page, compressed", &bytes[..]);
+    let whole = file("judged", "whole", &bytes);
+    let passed = check(&["--pdfa", &whole]);
+    let said = String::from_utf8_lossy(&passed.stdout).into_owned();
+    assert_eq!(passed.status.code(), Some(0), "{said}");
+    assert!(!said.contains("did not get to"), "{said}");
+    assert!(!said.contains("not judged"), "{said}");
+
+    // The page's content is the stream that is no metadata and no profile.
+    let page = past(&bytes, 0, b"/Contents ");
+    let digits = bytes[page..]
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit());
+    let object = String::from_utf8_lossy(&bytes[page..page + digits.count()]).into_owned();
+    let mut torn = bytes.clone();
+    let at = past(&torn, 0, format!("\n{object} 0 obj").as_bytes());
+    let data = past(&torn, past(&torn, at, b"/FlateDecode"), b"stream\n");
+    // Its first block says that it is of the kind that there is none of (RFC 1951, 3.2.3).
+    torn[data + 2] |= 0b110;
+    let torn = file("judged", "torn", &torn);
+    let failed = check(&["--pdfa", &whole, &torn]);
+    let said = String::from_utf8_lossy(&failed.stdout).into_owned();
+    assert_eq!(failed.status.code(), Some(1), "{said}");
+    let unread =
+        format!("pdfa did not get to all the data of object {object} 0, which page 1 draws");
+    assert_eq!(said.matches("did not get to").count(), 1, "{said}");
+    assert!(said.contains(&unread), "{said}");
+    assert!(said.contains("0 with conformance findings"), "{said}");
+    assert!(said.contains("1 not judged to their end"), "{said}");
+    let why = String::from_utf8_lossy(&failed.stderr).into_owned();
+    assert!(
+        why.contains("1 files were not judged to their end"),
+        "{why}"
+    );
+}
+
 #[test]
 fn the_help_states_each_status() {
     let help = Command::new(env!("CARGO_BIN_EXE_tpdf"))

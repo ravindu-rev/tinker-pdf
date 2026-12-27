@@ -11,37 +11,29 @@
 
 use std::collections::BTreeSet;
 
-use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, ObjRef, Object, XrefEntry};
+use tinker_pdf_cos::{decode_text_string, trees, CosDocument, Dict, ObjRef, Object, XrefEntry};
 
 use super::{clauses, UaPart, UaRaw};
+use crate::judged::{Judging, UnreachedPart};
 use crate::pdfa::FindingKind;
-
-/// How many indirect objects the object-graph rules visit.
-const MAX_OBJECTS: usize = 1 << 20;
-
-/// How deep the walk into one object's direct values goes.
-const MAX_NESTING: u32 = 32;
 
 /// How many findings one rule contributes, for the reason
 /// `super::structure::MAX_FINDINGS_PER_RULE` gives.
 const MAX_FINDINGS_PER_RULE: usize = 64;
 
-/// How many optional content configurations are read.
-const MAX_CONFIGS: usize = 1 << 10;
-
 /// Runs the syntax group.
-pub(super) fn rules(doc: &CosDocument, part: UaPart, out: &mut Vec<UaRaw>) {
+pub(super) fn rules(doc: &CosDocument, part: UaPart, judging: &Judging<'_>, out: &mut Vec<UaRaw>) {
     if let Some(catalog) = doc.catalog() {
         metadata_stream(doc, &catalog, out);
         display_doc_title(doc, &catalog, out);
-        optional_content(doc, &catalog, part, out);
+        optional_content(doc, &catalog, part, judging, out);
         xfa(doc, &catalog, out);
         if part == UaPart::Two {
-            embedded_file_descriptions(doc, &catalog, out);
+            embedded_file_descriptions(doc, &catalog, judging, out);
         }
     }
     encryption(doc, out);
-    objects(doc, part, out);
+    objects(doc, part, judging, out);
 }
 
 /// UA-1 7.1-8, UA-2 8.11.1-2: "The Catalog dictionary of a conforming file
@@ -110,32 +102,42 @@ fn display_doc_title(doc: &CosDocument, catalog: &Dict, out: &mut Vec<UaRaw>) {
 ///
 /// The `/AS` half is one sentence in both (7.10-2, 8.7-2): "The AS key shall
 /// not appear in any optional content configuration dictionary."
-fn optional_content(doc: &CosDocument, catalog: &Dict, part: UaPart, out: &mut Vec<UaRaw>) {
+fn optional_content(
+    doc: &CosDocument,
+    catalog: &Dict,
+    part: UaPart,
+    judging: &Judging<'_>,
+    out: &mut Vec<UaRaw>,
+) {
     let properties = doc.resolve_key(catalog, doc.intern(b"OCProperties"));
     let Some(properties) = properties.as_dict() else {
         return;
     };
-    let mut configs: Vec<(Option<ObjRef>, Dict)> = Vec::new();
-    let default = doc.resolve_key(properties, doc.intern(b"D"));
-    if let Some(default) = default.as_dict() {
-        configs.push((properties.get_ref(doc.intern(b"D")), default.clone()));
-    }
+    judging.begin();
+    let default = properties.get(doc.intern(b"D"));
     let listed = doc.resolve_key(properties, doc.intern(b"Configs"));
-    let mut alternatives = 0usize;
-    if let Some(listed) = listed.as_array() {
-        for entry in listed.iter().take(MAX_CONFIGS) {
-            let resolved = doc.resolve(entry);
-            if let Some(config) = resolved.as_dict() {
-                alternatives += 1;
-                configs.push((entry.as_objref(), config.clone()));
-            }
-        }
-    }
+    let listed = listed.as_array().unwrap_or_default();
     let names_required = match part {
         UaPart::One => true,
-        UaPart::Two => alternatives > 0,
+        UaPart::Two => listed
+            .iter()
+            .take_while(|_| judging.looks())
+            .any(|entry| doc.resolve(entry).as_dict().is_some()),
     };
-    for (object, config) in configs.iter().take(MAX_FINDINGS_PER_RULE) {
+    let before = out.len();
+    for entry in default.into_iter().chain(listed) {
+        if out.len() - before >= MAX_FINDINGS_PER_RULE {
+            return;
+        }
+        let object = entry.as_objref();
+        if !judging.looks() {
+            judging.miss(UnreachedPart::Objects, None, object);
+            return;
+        }
+        let config = doc.resolve(entry);
+        let Some(config) = config.as_dict() else {
+            continue;
+        };
         if names_required {
             let name = doc.resolve_key(config, doc.intern(b"Name"));
             let named = name
@@ -144,7 +146,7 @@ fn optional_content(doc: &CosDocument, catalog: &Dict, part: UaPart, out: &mut V
             if !named {
                 out.push(UaRaw {
                     rule: clauses::OPTIONAL_CONTENT,
-                    object: *object,
+                    object,
                     kind: FindingKind::OptionalContentConfigUnnamed,
                 });
             }
@@ -152,7 +154,7 @@ fn optional_content(doc: &CosDocument, catalog: &Dict, part: UaPart, out: &mut V
         if !doc.resolve_key(config, doc.intern(b"AS")).is_null() {
             out.push(UaRaw {
                 rule: clauses::OPTIONAL_CONTENT,
-                object: *object,
+                object,
                 kind: FindingKind::OptionalContentConfigAutoState,
             });
         }
@@ -178,7 +180,12 @@ fn xfa(doc: &CosDocument, catalog: &Dict, out: &mut Vec<UaRaw>) {
 
 /// UA-2 8.14.1-1: "The Desc entry shall be present on all file
 /// specification dictionaries present in the EmbeddedFiles name tree".
-fn embedded_file_descriptions(doc: &CosDocument, catalog: &Dict, out: &mut Vec<UaRaw>) {
+fn embedded_file_descriptions(
+    doc: &CosDocument,
+    catalog: &Dict,
+    judging: &Judging<'_>,
+    out: &mut Vec<UaRaw>,
+) {
     let names = doc.resolve_key(catalog, doc.intern(b"Names"));
     let Some(names) = names.as_dict() else {
         return;
@@ -187,7 +194,11 @@ fn embedded_file_descriptions(doc: &CosDocument, catalog: &Dict, out: &mut Vec<U
         return;
     };
     let mut reported = 0usize;
-    for (_, value) in tinker_pdf_cos::trees::name_tree_of(doc, tree) {
+    let entries = trees::whole_name_tree_of(doc, tree).unwrap_or_else(|| {
+        judging.miss(UnreachedPart::Objects, None, tree.as_objref());
+        trees::name_tree_of(doc, tree)
+    });
+    for (_, value) in entries {
         if reported >= MAX_FINDINGS_PER_RULE {
             break;
         }
@@ -229,10 +240,11 @@ fn encryption(doc: &CosDocument, out: &mut Vec<UaRaw>) {
 
 /// The rules over every object: embedded file specifications under part 1,
 /// and reference XObjects.
-fn objects(doc: &CosDocument, part: UaPart, out: &mut Vec<UaRaw>) {
+fn objects(doc: &CosDocument, part: UaPart, judging: &Judging<'_>, out: &mut Vec<UaRaw>) {
+    judging.begin();
     let mut seen: BTreeSet<u32> = BTreeSet::new();
     let mut counts = Counts::default();
-    for (num, entry) in doc.xref().iter().take(MAX_OBJECTS) {
+    for (num, entry) in doc.xref().iter() {
         let gen = match entry {
             XrefEntry::Free { .. } => continue,
             XrefEntry::Offset { gen, .. } => gen,
@@ -242,6 +254,10 @@ fn objects(doc: &CosDocument, part: UaPart, out: &mut Vec<UaRaw>) {
             continue;
         }
         let reference = ObjRef::new(num, gen);
+        if !judging.looks() {
+            judging.miss(UnreachedPart::Objects, None, Some(reference));
+            return;
+        }
         let Ok(object) = doc.get(reference) else {
             continue;
         };
@@ -249,9 +265,10 @@ fn objects(doc: &CosDocument, part: UaPart, out: &mut Vec<UaRaw>) {
             reference_xobject(doc, &stream.dict, reference, &mut counts, out);
         }
         if part == UaPart::One {
-            walk(doc, &object, reference, 0, &mut counts, out);
+            walk(doc, &object, reference, &mut counts, out);
         }
     }
+    judging.has_read_every_object(doc);
 }
 
 #[derive(Default)]
@@ -287,33 +304,24 @@ fn reference_xobject(
     }
 }
 
-/// Every dictionary inside one object, for the file specification rule.
-fn walk(
-    doc: &CosDocument,
-    object: &Object,
-    at: ObjRef,
-    depth: u32,
-    counts: &mut Counts,
-    out: &mut Vec<UaRaw>,
-) {
-    if depth > MAX_NESTING {
-        return;
-    }
+/// Every dictionary inside one object, for the file specification rule: as deep as
+/// the reader has one nest ([`tinker_pdf_cos::limits::MAX_NEST_DEPTH`]).
+fn walk(doc: &CosDocument, object: &Object, at: ObjRef, counts: &mut Counts, out: &mut Vec<UaRaw>) {
     match object {
         Object::Array(values) => {
             for value in values {
-                walk(doc, value, at, depth + 1, counts, out);
+                walk(doc, value, at, counts, out);
             }
         }
         Object::Dict(dict) => {
             file_specification(doc, dict, at, counts, out);
             for (_, value) in dict.entries() {
-                walk(doc, value, at, depth + 1, counts, out);
+                walk(doc, value, at, counts, out);
             }
         }
         Object::Stream(stream) => {
             for (_, value) in stream.dict.entries() {
-                walk(doc, value, at, depth + 1, counts, out);
+                walk(doc, value, at, counts, out);
             }
         }
         _ => {}

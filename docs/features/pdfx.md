@@ -38,10 +38,10 @@ secondary source as the design quotes it, and cites its section:
   bleed box, a `PrinterMark`'s with the trim or art box (AN 2.28); every
   private `/Info` entry a text string (AN 2.29). An annotation is judged
   once, on the first page that names it, and an indirect `/Annots` array
-  read once; the walk reads at most 2^18 entries across the document, and
-  the box, filter and annotation rules report at most sixty-four findings
-  each, so a file naming one defect from every page is one finding's worth
-  of provenance rather than millions.
+  read once; the walk goes to the last page's, and the box, filter and
+  annotation rules report at most sixty-four findings each, so a file naming one
+  defect from every page is one finding's worth of provenance rather than
+  millions.
 - **Print**, the content walk and the output intent: a `GTS_PDFX` output
   intent, embedding a destination profile or naming a registered
   characterization by `/OutputConditionIdentifier` and `/RegistryName`
@@ -79,6 +79,11 @@ Every PDF/X-4 clause is `Unread` by its 15930-7 title, and each unvalidated
 level is one `Unread` gap naming the whole part. `PDFX_STAGED` and
 `PDFX_UNREAD` are the static lists.
 
+**And so is what a verdict did not get to.** `PdfXVerdict::unreached` names the
+places of the document that no rule was held to, each an `Unreached`, as
+[PDF/A](pdfa.md)'s verdict has them, by the same walks and the same bound on what
+one reads. `PdfXVerdict::found_nothing` is false where there is one.
+
 ## API
 
 ```rust
@@ -115,8 +120,9 @@ A file claiming no level it validates is not judged, and walks and decodes
 nothing.
 
 `tpdf check --pdfx` prints the claimed level, every finding with its clause,
-the groups that ran and how many clauses were abstained on in each class; it
-exits non-zero when a file breaks a requirement of the level it claims.
+what of the file was not got to, the groups that ran and how many clauses were
+abstained on in each class; it exits non-zero when a file breaks a requirement of
+the level it claims, and when it was not judged to its end.
 
 ## Verified
 

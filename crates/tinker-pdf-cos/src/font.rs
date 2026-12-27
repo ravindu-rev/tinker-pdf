@@ -197,6 +197,8 @@ pub struct Font {
     built_in: Option<BuiltInEncoding>,
     /// Vertical writing, from the encoding CMap (9.7.4.3).
     vertical: bool,
+    /// [`Font::bytes_read`].
+    bytes_read: usize,
     /// Composite fonts: the descendant's `/CIDSystemInfo`, where it reads
     /// ([`Font::character_collection`]).
     collection: Option<CharacterCollection>,
@@ -397,6 +399,17 @@ impl Font {
     #[must_use]
     pub fn has_cid_to_gid_map(&self) -> bool {
         self.cid_to_gid.is_some()
+    }
+
+    /// How much was gone through to read the font, in bytes: what the CMaps and the map of its
+    /// glyphs decode to, and [`LISTED`] for each number of its lists.
+    ///
+    /// Any number of fonts may name one stream or one list, so whoever reads every font of a
+    /// document pays for them by this.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn bytes_read(&self) -> usize {
+        self.bytes_read
     }
 
     /// Where this font's embedded program is (9.9), if it embeds one.
@@ -916,7 +929,11 @@ impl Font {
     }
 }
 
-/// Parses the CMap stream at `r`, following its `usecmap` chain (9.7.5.3).
+/// What a number in a list of a font's counts, in [`Font::bytes_read`].
+const LISTED: usize = 8;
+
+/// Parses the CMap stream at `r`, following its `usecmap` chain (9.7.5.3), and says how many bytes
+/// its streams decode to.
 ///
 /// The closure is how a chain that starts in a leaf crate reaches a document
 /// stream. `tinker-pdf-font` can see that a CMap wants a parent and can name
@@ -927,7 +944,11 @@ impl Font {
 /// Every source on the chain is remembered beside the stream it came from, so
 /// a parent's own `/UseCMap` can be answered too, and every leniency comes
 /// back attributed to the CMap stream that caused it rather than to the font.
-fn read_cmap<R: Resolve + ?Sized>(doc: &R, r: ObjRef, sink: &mut WarningSink) -> Option<CMap> {
+fn read_cmap<R: Resolve + ?Sized>(
+    doc: &R,
+    r: ObjRef,
+    sink: &mut WarningSink,
+) -> Option<(CMap, usize)> {
     let bytes = doc.stream_decoded(r).ok()?;
 
     use tinker_pdf_font::cmap::{ParentRef, ParentSource, Warning as CMapWarning};
@@ -998,7 +1019,8 @@ fn read_cmap<R: Resolve + ?Sized>(doc: &R, r: ObjRef, sink: &mut WarningSink) ->
     {
         sink.warn_at(at, Some(r), kind);
     }
-    Some(parsed.cmap)
+    let bytes_read = sources.iter().map(|(source, _)| source.len()).sum();
+    Some((parsed.cmap, bytes_read))
 }
 
 /// Reads a font dictionary.
@@ -1043,6 +1065,7 @@ pub fn read_in<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Font {
     // the document, which is where a caller looks for them.
     let mut sink = WarningSink::new();
 
+    let (to_unicode, bytes_read) = read_to_unicode(doc, dict, &mut sink).unzip();
     let mut font = Font {
         kind,
         built_in: match kind {
@@ -1056,7 +1079,7 @@ pub fn read_in<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Font {
         base_encoding: BaseEncoding::Standard,
         base_encoding_named: false,
         encoding_cmap: None,
-        to_unicode: read_to_unicode(doc, dict, &mut sink),
+        to_unicode,
         cid_widths: HashMap::new(),
         default_width: 1000.0,
         cid_vertical: HashMap::new(),
@@ -1069,6 +1092,7 @@ pub fn read_in<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Font {
         gid_to_cid: OnceLock::new(),
         standard: None,
         vertical: false,
+        bytes_read: bytes_read.unwrap_or(0),
         collection: None,
         symbolic: false,
         encoding_approximate: false,
@@ -1090,7 +1114,7 @@ fn read_to_unicode<R: Resolve + ?Sized>(
     doc: &R,
     dict: &Dict,
     sink: &mut WarningSink,
-) -> Option<CMap> {
+) -> Option<(CMap, usize)> {
     let r = dict.get_ref(Name::TO_UNICODE)?;
     read_cmap(doc, r, sink)
 }
@@ -1156,7 +1180,8 @@ fn read_encoding<R: Resolve + ?Sized>(
 
     // An embedded CMap stream, for a composite font.
     if let Some(r) = dict.get_ref(key) {
-        if let Some(cmap) = read_cmap(doc, r, sink) {
+        if let Some((cmap, bytes_read)) = read_cmap(doc, r, sink) {
+            font.bytes_read += bytes_read;
             font.vertical = cmap.is_vertical();
             // 9.7.5.3 merges the parent's flag in, so an embedded CMap that
             // inherits from a table this build left out is approximate too.
@@ -1188,6 +1213,7 @@ fn read_encoding<R: Resolve + ?Sized>(
     // number restarts the code counter.
     let diffs = doc.resolve_key(enc, Name::DIFFERENCES);
     if let Some(items) = diffs.as_array() {
+        font.bytes_read += LISTED * items.len();
         let mut code = 0u32;
         for item in items {
             behind(doc, item, |item| match item {
@@ -1214,6 +1240,7 @@ fn read_simple<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font, base_
 
     let widths = doc.resolve_key(dict, Name::WIDTHS);
     if let Some(items) = widths.as_array() {
+        font.bytes_read += LISTED * items.len();
         for (i, item) in items.iter().enumerate() {
             let resolved = doc.resolve(item);
             if let Some(w) = resolved.as_number() {
@@ -1267,6 +1294,7 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
     // 9.7.4.3: /W is [ c [w1 w2 ...] ] or [ cfirst clast w ], mixed freely.
     let w = doc.resolve_key(cid_font, Name::W);
     if let Some(items) = w.as_array() {
+        font.bytes_read += LISTED * items.len();
         let values: Vec<Arc<Object>> = items.iter().map(|o| doc.resolve(o)).collect();
         let mut i = 0usize;
         while i < values.len() {
@@ -1275,6 +1303,7 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
             };
             match values.get(i + 1).map(|o| o.as_ref()) {
                 Some(Object::Array(list)) => {
+                    font.bytes_read += LISTED * list.len();
                     for (k, item) in list.iter().enumerate() {
                         if let Some(width) = doc.resolve(item).as_number() {
                             if let Ok(cid) = u32::try_from(start.saturating_add(k as i64)) {
@@ -1294,6 +1323,8 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
                     // A hostile range would fill memory; bound it to the CID
                     // space, which is what a real font can address anyway.
                     let end = end.min(start.saturating_add(65_535));
+                    let count = usize::try_from(end.saturating_sub(start)).unwrap_or(0);
+                    font.bytes_read += LISTED * count;
                     for cid in start..=end {
                         if let Ok(cid) = u32::try_from(cid) {
                             font.cid_widths.insert(cid, width);
@@ -1335,6 +1366,7 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
     // CID after the first entry gets metrics that are not its own.
     let w2 = doc.resolve_key(cid_font, Name::W2);
     if let Some(items) = w2.as_array() {
+        font.bytes_read += LISTED * items.len();
         let values: Vec<Arc<Object>> = items.iter().map(|o| doc.resolve(o)).collect();
         let mut i = 0usize;
         while i < values.len() {
@@ -1343,6 +1375,7 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
             };
             match values.get(i + 1).map(|o| o.as_ref()) {
                 Some(Object::Array(list)) => {
+                    font.bytes_read += LISTED * list.len();
                     // A trailing partial triple is not a fourth CID's metrics
                     // and cannot be guessed at, so `chunks_exact` drops it.
                     for (k, triple) in list.chunks_exact(3).enumerate() {
@@ -1374,6 +1407,8 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
                     // Bounded exactly as /W's range form is, and for the same
                     // reason: a hostile `clast` would otherwise fill memory.
                     let end = end.min(start.saturating_add(65_535));
+                    let count = usize::try_from(end.saturating_sub(start)).unwrap_or(0);
+                    font.bytes_read += LISTED * count;
                     for cid in start..=end {
                         if let Ok(cid) = u32::try_from(cid) {
                             font.cid_vertical.insert(cid, (v_x, v_y, w1_y));
@@ -1393,6 +1428,7 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
     // unknown permutation would be worse than one that draws them in order.
     if let Some(reference) = cid_font.get_ref(Name::CID_TO_GID_MAP) {
         if let Ok(mut bytes) = doc.stream_decoded(reference) {
+            font.bytes_read += bytes.len();
             // The table is indexed by a CID and yields a two-byte glyph
             // index, so nothing past CID 65535 can ever be looked up. A
             // hostile stream is truncated rather than held whole.

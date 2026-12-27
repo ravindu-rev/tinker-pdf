@@ -71,8 +71,8 @@ number differs.
   are held to none of these; a `Popup`, a `Form` element's `Role`, and a
   media clip's `/CT` and `/Alt` are staged by name. An annotation is judged
   once, on the first page that names it, and an indirect `/Annots` array
-  read once (`/Tabs` is read on every page); the walk reads at most
-  2^18 entries across the document and stops at the group's 256 findings.
+  read once (`/Tabs` is read on every page); the walk goes to the last page's, or
+  stops at the group's 256 findings.
 - **Fonts**: **the PDF/A font group, run for a PDF/UA claim** under a part 2,
   level U reading and re-numbered kind by kind, over the fonts a page draws
   with at a visible rendering mode — embedding (UA-1 7.21.4.1, UA-2
@@ -84,9 +84,8 @@ number differs.
   outside Table 118 (7.21.3.3, 8.4.5.4), and its collection the CIDFont's
   (7.21.3.1, 8.4.5.3.1) — and one rule of its own: no drawn code whose
   `/ToUnicode` maps to U+0000, U+FEFF or U+FFFE (7.21.7, 8.4.5.8), over every
-  code below 2^16 a font draws and its first 1 024 wider ones — kept as codes,
-  the drawn strings held a mebibyte at a time.
-  A Type 3 font, whose glyphs are content streams, has no program to embed.
+  code that a font draws — kept as codes, the drawn strings held a mebibyte at a
+  time. A Type 3 font, whose glyphs are content streams, has no program to embed.
 
 **One rule, two standards.** Where ISO 14289 asks what ISO 19005 asks, the
 PDF/A rule runs and the clause is ISO 14289's: the font group above, the
@@ -103,6 +102,15 @@ the part the verdict did not decide, each a `PdfUaAbstention`: its class and a
 is one of two: `Staged` — a reader could decide it and the machinery is
 missing, which is a milestone — and `Undecidable` — a judgement about meaning,
 which is a limit. `PDFUA_STAGED` and `PDFUA_UNDECIDABLE` are the static lists.
+
+**And so is what a verdict did not get to.** The abstentions are clauses, and
+`PdfUaVerdict::unreached` is places of the document: each an `Unreached`, as
+[PDF/A](pdfa.md)'s verdict has them, by the same walks and the same bound on what
+one reads. `PdfUaVerdict::found_nothing` is false where there is one. A structure
+tree that is larger than its reader's own bounds is one such place and no
+finding, for that says nothing against the file; and what is missing from the part
+of it that was read, an element around an annotation or a language, is not
+reported as missing from the file.
 
 ## API
 
@@ -134,8 +142,9 @@ the XMP packet, read once for the claim, the content each walk decodes, the
 programs PDF/A's font rules read, and each `/ToUnicode` CMap the rule reads.
 
 `tpdf check --pdfua` prints the claimed part, every finding with its clause,
-the groups that ran, and how many clauses were abstained on in each class; it
-exits non-zero when a file breaks a clause of the part it claims.
+what of the file was not got to, the groups that ran, and how many clauses were
+abstained on in each class; it exits non-zero when a file breaks a clause of the
+part it claims, and when it was not judged to its end.
 
 ## Where the clause numbers come from
 

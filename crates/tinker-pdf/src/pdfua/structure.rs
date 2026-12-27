@@ -15,9 +15,9 @@ use std::collections::BTreeMap;
 use tinker_pdf_cos::{decode_text_string, ObjRef, STANDARD_STRUCTURE_TYPES};
 
 use super::{clauses, UaPart, UaRaw};
+use crate::judged::{Judging, UnreachedPart};
 use crate::pdfa::logical::{language_is_well_formed, LanguageGrammar};
 use crate::pdfa::{FindingKind, Machinery, RuleGroup};
-use crate::stats::Work;
 use crate::structure::{heading_level, StructElement, StructKid, StructureTree, StructureWarning};
 use crate::Document;
 
@@ -35,7 +35,7 @@ pub(super) fn rules(
     document: &Document,
     machinery: &Machinery,
     part: UaPart,
-    work: Option<&std::sync::Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<UaRaw>,
 ) {
     if !machinery.reach(RuleGroup::Structure) {
@@ -44,18 +44,24 @@ pub(super) fn rules(
     // The catalog's `/Lang` is read whether or not there is a tree: a file
     // with no structure at all still states, or fails to state, a language.
     catalog_language(document, part, out);
-    let Some(tree) = crate::structure::bind_counted(&document.inner, work) else {
+    let Some(tree) = crate::structure::bind_counted(&document.inner, judging.work()) else {
         out.push(UaRaw::file(
             clauses::STRUCTURE_HIERARCHY,
             FindingKind::StructureTreeMissing,
         ));
         if part == UaPart::One {
-            super::annotations::rules(&document.inner, None, work, out);
+            super::annotations::rules(&document.inner, None, judging, out);
         }
         return;
     };
+    // A tree that the reader left some of out for its own caps is not one that
+    // cannot be walked: that says something of this build, and the verdict says
+    // it in those words. Nor is what is missing from it missing from the file.
+    if tree.is_cut() {
+        judging.miss(UnreachedPart::Structure, None, None);
+    }
     if part == UaPart::One {
-        super::annotations::rules(&document.inner, Some(&tree), work, out);
+        super::annotations::rules(&document.inner, Some(&tree), judging, out);
     }
     if !tree.marked {
         out.push(UaRaw::file(clauses::MARKED, FindingKind::NotMarkedAsTagged));
@@ -68,10 +74,12 @@ pub(super) fn rules(
     // name, as the census excluded them, so this rule still decides what it
     // was measured deciding.
     if tree.warnings.iter().any(|warning| {
-        !matches!(
-            warning,
-            StructureWarning::AttributeIgnored { .. } | StructureWarning::NamespaceIgnored { .. }
-        )
+        !warning.is_a_cap()
+            && !matches!(
+                warning,
+                StructureWarning::AttributeIgnored { .. }
+                    | StructureWarning::NamespaceIgnored { .. }
+            )
     }) {
         out.push(UaRaw::file(
             clauses::STRUCTURE_HIERARCHY,
@@ -82,7 +90,7 @@ pub(super) fn rules(
     if part == UaPart::One {
         headings(&tree, out);
     }
-    if !states_a_language(document, &tree) {
+    if !states_a_language(document, &tree) && !tree.is_cut() {
         out.push(UaRaw::file(
             clauses::NATURAL_LANGUAGE,
             FindingKind::NaturalLanguageMissing,
@@ -471,7 +479,7 @@ fn grammar(tree: &StructureTree, out: &mut Vec<UaRaw>) {
         if own == "Table" {
             // 7.2-13, 7.2-14: a THead or a TFoot needs a TBody beside it.
             for beside in ["THead", "TFoot"] {
-                if count(beside) > 0 && count("TBody") == 0 {
+                if count(beside) > 0 && count("TBody") == 0 && !tree.is_cut() {
                     push(
                         UaRaw {
                             rule: clauses::STRUCTURE_GRAMMAR,

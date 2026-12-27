@@ -28,27 +28,15 @@
 
 use std::collections::BTreeSet;
 
-use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, XrefEntry};
+use tinker_pdf_cos::{limits, CosDocument, Dict, Name, ObjRef, Object, XrefEntry};
 
 use super::{clauses, FindingKind, Flavour, Level, Machinery, Part, Raw, RuleGroup};
+use crate::judged::{Judging, UnreachedPart};
 
-/// How deep a directly nested array or dictionary is walked.
-///
-/// Indirect references are *not* followed here — every indirect object is
-/// visited in its own right by the cross-reference sweep — so this bounds only
-/// the nesting a single object's own bytes can declare, and stopping at the
-/// bottom of it drops a subtree rather than the file.
-const MAX_NESTING: u32 = 32;
-
-/// How many objects the sweep examines.
-///
-/// The cross-reference table is already bounded by the reader, so this is belt
-/// to that brace: a validator is asked to run over untrusted input, and a
-/// sweep that cannot be bounded is a denial of service with a clause number.
-const MAX_OBJECTS: usize = 1 << 20;
-
-/// How many members of a filter array are read.
-const MAX_FILTER_NAMES: usize = 64;
+/// How many members of a filter array are read: as many as this engine puts a
+/// stream through. The data of one that has more is never read, and the verdict
+/// says so.
+const MAX_FILTER_NAMES: usize = limits::MAX_FILTERS;
 
 /// The actions ISO 19005-1 6.6.1 and ISO 19005-2/3 6.5.1 forbid outright.
 ///
@@ -112,6 +100,7 @@ pub(super) fn rules(
     doc: &CosDocument,
     machinery: &Machinery,
     flavour: Option<Flavour>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     if !machinery.reach(RuleGroup::Syntax) {
@@ -121,7 +110,7 @@ pub(super) fn rules(
     header(doc, part, out);
     trailer(doc, part, out);
     catalog(doc, part, out);
-    objects(doc, flavour, out);
+    objects(doc, flavour, judging, out);
 }
 
 // ---- 6.1.2 File header ----------------------------------------------------
@@ -461,9 +450,10 @@ fn catalog(doc: &CosDocument, part: Option<Part>, out: &mut Vec<Raw>) {
 /// nesting walked without following references — every referenced object has
 /// its own entry, so following them would visit the same dictionaries twice
 /// and would need a cycle guard to do it.
-fn objects(doc: &CosDocument, flavour: Option<Flavour>, out: &mut Vec<Raw>) {
+fn objects(doc: &CosDocument, flavour: Option<Flavour>, judging: &Judging<'_>, out: &mut Vec<Raw>) {
+    judging.begin();
     let mut seen: BTreeSet<u32> = BTreeSet::new();
-    for (num, entry) in doc.xref().iter().take(MAX_OBJECTS) {
+    for (num, entry) in doc.xref().iter() {
         let gen = match entry {
             XrefEntry::Free { .. } => continue,
             XrefEntry::Offset { gen, .. } => gen,
@@ -473,46 +463,68 @@ fn objects(doc: &CosDocument, flavour: Option<Flavour>, out: &mut Vec<Raw>) {
             continue;
         }
         let reference = ObjRef::new(num, gen);
+        if !judging.looks() {
+            judging.miss(UnreachedPart::Objects, None, Some(reference));
+            return;
+        }
         let Ok(object) = doc.get(reference) else {
             continue;
         };
-        walk(doc, flavour, &object, reference, 0, out);
+        if object
+            .as_stream()
+            .is_some_and(|stream| has_more_filters(doc, &stream.dict))
+        {
+            judging.miss(UnreachedPart::Stream, None, Some(reference));
+        }
+        walk(doc, flavour, &object, reference, judging, out);
+        if judging.is_spent() {
+            judging.miss(UnreachedPart::Objects, None, Some(reference));
+            return;
+        }
     }
+    judging.has_read_every_object(doc);
 }
 
+/// Whether a stream's dictionary names more filters than are read of one
+/// ([`MAX_FILTER_NAMES`]).
+pub(crate) fn has_more_filters(doc: &CosDocument, dict: &Dict) -> bool {
+    let filters = doc.resolve_key(dict, doc.intern(b"Filter"));
+    let filters = filters.as_array().unwrap_or_default();
+    filters.len() > MAX_FILTER_NAMES
+}
+
+/// The rules of one object, over it and everything that stands in it: as deep as
+/// the reader has one nest ([`tinker_pdf_cos::limits::MAX_NEST_DEPTH`]).
 fn walk(
     doc: &CosDocument,
     flavour: Option<Flavour>,
     object: &Object,
     at: ObjRef,
-    depth: u32,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
-    if depth > MAX_NESTING {
-        return;
-    }
     implementation_limits(doc, flavour.map(|f| f.part), object, at, out);
     match object {
         Object::Array(values) => {
             for value in values {
-                walk(doc, flavour, value, at, depth + 1, out);
+                walk(doc, flavour, value, at, judging, out);
             }
         }
         Object::Dict(dict) => {
-            dictionary(doc, flavour, dict, at, false, out);
+            dictionary(doc, flavour, dict, (at, false), judging, out);
             for (key, value) in dict.entries() {
                 // A key is a name, and Annex C's limit is on names. Judged
                 // here rather than in the walk below, which only ever sees
                 // values — a 128-byte key was invisible until this line.
                 implementation_limits(doc, flavour.map(|f| f.part), &Object::Name(*key), at, out);
-                walk(doc, flavour, value, at, depth + 1, out);
+                walk(doc, flavour, value, at, judging, out);
             }
         }
         Object::Stream(stream) => {
-            dictionary(doc, flavour, &stream.dict, at, true, out);
+            dictionary(doc, flavour, &stream.dict, (at, true), judging, out);
             for (key, value) in stream.dict.entries() {
                 implementation_limits(doc, flavour.map(|f| f.part), &Object::Name(*key), at, out);
-                walk(doc, flavour, value, at, depth + 1, out);
+                walk(doc, flavour, value, at, judging, out);
             }
         }
         _ => {}
@@ -650,13 +662,14 @@ fn implementation_limits(
     }
 }
 
-/// The rules whose subject is one dictionary.
+/// The rules whose subject is one dictionary: one that stands in the object `at`,
+/// or a stream's.
 fn dictionary(
     doc: &CosDocument,
     flavour: Option<Flavour>,
     dict: &Dict,
-    at: ObjRef,
-    is_stream: bool,
+    (at, is_stream): (ObjRef, bool),
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     let part = flavour.map(|f| f.part);
@@ -676,7 +689,7 @@ fn dictionary(
     embedded_file_rules(doc, part, dict, at, out);
     // The annotation group rides this walk rather than reaching for machinery
     // of its own; `pdfa/annotations.rs` says why at length.
-    super::annotations::rules(doc, flavour, dict, at, out);
+    super::annotations::rules(doc, flavour, dict, at, judging, out);
 }
 
 /// ISO 19005-1 6.7.2, part 1 only: "Metadata object stream dictionaries

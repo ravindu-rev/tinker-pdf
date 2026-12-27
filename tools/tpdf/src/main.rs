@@ -1859,7 +1859,8 @@ is right.
         text: "\
 What `check` exits with is a contract. 0: every file opened, and nothing that was
 asked for was found. 1: a file did not open, or one breaks a clause of what it
-claims to be (`--pdfa`, `--pdfua`, `--pdfx`). 2: the command line. With `--strict`
+claims to be, or was not judged by it to its end (`--pdfa`, `--pdfua`, `--pdfx`).
+2: the command line. With `--strict`
 the defects of each file are counted by the part of it that they are in, and the
 first of these that has one, in any file, is what `check` exits with, unless one did
 not open:
@@ -1885,10 +1886,11 @@ not open:
 PDF but whether it is a valid *archival* one. A file can be one and not the
 other in both directions, which is why this is a separate flag rather than a
 level of `--strict`. Each file prints the flavour it claims, every finding
-with its clause, and which rule groups ran -- the last of those because this
-build does not implement all of ISO 19005, and \"no findings\" from a partial
-sweep is not \"it conforms\". A file claiming no flavour is reported and is not
-a failure: most PDFs are not PDF/A and are not pretending to be.
+with its clause, what of it no rule was held to, and which rule groups ran --
+the last two because \"no findings\" of a part, or from a partial sweep, is not
+\"it conforms\", and this build does not implement all of ISO 19005. A file
+claiming no flavour is reported and is not a failure: most PDFs are not PDF/A
+and are not pretending to be.
 ",
     },
     Note {
@@ -5165,6 +5167,8 @@ fn check(options: &Options) -> Result<(), (u8, String)> {
     let mut inaccessible = 0usize;
     let mut ua_unclaimed = 0usize;
     let mut unprintable = 0usize;
+    // Those that a verdict found nothing against and did not go through to the end of.
+    let mut unjudged: BTreeSet<&String> = BTreeSet::new();
     let mut x_unclaimed = 0usize;
 
     let reads = check_reads(options);
@@ -5218,8 +5222,10 @@ fn check(options: &Options) -> Result<(), (u8, String)> {
                     let verdict = doc.validate_pdfa();
                     match verdict.flavour {
                         Some(flavour) => {
-                            if !verdict.found_nothing() {
+                            if !verdict.findings.is_empty() {
                                 nonconforming += 1;
+                            } else if !verdict.found_nothing() {
+                                unjudged.insert(path);
                             }
                             if !options.quiet {
                                 println!("      pdfa claims {flavour}");
@@ -5238,6 +5244,9 @@ fn check(options: &Options) -> Result<(), (u8, String)> {
                     for finding in &verdict.findings {
                         println!("      pdfa {finding}");
                     }
+                    for unreached in &verdict.unreached {
+                        println!("      pdfa did not get to {unreached}");
+                    }
                     // Which groups ran, always, even when nothing was found.
                     // "No findings" from a partial sweep is not "it conforms",
                     // and the only way a caller can tell the two apart is if
@@ -5252,8 +5261,10 @@ fn check(options: &Options) -> Result<(), (u8, String)> {
                     let verdict = doc.validate_pdfua();
                     match verdict.part {
                         Some(part) => {
-                            if !verdict.found_nothing() {
+                            if !verdict.findings.is_empty() {
                                 inaccessible += 1;
+                            } else if !verdict.found_nothing() {
+                                unjudged.insert(path);
                             }
                             if !options.quiet {
                                 println!("      pdfua claims {part}");
@@ -5270,6 +5281,9 @@ fn check(options: &Options) -> Result<(), (u8, String)> {
                     }
                     for finding in &verdict.findings {
                         println!("      pdfua {finding}");
+                    }
+                    for unreached in &verdict.unreached {
+                        println!("      pdfua did not get to {unreached}");
                     }
                     // The groups that ran and, beside them, how much was not
                     // decided — as counts with their words, never as a rate,
@@ -5293,8 +5307,10 @@ fn check(options: &Options) -> Result<(), (u8, String)> {
                     let verdict = doc.validate_pdfx();
                     match (&verdict.claim, verdict.flavour) {
                         (Some(_), Some(flavour)) => {
-                            if !verdict.found_nothing() {
+                            if !verdict.findings.is_empty() {
                                 unprintable += 1;
+                            } else if !verdict.found_nothing() {
+                                unjudged.insert(path);
                             }
                             if !options.quiet {
                                 let validated = if flavour.is_validated() {
@@ -5324,6 +5340,9 @@ fn check(options: &Options) -> Result<(), (u8, String)> {
                     }
                     for finding in &verdict.findings {
                         println!("      pdfx {finding}");
+                    }
+                    for unreached in &verdict.unreached {
+                        println!("      pdfx did not get to {unreached}");
                     }
                     if !options.quiet && verdict.claim.is_some() {
                         let staged = verdict
@@ -5365,6 +5384,9 @@ fn check(options: &Options) -> Result<(), (u8, String)> {
     if options.pdfx {
         println!("{unprintable} with PDF/X findings, {x_unclaimed} claiming no PDF/X level");
     }
+    if !unjudged.is_empty() {
+        println!("{} not judged to their end", unjudged.len());
+    }
     let failed_as = |count: usize, what: &str| (1, format!("{count} files {what}"));
     if failed > 0 {
         return Err(failed_as(failed, "could not be opened"));
@@ -5385,6 +5407,10 @@ fn check(options: &Options) -> Result<(), (u8, String)> {
     if unprintable > 0 {
         let what = "broke a PDF/X requirement of the level they claim";
         return Err(failed_as(unprintable, what));
+    }
+    if !unjudged.is_empty() {
+        let what = "were not judged to their end";
+        return Err(failed_as(unjudged.len(), what));
     }
     Ok(())
 }

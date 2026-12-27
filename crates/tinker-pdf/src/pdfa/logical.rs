@@ -57,7 +57,7 @@
 use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, ObjRef};
 
 use super::{clauses, FindingKind, Flavour, Level, Machinery, Part, Raw, RuleGroup};
-use crate::stats::Work;
+use crate::judged::{Judging, UnreachedPart};
 use crate::structure::StructureTree;
 use crate::Document;
 
@@ -93,7 +93,7 @@ pub(super) fn rules(
     document: &Document,
     machinery: &Machinery,
     flavour: Option<Flavour>,
-    work: Option<&std::sync::Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     if !machinery.reach(RuleGroup::Structure) {
@@ -120,13 +120,16 @@ pub(super) fn rules(
 
     // `bind` returns `None` for exactly one reason a rule cares about — the
     // catalog names no `/StructTreeRoot` — which is what 6.8.3.3 is about.
-    let Some(tree) = crate::structure::bind_counted(doc, work) else {
+    let Some(tree) = crate::structure::bind_counted(doc, judging.work()) else {
         out.push(Raw::file(
             clauses::STRUCTURE_HIERARCHY,
             FindingKind::StructureTreeMissing,
         ));
         return;
     };
+    if tree.is_cut() {
+        judging.miss(UnreachedPart::Structure, None, None);
+    }
     structure_types(&tree, out);
     element_languages(&tree, flavour, out);
 }

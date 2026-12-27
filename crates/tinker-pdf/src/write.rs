@@ -831,15 +831,17 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
 /// what the information dictionary states another value for, and an output intent for another
 /// purpose, PDF/X's for one, that is for the same device.
 ///
-/// A document this returns is one that [`Document::validate_pdfa`] finds nothing against. That
-/// is this build's reading of the standard, and [`PDFA_STAGED`] is what it does not read.
+/// A document this returns is one that [`Document::validate_pdfa`] went through to its end, however
+/// many pages it has, and finds nothing against. That is this build's reading of the standard, and
+/// [`PDFA_STAGED`] is what it does not read.
 ///
 /// # Errors
 ///
 /// Every reason the document is none, with the clause of each ([`NotArchival`]): what
 /// [`DocumentBuilder`] refuses at a call, found in a document that no such call has made, and
-/// whatever else the validator finds in the file that was to be written. The editor is as it was
-/// then, whatever the passes of the save did to the document.
+/// whatever else the validator finds in the file that was to be written. And what of the file the
+/// validator did not get to ([`NotArchival::unreached`]), for a claim is one of the whole. The
+/// editor is as it was then, whatever the passes of the save did to the document.
 ///
 /// ```
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {

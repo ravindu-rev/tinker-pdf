@@ -1136,25 +1136,24 @@ fn three_byte(bad: u32, drawn: impl Iterator<Item = u32>) -> Ua {
     fixture
 }
 
-/// The one cut the codes still have: a font whose CMap's codes are three or
-/// four bytes long contributes its first 1 024 of them past 2^16, since one
-/// bit each is not a set it could hold. The 1 025th code is not judged, and
-/// the twin is the same code drawn first.
+/// Every code that a font draws is judged, of three bytes and however many there
+/// are: the last of more than a thousand is found where it is drawn after all the
+/// others, and where it is drawn before them.
 #[test]
-fn a_font_contributes_at_most_1024_codes_past_two_bytes() {
+fn a_code_of_three_bytes_is_judged_however_many_there_are() {
     let others = 0x01_0000..0x01_0400u32;
     let last = 0x01_0400;
-    assert_eq!(
-        font_findings(&three_byte(last, others.clone().chain([last]))),
-        Vec::<FindingKind>::new()
-    );
-    assert_eq!(
-        font_findings(&three_byte(last, [last].into_iter().chain(others))),
-        [FindingKind::ToUnicodeValueForbidden {
-            code: last,
-            value: 0
-        }]
-    );
+    let after = three_byte(last, others.clone().chain([last]));
+    let before = three_byte(last, [last].into_iter().chain(others));
+    for fixture in [after, before] {
+        assert_eq!(
+            font_findings(&fixture),
+            [FindingKind::ToUnicodeValueForbidden {
+                code: last,
+                value: 0
+            }]
+        );
+    }
 }
 
 // ---- milestone 2: natural language ------------------------------------------
@@ -2421,14 +2420,14 @@ fn an_annotation_named_from_many_pages_is_judged_once() {
     assert_eq!(kinds(&fixture), [unenclosed("Square"), unenclosed("Text")]);
 }
 
-/// The walk's own budget, for the files sharing cannot reach: distinct
-/// `/Annots` arrays, each naming one hidden annotation 4 096 times, reported
-/// nothing and cost a resolution each. The group reads at most 2^18 entries
-/// across the document — sixty-four such pages — and an annotation past them
-/// is not looked at; the twin is the same page with one array fewer before
-/// it.
+/// The walk goes to the last annotation, however many there are before it:
+/// distinct `/Annots` arrays, each naming one hidden annotation 4 096 times, more
+/// than a quarter of a million in all, and a page after them with an annotation
+/// that nothing encloses. What the walk may look at in all is what the file is
+/// long for ([`tinker_pdf::MAX_JUDGED_MULTIPLE`]), and past that the verdict says
+/// so.
 #[test]
-fn the_annotation_walk_stops_at_its_budget() {
+fn the_annotations_are_judged_to_the_last_however_many_there_are() {
     let walk = |arrays: u32| {
         let mut fixture = Ua::new("1");
         fixture.extra.push((
@@ -2452,8 +2451,12 @@ fn the_annotation_walk_stops_at_its_budget() {
             b"<< /Type /Annot /Subtype /Text /Rect [10 10 50 50] /Contents (A note) >>".to_vec(),
         ));
         more_pages(&mut fixture, 2000, 1, "/Annots [30 0 R] /Tabs /S");
-        fixture.findings().len()
+        let verdict = Document::open(fixture.build())
+            .expect("the fixture opens")
+            .validate_pdfua();
+        assert_eq!(verdict.unreached, []);
+        verdict.findings.len()
     };
-    assert_eq!(walk(63), 1);
-    assert_eq!(walk(64), 0);
+    assert_eq!(walk(1), 1);
+    assert_eq!(walk(65), 1);
 }

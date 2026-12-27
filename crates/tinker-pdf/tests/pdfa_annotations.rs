@@ -668,6 +668,20 @@ fn a_push_button_widget_carries_states_and_its_field_type_may_be_inherited() {
         .with(21, b"<< /FT /Btn /T (group) >>".to_vec())
         .is_silent();
 
+    // However far above it the type is, and one whose fields go round has none.
+    let mut deep = Fixture::new("2", Some("B"), &[&format!("{states} /Parent 21 0 R")])
+        .with(appearance().0, appearance().1);
+    for num in 21..41 {
+        let field = format!("<< /T (one) /Parent {} 0 R >>", num + 1);
+        deep = deep.with(num, field.into_bytes());
+    }
+    let top = |entries: &str| format!("<< /T (group) {entries} >>").into_bytes();
+    deep.clone().with(41, top("/FT /Btn")).is_silent();
+    assert_eq!(
+        deep.with(41, top("/Parent 21 0 R")).one_finding(),
+        FindingKind::AnnotationAppearanceNotAStream
+    );
+
     // A text field's `/N` is a stream, and states there are a finding.
     assert_eq!(
         Fixture::new("2", Some("B"), &[&format!("{states} /FT /Tx")])

@@ -8,31 +8,11 @@
 
 use std::collections::BTreeSet;
 
-use tinker_pdf_cos::{CosDocument, Dict, ObjRef, Object, Rect, XrefEntry};
+use tinker_pdf_cos::{limits, CosDocument, Dict, ObjRef, Object, Rect, XrefEntry};
 
 use super::{clauses, info, XRaw};
-use crate::pdfa::FindingKind;
-use crate::stats::Work;
-
-/// How many objects the filter sweep visits, so a damaged cross-reference
-/// table cannot turn a validation into a sweep (ruling 1) — the bound the
-/// PDF/A syntax group's own sweep has.
-const MAX_OBJECTS: usize = 1 << 20;
-
-/// How many pages the box and annotation rules visit.
-const MAX_PAGES: usize = 1 << 14;
-
-/// How many annotations one page contributes.
-const MAX_ANNOTATIONS: usize = 4096;
-
-/// How many filter names one stream contributes.
-const MAX_FILTER_NAMES: usize = 32;
-
-/// How many `/Info` entries are read.
-const MAX_INFO_ENTRIES: usize = 4096;
-
-/// How far up the page tree an inherited box is looked for.
-const MAX_PARENT_DEPTH: u32 = 64;
+use crate::judged::{Judging, UnreachedPart};
+use crate::pdfa::{syntax::has_more_filters, FindingKind};
 
 /// How many findings one rule contributes: the PDF/UA group's figure, for
 /// its reason. A file with a thousand pages without a trim box has one
@@ -41,16 +21,9 @@ const MAX_PARENT_DEPTH: u32 = 64;
 /// every page shares was 67 million of them at the page cap (ruling 1).
 const MAX_FINDINGS_PER_RULE: usize = 64;
 
-/// How many `/Annots` entries the annotation rule reads across the whole
-/// document, duplicates included. An annotation is judged once and a shared
-/// array read once, which makes the walk's work what the file holds; this
-/// bounds what it may hold, as `MAX_ANNOTATION_OBJECTS` bounds the PDF/A
-/// colour group's annotation sweep.
-const MAX_ANNOTATION_ENTRIES: usize = 1 << 18;
-
 /// Runs every syntax rule. The level is not an argument: every rule here
 /// runs under both 2003 levels, and the clause table numbers it.
-pub(super) fn rules(doc: &CosDocument, work: Option<&std::sync::Arc<Work>>, out: &mut Vec<XRaw>) {
+pub(super) fn rules(doc: &CosDocument, judging: &Judging<'_>, out: &mut Vec<XRaw>) {
     // AN 2.11: "None of the PDF/X standards covered by these application
     // notes permit the use of PDF-based encryption." A file-level finding,
     // as ISO 19005's is.
@@ -62,17 +35,26 @@ pub(super) fn rules(doc: &CosDocument, work: Option<&std::sync::Arc<Work>>, out:
         });
     }
     information(doc, out);
-    filters(doc, out);
+    filters(doc, judging, out);
     let mut boxes_reported = 0;
     let mut annotations = AnnotationWalk::default();
-    for page in crate::stats::pages_upto(doc, MAX_PAGES, work) {
+    judging.begin();
+    for page in judging.pages(doc) {
+        let stop = || judging.miss(UnreachedPart::Pages, Some(page.index), None);
+        if !judging.looks() {
+            return stop();
+        }
         let Ok(object) = doc.get(page.reference) else {
             continue;
         };
         let Some(dict) = object.as_dict() else {
             continue;
         };
-        let boxes = Boxes::of(doc, dict);
+        let boxes = Boxes::of(doc, dict, judging);
+        if judging.is_spent() {
+            // One of them may be above where it was looked for.
+            return stop();
+        }
         if boxes_reported < MAX_FINDINGS_PER_RULE {
             let mut found = Vec::new();
             boxes.judge(page.reference, &mut found);
@@ -80,7 +62,10 @@ pub(super) fn rules(doc: &CosDocument, work: Option<&std::sync::Arc<Work>>, out:
             boxes_reported += found.len().min(room);
             out.extend(found.into_iter().take(room));
         }
-        annotations.page(doc, dict, &boxes, page.reference, out);
+        annotations.page(doc, dict, &boxes, page.reference, judging, out);
+        if judging.is_spent() {
+            return stop();
+        }
     }
 }
 
@@ -145,7 +130,7 @@ fn information(doc: &CosDocument, out: &mut Vec<XRaw>) {
         }),
     }
 
-    for (key, value) in info.entries().iter().take(MAX_INFO_ENTRIES) {
+    for (key, value) in info.entries() {
         let Some(name) = doc.name_bytes(*key) else {
             continue;
         };
@@ -176,10 +161,11 @@ fn information(doc: &CosDocument, out: &mut Vec<XRaw>) {
 /// it, but a rule that knew only the long name would pass the same filter
 /// written short. An inline image's own dictionary is not reached — the
 /// content walk steps over it — and `super::STAGED` says so.
-fn filters(doc: &CosDocument, out: &mut Vec<XRaw>) {
+fn filters(doc: &CosDocument, judging: &Judging<'_>, out: &mut Vec<XRaw>) {
+    judging.begin();
     let mut seen: BTreeSet<u32> = BTreeSet::new();
     let mut reported = 0;
-    for (num, entry) in doc.xref().iter().take(MAX_OBJECTS) {
+    for (num, entry) in doc.xref().iter() {
         if reported >= MAX_FINDINGS_PER_RULE {
             return;
         }
@@ -193,12 +179,19 @@ fn filters(doc: &CosDocument, out: &mut Vec<XRaw>) {
             continue;
         }
         let reference = ObjRef::new(num, gen);
+        if !judging.looks() {
+            judging.miss(UnreachedPart::Objects, None, Some(reference));
+            return;
+        }
         let Ok(object) = doc.get(reference) else {
             continue;
         };
         let Some(stream) = object.as_stream() else {
             continue;
         };
+        if has_more_filters(doc, &stream.dict) {
+            judging.miss(UnreachedPart::Stream, None, Some(reference));
+        }
         for name in filter_names(doc, &stream.dict) {
             if matches!(name.as_slice(), b"LZWDecode" | b"LZW" | b"JBIG2Decode")
                 && reported < MAX_FINDINGS_PER_RULE
@@ -214,9 +207,11 @@ fn filters(doc: &CosDocument, out: &mut Vec<XRaw>) {
             }
         }
     }
+    judging.has_read_every_object(doc);
 }
 
-/// The names a stream's `/Filter` holds: one name, or an array of them.
+/// The names a stream's `/Filter` holds: one name, or an array of them, as many
+/// as this engine puts a stream through.
 fn filter_names(doc: &CosDocument, dict: &Dict) -> Vec<Vec<u8>> {
     let value = doc.resolve_key(dict, doc.intern(b"Filter"));
     let mut names = Vec::new();
@@ -227,7 +222,7 @@ fn filter_names(doc: &CosDocument, dict: &Dict) -> Vec<Vec<u8>> {
     };
     match value.as_ref() {
         Object::Array(values) => {
-            for value in values.iter().take(MAX_FILTER_NAMES) {
+            for value in values.iter().take(limits::MAX_FILTERS) {
                 push(&doc.resolve(value));
             }
         }
@@ -256,10 +251,10 @@ struct Boxes {
 }
 
 impl Boxes {
-    fn of(doc: &CosDocument, page: &Dict) -> Boxes {
+    fn of(doc: &CosDocument, page: &Dict, judging: &Judging<'_>) -> Boxes {
         Boxes {
-            media: inherited(doc, page, b"MediaBox"),
-            crop: inherited(doc, page, b"CropBox"),
+            media: inherited(doc, page, b"MediaBox", judging),
+            crop: inherited(doc, page, b"CropBox", judging),
             bleed: own(doc, page, b"BleedBox"),
             trim: own(doc, page, b"TrimBox"),
             art: own(doc, page, b"ArtBox"),
@@ -344,17 +339,16 @@ fn own(doc: &CosDocument, page: &Dict, key: &[u8]) -> Option<Rect> {
 }
 
 /// A box the page carries or inherits from a `/Pages` node above it, for the
-/// two Table 30 makes inheritable.
-fn inherited(doc: &CosDocument, page: &Dict, key: &[u8]) -> Option<Rect> {
+/// two Table 30 makes inheritable, as far up as the walk may look.
+fn inherited(doc: &CosDocument, page: &Dict, key: &[u8], judging: &Judging<'_>) -> Option<Rect> {
     if let Some(rect) = own(doc, page, key) {
         return Some(rect);
     }
     let parent_key = doc.intern(b"Parent");
     let mut seen: BTreeSet<u32> = BTreeSet::new();
     let mut next = page.get_ref(parent_key);
-    for _ in 0..MAX_PARENT_DEPTH {
-        let reference = next?;
-        if !seen.insert(reference.num) {
+    while let Some(reference) = next {
+        if !judging.looks() || !seen.insert(reference.num) {
             return None;
         }
         let object = doc.get(reference).ok()?;
@@ -393,25 +387,22 @@ fn inherited(doc: &CosDocument, page: &Dict, key: &[u8]) -> Option<Rect> {
 /// ISO 32000-1 12.5.2's `/P` gives an annotation one page, and a file that
 /// names one from many has not drawn it many times. Without that, one
 /// annotation named 4 096 times from an array every page shared was one
-/// finding per page per entry. The walk reads at most
-/// [`MAX_ANNOTATION_ENTRIES`] entries and reports at most
-/// [`MAX_FINDINGS_PER_RULE`] findings, and stops at whichever comes first.
+/// finding per page per entry. The walk reports at most
+/// [`MAX_FINDINGS_PER_RULE`] findings, and reads no more than the verdict may.
 #[derive(Default)]
 struct AnnotationWalk {
     /// Indirect `/Annots` arrays already read.
     arrays: BTreeSet<ObjRef>,
     /// Indirect annotations already judged.
     judged: BTreeSet<ObjRef>,
-    /// Entries read so far, duplicates included.
-    entries: usize,
     /// Findings reported so far.
     reported: usize,
 }
 
 impl AnnotationWalk {
-    /// Whether the walk has spent its budget or its findings.
+    /// Whether the rule has reported as many findings as it does.
     fn done(&self) -> bool {
-        self.entries >= MAX_ANNOTATION_ENTRIES || self.reported >= MAX_FINDINGS_PER_RULE
+        self.reported >= MAX_FINDINGS_PER_RULE
     }
 
     /// Judges the annotations `page` names against its `boxes`.
@@ -421,6 +412,7 @@ impl AnnotationWalk {
         page: &Dict,
         boxes: &Boxes,
         at: ObjRef,
+        judging: &Judging<'_>,
         out: &mut Vec<XRaw>,
     ) {
         if self.done() {
@@ -436,11 +428,10 @@ impl AnnotationWalk {
         let Some(annots) = annots.as_array() else {
             return;
         };
-        for entry in annots.iter().take(MAX_ANNOTATIONS) {
-            if self.done() {
+        for entry in annots {
+            if self.done() || !judging.looks() {
                 return;
             }
-            self.entries += 1;
             if let Some(reference) = entry.as_objref() {
                 if !self.judged.insert(reference) {
                     continue;

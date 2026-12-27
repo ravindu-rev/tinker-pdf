@@ -34,9 +34,8 @@
 //! arrived in one commit.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
-use tinker_pdf_cos::{decode_text_string, parse_date, CosDocument, Date, Dict, ObjRef};
+use tinker_pdf_cos::{decode_text_string, pages, parse_date, CosDocument, Date, Dict, ObjRef};
 use tinker_pdf_xml::limits::MAX_XML_NAME_LEN;
 use tinker_pdf_xml::{Event, Name, Source};
 
@@ -44,7 +43,7 @@ use super::xmp_extension::Extensions;
 use super::xmp_schemas::Written;
 use super::{clauses, FindingKind, Flavour, Machinery, Part, Raw, RuleGroup};
 
-use crate::stats::Work;
+use crate::judged::{Judging, UnreachedPart};
 use crate::Document;
 
 /// The Dublin Core namespace.
@@ -163,7 +162,7 @@ pub(super) fn rules(
     document: &Document,
     machinery: &Machinery,
     flavour: Option<Flavour>,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     // The ask is recorded before anything is built, which is what makes the
@@ -171,7 +170,7 @@ pub(super) fn rules(
     if !machinery.reach(RuleGroup::Metadata) {
         return;
     }
-    let Some(packet) = crate::stats::xmp(&document.inner, work) else {
+    let Some(packet) = crate::stats::xmp(&document.inner, judging.work()) else {
         // `flavour_of` already reported the absence.
         return;
     };
@@ -180,8 +179,8 @@ pub(super) fn rules(
     // read for properties: the header is an instruction ahead of the first
     // element, and a packet whose body does not parse still has one.
     packet_header(&packet, None, out);
-    each_page_packet(&document.inner, work, |page, packet| {
-        packet_header(packet, Some(page), out);
+    each_page_packet(&document.inner, judging, |page, packet| {
+        packet_header(packet, Some(page.reference), out);
     });
 
     let Some(properties) = properties(&packet) else {
@@ -198,7 +197,7 @@ pub(super) fn rules(
     if let Some(part) = flavour.map(|f| f.part) {
         if part_carries_the_predefined_schema_rule(part) {
             schema_value_types(&packet, part, out);
-            predefined_schema_membership(document, &packet, part, work, out);
+            predefined_schema_membership(document, &packet, part, judging, out);
         }
     }
 
@@ -643,9 +642,15 @@ fn parent_is_a_top_level_description(path: &[Option<String>]) -> bool {
 /// `rdf:Description` — and `stRef:instanceID` inside an `xmpMM:DerivedFrom`
 /// would then be judged as though the document declared it.
 fn top_level_properties(packet: &[u8]) -> Vec<Found> {
+    properties_and_cut(packet).0
+}
+
+/// [`top_level_properties`], and whether the packet has more than the reader
+/// of XML goes through of one, so that what is after that is not among them.
+fn properties_and_cut(packet: &[u8]) -> (Vec<Found>, bool) {
     let packet = super::readable(packet);
     let Ok(source) = Source::new(&packet) else {
-        return Vec::new();
+        return (Vec::new(), false);
     };
     let limits = tinker_pdf_xml::Limits::default();
     let reader = source.reader(&limits);
@@ -663,14 +668,19 @@ fn top_level_properties(packet: &[u8]) -> Vec<Found> {
     // children are the values being collected. Separate from `alt_at` because
     // every container has items and only an `rdf:Alt` has a language.
     let mut container_at: Option<usize> = None;
+    let mut is_cut = false;
 
     for event in reader {
-        let Ok(event) = event else {
+        let event = match event {
+            Ok(event) => event,
             // Read for what it said, exactly as `properties` does: a packet
             // that stops part way has already reported the properties it got
             // through, and `MetadataUnreadable` is the finding for one that
             // never started.
-            break;
+            Err(error) => {
+                is_cut = is_a_cap(&error);
+                break;
+            }
         };
         match event {
             Event::Start(element) => {
@@ -818,7 +828,17 @@ fn top_level_properties(packet: &[u8]) -> Vec<Found> {
             _ => {}
         }
     }
-    found
+    (found, is_cut)
+}
+
+/// Whether `error` is one of the reader's own caps, which says nothing against
+/// the packet.
+fn is_a_cap(error: &tinker_pdf_xml::Error) -> bool {
+    use tinker_pdf_xml::Error;
+    matches!(
+        error,
+        Error::DepthCap | Error::AttributeCap | Error::NameCap | Error::TokenCap
+    )
 }
 
 /// Whether an attribute is a *field of a structure* rather than a statement
@@ -1027,23 +1047,20 @@ fn predefined_schema_membership(
     document: &Document,
     catalog: &[u8],
     part: Part,
-    work: Option<&Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
     let main = super::xmp_extension::read(catalog);
-    judge_packet(catalog, None, &main, &main, part, out);
-    each_page_packet(&document.inner, work, |page, packet| {
+    if judge_packet(catalog, None, &main, &main, part, out) {
+        judging.miss(UnreachedPart::Packet, None, None);
+    }
+    each_page_packet(&document.inner, judging, |page, packet| {
         let current = super::xmp_extension::read(packet);
-        judge_packet(packet, Some(page), &current, &main, part, out);
+        if judge_packet(packet, Some(page.reference), &current, &main, part, out) {
+            judging.miss(UnreachedPart::Packet, Some(page.index), None);
+        }
     });
 }
-
-/// The most pages a membership walk visits.
-///
-/// The same bound the colour and content walks take, and for the same reason:
-/// a validator is handed untrusted bytes, and a page tree is a graph a file
-/// can make as large as it likes.
-const MAX_PAGES: usize = 1 << 14;
 
 /// ISO 19005-1 6.7.5, ISO 19005-2/3 6.6.2.1, ISO 19005-4 6.7.2.1: "The
 /// bytes attribute shall not be used in the header of an XMP packet" and
@@ -1123,19 +1140,26 @@ fn pseudo_attributes(value: &str) -> Vec<&str> {
     names
 }
 
-/// Hands `read` every page's own `/Metadata` stream, with the page it belongs to.
+/// Hands `read` every page's own `/Metadata` stream, with the page it belongs to:
+/// one of the verdict's walks, which notes where it stopped.
 ///
-/// The page's reference rather than the stream's, because ruling 10 asks a
-/// finding to name an object a reader can find, and a metadata stream is
-/// reached through the page that owns it. A stream that several pages have is
-/// read once, as the first one's.
+/// The page rather than the stream, because ruling 10 asks a finding to name
+/// an object a reader can find, and a metadata stream is reached through the
+/// page that owns it. A stream that several pages have is read once, as the
+/// first one's.
 fn each_page_packet(
     doc: &CosDocument,
-    work: Option<&Arc<Work>>,
-    mut read: impl FnMut(ObjRef, &[u8]),
+    judging: &Judging<'_>,
+    mut read: impl FnMut(&pages::Page, &[u8]),
 ) {
+    judging.begin();
     let mut met = BTreeSet::new();
-    for page in crate::stats::pages_upto(doc, MAX_PAGES, work) {
+    for page in &judging.pages(doc) {
+        judging.looks();
+        if judging.is_spent() {
+            judging.miss(UnreachedPart::Metadata, Some(page.index), None);
+            return;
+        }
         let Ok(dict) = doc.get(page.reference) else {
             continue;
         };
@@ -1148,14 +1172,18 @@ fn each_page_packet(
         if !met.insert(stream) {
             continue;
         }
-        if let Ok(packet) = crate::stats::decoded(doc, stream, work) {
-            read(page.reference, &packet);
+        if let Some(packet) = judging.decoded(doc, stream, Some(page.index)) {
+            read(page, &packet);
+        } else if judging.is_spent() {
+            judging.miss(UnreachedPart::Metadata, Some(page.index), None);
+            return;
         }
     }
 }
 
 /// Judges one packet against the schemas `current` describes and, under parts
-/// 2 and 3, the ones `main` describes.
+/// 2 and 3, the ones `main` describes. Says whether the packet has more than
+/// was judged of it.
 fn judge_packet(
     packet: &[u8],
     object: Option<ObjRef>,
@@ -1163,7 +1191,7 @@ fn judge_packet(
     main: &Extensions,
     part: Part,
     out: &mut Vec<Raw>,
-) {
+) -> bool {
     for kind in &current.defects {
         out.push(Raw {
             rule: clauses::EXTENSION_SCHEMAS,
@@ -1171,7 +1199,8 @@ fn judge_packet(
             kind: kind.clone(),
         });
     }
-    for property in top_level_properties(packet) {
+    let (properties, is_cut) = properties_and_cut(packet);
+    for property in properties {
         if is_a_member(&property, part, current, main) {
             continue;
         }
@@ -1183,6 +1212,7 @@ fn judge_packet(
             },
         });
     }
+    is_cut
 }
 
 /// The XMP media management namespace, which the one exception below is in.

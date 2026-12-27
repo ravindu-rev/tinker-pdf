@@ -61,6 +61,15 @@
 //! cap — OpenSSL's 16 384-bit key verifies — and its yardsticks are zeros,
 //! because this engine reads a signature in none of the three formats.
 //!
+//! *Amended, the validators held by what they read.* **One more row,
+//! `MAX_JUDGED_MULTIPLE`, how much one walk of a verdict reads for each byte of the
+//! file.** A file states a thing once and may have any number of pages use it, so its
+//! length does not bound what its pages draw. Past the cap the walk stops, and the
+//! verdict names the first thing it did not get to and has not found nothing. The
+//! firing test lowers it; the `fixtures` is two tint transforms of a hundred and sixty
+//! functions each, every one compared with every one, and the yardsticks are what the
+//! pages have of content, a third of it as long in the file.
+//!
 //! *Amended, 3D artwork drawn (AN-11b.2, AN-11b.6a).* **One more row,
 //! `MAX_DRAWN_SAMPLES`**, what one picture of a scene may take, in samples and
 //! past the 512 that are free for each of its pixels: the size of a scene does
@@ -851,6 +860,7 @@ use tinker_pdf::xps::{
 };
 use tinker_pdf::MAX_DOCUMENT_WORDS;
 use tinker_pdf::MAX_EDIT_DISTANCE;
+use tinker_pdf::MAX_JUDGED_MULTIPLE;
 use tinker_pdf::MAX_MATH_DEPTH;
 use tinker_pdf::MAX_MATH_GLYPHS;
 use tinker_pdf::MAX_PROXIMITY;
@@ -974,6 +984,7 @@ const CONTENT_OBJECTS: &str = include_str!("../../tinker-pdf-content/src/objects
 const CONTENT_SPLICE: &str = include_str!("../../tinker-pdf-content/src/splice.rs");
 const CONTENT_FILTER: &str = include_str!("../../tinker-pdf-content/src/filter.rs");
 const CONTENT_DRAWN: &str = include_str!("../src/content_filter/drawn.rs");
+const JUDGED: &str = include_str!("../src/judged.rs");
 const DISPLAY_LIST_TESTS: &str = include_str!("display_list.rs");
 /// The sniff of a one-file document: the cap on the prolog it walks, declared
 /// beside it, and fired by its suite.
@@ -4220,6 +4231,28 @@ fn ledger() -> Vec<Bound> {
                                 line it is on, 5 bytes, in 4 GiB",
             declared_in: MAIL_MESSAGE,
             fires_in: ("parts_past_the_cap_are_counted", MAIL_TESTS),
+            name: "MAX_JUDGED_MULTIPLE",
+            cap: u128::from(MAX_JUDGED_MULTIPLE),
+            published: "256",
+            // Two tint transforms of a hundred and sixty functions, each naming as many
+            // tables that every one is held to, seventy looks a pair and 256 bytes a
+            // look, in a file that is taken to be 4 MiB long.
+            fixtures: (160 * 160 * 70 * 256u128).div_ceil(4 << 20),
+            // Forty bytes of content a page and a look at it, beside a picture that no
+            // walk decodes.
+            comic: 1,
+            // Forty thousand path segments of fifteen bytes, which Flate makes a third
+            // of, and a look at the page.
+            document: (40_000 * 15 + 256u128).div_ceil(40_000 * 5),
+            // Ten kilobytes of glyphs a page, and three in the file.
+            book: (10_000 + 256u128).div_ceil(3_000),
+            // A page is written in no more than 128 bytes with its entry in the table,
+            // and may have the content of another.
+            reachable: tinker_pdf_cos::limits::MAX_DECODED_STREAM as u128 / 128,
+            reachable_because: "pages of 128 bytes that all draw one `MAX_DECODED_STREAM` content \
+                                stream",
+            declared_in: JUDGED,
+            fires_in: ("a_verdict_that_stops_names_where", JUDGED),
         },
     ]
 }
@@ -4352,12 +4385,12 @@ fn segment_size() -> u128 {
 /// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`; and a
 /// document in a gzip file `MAX_GUNZIPPED_BYTES` and `MAX_GZIP_NESTING`; and
 /// the widest RSA key adds `MAX_RSA_MODULUS_BITS`, and the widest DSA prime
-/// `MAX_DSA_PRIME_BITS`; and a plain text
-/// `MAX_TEXT_CHARACTERS`, and a mail `MAX_MAIL_NESTING` and `MAX_MAIL_PARTS`;
-/// and the frames of an animated picture add `MAX_ANIMATION_SAMPLES`; and the
-/// signatures of a document add `MAX_SIGNATURE_WORK_MULTIPLE`. All
-/// **one hundred and sixteen** are here, and a bound added without a row fails
-/// this.
+/// `MAX_DSA_PRIME_BITS`; and a plain text `MAX_TEXT_CHARACTERS`, and a mail
+/// `MAX_MAIL_NESTING` and `MAX_MAIL_PARTS`; and the frames of an animated
+/// picture add `MAX_ANIMATION_SAMPLES`; and the signatures of a document add
+/// `MAX_SIGNATURE_WORK_MULTIPLE`; and the validators add
+/// `MAX_JUDGED_MULTIPLE`. All **one hundred and seventeen** are here, and a
+/// bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4480,6 +4513,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_TEXT_CHARACTERS",
             "MAX_MAIL_NESTING",
             "MAX_MAIL_PARTS",
+            "MAX_JUDGED_MULTIPLE",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4585,7 +4619,10 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 116, "the ledger is one hundred and sixteen rows");
+    assert_eq!(
+        measured, 117,
+        "the ledger is one hundred and seventeen rows"
+    );
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4619,8 +4656,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        116,
-        "the ledger is one hundred and sixteen rows"
+        117,
+        "the ledger is one hundred and seventeen rows"
     );
 }
 
@@ -4958,6 +4995,7 @@ fn every_bound_names_a_test_that_exists() {
         VERDICT,
         PLAIN_TEXT_TESTS,
         MAIL_TESTS,
+        JUDGED,
     ] {
         assert!(
             !source.contains("Instant::now"),

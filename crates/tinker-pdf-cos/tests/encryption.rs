@@ -107,6 +107,13 @@ fn content_decrypts_and_decodes_after_authentication() {
         "decrypted content should hold text operators, got: {}",
         text.chars().take(80).collect::<String>()
     );
+    let whole = doc.stream_decoded_whole(contents, None);
+    assert_eq!(whole, Ok((decoded, true)));
+
+    // Without the password there is ciphertext, which is no data of the stream's.
+    let locked = open("encrypted-aes256.pdf");
+    let unread = locked.stream_decoded_whole(contents, None);
+    assert_eq!(unread, Ok((Vec::new(), false)));
 }
 
 /// Descends `/Root` → `/Pages` to the first leaf and returns its `/Contents`

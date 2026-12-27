@@ -8,7 +8,9 @@
 //! the profile has it, reads it again and holds it to the part with the validator. What the
 //! builder would have refused is named as the builder names it ([`ArchivalRefusal`]), with what
 //! it never meets at the end of the same list, and the rest as the validator does. So a file that
-//! this hands over says that it is of a flavour, and this build finds nothing against it.
+//! this hands over says that it is of a flavour, and this build read it to its end and finds
+//! nothing against it. One that it did not read to its end is no file either: a claim is one of
+//! the whole ([`crate::judged`]).
 //!
 //! The rules the validator has of its own are asked of it and not written again here
 //! ([`refusal_of`]). What stands beside them are those that `PDFA_STAGED` says it does not run,
@@ -26,11 +28,13 @@ use tinker_pdf_cos::{
 
 use tinker_pdf_content::{Token, Tokenizer};
 
+use crate::judged::{Judging, Unreached, UnreachedPart};
 use crate::pdfa::{self, clauses, content, ConformanceFinding, FindingKind, Part, Raw};
 use crate::write::{SaveOptions, Saved};
 use crate::Document;
 
-/// Why [`save_archival`] wrote no file: every reason there is, each with its clause.
+/// Why [`save_archival`] wrote no file: every reason there is, those of the standard's each with
+/// its clause.
 ///
 /// [`save_archival`]: crate::write::save_archival
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -43,14 +47,23 @@ pub struct NotArchival {
     ///
     /// [`Document::validate_pdfa`]: crate::Document::validate_pdfa
     pub findings: Vec<ConformanceFinding>,
+    /// What of the file that was to be written no rule was held to: it has its pages read more
+    /// than a verdict does ([`MAX_JUDGED_MULTIPLE`]), or a stream whose filters do not give its
+    /// data. It says nothing against the document, and the file would claim what nobody has
+    /// looked at.
+    ///
+    /// [`MAX_JUDGED_MULTIPLE`]: crate::MAX_JUDGED_MULTIPLE
+    pub unreached: Vec<Unreached>,
 }
 
 impl fmt::Display for NotArchival {
-    /// Each reason on a line of its own, behind its clause.
+    /// Each reason on a line of its own, those that have a clause behind it.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let refusals = self.refusals.iter().map(ToString::to_string);
         let findings = self.findings.iter().map(ToString::to_string);
-        for (at, reason) in refusals.chain(findings).enumerate() {
+        let unreached = self.unreached.iter();
+        let unreached = unreached.map(|unreached| format!("no rule was held to {unreached}"));
+        for (at, reason) in refusals.chain(findings).chain(unreached).enumerate() {
             let end = if at == 0 { "" } else { "\n" };
             write!(f, "{end}{reason}")?;
         }
@@ -78,7 +91,9 @@ impl Against {
     }
 
     fn is_nothing(&self) -> bool {
-        self.found.refusals.is_empty() && self.found.findings.is_empty()
+        self.found.refusals.is_empty()
+            && self.found.findings.is_empty()
+            && self.found.unreached.is_empty()
     }
 }
 
@@ -94,6 +109,17 @@ pub(crate) fn save(
     editor: &mut DocumentEditor,
     options: &SaveOptions,
     profile: &ArchivalProfile,
+) -> Result<Saved, NotArchival> {
+    save_within(editor, options, profile, None)
+}
+
+/// [`save`], where each walk of what holds the file to the part reads `most` bytes at most, where
+/// that is given, and as many as a verdict's does where it is not.
+fn save_within(
+    editor: &mut DocumentEditor,
+    options: &SaveOptions,
+    profile: &ArchivalProfile,
+    most: Option<u64>,
 ) -> Result<Saved, NotArchival> {
     let mut against = Against::default();
     if let Some(refusal) = profile.refusal() {
@@ -129,7 +155,7 @@ pub(crate) fn save(
             packet: &packet,
         };
         let saved = crate::write::save_claiming(editor, &options, Some(&claim));
-        hold(&saved.bytes, profile, &mut against);
+        hold(&saved.bytes, profile, most, &mut against);
         match against.is_nothing() {
             true => Ok(saved),
             false => Err(against.found),
@@ -159,8 +185,9 @@ fn metadata(editor: &DocumentEditor) -> Option<Vec<u8>> {
     }
 }
 
-/// Adds to `against` what a file that was written under `profile`, `bytes`, has that it may not.
-fn hold(bytes: &[u8], profile: &ArchivalProfile, against: &mut Against) {
+/// Adds to `against` what a file that was written under `profile`, `bytes`, has that it may not,
+/// and what of it was not got to, by walks that read `most` bytes each where that is given.
+fn hold(bytes: &[u8], profile: &ArchivalProfile, most: Option<u64>, against: &mut Against) {
     let Ok(document) = Document::open(bytes) else {
         // What cannot be read says nothing of itself, a flavour least of all.
         let part = Part::from_number(profile.part.number().into());
@@ -168,21 +195,28 @@ fn hold(bytes: &[u8], profile: &ArchivalProfile, against: &mut Against) {
         against.found.findings.push(unread.resolve(part));
         return;
     };
+    let judging = match most {
+        Some(most) => Judging::within(most, None),
+        None => Judging::of(&document.inner, None),
+    };
     let reading = Reading {
         doc: &document.inner,
         profile,
+        judging: &judging,
     };
     reading.rest(against);
     let mut fonts = None;
     let mut dated = None;
-    for finding in document.validate_pdfa().findings {
+    let (verdict, _) = pdfa::judge(&document, pdfa::Coverage::IMPLEMENTED, &judging);
+    for finding in verdict.findings {
         let is_refused = match refusal_of(&finding.kind) {
             Refused::As(refusal) => {
                 against.refuse(refusal);
                 true
             }
             Refused::Fonts => {
-                let fonts = fonts.get_or_insert_with(|| pdfa::fonts::unembedded(&document.inner));
+                let fonts =
+                    fonts.get_or_insert_with(|| pdfa::fonts::unembedded(&document.inner, &judging));
                 let names = fonts.get_mut(&finding.object);
                 // Two fonts that are no objects share the one whose content draws with them, and
                 // the first finding of it is of the names of both.
@@ -202,6 +236,7 @@ fn hold(bytes: &[u8], profile: &ArchivalProfile, against: &mut Against) {
             against.found.findings.push(finding);
         }
     }
+    against.found.unreached = judging.unreached();
 }
 
 /// What a finding of the validator's is among the builder's refusals.
@@ -256,6 +291,8 @@ fn refusal_of(kind: &FindingKind) -> Refused {
 struct Reading<'a> {
     doc: &'a Arc<CosDocument>,
     profile: &'a ArchivalProfile,
+    /// How far its walks go, which is as far as the validator's do.
+    judging: &'a Judging<'a>,
 }
 
 impl Reading<'_> {
@@ -454,8 +491,13 @@ impl Reading<'_> {
             let name = value.as_name().and_then(|name| self.doc.name_bytes(name));
             name.is_some_and(|name| *name == *wanted)
         };
+        self.judging.begin();
         for (num, _) in self.doc.xref().iter() {
             let at = ObjRef::new(num, 0);
+            if !self.judging.looks() {
+                self.judging.miss(UnreachedPart::Objects, None, Some(at));
+                break;
+            }
             let object = self.doc.get(at);
             let Some(image) = object.as_deref().ok().and_then(Object::as_stream) else {
                 continue;
@@ -474,7 +516,11 @@ impl Reading<'_> {
                 _ => Some(Arc::clone(&chain)),
             };
             if last.is_some_and(|last| is(&last, b"JPXDecode")) {
-                let file = self.doc.stream_decoded(at).unwrap_or_default();
+                let file = self.doc.stream_image_input(at).unwrap_or_default();
+                if !self.judging.takes(file.len()) {
+                    self.judging.miss(UnreachedPart::Objects, None, Some(at));
+                    break;
+                }
                 let refusal = self.profile.refusal_of_jpeg2000(&file);
                 refusal
                     .into_iter()
@@ -482,9 +528,18 @@ impl Reading<'_> {
             }
         }
         if is_first {
+            self.judging.begin();
             for content in self.contents() {
-                let content = self.doc.stream_decoded(content).unwrap_or_default();
-                for bits in deep_inline_images(&content) {
+                let bytes = self.judging.decoded(self.doc, content, None);
+                if self.judging.is_spent() {
+                    self.judging
+                        .miss(UnreachedPart::Content, None, Some(content));
+                    break;
+                }
+                for bits in bytes
+                    .map(|bytes| deep_inline_images(&bytes))
+                    .unwrap_or_default()
+                {
                     against.refuse(ArchivalRefusal::SampleDepth { bits });
                 }
             }
@@ -554,6 +609,8 @@ impl Reading<'_> {
             numbers: BTreeMap::new(),
             lists: BTreeMap::new(),
         };
+        // Whether a list of properties that content names has an item's number.
+        let mut lists: content::Known<bool> = content::Known::default();
 
         let pages = pages::references(self.doc);
         let is_page: BTreeSet<ObjRef> = pages.iter().copied().collect();
@@ -563,7 +620,7 @@ impl Reading<'_> {
         let mut within: Vec<bool> = Vec::new();
         let mut marked = 0usize;
         let mut here = None;
-        content::walk(self.doc, None, &mut |op| {
+        content::walk(self.doc, self.judging, &mut |op| {
             if here != Some(op.container) {
                 // What a form paints, the page does with the operator that draws the form.
                 if !is_page.contains(&op.container) {
@@ -575,7 +632,7 @@ impl Reading<'_> {
             }
             match op.operator {
                 b"BMC" | b"BDC" => {
-                    let is_marked = self.is_marked(op);
+                    let is_marked = self.is_marked(op, &mut lists);
                     within.push(is_marked);
                     marked += usize::from(is_marked);
                 }
@@ -597,8 +654,9 @@ impl Reading<'_> {
         }
     }
 
-    /// Whether what `op` marks is an item of the structure or an artifact.
-    fn is_marked(&self, op: &content::Op<'_>) -> bool {
+    /// Whether what `op` marks is an item of the structure or an artifact, `lists` being what is
+    /// known of the lists of properties.
+    fn is_marked(&self, op: &content::Op<'_>, lists: &mut content::Known<bool>) -> bool {
         let is_name =
             |token: &Token, wanted: &[u8]| matches!(token, Token::Name(name) if name == wanted);
         let tag = op
@@ -612,16 +670,13 @@ impl Reading<'_> {
             return true;
         }
         // The properties may be a resource, by its name.
-        let properties = op.resources.map(|own| self.entry(own, b"Properties"));
-        let named = properties
-            .as_deref()
-            .and_then(Object::as_dict)
-            .zip(op.name());
-        named.is_some_and(|(properties, name)| {
-            let list = self.entry(properties, name);
-            let key = self.doc.intern(b"MCID");
-            list.as_dict().is_some_and(|list| list.contains_key(key))
-        })
+        let known = op.name().and_then(|name| {
+            lists.of(self.doc, op, Name::PROPERTIES, name, |list| {
+                let list = self.doc.resolve(list);
+                Some(list.as_dict()?.contains_key(self.doc.intern(b"MCID")))
+            })
+        });
+        known == Some(&true)
     }
 }
 
@@ -644,10 +699,8 @@ impl Parts<'_> {
     /// Whether `op` draws an XObject that is an item of the structure itself, or whose own
     /// content marks some (14.7.4.3).
     fn draws_an_item(&mut self, op: &content::Op<'_>) -> bool {
-        let reading = self.reading;
-        let drawn = op.resources.map(|own| reading.entry(own, b"XObject"));
-        let drawn = drawn.as_deref().and_then(Object::as_dict).zip(op.name());
-        let drawn = drawn.map(|(names, name)| reading.entry(names, name));
+        let drawn = op.drawn.map(|drawn| self.reading.doc.get(drawn.object));
+        let drawn = drawn.and_then(Result::ok);
         let drawn = drawn.as_deref().and_then(Object::as_dict);
         drawn.is_some_and(|drawn| {
             self.is_an_item(drawn, b"StructParent") || self.is_an_item(drawn, b"StructParents")
@@ -753,4 +806,51 @@ fn paints(operator: &[u8]) -> bool {
             | b"'"
             | b"\""
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::subset::tests_support::written_support::authored;
+    use crate::DocumentBuilder;
+
+    /// **A file that was not judged to its end is not handed over**, though nothing is wrong with
+    /// it: the walks that hold it to the part are let read less here than its ten pages show, and
+    /// the save says what they did not get to. As far as they go otherwise it is written.
+    #[test]
+    fn a_claim_that_was_not_judged_to_its_end_is_not_handed_over() {
+        let mut builder = DocumentBuilder::new();
+        for _ in 0..10 {
+            builder.add_page(100.0, 100.0, |page| {
+                page.raw("0.5 g 10 10 20 20 re f ".repeat(20).as_bytes());
+            });
+        }
+        let document = Document::open(builder.finish()).expect("it opens");
+        let profile = ArchivalProfile {
+            part: ArchivalPart::Two,
+            level: Some(ArchivalLevel::B),
+            destination_profile: crate::SRGB_PROFILE.to_vec(),
+            destination_space: DeviceSpace::Rgb,
+            output_condition: "sRGB IEC 61966-2-1".to_string(),
+            language: None,
+        };
+        let options = SaveOptions::default();
+        let save = |most| save_within(&mut document.editor(), &options, &profile, most);
+        let saved = save(None).expect("nothing is wrong with it");
+        authored("a document of ten grey pages, archived", &saved.bytes);
+
+        let refused = save(Some(1_500)).expect_err("it was not judged to its end");
+        assert_eq!((&refused.refusals, &refused.findings), (&vec![], &vec![]));
+        let content = Unreached {
+            what: UnreachedPart::Content,
+            page: Some(2),
+            object: None,
+        };
+        assert!(refused.unreached.contains(&content), "{refused:?}");
+        let told = refused.to_string();
+        let line = "no rule was held to what page 3 and those after it draw";
+        assert!(told.lines().any(|told| told == line), "{told}");
+        assert_eq!(told.lines().count(), refused.unreached.len());
+    }
 }

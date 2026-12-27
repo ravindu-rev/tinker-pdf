@@ -69,12 +69,13 @@ which is the one in which a part explains the next:
 | 12 | `document` | what the document says: its catalog, outline, annotations and attachments, and what its pages draw with |
 
 The other statuses are every command's: 0 where each file opened and nothing that was
-asked for was found, 1 where a file did not open or breaks a clause of the standard it
-claims (`--pdfa`, `--pdfua`, `--pdfx`), and 2 for the command line. A file that did not
-open goes before a defect of any other, and a defect before a clause. Of several files,
-the status is that of the first part that has a defect in any. The statuses are a
-contract: none is changed and none is given to another category. Under each file every
-category that has a defect is named with their count, and at the end those of all.
+asked for was found, 1 where a file did not open, or breaks a clause of the standard it
+claims (`--pdfa`, `--pdfua`, `--pdfx`) or was not judged to its end by it, and 2 for the
+command line. A file that did not open goes before a defect of any other, and a defect
+before a clause. Of several files, the status is that of the first part that has a
+defect in any. The statuses are a contract: none is changed and none is given to another
+category. Under each file every category that has a defect is named with their count,
+and at the end those of all.
 
 ## API
 

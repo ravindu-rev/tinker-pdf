@@ -47,16 +47,18 @@ use std::sync::Arc;
 use tinker_pdf_cos::ObjRef;
 use tinker_pdf_xml::{Event, Source};
 
+use crate::judged::{Judging, Unreached};
 use crate::stats::Work;
 use crate::Document;
 
 mod annotations;
+pub(crate) mod codes;
 pub(crate) mod colour;
 pub(crate) mod content;
 pub(crate) mod fonts;
 pub(crate) mod logical;
 mod structure;
-mod syntax;
+pub(crate) mod syntax;
 mod xmp;
 mod xmp_extension;
 pub(crate) mod xmp_joined;
@@ -2238,16 +2240,23 @@ pub struct Verdict {
     pub findings: Vec<ConformanceFinding>,
     /// Which rule groups ran.
     pub coverage: Coverage,
+    /// What the groups that ran did not get to, so that no finding is of it.
+    /// Empty where they went through the whole document, as they do any whose
+    /// pages have their own content, however many there are.
+    pub unreached: Vec<Unreached>,
 }
 
 impl Verdict {
-    /// Whether this build found anything wrong.
+    /// Whether the groups that ran went through the whole document and found
+    /// nothing wrong.
     ///
     /// **Not** "the file conforms" — see [`Verdict::coverage`]. Named for what
-    /// it is so that a caller reaching for a boolean gets the honest one.
+    /// it is so that a caller reaching for a boolean gets the honest one. False
+    /// for a document that was not read to its end ([`Verdict::unreached`]),
+    /// whatever was found.
     #[must_use]
     pub fn found_nothing(&self) -> bool {
-        self.findings.is_empty()
+        self.findings.is_empty() && self.unreached.is_empty()
     }
 }
 
@@ -2276,6 +2285,15 @@ pub(crate) fn validate_counting(
     groups: Coverage,
     work: Option<&Arc<Work>>,
 ) -> (Verdict, (u32, u32, u32)) {
+    judge(document, groups, &Judging::of(&document.inner, work))
+}
+
+/// [`validate_counting`], whose walks go as far as `judging` has them go.
+pub(crate) fn judge(
+    document: &Document,
+    groups: Coverage,
+    judging: &Judging<'_>,
+) -> (Verdict, (u32, u32, u32)) {
     let machinery = Machinery::new(groups);
     let mut raw: Vec<Raw> = Vec::new();
 
@@ -2284,7 +2302,7 @@ pub(crate) fn validate_counting(
     // would be telling a comfortable story rather than what happened.
     machinery.reach(RuleGroup::Metadata);
     let mut claim = Vec::new();
-    let flavour = flavour_of(document, work, &mut claim);
+    let flavour = flavour_of(document, judging.work(), &mut claim);
     if groups.metadata {
         raw.append(&mut claim);
     }
@@ -2297,14 +2315,14 @@ pub(crate) fn validate_counting(
     if groups.syntax && document.is_encrypted() {
         raw.push(Raw::file(clauses::ENCRYPTION, FindingKind::Encrypted));
     }
-    syntax::rules(&document.inner, &machinery, flavour, &mut raw);
+    syntax::rules(&document.inner, &machinery, flavour, judging, &mut raw);
     // Guarded at the call site for the same reason the font group is: a second
     // parse of the whole file is exactly the machinery the laziness
     // requirement is about, and `reach` records the ask whether or not it is
     // granted.
     if groups.structure {
         structure::rules(&document.inner, &machinery, flavour, &mut raw);
-        logical::rules(document, &machinery, flavour, work, &mut raw);
+        logical::rules(document, &machinery, flavour, judging, &mut raw);
     }
     // Guarded at the call site rather than inside, and that is the laziness
     // requirement rather than a style: [`Machinery::reach`] records the *ask*
@@ -2316,13 +2334,13 @@ pub(crate) fn validate_counting(
     // tests, `a_syntax_only_sweep_never_reaches_for_a_font_program`, which is
     // the only test that reads the counter for a group it did not ask for.
     if groups.fonts {
-        fonts::rules(&document.inner, &machinery, flavour, work, &mut raw);
+        fonts::rules(&document.inner, &machinery, flavour, judging, &mut raw);
     }
     if groups.colour {
-        colour::rules(&document.inner, &machinery, flavour, work, &mut raw);
+        colour::rules(&document.inner, &machinery, flavour, judging, &mut raw);
     }
     if groups.metadata {
-        xmp::rules(document, &machinery, flavour, work, &mut raw);
+        xmp::rules(document, &machinery, flavour, judging, &mut raw);
     }
 
     let part = flavour.map(|f| f.part);
@@ -2336,6 +2354,7 @@ pub(crate) fn validate_counting(
             fonts: groups.fonts,
             colour: groups.colour,
         },
+        unreached: judging.unreached(),
     };
     (verdict, machinery.reaches())
 }

@@ -60,9 +60,12 @@ pub fn name_tree_walked<R: Resolve + ?Sized>(
     (names_of(walk.out), walk.steps)
 }
 
-/// [`name_tree_of`] for a tree that is to be written anew from what is read of it: `None`
-/// where that is not all that is there, in a tree longer or deeper than a walk goes.
-pub(crate) fn whole_name_tree_of<R: Resolve + ?Sized>(
+/// [`name_tree_of`] for a tree that is to be written anew from what is read of it, or that
+/// something is said of the whole of: `None` where that is not all that is there, in a tree
+/// longer or deeper than a walk goes.
+#[doc(hidden)]
+#[must_use]
+pub fn whole_name_tree_of<R: Resolve + ?Sized>(
     doc: &R,
     tree: &Object,
 ) -> Option<Vec<(Vec<u8>, Object)>> {

@@ -141,6 +141,29 @@ findings or nothing, never panics, and the hostile-input sweep
 with the syntax and metadata groups alone, so mutated fixtures exercise the
 rules on every `cargo test`.
 
+**How far a walk goes is counted in what it reads** (`judged.rs`, which the PDF/UA
+and PDF/X validators share). A file states a thing once and may have any number of
+pages use it, so neither its length nor a count of its pages bounds what they draw:
+a cap on pages stops short in an ordinary long document and lets a short one with a
+long stream go on. So a verdict's walks share a `Judging`, and each of them begins
+with an allowance, `MAX_JUDGED_MULTIPLE` bytes for each byte of the file: what it
+decodes is taken from it by its bytes, and each page, annotation, font, object and
+newly met name of a resource by 256, about what a small object is written in. The
+walks are a handful, each written into the code, so what a verdict reads is linear in
+the file. A name of the resources is looked up once in each dictionary that has it
+(`content::Known`), a colour space and what describes its colorants are read once
+however many others name them, and a form once for each dictionary of resources that
+it is drawn with, so that what is left to count is what the content says.
+
+**And a walk that stops is a value.** `Judging::miss` notes what was not got to, and
+the verdict has the first of each kind (`Verdict::unreached`). Every place where a rule
+ends before the document does goes through it, the engine's own bounds among them: a
+stream that its filters do not give to its end, a form past the depth that content is
+run to, an object that the reader kept a part of. A bound that says something against
+the file, an array longer than ISO 19005-1 has them, is a finding and no such place; a
+cap on how many findings one rule reports is none either, for a verdict that has met it
+has found something.
+
 **The bar is the corpus's own annotations.** The veraPDF corpus is
 unusual, and this whole design leans on why: it is *atomic* (one clause per
 file) and *annotated* (the expected verdict is in the filename). Those
@@ -636,7 +659,9 @@ validator's ([its walk](../../crates/tinker-pdf/src/pdfa/content.rs)), and what
 it finds that the builder refuses too is given the builder's name for it
 (`crates/tinker-pdf/src/archival.rs`). What the builder refuses and the
 validator does not judge yet is read beside it, and each such reading goes when
-its rule is in the validator: `PDFA_STAGED` is the list of them.
+its rule is in the validator: `PDFA_STAGED` is the list of them. Both are held by one
+`Judging`, and a file with a place in it that they did not get to is refused by it
+(`NotArchival::unreached`): a claim is one of the whole file.
 
 **The file is held to the whole of the part before it is handed over.** The
 builder's refusals are what a call can bring about, and a document that is

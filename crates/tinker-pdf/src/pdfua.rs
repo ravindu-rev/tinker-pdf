@@ -50,6 +50,7 @@
 
 use tinker_pdf_xml::{Event, Name, Source};
 
+use crate::judged::{Judging, Unreached};
 use crate::pdfa::{Clause, ConformanceFinding, FindingKind, Machinery, RuleGroup};
 use crate::stats::Work;
 use crate::Document;
@@ -738,16 +739,23 @@ pub struct Verdict {
     /// Every clause of the part this build did not decide, staged or
     /// undecidable. Never empty.
     pub abstained: Vec<Abstention>,
+    /// What the groups that ran did not get to of the document, so that no
+    /// finding is of it. Empty where they went through the whole of it, as they
+    /// do any whose pages have their own content, however many there are.
+    pub unreached: Vec<Unreached>,
 }
 
 impl Verdict {
-    /// Whether this build found anything wrong.
+    /// Whether the groups that ran went through the whole document and found
+    /// nothing wrong.
     ///
     /// **Not** "the file conforms": [`Verdict::abstained`] is beside it, and
-    /// is what says how much was not looked at.
+    /// is what says how many clauses were not decided. False for a document
+    /// that was not read to its end ([`Verdict::unreached`]), whatever was
+    /// found.
     #[must_use]
     pub fn found_nothing(&self) -> bool {
-        self.findings.is_empty()
+        self.findings.is_empty() && self.unreached.is_empty()
     }
 }
 
@@ -786,6 +794,15 @@ pub(crate) fn validate_counting(
     groups: Coverage,
     work: Option<&std::sync::Arc<Work>>,
 ) -> (Verdict, (u32, u32, u32)) {
+    judge(document, groups, &Judging::of(&document.inner, work))
+}
+
+/// [`validate_counting`], whose walks go as far as `judging` has them go.
+pub(crate) fn judge(
+    document: &Document,
+    groups: Coverage,
+    judging: &Judging<'_>,
+) -> (Verdict, (u32, u32, u32)) {
     let machinery = Machinery::new(crate::pdfa::Coverage {
         metadata: groups.metadata,
         syntax: groups.syntax,
@@ -800,20 +817,20 @@ pub(crate) fn validate_counting(
     // counted reach, as `pdfa::validate_counting`.
     machinery.reach(RuleGroup::Metadata);
     let mut claim = Vec::new();
-    let part = claim_of(document, work, &mut claim);
+    let part = claim_of(document, judging.work(), &mut claim);
     if groups.metadata {
         raw.append(&mut claim);
     }
     let numbering = part.unwrap_or(UaPart::One);
 
     if machinery.reach(RuleGroup::Syntax) {
-        syntax::rules(&document.inner, numbering, &mut raw);
+        syntax::rules(&document.inner, numbering, judging, &mut raw);
     }
     if groups.structure {
-        structure::rules(document, &machinery, numbering, work, &mut raw);
+        structure::rules(document, &machinery, numbering, judging, &mut raw);
     }
     if groups.fonts {
-        fonts::rules(&document.inner, &machinery, numbering, work, &mut raw);
+        fonts::rules(&document.inner, &machinery, numbering, judging, &mut raw);
     }
 
     let findings = raw
@@ -832,6 +849,7 @@ pub(crate) fn validate_counting(
         findings,
         coverage: groups,
         abstained,
+        unreached: judging.unreached(),
     };
     (verdict, machinery.reaches())
 }

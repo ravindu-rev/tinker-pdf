@@ -8,11 +8,11 @@ refuses what that profile forbids, at the call that would have written it; and
 `write::save_archival` saves a document that is there already under a profile,
 or says by its clauses why it is none.
 
-Neither half has a boolean. A verdict is a list of findings plus a
-`PdfACoverage` saying which rule groups ran, because a validator that cannot
-say what it did *not* check is a validator whose empty answer cannot be read.
-A refusal is a typed `ArchivalRefusal` carrying its clause, because `false`
-alone is a caller told no and not told why.
+Neither half has a boolean. A verdict is a list of findings, a `PdfACoverage`
+saying which rule groups ran and what of the document they did not get to,
+because a validator that cannot say what it did *not* check is a validator whose
+empty answer cannot be read. A refusal is a typed `ArchivalRefusal` carrying its
+clause, because `false` alone is a caller told no and not told why.
 
 ## What it does
 
@@ -90,12 +90,11 @@ never happens.
   rendering intents, 6.2.4.4's `/Separation` consistency (one name, one
   alternate and one tint transform, compared as objects — direct against
   indirect and compression ignored, as the clause says; each pair of objects
-  once however many paths reach it, and within a work budget past which the
-  comparison answers "the same" rather than guess) and its `/DeviceN`
-  colorants described, part 1's outright
-  prohibition on transparency — a group, a graphics state's soft mask, blend
-  mode or alpha, and an `/SMask` on any XObject the pages draw (rule 6.4-2)
-  — and the graphics clause's operator list
+  once however many paths reach it, and one that cannot be finished answers
+  "the same" rather than guess, which the verdict says) and its `/DeviceN`
+  colorants described, part 1's outright prohibition on transparency — a group,
+  a graphics state's soft mask, blend mode or alpha, and an `/SMask` on any
+  XObject the pages draw (rule 6.4-2) — and the graphics clause's operator list
   (6.2.10 / 6.2.2): an operator outside ISO 32000-1 Table A.1's seventy-three
   — `PS` among them — is a finding inside `BX`/`EX` or not, naming the page,
   form or appearance stream that used it.
@@ -120,11 +119,28 @@ the resource dictionary itself (7.3.10); each dictionary there is is judged once
 either way, and a finding about one that is no object names the page, form or
 appearance stream whose content first used it.
 
-**A long document is judged by its first 16 384 pages**, and by as many streams
-of their content, for a page tree is a graph that a file can make as large as it
-likes. The verdict does not say that there were more: what a later page draws,
-no rule has read, and `write::save_archival` holds a document to its part no
-further than that.
+**A document is judged to its last page, however many it has**
+(`a_long_document_is_judged_to_its_last_page`). A file can have any number of
+pages draw one long stream, so each walk of a verdict, over what the pages draw,
+over their fonts, over the objects, is held by what it reads and not by how many
+pages there are: `MAX_JUDGED_MULTIPLE`, 256 bytes for each byte of the file, a
+file of less than 4 MiB having as much as one of that length. What is decoded
+counts by its bytes, and each page, annotation, font and object that is looked
+at as 256. A document whose pages have their own content is nowhere near it at
+any length.
+
+**A verdict that did not get to something says so.** `PdfAVerdict::unreached`
+names it, one `Unreached` for each kind there is, with the page or the object
+that the rest begins at, and `PdfAVerdict::found_nothing` is false for a verdict
+that has any: that no rule was broken in what was read says nothing of the rest.
+A walk that is over is one reason. The others are where this engine itself stops:
+a stream whose filters do not give all of its data, or that is encrypted and has
+nobody's password; a form that is drawn deeper within others than content is run;
+an object with more entries than the reader keeps of one; a packet of metadata
+with more in it than the reader of XML goes through; a colour space deeper than
+eight within others, or two spot colours whose comparison was not finished; and
+the rest of a structure tree that is larger than its reader's own bounds. The
+verdicts of [PDF/UA](pdfua.md) and [PDF/X](pdfx.md) say the same of themselves.
 
 **The writer refuses at the call.** Under an `ArchivalProfile`,
 `add_base_font` and `add_named_font` return false because the standard 14 have
@@ -156,8 +172,9 @@ reader of `/JPXDecode` has to know (ISO 32000-1 7.4.9).
 reason it is none. The file is a rewrite that says of itself what the builder's
 does: the profile's output intent, its claim, its language. It is then read
 again and held to the part by this build's own validator before it is handed
-over, so a file that says it is of a flavour is one that `validate_pdfa` finds
-nothing against (`a_document_that_is_there_is_written_as_each_flavour`,
+over, so a file that says it is of a flavour is one that `validate_pdfa` went
+through to its end and finds nothing against
+(`a_document_that_is_there_is_written_as_each_flavour`,
 `every_committed_document_is_written_or_refused_by_its_clauses`).
 
 - **What the builder refuses is refused by the same name and clause.** What of
@@ -177,6 +194,10 @@ nothing against (`a_document_that_is_there_is_written_as_each_flavour`,
   a property of the metadata that nothing describes. Nothing is left out of a
   document to have it conform; making one conform is another matter
   ([ROADMAP](../ROADMAP.md) row SD-02).
+- **What was not judged is no claim.** A file that the validator, or what is read
+  beside it, did not get to the end of is refused by what that is
+  (`NotArchival::unreached`), though nothing is known against it
+  (`a_claim_that_was_not_judged_to_its_end_is_not_handed_over`).
 - **What the builder writes another way the save does too**: a stream behind
   LZW or Brotli is behind Flate, every byte of it the same
   (`a_stream_behind_a_filter_that_no_part_has_is_behind_flate`), and a JPEG
@@ -223,9 +244,12 @@ use tinker_pdf::{
 
 // Reading.
 let verdict = Document::open(bytes)?.validate_pdfa();
-if verdict.findings.is_empty() && verdict.coverage.is_complete() {
-    // Both halves, always: an empty list from a partial validation means
+if verdict.found_nothing() && verdict.coverage.is_complete() {
+    // Both halves, always: nothing found by a partial validation means
     // "nothing that ran was broken".
+}
+for unreached in &verdict.unreached {
+    println!("not judged: {unreached}");   // "what page 12 and those after it draw"
 }
 // The cheap sweep, which parses neither a font program nor an ICC profile.
 let syntax = document.validate_pdfa_with(PdfACoverage::SYNTAX);
@@ -252,12 +276,13 @@ let bytes = builder.finish_archival()?;
 // A document that is there: the file, or every reason with its clause.
 match save_archival(&mut document.editor(), &SaveOptions::default(), &profile) {
     Ok(saved) => std::fs::write("archived.pdf", saved.bytes)?,
-    Err(not) => eprintln!("{not}"),        // `not.refusals`, `not.findings`
+    Err(not) => eprintln!("{not}"),        // `not.refusals`, `not.findings`, `not.unreached`
 }
 ```
 
-`tpdf check --pdfa` runs the same validator over files on the command line and
-exits by verdict.
+`tpdf check --pdfa` runs the same validator over files on the command line, prints
+what of a file it did not get to beside what it found, and exits by verdict: a file
+that was not judged to its end is one that failed.
 
 `validate_pdfa_counted` returns `validate_pdfa_with`'s verdict and a `Stats`
 ([rendering](rendering.md) names the counters). Each rule that reads every

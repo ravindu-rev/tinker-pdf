@@ -757,14 +757,14 @@ fn a_rule_reports_at_most_sixty_four_findings() {
     assert_eq!(crowded(200), expected(64));
 }
 
-/// The walk's own budget, for the files the two rules above do not reach:
-/// distinct `/Annots` arrays, each naming one annotation outside every box
-/// 4 096 times, reported nothing and cost a resolution each. The rule reads
-/// at most 2^18 entries across the document — sixty-four such pages — and a
-/// page past them is not looked at; the twin is the same page with one array
-/// fewer before it.
+/// The walk goes to the last annotation, however many there are before it:
+/// distinct `/Annots` arrays, each naming one annotation outside every box 4 096
+/// times, more than a quarter of a million in all, and a page after them with an
+/// annotation inside the bleed. What the walk may look at in all is what the
+/// file is long for ([`tinker_pdf::MAX_JUDGED_MULTIPLE`]), and past that the
+/// verdict says so.
 #[test]
-fn the_annotation_walk_stops_at_its_budget() {
+fn the_annotations_are_judged_to_the_last_however_many_there_are() {
     let walk = |arrays: u32| {
         let mut fixture = X::x1a();
         fixture.extra.push((20, annotation("Text", "[0 0 2 2]")));
@@ -785,10 +785,12 @@ fn the_annotation_walk_stops_at_its_budget() {
             .extra
             .push((21, annotation("Text", "[50 50 60 60]")));
         more_pages(&mut fixture, 2000, 1, "/Annots [21 0 R]");
-        fixture.findings().len()
+        let verdict = fixture.document().validate_pdfx();
+        assert_eq!(verdict.unreached, []);
+        verdict.findings.len()
     };
-    assert_eq!(walk(63), 1);
-    assert_eq!(walk(64), 0);
+    assert_eq!(walk(1), 1);
+    assert_eq!(walk(65), 1);
 }
 
 // ---- AN 2.29 private keys -------------------------------------------------

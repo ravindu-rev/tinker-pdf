@@ -248,6 +248,18 @@ fn hold_exports(doc: &Document) {
 /// A document that opens and then panics on use is no better than one that
 /// panics on open, so this exercises the whole surface rather than stopping
 /// at `open`.
+/// The least that a file can say it is of ISO 19005, for a screen.
+fn archival() -> tinker_pdf::ArchivalProfile {
+    tinker_pdf::ArchivalProfile {
+        part: tinker_pdf::ArchivalPart::Two,
+        level: Some(tinker_pdf::ArchivalLevel::B),
+        destination_profile: tinker_pdf::SRGB_PROFILE.to_vec(),
+        destination_space: tinker_pdf::DeviceSpace::Rgb,
+        output_condition: "sRGB IEC 61966-2-1".to_string(),
+        language: None,
+    }
+}
+
 fn exercise(bytes: Vec<u8>) {
     let Ok(doc) = Document::open(bytes) else {
         return;
@@ -292,6 +304,17 @@ fn exercise(bytes: Vec<u8>) {
     // claim run here only when it does; `pdfx_rules.rs` holds them.
     let _ = doc.validate_pdfx();
     let _ = doc.validate_pdfx_with(tinker_pdf::PdfXCoverage::SYNTAX);
+    // And the save that hands over a PDF/A or says why not, which reads the
+    // whole document for what its profile has another word on, writes it and
+    // reads that again: whatever the file is, one that it writes was judged to
+    // its end and nothing is found against it.
+    let options = tinker_pdf::write::SaveOptions::default();
+    let saved = tinker_pdf::write::save_archival(&mut doc.editor(), &options, &archival());
+    if let Ok(saved) = saved {
+        let written = Document::open(saved.bytes).expect("what it writes opens");
+        let verdict = written.validate_pdfa();
+        assert!(verdict.found_nothing(), "{verdict:?}");
+    }
     let _ = doc.metadata();
     let _ = doc.pdf_version();
     let _ = doc.page_count();

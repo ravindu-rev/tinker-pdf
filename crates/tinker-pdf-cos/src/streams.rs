@@ -366,6 +366,14 @@ pub(crate) fn spec(
     spec
 }
 
+/// What a filter tolerated, where `said` is that.
+fn of_a_filter(said: WarningKind) -> Option<filters::Warning> {
+    match said {
+        WarningKind::Filter(filter) => Some(filter),
+        _ => None,
+    }
+}
+
 impl CosDocument {
     /// The filter chain a dictionary describes, ready for
     /// [`filters::apply_chain`].
@@ -486,7 +494,8 @@ impl CosDocument {
         r: ObjRef,
         work: Option<&Work>,
     ) -> Result<Vec<u8>, CosError> {
-        self.chain_read(r, work, true, None).map(|(data, _)| data)
+        let data = self.chain_read(r, work, true, &mut |_| {})?;
+        Ok(data.unwrap_or_default())
     }
 
     /// [`CosDocument::stream_decoded_counted`], handing back beside the
@@ -505,8 +514,10 @@ impl CosDocument {
         work: Option<&Work>,
         tolerated: &mut Vec<filters::Warning>,
     ) -> Result<Vec<u8>, CosError> {
-        self.chain_read(r, work, true, Some(tolerated))
-            .map(|(data, _)| data)
+        let data = self.chain_read(r, work, true, &mut |said| {
+            tolerated.extend(of_a_filter(said))
+        })?;
+        Ok(data.unwrap_or_default())
     }
 
     /// [`CosDocument::stream_decoded_counted`], and whether that is all there
@@ -518,7 +529,51 @@ impl CosDocument {
         r: ObjRef,
         work: Option<&Work>,
     ) -> Result<(Vec<u8>, bool), CosError> {
-        self.chain_read(r, work, true, None)
+        let mut is_exact = true;
+        let data = self.chain_read(r, work, true, &mut |_| is_exact = false)?;
+        Ok(data.map_or((Vec::new(), false), |data| (data, is_exact)))
+    }
+
+    /// [`CosDocument::stream_decoded_counted`], and whether that is all of the
+    /// stream's data, whatever its filters tolerated on the way.
+    ///
+    /// `false` with what came before, where a filter stopped at something that is
+    /// none of its format's or had made as much as is made of one stream. And
+    /// `false` with nothing, where one is no filter of this build's or an image's
+    /// codec, where the bytes are not here, and where they are encrypted and
+    /// nobody has given the password.
+    ///
+    /// Plumbing, for a verdict on the whole of a document.
+    ///
+    /// # Errors
+    /// As [`CosDocument::stream_decoded`].
+    #[doc(hidden)]
+    pub fn stream_decoded_whole(
+        &self,
+        r: ObjRef,
+        work: Option<&Work>,
+    ) -> Result<(Vec<u8>, bool), CosError> {
+        if self.is_encrypted() && !self.encrypted() {
+            let object = self.get(r)?;
+            let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
+            let (mut ctx, mut sink) = (ResolveCtx::new(), WarningSink::new());
+            if self.stream_is_encrypted(&stream.dict, &mut ctx, &mut sink) {
+                return Ok((Vec::new(), false));
+            }
+        }
+        let (mut is_given, mut is_whole) = (true, true);
+        let data = self.chain_read(r, work, true, &mut |said| match said {
+            WarningKind::FilterUnknown | WarningKind::ImageCodecNotDecoded => is_given = false,
+            WarningKind::Filter(
+                filters::Warning::OutputCapHit
+                | filters::Warning::CorruptDeflateStream
+                | filters::Warning::CorruptBrotliStream
+                | filters::Warning::BadLzwCode,
+            ) => is_whole = false,
+            _ => {}
+        })?;
+        let data = data.filter(|_| is_given);
+        Ok(data.map_or((Vec::new(), false), |data| (data, is_whole)))
     }
 
     /// [`CosDocument::stream_decoded`], recording nothing: what the filter
@@ -581,7 +636,8 @@ impl CosDocument {
         r: ObjRef,
         work: Option<&Work>,
     ) -> Result<Vec<u8>, CosError> {
-        self.chain_read(r, work, false, None).map(|(data, _)| data)
+        let data = self.chain_read(r, work, false, &mut |_| {})?;
+        Ok(data.unwrap_or_default())
     }
 
     /// [`CosDocument::stream_image_input_counted`], handing back what the
@@ -598,26 +654,27 @@ impl CosDocument {
         work: Option<&Work>,
         tolerated: &mut Vec<filters::Warning>,
     ) -> Result<Vec<u8>, CosError> {
-        self.chain_read(r, work, false, Some(tolerated))
-            .map(|(data, _)| data)
+        let data = self.chain_read(r, work, false, &mut |said| {
+            tolerated.extend(of_a_filter(said))
+        })?;
+        Ok(data.unwrap_or_default())
     }
 
     /// The stream `r` read through its chain — to its end, or with
     /// `warn_undecoded` false to the codec that ends it — recorded in the
-    /// document's warnings and counted into `work`, and what the chain
-    /// tolerated appended to `tolerated` where the caller asks for it. With the
-    /// bytes, whether nothing was recorded of the chain.
+    /// document's warnings and counted into `work`, and each thing that is
+    /// recorded of the chain handed to `said`.
     ///
-    /// A stream whose bytes are not here, or what tells how to read them, is of
-    /// no bytes for this read, and nothing is said of it: its chain has not run,
-    /// and will say what there is when it does.
+    /// `None` for a stream whose bytes are not here, or what tells how to read
+    /// them, and nothing is said of it: its chain has not run, and will say what
+    /// there is when it does.
     fn chain_read(
         &self,
         r: ObjRef,
         work: Option<&Work>,
         warn_undecoded: bool,
-        tolerated: Option<&mut Vec<filters::Warning>>,
-    ) -> Result<(Vec<u8>, bool), CosError> {
+        said: &mut dyn FnMut(WarningKind),
+    ) -> Result<Option<Vec<u8>>, CosError> {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
         let mut sink = WarningSink::new();
@@ -628,18 +685,14 @@ impl CosDocument {
         let out = self.decode_within(&data, &stream.dict, &mut ctx, &mut sink, warn_undecoded);
         if ctx.missed() {
             self.absorb_settled(sink);
-            return Ok((Vec::new(), false));
+            return Ok(None);
         }
-        if let Some(tolerated) = tolerated {
-            tolerated.extend(sink.unsettled().filter_map(|warning| match warning.kind {
-                WarningKind::Filter(filter) => Some(filter),
-                _ => None,
-            }));
+        for warning in sink.unsettled() {
+            said(warning.kind);
         }
-        let is_whole = sink.unsettled().next().is_none();
         self.absorb(sink);
         count_run(work, r, &out);
-        out.map(|data| (data, is_whole))
+        out.map(Some)
     }
 
     /// Decodes already-decrypted bytes against a stream dictionary.
@@ -1176,6 +1229,45 @@ mod tests {
         };
         assert_eq!(read(limits::MAX_FILTERS), (b"AB".to_vec(), false));
         assert_eq!(read(limits::MAX_FILTERS + 1), (b"4142>".to_vec(), true));
+    }
+
+    /// **A stream is whole where its filters went to the end of it**, whatever they
+    /// had to tolerate for that, and is not where one of them stopped: with what
+    /// came before it where that is data, and with nothing where no filter that
+    /// this build has makes any of it.
+    #[test]
+    fn a_stream_says_whether_its_filters_gave_all_of_it() {
+        let read = |filter: &str, data: &str| {
+            let doc = CosDocument::open(
+                format!(
+                    "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+                     2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+                     3 0 obj\n<< /Length {} {filter} >>\nstream\n{data}\nendstream\nendobj\n\
+                     trailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n",
+                    data.len()
+                )
+                .into_bytes(),
+            )
+            .expect("it opens");
+            let read = doc.stream_decoded_whole(ObjRef::new(3, 0), None);
+            read.map(|(data, is_whole)| (String::from_utf8_lossy(&data).into_owned(), is_whole))
+        };
+        let coded = "/Filter [/AHx /Fl]";
+        let abc = |is_whole: bool| Ok(("abc".to_string(), is_whole));
+        let nothing = Ok((String::new(), false));
+        assert_eq!(read("", "abc"), abc(true));
+        // A block that is stored (RFC 1951, 3.2.4), the last, and its checksum.
+        assert_eq!(read(coded, "789C010300FCFF616263024D0127>"), abc(true));
+        // With another checksum, and with no last block: nothing is left to read.
+        assert_eq!(read(coded, "789C010300FCFF61626300000000>"), abc(true));
+        assert_eq!(read(coded, "789C000300FCFF616263>"), abc(true));
+        // Before a block of the kind that there is none of.
+        assert_eq!(read(coded, "789C000300FCFF616263070102>"), abc(false));
+        assert_eq!(read("/Filter /NoSuchDecode", "abc"), nothing);
+        assert_eq!(read("/Filter [/AHx /NoSuchDecode]", "616263>"), nothing);
+        assert_eq!(read("/Filter /DCTDecode", "abc"), nothing);
+        let none_such = "/Filter /Fl /DecodeParms << /Predictor 12 /Columns 0 >>";
+        assert!(matches!(read(none_such, "abc"), Err(CosError::Filter(_))));
     }
 
     /// A document whose object 3 is a stream declaring a `/Length` past its

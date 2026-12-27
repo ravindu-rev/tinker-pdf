@@ -63,6 +63,7 @@
 
 use tinker_pdf_cos::{decode_text_string, Dict, ObjRef, Object, Resolve};
 
+use crate::judged::{Judging, Unreached};
 use crate::pdfa::{Clause, ConformanceFinding, FindingKind, Machinery, RuleGroup};
 use crate::stats::Work;
 use crate::Document;
@@ -824,16 +825,23 @@ pub struct Verdict {
     /// Every clause of the claimed level this build did not decide. Empty
     /// only for a file that claims nothing.
     pub abstained: Vec<Abstention>,
+    /// What the groups that ran did not get to of the document, so that no
+    /// finding is of it. Empty where they went through the whole of it, as they
+    /// do any whose pages have their own content, however many there are.
+    pub unreached: Vec<Unreached>,
 }
 
 impl Verdict {
-    /// Whether this build found anything wrong.
+    /// Whether the groups that ran went through the whole document and found
+    /// nothing wrong.
     ///
-    /// **Not** "the file conforms": [`Verdict::abstained`] says how much was
-    /// not looked at, and [`Verdict::coverage`] what was.
+    /// **Not** "the file conforms": [`Verdict::abstained`] says which clauses
+    /// were not decided, and [`Verdict::coverage`] which groups ran. False for a
+    /// document that was not read to its end ([`Verdict::unreached`]), whatever
+    /// was found.
     #[must_use]
     pub fn found_nothing(&self) -> bool {
-        self.findings.is_empty()
+        self.findings.is_empty() && self.unreached.is_empty()
     }
 }
 
@@ -863,6 +871,15 @@ pub(crate) fn validate_counting(
     groups: Coverage,
     work: Option<&std::sync::Arc<Work>>,
 ) -> (Verdict, (u32, u32, u32)) {
+    judge(document, groups, &Judging::of(&document.inner, work))
+}
+
+/// [`validate_counting`], whose walks go as far as `judging` has them go.
+pub(crate) fn judge(
+    document: &Document,
+    groups: Coverage,
+    judging: &Judging<'_>,
+) -> (Verdict, (u32, u32, u32)) {
     let machinery = Machinery::new(crate::pdfa::Coverage {
         metadata: false,
         syntax: groups.syntax,
@@ -878,14 +895,14 @@ pub(crate) fn validate_counting(
     let mut coverage = Coverage::default();
     if let Some(level) = flavour.filter(|f| f.is_validated()) {
         if machinery.reach(RuleGroup::Syntax) {
-            syntax::rules(doc, work, &mut raw);
+            syntax::rules(doc, judging, &mut raw);
             coverage.syntax = true;
         }
         if groups.print {
-            coverage.print = print::rules(doc, &machinery, level, work, &mut raw);
+            coverage.print = print::rules(doc, &machinery, level, judging, &mut raw);
         }
         if groups.fonts {
-            coverage.fonts = print::fonts(doc, &machinery, work, &mut raw);
+            coverage.fonts = print::fonts(doc, &machinery, judging, &mut raw);
         }
     }
 
@@ -913,6 +930,7 @@ pub(crate) fn validate_counting(
         findings,
         coverage,
         abstained,
+        unreached: judging.unreached(),
     };
     (verdict, machinery.reaches())
 }

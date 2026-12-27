@@ -19,12 +19,9 @@
 use tinker_pdf_cos::{CosDocument, ObjRef};
 
 use super::{clauses, XFlavour, XRaw};
+use crate::judged::{Judging, UnreachedPart};
 use crate::pdfa::colour::{self, Used};
 use crate::pdfa::{fonts as pdfa_fonts, FindingKind, Machinery, RuleGroup};
-use crate::stats::Work;
-
-/// How many output intents are read.
-const MAX_INTENTS: usize = 64;
 
 /// The output-intent subtype ISO 15930 gives its own intent.
 const PDFX_OUTPUT_INTENT: &[u8] = b"GTS_PDFX";
@@ -34,15 +31,15 @@ pub(super) fn rules(
     doc: &CosDocument,
     machinery: &Machinery,
     flavour: XFlavour,
-    work: Option<&std::sync::Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<XRaw>,
 ) -> bool {
     if !machinery.reach(RuleGroup::Colour) {
         return false;
     }
     let mut used = Used::default();
-    colour::scan(doc, work, &mut used);
-    let intent = output_intent(doc, work, out);
+    colour::scan(doc, judging, &mut used);
+    let intent = output_intent(doc, judging, out);
     device_rgb(&intent, &used, out);
     if flavour == XFlavour::X3_2003 {
         independent_colour(&intent, &used, out);
@@ -51,7 +48,7 @@ pub(super) fn rules(
     // AN 2.25, through ISO 19005-1 6.4's own rule: the same five constructs,
     // the same reading of "used", renumbered.
     let mut raw = Vec::new();
-    colour::transparency(doc, &used, work, &mut raw);
+    colour::transparency(doc, &used, judging, &mut raw);
     out.extend(raw.into_iter().map(|raw| XRaw {
         rule: clauses::TRANSPARENCY,
         object: raw.object,
@@ -73,14 +70,14 @@ pub(super) fn rules(
 pub(super) fn fonts(
     doc: &CosDocument,
     machinery: &Machinery,
-    work: Option<&std::sync::Arc<Work>>,
+    judging: &Judging<'_>,
     out: &mut Vec<XRaw>,
 ) -> bool {
     if !machinery.reach(RuleGroup::Fonts) {
         return false;
     }
     let mut raw = Vec::new();
-    pdfa_fonts::embedding(doc, work, &mut raw);
+    pdfa_fonts::embedding(doc, judging, &mut raw);
     out.extend(raw.into_iter().filter_map(|raw| {
         matches!(raw.kind, FindingKind::FontNotEmbedded { .. }).then_some(XRaw {
             rule: clauses::FONTS,
@@ -113,11 +110,7 @@ struct Intent {
 /// nothing about a second, and the registry identifier is checked for shape
 /// and not looked up — the registry is data with a date on it, and the design
 /// makes vendoring it a decision rather than a rule.
-fn output_intent(
-    doc: &CosDocument,
-    work: Option<&std::sync::Arc<Work>>,
-    out: &mut Vec<XRaw>,
-) -> Intent {
+fn output_intent(doc: &CosDocument, judging: &Judging<'_>, out: &mut Vec<XRaw>) -> Intent {
     let catalog_at = doc.trailer().get_ref(doc.intern(b"Root"));
     let mut intent = Intent {
         present: false,
@@ -128,9 +121,11 @@ fn output_intent(
     let entries = doc
         .catalog()
         .map(|catalog| doc.resolve_key(&catalog, doc.intern(b"OutputIntents")));
+    judging.begin();
     let found = entries.as_deref().and_then(|entries| {
         entries.as_array().and_then(|entries| {
-            entries.iter().take(MAX_INTENTS).find_map(|entry| {
+            let mut entries = entries.iter().take_while(|_| judging.looks());
+            entries.find_map(|entry| {
                 let resolved = doc.resolve(entry);
                 let dict = resolved.as_dict()?;
                 let subtype = doc
@@ -143,6 +138,11 @@ fn output_intent(
         })
     });
     let Some((dict, at)) = found else {
+        if judging.is_spent() {
+            // There may be one after those that were looked at.
+            judging.miss(UnreachedPart::Colours, None, catalog_at);
+            return intent;
+        }
         out.push(XRaw {
             rule: clauses::COLOUR,
             object: catalog_at,
@@ -164,8 +164,8 @@ fn output_intent(
             // The header alone: the data colour space sits at a fixed offset
             // and needs no transform built, which is the reading
             // `pdfa::colour` came to for the same field.
-            intent.space = crate::stats::decoded(doc, profile, work)
-                .ok()
+            intent.space = judging
+                .decoded(doc, profile, None)
                 .and_then(|bytes| bytes.get(16..20).and_then(|s| <[u8; 4]>::try_from(s).ok()));
         }
     }
