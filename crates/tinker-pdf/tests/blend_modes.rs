@@ -330,3 +330,138 @@ fn a_non_separable_mode_reads_the_same_at_one_channel_as_at_three() {
         );
     }
 }
+
+// ---- a group in Lab --------------------------------------------------------
+
+const LAB: &str = "[/Lab << /WhitePoint [0.9505 1 1.089] >>]";
+
+/// A page of the group `page`, where that is one, whose content is `content`, over a form
+/// `/F1`, whose group is in the space `form` and which draws `drawn`; `/GS0` has the entries
+/// `state`.
+fn grouped(page: &str, content: &str, form: &str, drawn: &str, state: &str) -> Vec<u8> {
+    let page = match page {
+        "" => String::new(),
+        space => format!("/Group << /S /Transparency /CS {space} >>"),
+    };
+    format!(
+        "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] {page}\n\
+   /Resources 6 0 R /Contents 4 0 R >>\nendobj\n\
+4 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n\
+5 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 40 40] /Resources 6 0 R\n\
+   /Group << /S /Transparency /I true /CS {form} >> /Length {} >>\n\
+stream\n{drawn}\nendstream\nendobj\n\
+6 0 obj\n<< /XObject << /F1 5 0 R >> /ExtGState << /GS0 << {state} >> >> >>\nendobj\n\
+trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n",
+        content.len(),
+        drawn.len()
+    )
+    .into_bytes()
+}
+
+/// What becomes of a component that is below and one that is above it.
+type Meeting = fn(f64, f64) -> f64;
+
+/// The colour whose lightness and axes, each a byte as a group in Lab holds them, are what
+/// `with` makes of those of `below` and of `above`.
+fn in_lab(below: [u8; 3], above: [u8; 3], with: Meeting) -> (u8, u8, u8) {
+    let bytes = |[r, g, b]: [u8; 3]| {
+        let (l, a, b) = tinker_pdf_color::srgb_to_lab(r, g, b);
+        [l / 100.0 * 255.0, a + 128.0, b + 128.0].map(|byte| byte.clamp(0.0, 255.0).round())
+    };
+    let (below, above) = (bytes(below), bytes(above));
+    let [l, a, b] = [0, 1, 2].map(|at| with(below[at], above[at]).round());
+    tinker_pdf_color::lab_to_srgb(l / 255.0 * 100.0, a - 128.0, b - 128.0)
+}
+
+fn names_a_lab_group(bitmap: &tinker_pdf::Bitmap) -> bool {
+    match bitmap.warnings.as_slice() {
+        [] => false,
+        [tinker_pdf::RenderWarning::LabGroup] => true,
+        others => panic!("{others:?}"),
+    }
+}
+
+#[track_caller]
+fn assert_near(bitmap: &tinker_pdf::Bitmap, expected: (u8, u8, u8), by: u8) {
+    let is = middle(bitmap);
+    let pairs = [(is.0, expected.0), (is.1, expected.1), (is.2, expected.2)];
+    let is_near = pairs.iter().all(|(is, was)| is.abs_diff(*was) <= by);
+    assert!(is_near, "{is:?} for {expected:?}");
+}
+
+/// Two colours met in a group that asks for Lab: half of one over the other, and one
+/// multiplied with the other, each worked out here on the bytes of their lightness and their
+/// axes, and neither what the same is in a group of light. The page says that it has such a
+/// group; one in light says nothing.
+#[test]
+fn a_lab_group_is_composited_in_lab_and_named() {
+    let (orange, blue) = ([230, 128, 26], [26, 77, 204]);
+    let drawn = "0.902 0.502 0.102 rg 0 0 40 40 re f /GS0 gs 0.102 0.302 0.8 rg 0 0 40 40 re f";
+    let cases: [(&str, Meeting); 2] = [
+        ("/ca 0.5", |below, above| (below + above) / 2.0),
+        ("/BM /Multiply", |below, above| below * above / 255.0),
+    ];
+    for (state, with) in cases {
+        let lab = render(grouped("", "/F1 Do", LAB, drawn, state));
+        assert_near(&lab, in_lab(orange, blue, with), 2);
+        assert!(names_a_lab_group(&lab), "{state}");
+        let light = render(grouped("", "/F1 Do", "/DeviceRGB", drawn, state));
+        assert!(!names_a_lab_group(&light));
+        let apart = |(r, g, b): (u8, u8, u8), (r2, g2, b2): (u8, u8, u8)| {
+            r.abs_diff(r2).max(g.abs_diff(g2)).max(b.abs_diff(b2))
+        };
+        let apart = apart(middle(&lab), middle(&light));
+        assert!(apart > 12, "{state}: {apart} apart");
+    }
+}
+
+/// The group of a page is one, and the group that draws a soft mask: half of white over black
+/// is as light there as a lightness of 50 is, and not as half of the light. Each is named once,
+/// however many there are.
+#[test]
+fn the_group_of_a_soft_mask_and_of_a_page_in_lab_are_named_too() {
+    let content = "0.902 0.502 0.102 rg 0 0 40 40 re f /GS0 gs 0.102 0.302 0.8 rg 0 0 40 40 re f";
+    let page = render(grouped(LAB, content, "/DeviceRGB", "", "/ca 0.5"));
+    let half: Meeting = |below, above| (below + above) / 2.0;
+    assert_near(&page, in_lab([230, 128, 26], [26, 77, 204], half), 2);
+    assert!(names_a_lab_group(&page));
+    let both = render(grouped(LAB, "/F1 Do /F1 Do", LAB, "0 0 40 40 re f", ""));
+    assert!(names_a_lab_group(&both));
+
+    // The form draws white at half of the opacity that `/GS0` gives nothing of: over the
+    // mask's own black it is half of it.
+    let masked = |space: &str| {
+        let state = "/SMask << /Type /Mask /S /Luminosity /G 5 0 R >>";
+        let drawn = "/Half gs 1 g 0 0 40 40 re f";
+        let text = grouped("", "/GS0 gs 0 g 0 0 40 40 re f", space, drawn, state);
+        let text = String::from_utf8(text).expect("ASCII");
+        let states = "/ExtGState << /Half << /ca 0.5 >> /GS0";
+        let text = text.replacen("/ExtGState << /GS0", states, 1);
+        render(text.into_bytes())
+    };
+    let (lab, light) = (masked(LAB), masked("/DeviceRGB"));
+    let (lightness, _, _) = tinker_pdf_color::lab_to_srgb(50.0, 0.0, 0.0);
+    // Black through the mask, over white.
+    let through = |mask: u8| (255 - mask, 255 - mask, 255 - mask);
+    assert_near(&lab, through(lightness), 2);
+    assert!(names_a_lab_group(&lab));
+    assert_near(&light, through(128), 1);
+    assert!(!names_a_lab_group(&light));
+}
+
+/// Colours that are forced replace a page's own whatever its groups ask: nothing is composited
+/// in Lab, and nothing is said of it.
+#[test]
+fn a_page_of_forced_colours_has_no_group_in_lab() {
+    let options = RenderOptions {
+        forced_colours: Some(tinker_pdf::ForcedColours::default()),
+        ..RenderOptions::default()
+    };
+    let bytes = grouped(LAB, "/F1 Do", LAB, "0 0 40 40 re f", "");
+    let doc = Document::open(bytes).expect("it opens");
+    let bitmap = doc.page(0).expect("a page").render(&options);
+    assert!(!names_a_lab_group(&bitmap));
+}

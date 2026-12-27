@@ -1209,33 +1209,29 @@ fn group_space_formats(bytes: Vec<u8>) -> Vec<String> {
     bitmap.warnings.iter().map(|w| format!("{w:?}")).collect()
 }
 
-/// **Every space a group can declare now has a buffer**, so none of them is
-/// reported.
+/// **Every space a group can declare has a buffer**, so none of them is
+/// reported as one that could not be composited in.
 ///
-/// This pair used to assert the opposite for `/Lab`: that its components are
-/// not in the unit interval, so it composited in RGB and said so. They still
-/// are not — `L*` runs 0..100 and `a`/`b` roughly -128..127 — and what changed
-/// is that `PixelFormat::LabA8` encodes them into bytes, which is what lets
-/// 11.3.5's formulas apply at all. The warning went with the gap: a variant
-/// nothing can reach is a claim rather than a check.
-///
-/// The assertion that matters is below it, in
-/// `a_lab_group_composites_in_lab_rather_than_in_rgb` — this one only says
-/// that no space is left over.
+/// `/Lab` has one too: its components are not in the unit interval — `L*` runs
+/// 0..100 and `a`/`b` roughly -128..127 — and `PixelFormat::LabA8` encodes them
+/// into bytes, which is what lets 11.3.5's formulas apply at all. It alone is
+/// named, because the standard has no group composite in it (11.3.4), and
+/// `blend_modes.rs` holds what is said and what is drawn.
 #[test]
-fn every_group_space_composites_without_a_complaint() {
+fn every_group_space_composites_and_lab_alone_is_named() {
     for space in [
         None,
         Some("/DeviceRGB"),
         Some("/DeviceGray"),
         Some("/DeviceCMYK"),
-        Some("[/Lab << /WhitePoint [0.9505 1 1.089] >>]"),
     ] {
         assert!(
             group_space_formats(group_in_space(space, None)).is_empty(),
             "{space:?} has a buffer of its own and must not be reported"
         );
     }
+    let lab = Some("[/Lab << /WhitePoint [0.9505 1 1.089] >>]");
+    assert_eq!(group_space_formats(group_in_space(lab, None)), ["LabGroup"]);
 }
 
 /// A page whose own `/Group` declares `cs`, painting `backdrop` then `source`
@@ -1319,7 +1315,7 @@ fn a_page_level_group_decides_the_space_the_page_composites_in() {
     );
 }
 
-/// **A `/Lab` page group is honoured in both positions**, and reports nothing.
+/// **A `/Lab` page group is honoured in both positions**, and named once.
 ///
 /// The page group decides the format of the page *canvas* rather than of a
 /// buffer over it (11.4.7), so this is the one place a space has to survive
@@ -1328,9 +1324,10 @@ fn a_page_level_group_decides_the_space_the_page_composites_in() {
 #[test]
 fn a_lab_page_group_is_honoured_in_both_positions() {
     let lab = "[/Lab << /WhitePoint [0.9505 1 1.089] >>]";
-    assert!(
-        group_space_formats(group_in_space(Some(lab), Some(lab))).is_empty(),
-        "a page group and a form group asking for Lab both have a buffer now"
+    assert_eq!(
+        group_space_formats(group_in_space(Some(lab), Some(lab))),
+        ["LabGroup"],
+        "a page group and a form group asking for Lab both have a buffer"
     );
     assert!(
         group_space_formats(group_in_space(Some("/DeviceCMYK"), Some("/DeviceCMYK"))).is_empty(),

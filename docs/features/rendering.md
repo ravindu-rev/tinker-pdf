@@ -1629,6 +1629,14 @@ encodes them into bytes (`L/100`, `(a + 128)/255`, `(b + 128)/255`) and
 clause does not make, and it is stated on the format rather than buried:
 blending in the encoded domain is what makes a `/Lab` group composite in Lab
 rather than in RGB, and it is not the same as blending the unencoded values.
+The standard does not have a group composite there (11.3.4, Table 147): what is
+worked out for a lightness and two axes of colour one by one is no colour anyone
+would expect. So a page with such a group, its own, a form's or the one of a soft
+mask, is drawn as the group asks and says so once, `RenderWarning::LabGroup`, for a
+caller who has to know that another reader may draw it otherwise
+(`blend_modes.rs`: `a_lab_group_is_composited_in_lab_and_named`,
+`the_group_of_a_soft_mask_and_of_a_page_in_lab_are_named_too`). Under forced colours
+no group has a space of its own, and none is named.
 
 Every space a group can declare has a buffer. ExtGState `/SMask` works in
 both kinds — `/Alpha` and `/Luminosity` (11.6.5.2) — with `/BC` read in the

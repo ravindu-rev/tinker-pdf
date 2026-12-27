@@ -531,6 +531,17 @@ pub enum RenderWarning {
         /// The markup annotation, by its place in the page's `/Annots`.
         annotation: usize,
     },
+    /// A transparency group — the page's own, a form's or the group of a soft
+    /// mask — has `/Lab` for its colour space, which 11.3.4 and Table 147 do not
+    /// have one composite in, and is composited in Lab as it asks (ruling 23,
+    /// H-14).
+    ///
+    /// Compositing works on each component by itself, and on a lightness and two
+    /// axes of colour that is not what it is on light or on ink: a `Multiply`
+    /// there darkens by the lightness and shifts the colour. The page is drawn
+    /// *and* named, since another reader may composite the group in the page's
+    /// space. Reported once a render.
+    LabGroup,
 }
 
 /// Why a page to be proofed through its own output intent was drawn
@@ -3052,6 +3063,7 @@ impl<'g> Renderer<'g> {
         let frame = Bounds::of_rect(canvas.device_rect());
         let canvas_rect = canvas.device_rect();
         let own_plates = plate_bytes_of(canvas.format, frame.area());
+        let canvas_is_lab = canvas.format.narrow() == PixelFormat::LabA8;
         Renderer {
             canvas,
             glyphs,
@@ -3065,7 +3077,12 @@ impl<'g> Renderer<'g> {
             soft_bounds: None,
             clip_stack: Vec::new(),
             transfers16: Vec::new(),
-            warnings: Vec::new(),
+            // No page is asked for in Lab ([`canvas_format`]): a canvas that is
+            // Lab is of a page whose own group has that space.
+            warnings: match canvas_is_lab {
+                true => vec![RenderWarning::LabGroup],
+                false => Vec::new(),
+            },
             cancel: CancelToken::new(),
             skipped: Arc::new(AtomicBool::new(false)),
             tolerance: DEFAULT_TOLERANCE,
@@ -4057,6 +4074,17 @@ impl<'g> Renderer<'g> {
             ) => plates,
             _ => group_format(space, self.canvas.format.is_wide()),
         }
+    }
+
+    /// [`Renderer::group_format_here`] for a group that is composited in the space
+    /// it declares, which is said of `/Lab` ([`RenderWarning::LabGroup`]).
+    fn declared_format(&mut self, space: tinker_pdf_content::GroupSpace) -> PixelFormat {
+        if space == tinker_pdf_content::GroupSpace::Lab
+            && !self.warnings.contains(&RenderWarning::LabGroup)
+        {
+            self.warnings.push(RenderWarning::LabGroup);
+        }
+        self.group_format_here(space)
     }
 
     /// What `paint` puts on the canvas drawn on now: on a plates canvas of a
@@ -5118,7 +5146,7 @@ impl<'g> Renderer<'g> {
         // space it declared: a paint there is black or a lightness, and a
         // trip through ink or Lab and back would round a grey that needs none.
         let format = match group.space {
-            Some(space) if self.forced.is_none() => self.group_format_here(space),
+            Some(space) if self.forced.is_none() => self.declared_format(space),
             _ => Self::alpha_format(self.canvas.format),
         };
         // The buffer a whole-page render would have made: the clip's
@@ -5526,7 +5554,13 @@ impl<'g> Renderer<'g> {
         // spot inside a soft mask, so a colour there is its light, and the
         // mask reads its luminosity or its alpha off the process plates' own
         // format, never off spots it would not see.
+        //
+        // A group that asks for `/Lab` is composited in it, as a form's is.
+        let lab = tinker_pdf_content::GroupSpace::Lab;
+        let declared = mask.form.group.and_then(|group| group.space);
+        let is_lab = declared == Some(lab) && self.forced.is_none();
         let format = match Self::alpha_format(self.canvas.format) {
+            _ if is_lab => self.declared_format(lab),
             PixelFormat::Plates { .. } => PixelFormat::CmykA8,
             format => format,
         };
@@ -5544,6 +5578,13 @@ impl<'g> Renderer<'g> {
             .first()
             .copied()
             .unwrap_or(257 * u16::from(outside));
+        // The backdrop's lightness has fewer steps in a byte of Lab than its light has:
+        // it reads outside the box as it does inside, off a pixel of it.
+        let outside = if format.narrow() == PixelFormat::LabA8 {
+            (outside16 >> 8) as u8
+        } else {
+            outside
+        };
         let buffer =
             self.proofed_buffer(Canvas::new(width, height, format, background).at_origin(x0, y0));
         self.count_group_buffer(&buffer);

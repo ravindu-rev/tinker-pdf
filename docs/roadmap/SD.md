@@ -283,17 +283,16 @@ e-invoices.
 
 ## SD-17 — The 2.0 blend and dash clarifications
 
-**The 2.0 blend and dash clarifications** and the `/Lab` transparency group
+**The 2.0 blend and dash clarifications**
 
-**Exit criterion.** each clarification implemented from the 2.0 text with a fixture, each row moving to a status with a doc behind it; `/Lab` groups treated as the owner rules
+**Exit criterion.** each clarification implemented from the 2.0 text with a fixture, each row moving to a status with a doc behind it
 
-**Doc:** — · **Depends on:** H-95, H-14
+**Doc:** — · **Depends on:** H-95
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | SD-17.1 | build | 11.3.5's blend-mode clarifications implemented from the 2.0 text, each with a fixture. | `crates/tinker-pdf-raster/src/blend.rs`, `crates/tinker-pdf/tests/blend_modes.rs`, `docs/pdf20-deltas.md` | Each clarification has a fixture whose pixels are computed in the test from the clause; the blend half of the row moves to a status with a doc behind it. | H-95 |
 | SD-17.2 | build | 8.4.3.6's dash clarifications implemented from the 2.0 text, each with a fixture. | `crates/tinker-pdf-raster/src/stroke.rs`, `crates/tinker-pdf/tests/stroke_parameters.rs`, `docs/pdf20-deltas.md` | Each clarification has a fixture; the dash half of the row moves to a status with a doc behind it. | H-95 |
-| SD-17.3 | build | A `/Lab` transparency group treated as H-14 rules, the default keeping Lab compositing with a typed warning. | `crates/tinker-pdf-render/src/lib.rs`, `crates/tinker-pdf/tests/blend_modes.rs`, `docs/features/rendering.md` | A fixture with a `/Lab` group renders as the ruling says and carries the warning where the ruling asks for one. | H-14 |
 
 ## SD-18 — PDF 2.0, complete
 

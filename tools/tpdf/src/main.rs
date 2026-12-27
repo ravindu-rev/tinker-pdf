@@ -6986,6 +6986,7 @@ fn render_warning_label(warning: &tinker_pdf::RenderWarning) -> String {
         W::UndrawnArtwork { reason, .. } => format!("UndrawnArtwork({reason})"),
         W::IncompleteArtwork { reason, .. } => format!("IncompleteArtwork({reason})"),
         W::ChangedArtwork { .. } => "ChangedArtwork".to_string(),
+        W::LabGroup => "LabGroup".to_string(),
     }
 }
 
