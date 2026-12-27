@@ -180,6 +180,53 @@ fn brotli_round_trips(page: &[u8]) {
 #[cfg(tinker_planning_baseline)]
 fn brotli_round_trips(_page: &[u8]) {}
 
+/// The sides of the picture `page_like()` is.
+#[cfg(not(tinker_planning_baseline))]
+const PAGE_LIKE: (u32, u32) = (1240, 1755);
+
+/// `rgb` as a lossless WebP file: at the fast effort, as a rendered page is
+/// written, or at the default one.
+#[cfg(not(tinker_planning_baseline))]
+fn lossless_webp(rgb: &[u8], (width, height): (u32, u32), fast: bool) -> Vec<u8> {
+    use tinker_pdf_filters::{WebpEffort, WebpLosslessOptions, WebpSamples, WebpSource};
+    let source = WebpSource {
+        width,
+        height,
+        samples: WebpSamples::Rgb,
+        stride: 3 * width as usize,
+        data: rgb,
+    };
+    let effort = if fast {
+        WebpEffort::Fast
+    } else {
+        WebpEffort::default()
+    };
+    let options = WebpLosslessOptions {
+        effort,
+        ..WebpLosslessOptions::default()
+    };
+    tinker_pdf_filters::webp_encode_lossless(&source, &options).expect("a picture a WebP holds")
+}
+
+/// The file gives `rgb` back, in fewer bytes than the ratio level's deflate of
+/// it.
+#[cfg(not(tinker_planning_baseline))]
+fn lossless_webp_round_trip(rgb: &[u8], size: (u32, u32), fast: bool) {
+    let file = lossless_webp(rgb, size, fast);
+    let image = tinker_pdf_filters::webp_decode(&file, &Limits::new(1 << 28));
+    let image = image.expect("it decodes");
+    assert!(image.complete && image.warnings.is_empty());
+    assert_eq!((image.width, image.height), size);
+    assert!(
+        image.pixels.data() == rgb,
+        "the WebP gives the samples back"
+    );
+    assert!(
+        file.len() < deflate_ratio(rgb).len(),
+        "WebP is no smaller than deflate"
+    );
+}
+
 /// What the two JPEG 2000 operations read, at `size`: the samples of
 /// `photo(310, 438, 0)`, the picture the decode group's lossless codestream
 /// holds.
@@ -464,6 +511,28 @@ fn encode(c: &mut Criterion) {
         brotli_round_trips(&page_like);
         op.per(Per::Bytes(LINE.len() as u64));
         op.iter(|| black_box(brotli_dense(&page_like)));
+    });
+    // The planning baseline writes no WebP: its arm of both operations is the
+    // deflate the gate pairs each with (`baseline.json`'s `paired_with`).
+    group.operation("lossless WebP page-like data, fast effort", |op| {
+        op.per(Per::Bytes(page_like.len() as u64));
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            lossless_webp_round_trip(&page_like, PAGE_LIKE, true);
+            op.iter(|| black_box(lossless_webp(&page_like, PAGE_LIKE, true)));
+        }
+        #[cfg(tinker_planning_baseline)]
+        op.iter(|| black_box(tinker_pdf_filters::deflate(&page_like)));
+    });
+    group.operation("lossless WebP of the 310x438 photo", |op| {
+        op.per(area(picture_size));
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            lossless_webp_round_trip(&picture, picture_size, false);
+            op.iter(|| black_box(lossless_webp(&picture, picture_size, false)));
+        }
+        #[cfg(tinker_planning_baseline)]
+        op.iter(|| black_box(tinker_pdf_filters::deflate(&photo_like)));
     });
     group.operation("reversible JPEG 2000 of the 310x438 photo", |op| {
         jpeg_2000_round_trip(&picture, picture_size, true);

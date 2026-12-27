@@ -533,6 +533,19 @@ impl Sink {
     pub(crate) fn len(&self) -> u64 {
         self.out.len() as u64 * 8 + u64::from(self.bits.count)
     }
+
+    /// Writes all that `more` holds, which was written from a byte's start.
+    pub(crate) fn append(&mut self, more: &Sink) {
+        let mut words = more.out.chunks_exact(4);
+        for word in &mut words {
+            let word = <[u8; 4]>::try_from(word).map_or(0, u32::from_le_bytes);
+            self.put(word, 32);
+        }
+        for &byte in words.remainder() {
+            self.put(u32::from(byte), 8);
+        }
+        self.put(more.bits.held as u32, more.bits.count);
+    }
 }
 
 /// The block being gathered: its symbols, their counts and the input it

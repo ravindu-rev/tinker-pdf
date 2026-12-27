@@ -56,7 +56,7 @@ use crate::raster::ImagePixels;
 use crate::{Limits, Warning, Warnings, MAX_ANIMATION_SAMPLES};
 
 mod vp8;
-mod vp8l;
+pub(crate) mod vp8l;
 
 // --- the budget ---------------------------------------------------------
 

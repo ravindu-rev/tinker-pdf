@@ -1012,6 +1012,18 @@ decode to the page under the least work a reader allows, and the symbols to
 take fewer bytes than the one region. One table serves both builds, and nothing
 is read at run time.
 
+**The WebP encoder is pinned by its bytes.** Nothing above the filters crate
+calls it, so its fingerprint is that crate's own:
+`crates/tinker-pdf-filters/tests/fingerprints.rs`'s
+`webp_encoding_is_stable_across_targets` writes three generated pictures through
+`tinker_pdf_filters::webp_encode_lossless` ([filters](filters.md)) at each
+effort — shapes that come back beside slopes, with an alpha over some of them;
+one steeper slope under noise; and nine colours in runs — and holds the XXH64 of
+each file to a committed value (`WEBP_ENCODINGS`). What a predictor, a copy or a
+group of codes is worth is weighed by integer arithmetic over the table of
+logarithms that the Brotli encoder's prices come from. Before it hashes, the test
+holds each file to decode to its picture. Nothing is read at run time.
+
 **A save's resampling is pinned by its samples.**
 `image_resampling_is_stable_across_targets` saves a page that draws a generated
 RGB picture turned, so that its resolution is a square root, at a resolution no

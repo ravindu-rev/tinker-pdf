@@ -1,0 +1,27 @@
+picture	width	height	PNG	WebP, Fast	WebP, Ratio	WebP, Dense
+crates/tinker-pdf/tests/goldens/text.ppm	48	48	1090	526	520	498
+crates/tinker-pdf/tests/goldens/shading.ppm	48	48	1256	446	446	446
+crates/tinker-pdf/tests/goldens/image.ppm	48	48	617	210	208	200
+crates/tinker-pdf/tests/goldens/transparency.ppm	48	48	253	96	96	96
+crates/tinker-pdf/tests/goldens/pattern.ppm	48	48	275	160	156	154
+crates/tinker-pdf/tests/goldens/surfaces/html-page.ppm	144	144	3140	1384	1378	1376
+crates/tinker-pdf/tests/goldens/surfaces/epub-page.ppm	144	144	4384	2044	2006	1950
+crates/tinker-pdf/tests/goldens/surfaces/svg-page.ppm	120	96	3445	2002	1870	1856
+crates/tinker-pdf/tests/goldens/surfaces/xps-page.ppm	120	96	2987	1410	1410	1410
+crates/tinker-pdf/tests/goldens/surfaces/icon-looks.ppm	182	118	10329	5358	5318	5300
+crates/tinker-pdf/tests/goldens/surfaces/visible-signature.ppm	160	70	1837	1294	1288	1286
+crates/tinker-pdf/tests/cbz/source/page1.png	60	80	2061	478	456	456
+crates/tinker-pdf/tests/cbz/source/page2.png	64	88	1994	418	408	406
+crates/tinker-pdf/tests/cbz/source/page10.png	56	72	1792	470	470	460
+testdata/formats/picture.png	48	32	121	52	52	46
+crates/tinker-pdf-filters/tests/images/bmpsuite/g-pal8.bmp	127	64	5080	2410	2344	2330
+crates/tinker-pdf-filters/tests/images/bmpsuite/g-rgb24.bmp	127	64	1418	844	844	824
+crates/tinker-pdf-filters/tests/images/bmpsuite/q-rgba32-1.bmp	127	64	1652	944	944	918
+crates/tinker-pdf-filters/tests/images/webp/pillow-lossless-16colour-21x9.webp	21	9	146	98	98	94
+crates/tinker-pdf-filters/tests/images/webp/pillow-lossless-diagonal-64x32.webp	64	32	937	136	136	136
+crates/tinker-pdf-filters/tests/images/webp/pillow-lossless-mixed-160x96.webp	160	96	22726	6616	6588	6588
+crates/tinker-pdf-filters/tests/images/webp/pillow-lossless-rgba-m6-96x64.webp	96	64	4215	242	242	238
+crates/tinker-pdf-filters/tests/images/webp/pillow-lossy-rgba-61x45.webp	61	45	8380	6846	6846	6844
+crates/tinker-pdf-filters/tests/images/webp/pillow-lossy-smooth-q55-61x45.webp	61	45	2643	1750	1728	1728
+crates/tinker-pdf-filters/tests/jpx/c1-q20.opj.ppm	32	24	776	602	602	576
+crates/tinker-pdf-filters/tests/jpx/r1-q20.opj.pgm	32	24	487	398	396	396

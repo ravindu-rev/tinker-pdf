@@ -12,13 +12,13 @@ use super::WebpError;
 use crate::{Warning, Warnings};
 
 /// §3.7.2.1.2's order for the code-length code's own lengths.
-const CODE_LENGTH_ORDER: [usize; 19] = [
+pub(crate) const CODE_LENGTH_ORDER: [usize; 19] = [
     17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 ];
 
 /// §3.6.2.2.1, Figure 20: distance codes 1 to 120 as (x, y) offsets.
 #[rustfmt::skip]
-const DISTANCE_MAP: [(i8, i8); 120] = [
+pub(crate) const DISTANCE_MAP: [(i8, i8); 120] = [
     (0, 1), (1, 0), (1, 1), (-1, 1), (0, 2), (2, 0), (1, 2),
     (-1, 2), (2, 1), (-2, 1), (2, 2), (-2, 2), (0, 3), (3, 0),
     (1, 3), (-1, 3), (3, 1), (-3, 1), (2, 3), (-2, 3), (3, 2),
@@ -40,7 +40,7 @@ const DISTANCE_MAP: [(i8, i8); 120] = [
 ];
 
 /// §3.6.2.3: the colour cache hash multiplier.
-const CACHE_MULTIPLIER: u32 = 0x1e35_a7bd;
+pub(crate) const CACHE_MULTIPLIER: u32 = 0x1e35_a7bd;
 
 /// A reader of bits least significant first, the order §3 packs everything
 /// in. Reading past the end yields zeros and remembers that it did, so a
@@ -102,7 +102,7 @@ impl<'a> Bits<'a> {
 
 /// One canonical prefix code (§3.7), decoded a bit at a time the way
 /// DEFLATE's are: a code's first bit is its most significant.
-struct Code {
+pub(crate) struct Code {
     /// Codes of each length, 1 to 15.
     counts: [u16; 16],
     /// Symbols ordered by code length, then by value.
@@ -172,7 +172,7 @@ impl Code {
 
     /// One symbol. `None` when the bits match no code, which a complete code
     /// makes impossible except past the end of the data.
-    fn decode(&self, bits: &mut Bits<'_>) -> Option<u16> {
+    pub(crate) fn decode(&self, bits: &mut Bits<'_>) -> Option<u16> {
         if let Some(s) = self.single {
             return Some(s);
         }
@@ -192,7 +192,7 @@ impl Code {
 }
 
 /// §3.7.2.1: one prefix code over an alphabet of `size` symbols.
-fn read_code(bits: &mut Bits<'_>, size: usize) -> Result<Code, WebpError> {
+pub(crate) fn read_code(bits: &mut Bits<'_>, size: usize) -> Result<Code, WebpError> {
     let mut lengths = vec![0u8; size];
     if bits.read(1) == 1 {
         // §3.7.2.1.1, the simple code length code.
@@ -290,12 +290,23 @@ fn read_group(bits: &mut Bits<'_>, cache_size: usize) -> Result<Group, WebpError
     })
 }
 
-fn div_round_up(n: usize, bits: u32) -> usize {
+/// §3.5.4, Table 3: how many pixels under a palette of `colours` are bundled
+/// into one, as a power of two.
+pub(crate) fn bundled(colours: usize) -> u32 {
+    match colours {
+        1..=2 => 3,
+        3..=4 => 2,
+        5..=16 => 1,
+        _ => 0,
+    }
+}
+
+pub(crate) fn div_round_up(n: usize, bits: u32) -> usize {
     (n + (1usize << bits) - 1) >> bits
 }
 
 /// §3.6.2.2's value from a prefix code and its extra bits.
-fn prefix_value(code: u32, bits: &mut Bits<'_>) -> usize {
+pub(crate) fn prefix_value(code: u32, bits: &mut Bits<'_>) -> usize {
     if code < 4 {
         return code as usize + 1;
     }
@@ -305,7 +316,7 @@ fn prefix_value(code: u32, bits: &mut Bits<'_>) -> usize {
 }
 
 /// §3.6.2.2.1: a distance code to a scan-line distance.
-fn plane_distance(code: usize, width: usize) -> usize {
+pub(crate) fn plane_distance(code: usize, width: usize) -> usize {
     if code > 120 {
         return code - 120;
     }
@@ -603,12 +614,7 @@ fn stream(
                 for i in 1..palette.len() {
                     palette[i] = add_pixels(palette[i], palette[i - 1]);
                 }
-                let b = match colours {
-                    1..=2 => 3,
-                    3..=4 => 2,
-                    5..=16 => 1,
-                    _ => 0,
-                };
+                let b = bundled(colours);
                 transforms.push(Transform::ColourIndexing {
                     bits: b,
                     width: xsize,
@@ -670,8 +676,11 @@ fn map_channels(f: impl Fn(u32) -> u32) -> u32 {
     (f(24) << 24) | (f(16) << 16) | (f(8) << 8) | f(0)
 }
 
+/// §3.5.1's Average2, all four channels at once: what both have, and half of
+/// what one has.
+#[inline]
 fn average2(a: u32, b: u32) -> u32 {
-    map_channels(|s| (((a >> s) & 0xff) + ((b >> s) & 0xff)) / 2)
+    (a & b) + (((a ^ b) & 0xfefe_fefe) >> 1)
 }
 
 /// §3.5.1's Select.
@@ -697,7 +706,8 @@ fn clamp8(v: i32) -> u32 {
 /// §3.5.1: the fourteen predictors, and — **decision** — 14 and 15, which
 /// the RFC leaves undefined, predicting as mode 0 (opaque black), which is
 /// what the reference decoder does with them.
-fn predictor(mode: u32, l: u32, t: u32, tr: u32, tl: u32) -> u32 {
+#[inline]
+pub(crate) fn predictor(mode: u32, l: u32, t: u32, tr: u32, tl: u32) -> u32 {
     match mode {
         1 => l,
         2 => t,
@@ -759,7 +769,9 @@ fn predict(pixels: &mut [u32], width: usize, height: usize, bits: u32, image: &[
     }
 }
 
-fn delta(t: u32, c: u32) -> i32 {
+/// §3.5.2's delta: `t` of `c`, both read as signed bytes, `t` in
+/// thirty-seconds.
+pub(crate) fn delta(t: u32, c: u32) -> i32 {
     (i32::from(t as u8 as i8) * i32::from(c as u8 as i8)) >> 5
 }
 

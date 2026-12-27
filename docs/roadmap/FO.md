@@ -79,9 +79,9 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-07a.1 | build | WebP lossless (VP8L) encoding: the transforms, LZ77 with the colour cache, and prefix coding. | `crates/tinker-pdf-filters/src/webp_encode.rs` (new), `crates/tinker-pdf-filters/src/lib.rs` | Unit tests: lossless outputs decode through the in-tree decoder to the samples written. | — |
-| FO-07a.2 | build | WebP lossy (VP8) encoding: intra prediction, transforms, quantisation, the boolean entropy coder and loop-filter settings. | `crates/tinker-pdf-filters/src/webp_encode.rs` (new) | Unit tests: lossy outputs decode within the bound computed in the test. | FO-07a.1 |
-| FO-07a.3 | build | The RIFF container with alpha, and WebP raster output from the facade and CLI. | `crates/tinker-pdf-filters/src/webp_encode.rs` (new), `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs` | A bitmap with alpha writes and decodes back to its samples (lossless) or within the bound (lossy). | FO-07a.2 |
+| FO-07a.1b | measure | The wall-clock figures of the lossless WebP encoder's speed rows, `encode/lossless WebP page-like data, fast effort` and `encode/lossless WebP of the 310x438 photo`, taken in the timing phase on the named machine with nothing else running (ruling 15) by MS-04.10's fifteen runs, and committed as ruling 16 says. *Note:* The operations landed with the encoder, unmeasured and run once in count mode. They are not in tier P's table and sit at a floor of 1 against the planning baseline's deflates of the page-like and the photo-like data, since that revision writes no WebP; a target, or a floor under 1, is the owner's (H-77, H-78), and one outside MS-04's window on a run is sized again before its figure is committed. | `crates/tinker-pdf/benches/baseline.json` | The figures are committed and `cargo xtask baseline` holds them. | MS-04.10 |
+| FO-07a.2 | build | WebP lossy (VP8) encoding: intra prediction, transforms, quantisation, the boolean entropy coder and loop-filter settings. | `crates/tinker-pdf-filters/src/webp_encode.rs` | Unit tests: lossy outputs decode within the bound computed in the test. | FO-07a.1 |
+| FO-07a.3 | build | The RIFF container with alpha, and WebP raster output from the facade and CLI. | `crates/tinker-pdf-filters/src/webp_encode.rs`, `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs` | A bitmap with alpha writes and decodes back to its samples (lossless) or within the bound (lossy). | FO-07a.2 |
 
 ## FO-07b — An AVIF encoder
 

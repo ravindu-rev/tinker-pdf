@@ -82,6 +82,7 @@ mod runlength;
 mod sort;
 mod tiff;
 mod webp;
+mod webp_encode;
 mod xxhash;
 
 use core::fmt;
@@ -160,6 +161,10 @@ pub use tiff::{
 pub use webp::{
     webp_decode, webp_decode_counted, webp_frame_count, webp_frames, WebpError, WebpFrames,
     WebpImage, MAX_WEBP_SAMPLES,
+};
+pub use webp_encode::{
+    webp_encode_lossless, WebpEffort, WebpEncodeError, WebpHidden, WebpLosslessOptions,
+    WebpSamples, WebpSource,
 };
 pub use xxhash::xxh64;
 

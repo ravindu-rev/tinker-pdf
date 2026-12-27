@@ -1,6 +1,7 @@
 //! WebP: the RIFF chunk walk, the `VP8X` canvas and its first `ANMF` frame,
 //! VP8L's transforms, prefix codes, back-references and colour cache, and
-//! VP8's key frame with the `ALPH` chunk beside it.
+//! VP8's key frame with the `ALPH` chunk beside it; and the lossless encoder,
+//! over the pictures the decoder made.
 //!
 //! A lossless WebP is **a chain of images, each sized by the one before it**:
 //! the header's dimensions, a colour-indexing transform that narrows the width
@@ -16,7 +17,8 @@
 //! dequantizer and the subblock predictors, and an `ALPH` plane decoded at
 //! the frame's size by a second bitstream entirely.
 //!
-//! The control byte picks the caller's ceiling, `png`'s and `gif`'s shape.
+//! The control byte's low bits pick the caller's ceiling, `png`'s and `gif`'s
+//! shape, and the bits above them the encoder's effort.
 //!
 //! What is asserted beyond "it did not panic":
 //!
@@ -30,6 +32,10 @@
 //! - **Every frame of an animation is a canvas of one size**, held to the first
 //!   three of these, and there are no more of them than the file has; and the
 //!   first of them is the picture.
+//! - **What the encoder writes decodes to the picture it was given**, every
+//!   channel of every pixel, whatever a stream made of it: a fuzzer's streams
+//!   fill pictures with the runs, repeats, few colours and slopes that an encoder
+//!   looks for.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -39,13 +45,21 @@
 //! Pillow and imagecodecs and the lossy one to the pictures it was handed at a
 //! stated distance, and `src/webp/vp8/tests.rs`, which holds VP8 to the WebM
 //! project's published test vectors (fetched, pinned and run by CI's
-//! `vp8-vectors` job) and its colour conversion to BT.601.
+//! `vp8-vectors` job) and its colour conversion to BT.601. The encoder shares
+//! the decoder's reading of the format, and with it any misreading: those files
+//! of other encoders are what stands against one.
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_filters::{
-    webp_decode, webp_frame_count, webp_frames, ImagePixels, Limits, WebpError,
+    webp_decode, webp_encode_lossless, webp_frame_count, webp_frames, ImagePixels, Limits,
+    WebpEffort, WebpError, WebpLosslessOptions, WebpSamples, WebpSource,
 };
+
+/// The most pixels the encoder is given: what it does that is no decode's work is
+/// all there in a small picture, and its slowest effort takes milliseconds over
+/// one.
+const WRITTEN: u64 = 1 << 10;
 
 fuzz_target!(|data: &[u8]| {
     let (control, body) = data.split_at(data.len().min(1));
@@ -80,6 +94,31 @@ fuzz_target!(|data: &[u8]| {
         match webp_decode(body, &roomier) {
             Ok(again) => assert_eq!(again.pixels, img.pixels, "the ceiling changed the picture"),
             Err(e) => panic!("a roomier ceiling refused what a tighter one decoded: {e}"),
+        }
+
+        if pixels <= WRITTEN {
+            let source = WebpSource {
+                width: img.width,
+                height: img.height,
+                samples: match &img.pixels {
+                    ImagePixels::Rgba(_) => WebpSamples::Rgba,
+                    _ => WebpSamples::Rgb,
+                },
+                stride: img.width as usize * img.pixels.bytes_per_pixel(),
+                data: img.pixels.data(),
+            };
+            let efforts = WebpEffort::ALL;
+            let options = WebpLosslessOptions {
+                effort: efforts[usize::from(knobs >> 2) % efforts.len()],
+                ..WebpLosslessOptions::default()
+            };
+            let file = webp_encode_lossless(&source, &options).expect("a picture there is");
+            let again = webp_decode(&file, &roomier).expect("the encoder's own file");
+            assert!(again.complete && again.warnings.is_empty());
+            assert_eq!(
+                again.pixels, img.pixels,
+                "{options:?} wrote another picture"
+            );
         }
     }
 

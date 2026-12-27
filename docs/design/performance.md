@@ -1396,6 +1396,8 @@ as they take the set's.
 | `encode/deflate photo-like data, fast level` | bytes · 6 528 600 | `photo_like()`, the same | ≥ 150 MB/s; 5.27×, paired likewise, at floor 1 until P-04.6 | untimed | built |
 | `encode/Brotli page-like data` | bytes · 6 528 600 | `page_like()`, `brotli_compress` at `BrotliLevel::Ratio`; held before it is timed to decode to the input, in fewer bytes than the ratio level's deflate; the planning baseline, which writes no Brotli, runs `deflate` in its place | not in tier P's table; floor 1, paired with the baseline's deflate of the same bytes; a target is the owner's (H-77) | untimed | built |
 | `encode/Brotli a line of page-like data, dense level` | bytes · 89 280 | the 24 rows of `page_like()`'s first line of words, `brotli_compress` at `BrotliLevel::Dense`, held likewise; the planning baseline deflates the whole of `page_like()` in its place | not in tier P's table; floor 1, paired with the baseline's deflate of the whole, whose time is of the same order; a target is the owner's (H-77) | untimed | built |
+| `encode/lossless WebP page-like data, fast effort` | bytes · 6 528 600 | `page_like()` as a 1240×1755 RGB picture, `webp_encode_lossless` at `WebpEffort::Fast`; held before it is timed to decode to the input, in fewer bytes than the ratio level's deflate; the planning baseline, which writes no WebP, runs `deflate` of the same bytes in its place | not in tier P's table; floor 1, paired with the baseline's deflate; a target is the owner's (H-77) | untimed | built |
+| `encode/lossless WebP of the 310x438 photo` | pixels · 310×438 | `photo(310, 438, 0)`, `webp_encode_lossless` at its default effort, held likewise; the planning baseline deflates the whole of `photo_like()` in its place | not in tier P's table; floor 1, paired with the baseline's deflate of the whole, whose time is of the same order; a target is the owner's (H-77) | untimed | built |
 | `encode/reversible JPEG 2000 of the 310x438 photo` | pixels · 310×438 | `photo(310, 438, 0)`, `jpx_encode` by the 5/3 behind the RCT, at the encoder's defaults otherwise; held before it is timed to decode to the photo; the planning baseline, which writes no JPEG 2000, decodes `data/reversible-310x438.jp2`, the same picture without loss, in its place | not in tier P's table; floor 1, against the planning baseline's decode of the same picture; a target is the owner's (H-77) | untimed | built |
 | `encode/irreversible JPEG 2000 of the 310x438 photo` | pixels · 310×438 | the same photo by the 9/7 behind the ICT, in derived steps, 256 over the range of each sub-band of the highest resolution and twice as many at each resolution below; held before it is timed to decode at a peak signal-to-noise ratio of 40 dB or more, and not to the photo itself; the planning baseline runs the same decode in its place | the same | untimed | built |
 | `encode/progressive JPEG of the 1240x1754 photo` | pixels · 1240×1754 | `photo(1240, 1754, 0)`, `jpeg_encode` by the progressive process on Huffman tables of each scan's own, at the encoder's defaults otherwise; held before it is timed to decode to the samples of the baseline JPEG of the same photo; the planning baseline, which writes no progressive JPEG, writes that baseline one in its place | not in tier P's table; floor 1, against the planning baseline's encode of the same picture; a target is the owner's (H-77) | untimed | built |
@@ -1414,6 +1416,13 @@ page, and the shortest path of the densest level, over a line of it, since that
 one is many times slower a byte. No run has timed them or the decode beside
 them, so the named machine's entry names the three unmeasured and their window
 is *untimed*: FO-18.1b takes their figures in the timing phase.
+
+The two lossless WebP encodes (FO-07a.1, [filters](../features/filters.md)) take
+the encoder at the effort for a rendered page, over a page, and at its default
+one, which parses an image by each of two plans and does it again, over a photo
+of a sixteenth as many pixels. No run has timed them, so the named machine's
+entry names both unmeasured and their window is *untimed*: FO-07a.1b takes
+their figures in the timing phase.
 
 The two JPEG 2000 encodes (ED-26.14a, `docs/design/jpx-encoder.md`) write one
 picture by the encoder's two paths. A decode is the nearest work the planning
@@ -1714,8 +1723,8 @@ committed.
 #### Fixtures the tree cannot write
 
 The tree writes JPEG, baseline and progressive, G4, JBIG2 generic regions,
-JPEG 2000, PNG, Brotli and deflate. It writes no LZW that compresses, and it
-commits no face covering Devanagari. Nor can it write another encoder's
+JPEG 2000, PNG, lossless WebP, Brotli and deflate. It writes no LZW that
+compresses, and it commits no face covering Devanagari. Nor can it write another encoder's
 progressive JPEG or JPEG 2000, which is what those decodes are timed on: its
 own ([design](jpx-encoder.md)) would move their figures whenever it changed,
 and would show the decoder one encoder's choices. The two image kinds come as

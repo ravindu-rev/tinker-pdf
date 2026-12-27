@@ -437,8 +437,10 @@ reader round-trips perfectly and draws the wrong glyphs everywhere else.
 decode to what it was given, and an encoder and a decoder that misread RFC 7932
 alike agree. What holds the decoder's reading is `brotli_vectors.rs`, whose
 committed streams another encoder wrote and whose plaintexts are stated in
-arithmetic. Every target's check on correctness is somewhere else like this, and
-its header names where.
+arithmetic. `webp` holds a lossless file of every small picture it decoded to
+come back in the same way, and what holds that reading of RFC 9649 is
+`image_fixtures.rs`' files of other encoders. Every target's check on
+correctness is somewhere else like this, and its header names where.
 
 **A green mutating session is not evidence that a defect is absent.**
 A twenty-second session replays the target's corpus and then mutates from it
@@ -1478,6 +1480,15 @@ of both deflates the whole page. The decode group's Brotli operation reads the
 stream the first writes, which the planning baseline reads too. No run has timed
 the three, so the named machine's entry names them unmeasured, and a floor of 1
 is their only gate.
+
+Its two WebP operations write lossless files ([filters](features/filters.md)):
+the page-like data as a picture at the fast effort, and the generated
+310 × 438 RGB picture of the next two at the default one, each held before its
+runs to decode to its samples, in fewer bytes than the ratio level's deflate of
+them. The planning baseline writes no WebP, so its arms deflate, the first the
+same bytes and the second a page of photo-like ones. No run has timed them, so
+the named machine's entry names both unmeasured, and a floor of 1 is their only
+gate.
 
 The encode group's two JPEG 2000 operations write one generated 310 × 438 RGB
 picture by the encoder's two paths ([design](design/jpx-encoder.md)): by the

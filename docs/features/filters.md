@@ -1400,6 +1400,40 @@ gradient filter undone; one that will not decode leaves the picture opaque
 with `Warning::WebpAlphaDropped`, where libwebp refuses the whole file — the
 colour is still the picture, which is ruling 2's trade.
 
+**And a lossless WebP encoder.** `webp_encode_lossless` takes a `WebpSource`, a
+borrowed 8-bit raster of grey or RGB with or without alpha
+(`WebpSamples`), and writes RFC 9649 §2.6's simple file around one VP8L stream;
+`webp_encode.rs` is where. **A decode gives back every sample**, the colour of a
+pixel whose alpha is nought among them: `WebpHidden::Cleared` is the caller's
+word that those colours are of no use, and then they alone are written as
+nothing, which takes less where they vary. An image goes behind one of a few
+plans of §3.5's transforms: a palette, its pixels bundled where they have
+sixteen colours or fewer; a predictor for each block; and green taken from red
+and blue, whole or by shares of each colour that a block has its own of. Each
+plan is tried by a quick parse, over pieces from all over an image that is
+large, and those that came cheapest are written whole and the smallest kept.
+The blocks are of whichever size costs least, all the sizes weighed by one look
+at the pixels. What is left is cut into literals, places in the colour cache and
+copies by a shortest path from the last pixel to the first, at what each costs
+in the codes that the path before left; a copy comes from the pixels close by
+that §3.6.2.2.1 has short codes for or from a place where a run of a colour is
+as long and ends the same. The tiles whose symbols are alike then share a group
+of prefix codes (§3.7.2.2), as many groups as save more than they cost to send,
+and a code whose neighbouring words are evened out to one length is written
+where that is shorter, header and all.
+
+How far each of these looks is what a `WebpEffort` is — `Fast`, `Ratio` or
+`Dense` — and at each it is bounded for every pixel, so an encode takes time in
+proportion to its image whatever that shows. A slower effort weighs what every
+faster one found besides its own, so its file is never larger. Every price is a
+logarithm of a count in an integer table, so a file's bytes are a function of
+the source and the options on every target. A side of no pixels or of more than
+16 384, which is all a header has room for, a stride short of a row and a buffer
+short of its rows are refused by name (`WebpEncodeError`), and no budget of
+samples is charged, for `png_encode`'s reason. What the encoder makes of
+committed pictures, at each effort and beside `png_encode`'s file, is in
+[`webp_sizes.tsv`](../../crates/tinker-pdf-filters/tests/webp_sizes.tsv).
+
 **Netpbm** is the sixth container decoder: PBM, PGM and PPM in their plain
 (`P1` to `P3`) and raw (`P4` to `P6`) forms, PAM (`P7`) and PFM (`PF`, `Pf`),
 read from the family's format descriptions, whose revisions `THIRDPARTY.md`
@@ -1605,7 +1639,9 @@ file or a `PngEncodeError`), `PngWriter` (takes a `PngLayout`, or a
 `jpeg_encode` (takes a `JpegSource` and a `JpegOptions`, returns the whole
 interchange datastream or a `JpegEncodeError`), `jpx_encode` (takes a
 `JpxSource` and a `JpxOptions`, returns the codestream, bare or in a JP2 file,
-or a `JpxEncodeError`), `netpbm_encode` (takes a
+or a `JpxEncodeError`), `webp_encode_lossless` (takes a `WebpSource` and a
+`WebpLosslessOptions`, returns the file or a `WebpEncodeError`),
+`netpbm_encode` (takes a
 `NetpbmSource`, returns the file or a `NetpbmEncodeError`) and `NetpbmWriter`
 (takes a `NetpbmLayout`, then `NetpbmRows` a band at a time); the container
 half is `png_decode`, `png_scan`, `tiff_decode`, `tiff_scan`, `packbits_decode`,
@@ -1643,16 +1679,17 @@ score missing rows as a difference. `netpbm_encode` is projected the same way:
 `tinker_pdf::Bitmap::to_netpbm` re-expresses a bitmap's pixels in the member's
 layout and halftones PBM and the inkmap there, and hands this the rows.
 
-`ccitt_g4_encode`, `jbig2_generic_encode`, `jpeg_encode` and `jpx_encode` have
-**no** facade counterpart, and
-that is the same ruling read the same way rather than an omission. Ruling 11
+`ccitt_g4_encode`, `jbig2_generic_encode`, `jpeg_encode`, `jpx_encode` and
+`webp_encode_lossless` have **no** facade counterpart, and that is the same
+ruling read the same way rather than an omission. Ruling 11
 makes `tinker_pdf` the surface for a *document*; a bilevel raster is not one,
 and nothing the facade hands a caller is one. `Bitmap::to_png` exists because a
 caller of the facade holds a rendered page; there is no equivalent thing to
 project here, and inventing an entry point to satisfy a ruling that does not ask
-for one would be the actual mistake. A caller who wants G4, JBIG2, JPEG or
-JPEG 2000 bytes depends on the leaf crate, which is what leaf crates are for. If a facade caller
-ever wants a JPEG *of a rendered page*, that is a projection beside
+for one would be the actual mistake. A caller who wants G4, JBIG2, JPEG,
+JPEG 2000 or WebP bytes depends on the leaf crate, which is what leaf crates are
+for. If a facade caller ever wants a JPEG *of a rendered page*, that is a
+projection beside
 `Bitmap::to_png` and not a re-export of this one.
 
 `jxr_decode` is deliberately **not** a `Filter` or an `ImageCodec` variant.
@@ -1859,6 +1896,22 @@ wants the reason to survive it.
   one's. `tests/props.rs` reads back what proptest draws, and
   `determinism.rs`'s `brotli_encoding_is_stable_across_targets` pins the bytes
   of each level.
+- `src/webp_encode/tests.rs` — the lossless WebP encoder's files read back by
+  the decoder at every effort: noise, slopes, repeats, pages, palettes of every
+  bundling width and one colour past the largest, at sides of one pixel to
+  16 384; every plan of transforms by itself; and each part of a stream by the
+  decoder's reader of it — prefix codes, runs of code lengths, distances in an
+  image of any width, copies from the farthest a distance says and no farther,
+  every size of colour cache with one group of codes and several. A picture made
+  by one of §3.5.1's predictors leaves nothing when it is fitted, shares of one
+  colour in another are found again, a parse costs what a path worked out over
+  every distance and length does, but for a little, and a slower effort never
+  writes more. The decoder and the encoder share one reading of the format: what
+  holds it is the files of other encoders, below.
+  `tests/webp_sizes.rs` holds the table of sizes to what both encoders write,
+  `tests/props.rs` reads back what proptest draws, and
+  `tests/fingerprints.rs`'s `webp_encoding_is_stable_across_targets` pins the
+  bytes of each effort.
 - `crates/tinker-pdf/tests/brotli_filter.rs` — the same committed streams
   through a PDF's `/Filter /BrotliDecode`; the filter in a chain and under
   Table 10's predictors; what it tolerates, warned about on its stream; a page
@@ -2131,9 +2184,12 @@ wants the reason to survive it.
   the fixtures cannot drift. `jbig2_encode` drives the JBIG2 encoder over pages
   its input draws and holds every output to decode to its page;
   [`jbig2_encode_seeds.rs`](../../crates/tinker-pdf-filters/tests/jbig2_encode_seeds.rs)
-  writes its seeds and replays them on stable.
+  writes its seeds and replays them on stable. `brotli` has its encoder write
+  what it was given and `webp` the picture it decoded, and each holds that to
+  come back.
 - Downstream: the `image`, `jbig2` and `jpx` render fingerprints in
   `crates/tinker-pdf/tests/determinism.rs` pin decoded pixels bit-for-bit
-  across targets, and those of the Brotli, JPEG, JPEG 2000 and JBIG2 encoders
+  across targets, and those of the Brotli, JPEG, JPEG 2000 and JBIG2 encoders,
+  with the WebP encoder's in this crate's `tests/fingerprints.rs`,
   the bytes they write ([determinism](determinism.md)). See
   [verification](../verification.md) for the full harness.

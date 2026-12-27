@@ -280,6 +280,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "jbig2_encoding_is_stable_across_targets",
     },
+    // The files the lossless WebP encoder writes three pictures as at each of its
+    // efforts (FO-07a.1).
+    Fingerprint {
+        file: "crates/tinker-pdf-filters/tests/fingerprints.rs",
+        test: "webp_encoding_is_stable_across_targets",
+    },
     // The samples a save resamples a picture to by each of its filters
     // (ED-25.4).
     Fingerprint {

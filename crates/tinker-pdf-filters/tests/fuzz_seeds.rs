@@ -35,9 +35,10 @@ use std::path::{Path, PathBuf};
 use tinker_pdf_filters::{
     apply_chain, ascii85_decode, ascii_hex_decode, bmp_decode, brotli_compress, brotli_decode,
     ccitt_decode, flate_decode, gif_decode, jpeg_decode, jpeg_decode_strips, lzw_decode,
-    png_decode, png_scan, run_length_decode, tiff_decode, tiff_scan, webp_decode, BrotliError,
-    BrotliLevel, CcittParams, ChainOutput, Filter, FilterSpec, JpegLayout, JpegScale, JpegSink,
-    Limits,
+    png_decode, png_scan, run_length_decode, tiff_decode, tiff_scan, webp_decode,
+    webp_encode_lossless, BrotliError, BrotliLevel, CcittParams, ChainOutput, Filter, FilterSpec,
+    ImagePixels, JpegLayout, JpegScale, JpegSink, Limits, WebpEffort, WebpImage,
+    WebpLosslessOptions, WebpSamples, WebpSource,
 };
 
 /// One corpus directory, or `None` when the fuzz tree is not in this checkout.
@@ -154,14 +155,119 @@ fn the_webp_seeds_reach_the_decoder() {
         return;
     };
     let mut reached = 0;
-    for (_label, data) in &files {
+    for (label, data) in &files {
         let (limits, body) = ceiling_knob(data);
-        if webp_decode(body, &Limits::new(1 << 22)).is_ok() {
+        let roomy = Limits::new(1 << 22);
+        if let Ok(image) = webp_decode(body, &roomy) {
             reached += 1;
+            // The target's relation between the two directions: what the encoder
+            // writes of a small picture decodes to it, at the effort the seed
+            // asks for.
+            if image.width * image.height <= 1 << 10 {
+                let effort = WebpEffort::ALL[usize::from(data[0] >> 2) % WebpEffort::ALL.len()];
+                let again = webp_decode(&lossless(&image, effort), &roomy);
+                let again = again.unwrap_or_else(|error| panic!("{label}: {error}"));
+                assert!(again.complete && again.warnings.is_empty(), "{label}");
+                assert_eq!(
+                    again.pixels, image.pixels,
+                    "{label}: {effort:?} wrote another picture than it was given"
+                );
+            }
         }
         let _ = webp_decode(body, &limits);
     }
     report("webp", files.len(), reached);
+}
+
+/// `image` written without loss.
+fn lossless(image: &WebpImage, effort: WebpEffort) -> Vec<u8> {
+    let source = WebpSource {
+        width: image.width,
+        height: image.height,
+        samples: match &image.pixels {
+            ImagePixels::Rgba(_) => WebpSamples::Rgba,
+            _ => WebpSamples::Rgb,
+        },
+        stride: image.width as usize * image.pixels.bytes_per_pixel(),
+        data: image.pixels.data(),
+    };
+    let options = WebpLosslessOptions {
+        effort,
+        ..WebpLosslessOptions::default()
+    };
+    webp_encode_lossless(&source, &options).expect("a picture there is")
+}
+
+/// Writes the seeds of `fuzz/corpus/webp` that this crate's encoder made: a
+/// picture for each way it has of sending one, at the effort that finds it.
+/// They need no writing again when the encoder's choices change: a seed is a
+/// file to begin from, whoever wrote it.
+#[test]
+#[ignore = "writes files of fuzz/corpus/webp, which are committed"]
+fn write_the_lossless_webp_seeds() {
+    type Colour = fn(u32, u32) -> [u8; 4];
+    // Noise with no state: the same at each place every time.
+    fn noise(x: u32, y: u32) -> u32 {
+        (x * 73 + y * 179 + x * y * 31).wrapping_mul(0x9E37_79B1) >> 24
+    }
+    let pictures: [(&str, (u32, u32), WebpEffort, Colour); 6] = [
+        // Two colours, eight pixels to one.
+        ("own-two-colours", (61, 40), WebpEffort::Fast, |x, y| {
+            [((x / 7 + y / 5) % 2 * 255) as u8, 90, 10, 255]
+        }),
+        // Two hundred, and predictors over their places.
+        ("own-palette", (64, 40), WebpEffort::Dense, |x, y| {
+            let level = (2 * x + y + noise(x, y) % 2).min(199) as u8;
+            [level, level / 2, 255 - level, 255]
+        }),
+        // Shapes that come back, and half of the picture in other codes.
+        ("own-groups", (96, 64), WebpEffort::Ratio, |x, y| {
+            if x < 48 {
+                let ink = noise(x % 12, y % 9) as u8 / 4;
+                return if x % 12 < 8 && y % 9 < 6 {
+                    [ink, ink, ink, 255]
+                } else {
+                    [255; 4]
+                };
+            }
+            let light = 40 + 2 * x + noise(x, y) % 9;
+            [light as u8, (light * 7 / 8) as u8, (light / 2) as u8, 255]
+        }),
+        // Colours met before, in no order: the colour cache.
+        ("own-cache", (64, 48), WebpEffort::Ratio, |x, y| {
+            let colour = noise(x, y) % 97;
+            [colour * 41, colour * 113, colour * 59, 255].map(|sample| sample as u8)
+        }),
+        // Shares of green in red and in blue, block by block.
+        ("own-shares", (72, 48), WebpEffort::Dense, |x, y| {
+            let light = 50 + x + y + noise(x, y) % 7;
+            let share = if x < 36 { 3 } else { 5 };
+            let blue = 200 - light * share / 8 + noise(y, x) % 3;
+            [light * share / 4, light, blue, 255].map(|sample| sample as u8)
+        }),
+        // Ramps that wrap round, alpha too: runs of what predictors leave.
+        ("own-ramps", (48, 48), WebpEffort::Ratio, |x, y| {
+            [29 * x + 7 * y, 3 * x + 41 * y, x * y, 5 * x + 3 * y].map(|sample| sample as u8)
+        }),
+    ];
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/webp");
+    for (name, (width, height), effort, colour) in pictures {
+        let places = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        let pixels = places.flat_map(|(x, y)| colour(x, y)).collect();
+        let image = WebpImage {
+            width,
+            height,
+            pixels: ImagePixels::Rgba(pixels),
+            complete: true,
+            warnings: Vec::new(),
+        };
+        // The target's control byte: the roomiest ceiling, and the effort.
+        let level = WebpEffort::ALL.iter().position(|&other| other == effort);
+        let mut seed = vec![3 | (level.expect("one of them") as u8) << 2];
+        seed.extend(lossless(&image, effort));
+        println!("{name}: {} bytes", seed.len());
+        std::fs::write(dir.join(name), seed).expect("a seed is written");
+    }
 }
 
 #[test]
