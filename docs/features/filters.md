@@ -1434,6 +1434,25 @@ samples is charged, for `png_encode`'s reason. What the encoder makes of
 committed pictures, at each effort and beside `png_encode`'s file, is in
 [`webp_sizes.tsv`](../../crates/tinker-pdf-filters/tests/webp_sizes.tsv).
 
+**And a JPEG XR encoder**, for the format whose decoder an XPS image part has
+([design](../design/jpeg-xr.md), "The encoder"). `jxr_encode` takes a
+`JxrSource` — grey or RGB, with alpha or without, at eight bits or sixteen, in
+the layout a decode gives — and a `JxrOptions`, and writes ITU-T T.832's Annex A
+file, an alpha channel as the coded image of its own that A.3.2 has it be.
+`JxrCoding::Lossless` gives back every sample. `JxrCoding::Lossy` takes a
+`JxrQuantizers`, 9.7's parameters for each of the three frequency bands of each
+channel: up to 16 a parameter is a step in quarters of one sample value, and each
+16 more double it, on one scale for all of them. There is no quality number, for
+`jpeg_encode`'s reason. The transform laps over the edges of its blocks as
+`JxrOverlap` says, at neither level, over the samples, or over their means too;
+the coefficients come a macroblock after another or a band after another
+(`JxrOrder`), the means of the whole image first; and `JxrTiles` cuts it into
+tiles, each coded on its own, whose edges are lapped over or kept
+(`JxrTiles::hard`). An orientation and a resolution go in the container. What is
+no picture, or no field of T.832 has room for, is refused by name
+(`JxrEncodeError`), and no budget of samples is charged, for `png_encode`'s
+reason.
+
 **Netpbm** is the sixth container decoder: PBM, PGM and PPM in their plain
 (`P1` to `P3`) and raw (`P4` to `P6`) forms, PAM (`P7`) and PFM (`PF`, `Pf`),
 read from the family's format descriptions, whose revisions `THIRDPARTY.md`
@@ -1641,7 +1660,8 @@ interchange datastream or a `JpegEncodeError`), `jpx_encode` (takes a
 `JpxSource` and a `JpxOptions`, returns the codestream, bare or in a JP2 file,
 or a `JpxEncodeError`), `webp_encode_lossless` (takes a `WebpSource` and a
 `WebpLosslessOptions`, returns the file or a `WebpEncodeError`),
-`netpbm_encode` (takes a
+`jxr_encode` (takes a `JxrSource` and a `JxrOptions`, returns the file or a
+`JxrEncodeError`), `netpbm_encode` (takes a
 `NetpbmSource`, returns the file or a `NetpbmEncodeError`) and `NetpbmWriter`
 (takes a `NetpbmLayout`, then `NetpbmRows` a band at a time); the container
 half is `png_decode`, `png_scan`, `tiff_decode`, `tiff_scan`, `packbits_decode`,
@@ -1679,16 +1699,16 @@ score missing rows as a difference. `netpbm_encode` is projected the same way:
 `tinker_pdf::Bitmap::to_netpbm` re-expresses a bitmap's pixels in the member's
 layout and halftones PBM and the inkmap there, and hands this the rows.
 
-`ccitt_g4_encode`, `jbig2_generic_encode`, `jpeg_encode`, `jpx_encode` and
-`webp_encode_lossless` have **no** facade counterpart, and that is the same
-ruling read the same way rather than an omission. Ruling 11
+`ccitt_g4_encode`, `jbig2_generic_encode`, `jpeg_encode`, `jpx_encode`,
+`webp_encode_lossless` and `jxr_encode` have **no** facade counterpart, and that
+is the same ruling read the same way rather than an omission. Ruling 11
 makes `tinker_pdf` the surface for a *document*; a bilevel raster is not one,
 and nothing the facade hands a caller is one. `Bitmap::to_png` exists because a
 caller of the facade holds a rendered page; there is no equivalent thing to
 project here, and inventing an entry point to satisfy a ruling that does not ask
-for one would be the actual mistake. A caller who wants G4, JBIG2, JPEG,
-JPEG 2000 or WebP bytes depends on the leaf crate, which is what leaf crates are
-for. If a facade caller ever wants a JPEG *of a rendered page*, that is a
+for one would be the actual mistake. A caller who wants G4, JBIG2, JPEG, JPEG
+2000, WebP or JPEG XR bytes depends on the leaf crate, which is what leaf crates
+are for. If a facade caller ever wants a JPEG *of a rendered page*, that is a
 projection beside
 `Bitmap::to_png` and not a re-export of this one.
 
@@ -1912,6 +1932,18 @@ wants the reason to survive it.
   `tests/props.rs` reads back what proptest draws, and
   `tests/fingerprints.rs`'s `webp_encoding_is_stable_across_targets` pins the
   bytes of each effort.
+- `src/jxr/tests/encode.rs` — the JPEG XR encoder's tile packets held to
+  another's: each lossless fixture, decoded and coded again as it was coded,
+  comes to the platform encoder's own bytes in every packet, in every pixel
+  format and overlap, in one tile and in four, and in both orders. Beside that,
+  every sample back through the decoder at sides of one pixel and up, in soft
+  tiles and hard at every overlap; the error of a lossy file within what its
+  quantizers allow, each of which moves its own band and channel alone; a hard
+  tile's packets the same whatever becomes of another; and the headers, the
+  level and every refusal. `src/jxr/tests/encode_coefficients.rs` reads each code
+  back by the decoder's reader of it, past what a picture reaches,
+  `tests/props.rs` reads back what proptest draws, and `tests/fingerprints.rs`'s
+  `jxr_encoding_is_stable_across_targets` pins the bytes.
 - `crates/tinker-pdf/tests/brotli_filter.rs` — the same committed streams
   through a PDF's `/Filter /BrotliDecode`; the filter in a chain and under
   Table 10's predictors; what it tolerates, warned about on its stream; a page
@@ -2185,11 +2217,11 @@ wants the reason to survive it.
   its input draws and holds every output to decode to its page;
   [`jbig2_encode_seeds.rs`](../../crates/tinker-pdf-filters/tests/jbig2_encode_seeds.rs)
   writes its seeds and replays them on stable. `brotli` has its encoder write
-  what it was given and `webp` the picture it decoded, and each holds that to
-  come back.
+  what it was given, and `webp` and `jxr` the picture they decoded, and each
+  holds that to come back.
 - Downstream: the `image`, `jbig2` and `jpx` render fingerprints in
   `crates/tinker-pdf/tests/determinism.rs` pin decoded pixels bit-for-bit
   across targets, and those of the Brotli, JPEG, JPEG 2000 and JBIG2 encoders,
-  with the WebP encoder's in this crate's `tests/fingerprints.rs`,
+  with the WebP and JPEG XR encoders' in this crate's `tests/fingerprints.rs`,
   the bytes they write ([determinism](determinism.md)). See
   [verification](../verification.md) for the full harness.

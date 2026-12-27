@@ -439,8 +439,10 @@ alike agree. What holds the decoder's reading is `brotli_vectors.rs`, whose
 committed streams another encoder wrote and whose plaintexts are stated in
 arithmetic. `webp` holds a lossless file of every small picture it decoded to
 come back in the same way, and what holds that reading of RFC 9649 is
-`image_fixtures.rs`' files of other encoders. Every target's check on
-correctness is somewhere else like this, and its header names where.
+`image_fixtures.rs`' files of other encoders. `jxr` does too, and what holds its
+encoder is the platform's files, whose packets it comes to
+(`src/jxr/tests/encode.rs`). Every target's check on correctness is somewhere
+else like this, and its header names where.
 
 **A green mutating session is not evidence that a defect is absent.**
 A twenty-second session replays the target's corpus and then mutates from it
@@ -1507,6 +1509,13 @@ its runs to decode to the samples of the baseline JPEG of the same picture. The
 planning baseline writes no progressive JPEG, so its arm writes that baseline
 one, and a floor of 1 is the operation's only gate. No run has timed it, so the
 named machine's entry names it unmeasured.
+
+Its two JPEG XR operations write the same picture ([design](design/jpeg-xr.md)):
+without loss, held before its runs to decode to the picture itself, and lapped
+over at a quantizer of four sample values, held to a peak signal-to-noise ratio
+of 40 dB or more. The planning baseline writes no JPEG XR, so its arm of both
+writes the baseline JPEG, and a floor of 1 is their only gate. No run has timed
+them, so the named machine's entry names both unmeasured.
 
 Its JBIG2 operation codes the text page, scanned at 150 dpi and one bit a pixel,
 as its letters, where they stand and what is left

@@ -119,14 +119,14 @@ pub(crate) fn format_output(
 
 /// The index [`channel_order`] uses for the alpha channel, which does not
 /// come from the primary plane.
-const ALPHA_CHANNEL: usize = usize::MAX;
+pub(super) const ALPHA_CHANNEL: usize = usize::MAX;
 
 /// Which of the finished planes each output channel takes, in order.
 ///
 /// After 9.10.4 the primary plane is R, G, B in components 0, 1 and 2 — so
 /// every one of Table A.6's channel orders is a permutation of a prefix of
 /// that, plus alpha.
-const fn channel_order(channels: JxrChannels) -> &'static [usize] {
+pub(super) const fn channel_order(channels: JxrChannels) -> &'static [usize] {
     match channels {
         JxrChannels::Gray => &[0],
         JxrChannels::Rgb => &[0, 1, 2],
@@ -260,8 +260,17 @@ fn add_bias_amount(depth: OutputBitdepth, shift_bits: u32, scaled: bool) -> i32 
     ) {
         bias >>= shift_bits.min(31);
     }
-    let scale = if scaled { 3 } else { 0 };
-    bias.wrapping_shl(scale)
+    bias.wrapping_shl(scaled_by(scaled))
+}
+
+/// 9.10.6's `iScale`: a scaled image's samples are eight times what they come
+/// out as.
+pub(super) const fn scaled_by(scaled: bool) -> u32 {
+    if scaled {
+        3
+    } else {
+        0
+    }
 }
 
 /// 9.10.6's `iScale` and `iRoundingFactor`.
@@ -272,13 +281,13 @@ fn add_bias_amount(depth: OutputBitdepth, shift_bits: u32, scaled: bool) -> i32 
 /// rounding on every sample.
 const fn compute_scaling(depth: OutputBitdepth, scaled: bool) -> (u32, i32) {
     if !scaled {
-        return (0, 0);
+        return (scaled_by(scaled), 0);
     }
     let rounding = match depth {
         OutputBitdepth::Bd16 | OutputBitdepth::Bd1White1 | OutputBitdepth::Bd1Black1 => 4,
         _ => 3,
     };
-    (3, rounding)
+    (scaled_by(scaled), rounding)
 }
 
 /// 9.10.8.2's `ClippingBasic( )`.

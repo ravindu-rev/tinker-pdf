@@ -1,11 +1,11 @@
 //! The committed JPEG XR fuzz seeds, replayed on stable.
 //!
-//! `fuzz/corpus/jxr/` is forty-two inputs — every fixture as a whole Annex A
-//! file and again as the bare `CODED_IMAGE( )` inside it — and the target that
-//! consumes them needs nightly. So the seeds were only ever exercised when
-//! somebody ran `cargo fuzz`, which is not on every commit, and a seed corpus
-//! nothing reads is a corpus that stops describing the decoder without anybody
-//! noticing.
+//! `fuzz/corpus/jxr/` holds every fixture as a whole Annex A file and again as
+//! the bare `CODED_IMAGE( )` inside it, and in the same two forms a file of this
+//! crate's encoder for each thing no fixture has — and the target that consumes
+//! them needs nightly. So the seeds were only ever exercised when somebody ran
+//! `cargo fuzz`, which is not on every commit, and a seed corpus nothing reads is
+//! a corpus that stops describing the decoder without anybody noticing.
 //!
 //! This replays each one through the same knobs and the same assertions
 //! `fuzz/fuzz_targets/jxr.rs` makes, minus the mutation. It is not fuzzing and
@@ -21,7 +21,9 @@
 //! fixtures were: the encoder finding recorded in `tests/jxr/README.md` — that
 //! `Lossless` does nothing without `QualityLevel` — changed every lossless
 //! file, and a corpus still holding the old ones would have been exercising a
-//! quantizer the fixtures no longer use.
+//! quantizer the fixtures no longer use. The encoder's own,
+//! [`write_the_encoders_seeds`] writes: files to begin from, which need no
+//! writing again when its choices change.
 //!
 //! # What this test found on its first run
 //!
@@ -39,7 +41,10 @@
 
 use std::path::{Path, PathBuf};
 
-use tinker_pdf_filters::{jxr_decode, JxrError, Limits};
+use tinker_pdf_filters::{
+    jxr_decode, jxr_encode, JxrBandQuantizers, JxrChannels, JxrCoding, JxrError, JxrImage,
+    JxrOptions, JxrOrder, JxrOverlap, JxrQuantizers, JxrSource, JxrTiles, Limits,
+};
 
 /// The seed directory, from this crate rather than from the working directory.
 fn seeds() -> Option<PathBuf> {
@@ -72,6 +77,55 @@ fn knobs(data: &[u8]) -> (usize, Vec<Vec<u8>>) {
         inputs.push(bare);
     }
     (ceiling, inputs)
+}
+
+/// The target's `written_again`, restated too: a small picture that decoded is
+/// written without loss and with some, as the first byte says, and comes back.
+fn written_again(image: &JxrImage, knobs: u8) {
+    let source = JxrSource {
+        width: image.width,
+        height: image.height,
+        channels: image.format.channels,
+        bits_per_component: image.bits_per_component(),
+        stride: image.data.len() / image.height as usize,
+        data: &image.data,
+    };
+    let overlaps = [
+        JxrOverlap::None,
+        JxrOverlap::Samples,
+        JxrOverlap::SamplesAndMeans,
+    ];
+    let options = JxrOptions {
+        overlap: overlaps[usize::from(knobs >> 4) % 3],
+        order: if knobs & 0x40 == 0 {
+            JxrOrder::Spatial
+        } else {
+            JxrOrder::Frequency
+        },
+        tiles: (knobs & 0x80 != 0).then_some(JxrTiles {
+            size: (1, 2),
+            hard: knobs & 0x10 != 0,
+        }),
+        orientation: image.orientation,
+        resolution: image.resolution,
+        ..JxrOptions::default()
+    };
+    let by = JxrQuantizers::uniform(knobs);
+    for coding in [JxrCoding::Lossless, JxrCoding::Lossy(by)] {
+        let options = JxrOptions { coding, ..options };
+        let file = jxr_encode(&source, &options).expect("a picture there is");
+        let again = jxr_decode(&file, &Limits::new(1 << 20)).expect("the encoder's own file");
+        assert!(again.complete && again.warnings.is_empty());
+        assert_eq!(
+            (again.width, again.height, again.format.channels),
+            (image.width, image.height, image.format.channels)
+        );
+        assert_eq!(again.orientation, image.orientation);
+        assert_eq!(again.resolution, image.resolution);
+        if coding == JxrCoding::Lossless {
+            assert_eq!(again.data, image.data, "{options:?} wrote another picture");
+        }
+    }
 }
 
 /// Every seed either decodes into a raster its own geometry describes, or
@@ -140,6 +194,9 @@ fn every_committed_seed_decodes_or_refuses_by_name() {
                         "{}: a warning was recorded more than once",
                         path.display()
                     );
+                    if image.width * image.height <= 1 << 12 {
+                        written_again(&image, data[0]);
+                    }
                     decoded += 1;
                 }
                 Err(error) => {
@@ -220,4 +277,159 @@ fn the_corpus_holds_both_of_the_decoders_entry_points() {
         files, codestreams,
         "every fixture should contribute one of each"
     );
+}
+
+/// The knob byte a seed begins with, as `jxr_fixtures.rs`' `seed` writes it: the
+/// largest ceiling and neither wrapping. The upper bits say how the target
+/// writes the picture again, so each seed has its own.
+fn seed(body: &[u8], again: usize) -> Vec<u8> {
+    let mut out = vec![0x03 | (again as u8) << 4];
+    out.extend_from_slice(body);
+    out
+}
+
+/// Writes the seeds of `fuzz/corpus/jxr` that this crate's encoder made: a small
+/// picture for each thing the platform's encoder would not write, or was not
+/// asked to, each as a file and as the primary image's codestream.
+#[test]
+#[ignore = "writes files of fuzz/corpus/jxr, which are committed"]
+fn write_the_encoders_seeds() {
+    // Noise with no state: the same at each place every time.
+    fn noise(x: u32, y: u32) -> u32 {
+        (x * 73 + y * 179 + x * y * 31).wrapping_mul(0x9E37_79B1) >> 24
+    }
+    /// The sample at a column, a row and a channel.
+    type Sample = fn(u32, u32, u32) -> u32;
+    struct Seed {
+        name: &'static str,
+        size: (u32, u32),
+        samples: (JxrChannels, u8),
+        options: JxrOptions,
+        at: Sample,
+    }
+    let slope: Sample = |x, y, c| (3 * x + 2 * y + 40 * c + noise(x, y) % 9) % 256;
+    let tiles = |size, hard| Some(JxrTiles { size, hard });
+    let base = JxrOptions::default();
+    let bands = |dc, lowpass, highpass| JxrBandQuantizers {
+        dc,
+        lowpass,
+        highpass,
+    };
+    let by = JxrQuantizers {
+        luma: bands(9, 17, 33),
+        chroma: [bands(20, 40, 60), bands(25, 45, 65)],
+        alpha: Some(bands(30, 50, 70)),
+    };
+    let written = [
+        // The overlap of both levels over the edges of soft tiles.
+        Seed {
+            name: "own-soft-tiles",
+            size: (64, 48),
+            samples: (JxrChannels::Rgb, 8),
+            options: JxrOptions {
+                overlap: JxrOverlap::SamplesAndMeans,
+                tiles: tiles((3, 1), false),
+                ..base
+            },
+            at: slope,
+        },
+        // And short of the edges of hard ones, of one macroblock and of more.
+        Seed {
+            name: "own-hard-tiles",
+            size: (72, 40),
+            samples: (JxrChannels::Gray, 8),
+            options: JxrOptions {
+                overlap: JxrOverlap::SamplesAndMeans,
+                order: JxrOrder::Frequency,
+                tiles: tiles((2, 2), true),
+                ..base
+            },
+            at: slope,
+        },
+        // Quantizers of each band and each channel's own, the alpha's too.
+        Seed {
+            name: "own-quantizers",
+            size: (40, 40),
+            samples: (JxrChannels::Rgba, 8),
+            options: JxrOptions {
+                coding: JxrCoding::Lossy(by),
+                overlap: JxrOverlap::Samples,
+                ..base
+            },
+            at: slope,
+        },
+        // Sixteen bits and coarse steps.
+        Seed {
+            name: "own-coarse",
+            size: (48, 32),
+            samples: (JxrChannels::Rgb, 16),
+            options: JxrOptions {
+                coding: JxrCoding::Lossy(JxrQuantizers::uniform(150)),
+                ..base
+            },
+            at: |x, y, c| (900 * x + 700 * y + 9000 * c + 64 * noise(x, y)) % 65_536,
+        },
+        // The least and the most in turn: the longest levels there are.
+        Seed {
+            name: "own-levels",
+            size: (32, 32),
+            samples: (JxrChannels::Rgb, 16),
+            options: base,
+            at: |x, y, c| 65_535 * ((x / 4 + y / 4 + c + noise(x, y) % 2) % 2),
+        },
+        // Sides of no whole number of macroblocks, shown turned.
+        Seed {
+            name: "own-margins",
+            size: (33, 17),
+            samples: (JxrChannels::Bgra, 8),
+            options: JxrOptions {
+                overlap: JxrOverlap::Samples,
+                orientation: tinker_pdf_filters::ImageOrientation::RightTop,
+                resolution: Some((300.0, 200.0)),
+                ..base
+            },
+            at: slope,
+        },
+        Seed {
+            name: "own-pixel",
+            size: (1, 1),
+            samples: (JxrChannels::Gray, 8),
+            options: base,
+            at: |_, _, _| 77,
+        },
+    ];
+    let dir = seeds().expect("fuzz/corpus/jxr is committed");
+    for (n, of) in written.into_iter().enumerate() {
+        let Seed {
+            name,
+            size: (width, height),
+            samples: (channels, bits),
+            options,
+            at,
+        } = of;
+        let mut data = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                for c in 0..u32::from(channels.count()) {
+                    let bytes = (at(x, y, c) as u16).to_le_bytes();
+                    data.extend_from_slice(&bytes[..usize::from(bits / 8)]);
+                }
+            }
+        }
+        let source = JxrSource {
+            width,
+            height,
+            channels,
+            bits_per_component: bits,
+            stride: data.len() / height as usize,
+            data: &data,
+        };
+        let file = jxr_encode(&source, &options).expect("a picture there is");
+        let signature = file.windows(8).position(|at| at == b"WMPHOTO\0");
+        let codestream = &file[signature.expect("a coded image")..];
+        for (kind, body) in [("jxr", &file[..]), ("codestream", codestream)] {
+            let path = dir.join(format!("{name}.{kind}"));
+            std::fs::write(path, seed(body, n + 1)).expect("writing a seed");
+        }
+    }
 }

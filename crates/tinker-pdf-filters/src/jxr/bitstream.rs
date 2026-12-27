@@ -1,4 +1,4 @@
-//! The codestream bit reader of ITU-T T.832 clause 8.
+//! The codestream bit reader of ITU-T T.832 clause 8, and the writer beside it.
 //!
 //! T.832 5.2 defines `u(n)` as an unsigned integer read most-significant bit
 //! first, and the format has **no byte stuffing**: unlike T.81 there is no
@@ -179,9 +179,104 @@ impl<'a> BitReader<'a> {
     }
 }
 
+/// [`BitReader`]'s other half: `u(n)` written most significant bit first.
+///
+/// Nothing here can fail. A packet grows as it is written, and what goes into
+/// it is the encoder's own, held to its field before it comes here.
+#[derive(Debug, Default)]
+pub(crate) struct BitWriter {
+    out: Vec<u8>,
+    /// The bits not yet in `out`, under eight of them, the last written lowest.
+    held: u64,
+    count: u32,
+}
+
+impl BitWriter {
+    /// `u(n)`: the low `n` bits of `value`, 32 at most.
+    pub(crate) fn put(&mut self, value: u32, n: u32) {
+        let n = n.min(32);
+        let value = u64::from(value) & ((1 << n) - 1);
+        self.held = (self.held << n) | value;
+        self.count += n;
+        while self.count >= 8 {
+            self.count -= 8;
+            self.out.push((self.held >> self.count) as u8);
+        }
+        self.held &= (1 << self.count) - 1;
+    }
+
+    /// One bit, which is how clause 8 spells every `_FLAG`.
+    pub(crate) fn flag(&mut self, value: bool) {
+        self.put(u32::from(value), 1);
+    }
+
+    /// 8.4.21's `BYTE_ALIGNMENT_BIT`s, each of them 0.
+    pub(crate) fn align(&mut self) {
+        if self.count > 0 {
+            self.put(0, 8 - self.count);
+        }
+    }
+
+    /// 8.2.4's `VLW_ESC( )` in the fewest bytes that say `value`.
+    pub(crate) fn vlw_esc(&mut self, value: u64) {
+        match u32::try_from(value) {
+            // FIRST_BYTE is under 0xFB, and SECOND_BYTE is the rest.
+            Ok(short) if short < 0xFB00 => self.put(short, 16),
+            Ok(four) => {
+                self.put(0xFB, 8);
+                self.put(four, 32);
+            }
+            Err(_) => {
+                self.put(0xFC, 8);
+                self.put((value >> 32) as u32, 32);
+                self.put(value as u32, 32);
+            }
+        }
+    }
+
+    /// The bytes written, the last of them padded with zeros.
+    pub(crate) fn finish(mut self) -> Vec<u8> {
+        self.align();
+        self.out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The writer is read back**: fields of every width at every place in a
+    /// byte, and both ends of each of `VLW_ESC( )`'s widths.
+    #[test]
+    fn what_is_written_is_read_back() {
+        let fields: Vec<(u32, u32)> = (0..400u32)
+            .map(|i| (i.wrapping_mul(0x9E37_79B9), i % 33))
+            .collect();
+        let lengths = [0, 1, 0xFAFF, 0xFB00, 0xFFFF, 1 << 32, u64::MAX]
+            .into_iter()
+            .chain([u64::from(u32::MAX)]);
+        let mut w = BitWriter::default();
+        for &(value, n) in &fields {
+            w.put(value, n);
+        }
+        w.align();
+        lengths.clone().for_each(|value| w.vlw_esc(value));
+        w.flag(true);
+        let bytes = w.finish();
+
+        let mut r = BitReader::new(&bytes);
+        for &(value, n) in &fields {
+            let low = u64::from(value) & ((1 << n) - 1);
+            assert_eq!(r.read(n), Ok(low), "{n} bits of {value:#x}");
+        }
+        assert_eq!(r.align_to_byte(), Ok(true));
+        for value in lengths {
+            assert_eq!(r.vlw_esc(), Ok(value));
+        }
+        assert_eq!(r.flag(), Ok(true));
+        assert_eq!(r.align_to_byte(), Ok(true));
+        assert_eq!(r.bits_left(), 0);
+    }
 
     #[test]
     fn reads_msb_first() {

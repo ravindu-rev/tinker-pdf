@@ -3,7 +3,8 @@
 JPEG XR, the image format ISO/IEC 29500-2 §9.1.5.1 recommends for XPS,
 decodes in `crates/tinker-pdf-filters/src/jxr/`, hand-rolled from ITU-T T.832
 like every other codec in this tree, and the `Kind::JpegXr` that
-`crates/tinker-pdf/src/xps/image.rs` sniffs draws through it. What it refuses,
+`crates/tinker-pdf/src/xps/image.rs` sniffs draws through it. The same directory
+writes it (`jxr_encode`; "The encoder", below). What the decoder refuses,
 it refuses for a named reason (`JxrRefusal`), and the list of those reasons is
 published beside the list of configurations that decode with nothing checking
 them — because those are two different things and a green tick over both
@@ -42,12 +43,19 @@ would be a lie.
 - **Bounds** in the `bounds_ledger.rs` style: total samples, total
   macroblocks, tiles and components (`MAX_JXR_SAMPLES`, `MAX_JXR_MACROBLOCKS`,
   `MAX_JXR_TILES`, `MAX_JXR_COMPONENTS`), each checked before allocation.
+- **An encoder** of what the decoder reads, by Annex D: grey and RGB at eight
+  and sixteen bits, each with an alpha plane or without; a lossless mode and
+  quantizers for each band of each channel; the three overlap modes; tiles, soft
+  and hard; both codestream orders; and Annex A's file.
 
 ## Non-goals
 
-- **Encoding.** Nothing here writes a JPEG XR file. The fixtures are made by
-  the platform encoder, which is a supplier of bytes and not an adjudicator
-  (ruling 13). An encoder is [ROADMAP](../ROADMAP.md) row FO-20.
+- **What the encoder does not write**: an image short of a band
+  (`BANDS_PRESENT`) or of the flexbits' lowest bits (`TRIM_FLEXBITS`), which a
+  coarser quantizer says better; samples shifted down first (`SHIFT_BITS`), which
+  sixteen bits have no need of; more than one set of quantizers; subsampled
+  chroma and an alpha plane between the colours, which the decoder does not read;
+  and a pixel format whose colours are multiplied by their alpha.
 - **The interleaved alpha image plane** (8.3.18), refused by name. The
   separate form is what the platform encoder emits. [ROADMAP](../ROADMAP.md)
   row FI-12 covers it and the four refusals below it.
@@ -94,7 +102,10 @@ leaves that enum closed.
 
 **A module directory.** Like `jpx/`, `jxr/` splits on the seam both formats
 share — bit reader, container, headers, entropy-coded coefficients,
-transform, colour — with narrow interfaces between them.
+transform, colour — with narrow interfaces between them. The encoder is a
+directory in it, `jxr/encode/`, and what both directions carry along is apart
+from either: the state of 8.8 to 8.12 (`adaptive.rs`) and 9.6's directions
+(`prediction.rs`).
 
 **Determinism (ruling 4).** T.832's transform is specified in **integers**:
 9.9.7's inverse transform is a lifting structure over `i32` and 9.8's
@@ -205,6 +216,31 @@ exercises. It catches a gross error — a `QuantMap( )` that is inverted, a QP
 index read from the wrong band, a shift in the wrong direction. It would not
 notice an error of a few LSBs, and it is not evidence of correctness at any
 particular quality.
+
+### The encoder's: another's packets
+
+A decoder that shares its tables with an encoder reads that encoder's files
+whatever T.832 says, so a round trip is no evidence of the format. But a lossless
+codestream leaves an encoder no choice below its headers: the transform is
+exact, the predictions, the scans, the code tables and the bits left out of the
+codes all follow from what was coded before. So two encoders of one raster at
+one overlap, in the same tiles and the same order, write the same tile packets,
+and the fixtures are another encoder's.
+
+`the_fixtures_come_out_as_their_own_bytes` (`src/jxr/tests/encode.rs`) decodes
+each lossless fixture, codes it again as it was coded and compares every packet,
+the alpha planes' among them. All of them are the platform's, byte for byte, but
+for 8.7.10.2's `ARBITRARY_BYTE`, which "may have any value".
+
+**What it catches:** a wrong step of D.4's transform or D.5's pre-filters, a
+wrong colour conversion, prediction, scan, code or model, on any configuration
+that has a lossless fixture. It is evidence for the decoder as well, of another
+kind than the identity's: the forward direction is Annex D's text, and it meets
+the inverse in another program's file.
+
+**What it cannot catch:** anything the fixtures do not have, which is hard tiles,
+both levels of the overlap over soft ones, and sides that are no multiple of 16;
+and whatever is lost, where an encoder's roundings are its own.
 
 ### What none of the three reaches
 
@@ -402,6 +438,56 @@ zero, it is read as far as the file goes and named
 `JxrWarning::AlphaPlaneUncounted`. A primary image whose own count is zero is
 the rest of its file by A.7.28, which is nothing to warn of.
 
+### The encoder
+
+`jxr_encode` (`jxr/encode.rs`) runs Annex D's steps in their order: the samples,
+with their bias taken from them, into the internal colour format and out to whole
+macroblocks (`encode/samples.rs`); the pre-filters and the core transform at both
+levels, beside the filters and the transform that undo them (`overlap.rs`,
+`transform.rs`); the quantizers and the tile packets (`encode/coefficients.rs`);
+clause 8's headers (`encode/headers.rs`) and Annex A's directory
+(`container.rs`).
+
+**The pre-filters are Annex D's text and the filters clause 9's.** T.832 writes
+the two directions out apart, and so are they here, which makes the round trip of
+one by the other a check of both. They are walked over one geometry: D.4 has the
+pre-filter "applied to 4×4 areas evenly straddling blocks", the edges and the
+corners, and no two of those share a sample, so the order they are walked in is
+of no account.
+
+**An image that loses something is scaled** (`SCALED_FLAG`): three bits more than
+the samples have go through the transform, which 6.7 says "typically improves
+rate-distortion performance for lossy coding". One that loses nothing is not, and
+its quantizers are all 1, the parameter 0 of 9.8.4. The chroma of a scaled image
+is halved in the lower two bands, to the nearest, because 9.9.2 doubles it there.
+
+**The predictions are of quantized coefficients.** 9.6 predicts the DC and LP
+coefficients before they are dequantized and the HP ones after. A macroblock's HP
+coefficients of one component have one quantizer, so the difference of two
+dequantized ones is the dequantized difference, and the encoder takes all three
+before it codes them. The direction of the HP prediction is found from the LP
+coefficients as a decoder will have them, dequantized.
+
+**A coefficient goes to the nearest multiple of its quantizer**, except that a
+highpass one has to be five eighths of the way to the next to go there. Most of
+them are near nothing, and nothing is what they are cheapest to say as.
+
+**The tile packets of a frequency-order codestream stand a band after another**,
+every tile's DC packet first, as 8.7.1 reads them. 8.5.3's index table has them a
+tile after another wherever they stand.
+
+**`ALPHA_IMAGE_PLANE_FLAG` is clear in the alpha plane's coded image.** A.7.29
+says that it "shall be equal to 1" there. By Table 18 a second plane header and a
+second plane would then follow, in a coded image that Table A.6 gives one
+component. The platform's files leave it clear, this decoder reads them, and the
+encoder writes what they have.
+
+**The profile and level are the lowest the image keeps to** (Annex B): the
+baseline profile, whose only bound is on the pixel format, and the first level of
+Table B.1 whose sides, tiles and buffer hold it. `LONG_WORD_FLAG` is always set:
+clear, it promises that 16 bits hold every value a decode comes to, which the
+coefficients of a coarse quantizer can break.
+
 ### The XPS arm
 
 `crates/tinker-pdf/src/xps/image.rs`'s `Kind::JpegXr` arm and
@@ -488,9 +574,11 @@ gives shaped-but-unverified scripts.
 - **The first-level overlap filter across a soft tile boundary.** Needs a
   multi-tile image at `OVERLAP_MODE` 2, and both tiled fixtures were encoded
   at mode 1. This is also the one path where 9.9.3.2's text disagrees with its
-  own geometry, and where this build follows the geometry.
+  own geometry, and where this build follows the geometry. The encoder's files
+  take it, and D.4's description of where the pre-filter goes agrees with the
+  geometry; no other encoder's file does.
 - **`HARD_TILING_FLAG`.** WIC does not expose it, so only the soft-tile path
-  has a fixture and both settings cannot be produced here.
+  has a fixture. The encoder writes both, and reads as it writes.
 - **`SHIFT_BITS`.** 8.4.13 reads it for BD16, and every BD16 fixture carries
   zero, so 9.10.5's `iBias >> SHIFT_BITS` and 9.10.7.2's `sample <<
   SHIFT_BITS` are exercised only at the value where they do nothing.
@@ -510,5 +598,4 @@ refusal is a decision, and this list is where decisions are absent.
 **This list is a limit, not a backlog.** It is the roadmap's named non-goal
 NG-06 ([roadmap/NG.md](../roadmap/NG.md)): ruling 13 bars a second decoder
 from adjudicating an output, so nothing but T.832's own conformance bitstreams
-would close it, and those are not freely licensed. Encoding is a different
-case — a scope choice, and [ROADMAP](../ROADMAP.md) row FO-20.
+would close it, and those are not freely licensed.

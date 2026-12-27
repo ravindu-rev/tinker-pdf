@@ -1,4 +1,5 @@
-//! JPEG XR (ITU-T T.832 | ISO/IEC 29199-2), the decoder.
+//! JPEG XR (ITU-T T.832 | ISO/IEC 29199-2): the decoder, and in [`encode`] the
+//! encoder.
 //!
 //! Scope, the evidence design, and the milestone order: `docs/design/jpeg-xr.md`.
 //!
@@ -27,6 +28,8 @@
 //! and both split on the same seam: the bit reader, the container, the
 //! headers, the entropy-coded coefficients, the transform, and the colour
 //! pipeline are six separable concerns with narrow interfaces between them.
+//! What decoding and encoding both carry along, 8.8 to 8.12's state and 9.6's
+//! directions, stands apart from either ([`adaptive`], [`prediction`]).
 //! `jpeg.rs`, `jbig2.rs` and `ccitt.rs` stay single files because they do not
 //! have that seam.
 //!
@@ -56,6 +59,7 @@ pub(crate) mod bitstream;
 pub(crate) mod coefficients;
 pub(crate) mod colour;
 pub(crate) mod container;
+pub(crate) mod encode;
 pub(crate) mod headers;
 pub(crate) mod overlap;
 pub(crate) mod prediction;
@@ -66,6 +70,10 @@ use crate::exif::{ImageOrientation, ImageResolution, PictureShown};
 use crate::Limits;
 
 pub use container::{JxrChannels, JxrPixelFormat};
+pub use encode::{
+    jxr_encode, JxrBandQuantizers, JxrCoding, JxrEncodeError, JxrOptions, JxrOrder, JxrOverlap,
+    JxrQuantizers, JxrSource, JxrTiles,
+};
 
 // --- the budget ---------------------------------------------------------
 

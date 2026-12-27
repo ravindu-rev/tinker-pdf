@@ -5,10 +5,12 @@
 use proptest::prelude::*;
 use tinker_pdf_filters::{
     apply_chain, ascii85_decode, ascii_hex_decode, bmp_decode, brotli_compress, brotli_decode,
-    crc32, flate_decode, gif_decode, gzip_decode, gzip_member, lzw_decode, netpbm_decode,
-    packbits_decode, predictor_decode, run_length_decode, tiff_decode, tiff_scan, webp_decode,
-    webp_encode_lossless, BrotliLevel, ChainOutput, Filter, FilterSpec, GzipError, Limits,
-    PredictorParams, WebpEffort, WebpLosslessOptions, WebpSamples, WebpSource,
+    crc32, flate_decode, gif_decode, gzip_decode, gzip_member, jxr_decode, jxr_encode, lzw_decode,
+    netpbm_decode, packbits_decode, predictor_decode, run_length_decode, tiff_decode, tiff_scan,
+    webp_decode, webp_encode_lossless, BrotliLevel, ChainOutput, Filter, FilterSpec, GzipError,
+    JxrBandQuantizers, JxrChannels, JxrCoding, JxrOptions, JxrOrder, JxrOverlap, JxrQuantizers,
+    JxrSource, JxrTiles, Limits, PredictorParams, WebpEffort, WebpLosslessOptions, WebpSamples,
+    WebpSource,
 };
 
 fn params_strategy() -> impl Strategy<Value = PredictorParams> {
@@ -183,6 +185,83 @@ proptest! {
         let read: Vec<_> = (0..pixels.len()).map(|at| image.pixels.rgba_at(at)).collect();
         let expect: Vec<_> = pixels.iter().copied().map(Some).collect();
         prop_assert_eq!(read, expect);
+    }
+}
+
+/// How a JPEG XR is coded, whatever its samples lose.
+fn jxr_strategy() -> impl Strategy<Value = JxrOptions> {
+    let tiles = (1u32..5, 1u32..5, any::<bool>());
+    let tiles = tiles.prop_map(|(across, down, hard)| JxrTiles {
+        size: (across, down),
+        hard,
+    });
+    let overlaps = [
+        JxrOverlap::None,
+        JxrOverlap::Samples,
+        JxrOverlap::SamplesAndMeans,
+    ];
+    (
+        prop::sample::select(overlaps.to_vec()),
+        prop::sample::select(vec![JxrOrder::Spatial, JxrOrder::Frequency]),
+        prop::option::of(tiles),
+    )
+        .prop_map(|(overlap, order, tiles)| JxrOptions {
+            overlap,
+            order,
+            tiles,
+            ..JxrOptions::default()
+        })
+}
+
+fn jxr_bands() -> impl Strategy<Value = JxrBandQuantizers> {
+    (any::<u8>(), any::<u8>(), any::<u8>()).prop_map(|(dc, lowpass, highpass)| JxrBandQuantizers {
+        dc,
+        lowpass,
+        highpass,
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    /// Any samples in any layout come back from a lossless file, and by any
+    /// quantizers from a whole one of their size.
+    #[test]
+    fn a_jxr_gives_back_what_it_was_given(
+        (width, pixels) in picture_strategy(),
+        (channels, order) in prop::sample::select(vec![
+            (JxrChannels::Gray, &[0usize][..]),
+            (JxrChannels::Rgb, &[0, 1, 2]),
+            (JxrChannels::Bgra, &[2, 1, 0, 3]),
+        ]),
+        options in jxr_strategy(),
+        luma in jxr_bands(),
+        chroma in [jxr_bands(), jxr_bands()],
+        alpha in prop::option::of(jxr_bands()),
+    ) {
+        let data: Vec<u8> = pixels.iter().flat_map(|pixel| order.iter().map(|&at| pixel[at])).collect();
+        let (width, height) = (width as u32, (pixels.len() / width) as u32);
+        let source = JxrSource {
+            width,
+            height,
+            channels,
+            bits_per_component: 8,
+            stride: width as usize * order.len(),
+            data: &data,
+        };
+        let by = JxrQuantizers { luma, chroma, alpha };
+        for coding in [JxrCoding::Lossless, JxrCoding::Lossy(by)] {
+            let file = jxr_encode(&source, &JxrOptions { coding, ..options });
+            let file = file.map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let image = jxr_decode(&file, &Limits::new(1 << 16));
+            let image = image.map_err(|error| TestCaseError::fail(error.to_string()))?;
+            prop_assert!(image.complete && image.warnings.is_empty());
+            prop_assert_eq!((image.width, image.height), (width, height));
+            prop_assert_eq!(image.format.channels, channels);
+            if coding == JxrCoding::Lossless {
+                prop_assert_eq!(&image.data, &data);
+            }
+        }
     }
 }
 

@@ -439,3 +439,28 @@ fn the_first_level_doubles_chroma_only_when_scaled() {
     assert_eq!(&with_scale[32..48], &[10i32; 16], "and so is the second");
     assert_eq!(&without[16..32], &[5i32; 16], "not without SCALED_FLAG");
 }
+
+/// **Both levels are undone**: every block of a plane's samples, and every
+/// macroblock's sixteen means, the chroma of a scaled image to the nearest of
+/// the halves that 9.9.2 doubles.
+#[test]
+fn both_levels_are_undone() {
+    let mut rng = Rng(5);
+    let plane: Vec<i32> = (0..32 * 48).map(|_| rng.coeff()).collect();
+    let mut both = plane.clone();
+    forward_second_level(&mut both, 32, 48);
+    assert_ne!(both, plane);
+    second_level(&mut both, 32, 48);
+    assert_eq!(both, plane);
+
+    let dclp: Vec<i32> = (0..6 * 3 * 16).map(|_| rng.coeff()).collect();
+    for scaled in [false, true] {
+        let mut both = dclp.clone();
+        forward_first_level(&mut both, 3, scaled, 6);
+        first_level(&mut both, 3, scaled, 6);
+        for (n, (a, b)) in both.iter().zip(&dclp).enumerate() {
+            let halved = scaled && n / 16 % 3 > 0;
+            assert!(a.abs_diff(*b) <= u32::from(halved), "coefficient {n}");
+        }
+    }
+}

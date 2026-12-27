@@ -299,11 +299,18 @@ fn jpeg_2000_round_trip(photo: &[u8], size: (u32, u32), reversible: bool) {
     let image = jpx_decode(&written, &Limits::new(1 << 28), &mut warnings).expect("it decodes");
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!((image.width, image.height), size);
-    assert_eq!(image.samples.len(), photo.len());
-    let squares = image.samples.iter().zip(photo);
+    holds_to(&image.samples, photo, reversible);
+}
+
+/// `samples` are `photo`'s: every one of them where nothing was to be lost, and
+/// otherwise at 40 dB or more, though not every one.
+#[cfg(not(tinker_planning_baseline))]
+fn holds_to(samples: &[u8], photo: &[u8], exactly: bool) {
+    assert_eq!(samples.len(), photo.len());
+    let squares = samples.iter().zip(photo);
     let error: u64 = squares.map(|(a, b)| u64::from(a.abs_diff(*b)).pow(2)).sum();
-    if reversible {
-        assert_eq!(error, 0, "the reversible codestream is the photo");
+    if exactly {
+        assert_eq!(error, 0, "the file is the photo");
     } else {
         // 40 dB is a mean squared error of a ten-thousandth of 255 squared.
         let most = 255 * 255 * photo.len() as u64 / 10_000;
@@ -364,6 +371,59 @@ fn progressive_jpeg_round_trip(photo: &[u8], size: (u32, u32)) {
     );
     assert!(progressive.len() <= baseline.len(), "in no more bytes");
 }
+
+/// `photo`'s RGB as a JPEG XR file: without loss at the encoder's defaults, or
+/// with its blocks lapped over and every coefficient in steps of four sample
+/// values.
+#[cfg(not(tinker_planning_baseline))]
+fn jpeg_xr(photo: &[u8], (width, height): (u32, u32), lossless: bool) -> Vec<u8> {
+    use tinker_pdf_filters::{
+        JxrChannels, JxrCoding, JxrOptions, JxrOverlap, JxrQuantizers, JxrSource,
+    };
+    let source = JxrSource {
+        width,
+        height,
+        channels: JxrChannels::Rgb,
+        bits_per_component: 8,
+        stride: 3 * width as usize,
+        data: photo,
+    };
+    let options = if lossless {
+        JxrOptions::default()
+    } else {
+        JxrOptions {
+            coding: JxrCoding::Lossy(JxrQuantizers::uniform(16)),
+            overlap: JxrOverlap::Samples,
+            ..JxrOptions::default()
+        }
+    };
+    tinker_pdf_filters::jxr_encode(&source, &options).expect("the photo encodes")
+}
+
+/// The planning baseline writes no JPEG XR: its arm of both operations writes
+/// the baseline JPEG of the same photo, a transform of its blocks and a
+/// variable-length code of them too.
+#[cfg(tinker_planning_baseline)]
+fn jpeg_xr(photo: &[u8], size: (u32, u32), _lossless: bool) -> Vec<u8> {
+    jpeg_of(photo, size, &JpegOptions::default())
+}
+
+/// `photo` written and decoded back: to itself where `lossless`, and otherwise
+/// at a peak signal-to-noise ratio of 40 dB or more, though not to itself.
+#[cfg(not(tinker_planning_baseline))]
+fn jpeg_xr_round_trip(photo: &[u8], size: (u32, u32), lossless: bool) {
+    let written = jpeg_xr(photo, size, lossless);
+    let image = tinker_pdf_filters::jxr_decode(&written, &Limits::new(1 << 28));
+    let image = image.expect("it decodes");
+    assert!(image.complete && image.warnings.is_empty());
+    assert_eq!((image.width, image.height), size);
+    holds_to(&image.data, photo, lossless);
+}
+
+/// The JPEG the planning baseline writes is one the progressive JPEG's
+/// operation checks.
+#[cfg(tinker_planning_baseline)]
+fn jpeg_xr_round_trip(_photo: &[u8], _size: (u32, u32), _lossless: bool) {}
 
 /// A scan as JBIG2, its rows 1 for black as T.88 codes them: the shapes it
 /// repeats, for a reader's globals, and the page that places them.
@@ -548,6 +608,16 @@ fn encode(c: &mut Criterion) {
         progressive_jpeg_round_trip(&photo, photo_size);
         op.per(area(photo_size));
         op.iter(|| black_box(progressive_jpeg(&photo, photo_size)));
+    });
+    group.operation("lossless JPEG XR of the 1240x1754 photo", |op| {
+        jpeg_xr_round_trip(&photo, photo_size, true);
+        op.per(area(photo_size));
+        op.iter(|| black_box(jpeg_xr(&photo, photo_size, true)));
+    });
+    group.operation("lossy JPEG XR of the 1240x1754 photo", |op| {
+        jpeg_xr_round_trip(&photo, photo_size, false);
+        op.per(area(photo_size));
+        op.iter(|| black_box(jpeg_xr(&photo, photo_size, false)));
     });
     group.operation("JBIG2 symbols of the 1240x1755 scan", |op| {
         let (black, size) = &*scan;

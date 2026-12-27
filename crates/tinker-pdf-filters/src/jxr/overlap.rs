@@ -1,4 +1,5 @@
-//! ITU-T T.832 9.9.3, 9.9.6 and 9.9.8: the photo overlap transform (POT).
+//! ITU-T T.832 9.9.3, 9.9.6 and 9.9.8: the photo overlap transform (POT), and
+//! D.5's pre-filters, which an encoder runs over the same places.
 //!
 //! # The two levels are one geometry at two scales
 //!
@@ -160,6 +161,135 @@ pub(crate) fn overlap_post_filter4x4(c: &mut [i32; 16]) {
     }
 }
 
+// --- D.5: the pre-filters ------------------------------------------------
+
+/// D.5.1.2's `FwdRotate( )`.
+fn fwd_rotate(a: i32, b: i32) -> (i32, i32) {
+    let b = b.wrapping_sub((a.wrapping_add(1)) >> 1);
+    let a = a.wrapping_add((b.wrapping_add(1)) >> 1);
+    (a, b)
+}
+
+/// D.5.1.3's `FwdScale( )`, its two `+ 0` terms left out as [`inv_scale`]'s are.
+fn fwd_scale(a: i32, b: i32) -> (i32, i32) {
+    let b = b.wrapping_sub((a.wrapping_mul(3)) >> 4);
+    let b = b.wrapping_sub(a >> 7);
+    let b = b.wrapping_add(a >> 10);
+    let a = a.wrapping_sub((b.wrapping_mul(3)) >> 3);
+    let b = (a >> 1).wrapping_sub(b);
+    (a.wrapping_sub(b), b)
+}
+
+/// D.5.1.1's `T2x2hEnc( )`.
+fn t2x2h_enc(c: &mut [i32; 4]) {
+    c[0] = c[0].wrapping_add(c[3]);
+    c[1] = c[1].wrapping_sub(c[2]);
+    let (t1, t2) = (c[3], c[2]);
+    c[2] = ((c[0].wrapping_sub(c[1])) >> 1).wrapping_sub(t1);
+    c[3] = t2.wrapping_add(c[1] >> 1);
+    c[1] = c[1].wrapping_add(c[2]);
+    c[0] = c[0].wrapping_sub((c[3].wrapping_mul(3).wrapping_add(4)) >> 3);
+}
+
+/// D.5.1.4's `FwdTOddOdd( )`, which stands to [`inv_toddodd_post`] as D.4.3's
+/// `TOddOdd( )` does to `InvToddodd( )`: its roundings are its own.
+fn fwd_toddodd_pre(c: &mut [i32; 4]) {
+    c[3] = c[3].wrapping_add(c[0]);
+    c[2] = c[2].wrapping_sub(c[1]);
+    let t1 = c[3] >> 1;
+    let t2 = c[2] >> 1;
+    c[0] = c[0].wrapping_sub(t1);
+    c[1] = c[1].wrapping_add(t2);
+    c[0] = c[0].wrapping_add((c[1].wrapping_mul(3).wrapping_add(4)) >> 3);
+    c[1] = c[1].wrapping_sub((c[0].wrapping_mul(3).wrapping_add(2)) >> 2);
+    c[0] = c[0].wrapping_add((c[1].wrapping_mul(3).wrapping_add(6)) >> 3);
+    c[1] = c[1].wrapping_sub(t2);
+    c[0] = c[0].wrapping_add(t1);
+    c[2] = c[2].wrapping_add(c[1]);
+    c[3] = c[3].wrapping_sub(c[0]);
+}
+
+/// D.5.2's `OverlapPreFilter4( )`.
+pub(crate) fn overlap_pre_filter4(c: &mut [i32; 4]) {
+    c[0] = c[0].wrapping_add(c[3]);
+    c[1] = c[1].wrapping_add(c[2]);
+    c[3] = c[3].wrapping_sub((c[0].wrapping_add(1)) >> 1);
+    c[2] = c[2].wrapping_sub((c[1].wrapping_add(1)) >> 1);
+    (c[2], c[3]) = fwd_rotate(c[2], c[3]);
+    c[3] = c[3].wrapping_neg();
+    c[2] = c[2].wrapping_neg();
+    c[0] = c[0].wrapping_sub(c[3]);
+    c[1] = c[1].wrapping_sub(c[2]);
+    c[3] = c[3].wrapping_add(c[0] >> 1);
+    c[2] = c[2].wrapping_add(c[1] >> 1);
+    c[0] = c[0].wrapping_sub((c[3].wrapping_mul(3).wrapping_add(4)) >> 3);
+    c[1] = c[1].wrapping_sub((c[2].wrapping_mul(3).wrapping_add(4)) >> 3);
+    (c[0], c[3]) = fwd_scale(c[0], c[3]);
+    (c[1], c[2]) = fwd_scale(c[1], c[2]);
+    c[3] = c[3].wrapping_add((c[0].wrapping_add(1)) >> 1);
+    c[2] = c[2].wrapping_add((c[1].wrapping_add(1)) >> 1);
+    c[0] = c[0].wrapping_sub(c[3]);
+    c[1] = c[1].wrapping_sub(c[2]);
+}
+
+/// D.5.1.5's `OverlapPreFilter4x4( )`.
+pub(crate) fn overlap_pre_filter4x4(c: &mut [i32; 16]) {
+    for q in [[0, 3, 12, 15], [1, 2, 13, 14], [4, 7, 8, 11], [5, 6, 9, 10]] {
+        quad(c, q, t2x2h_enc);
+    }
+    for (a, b) in [(0usize, 15usize), (1, 14), (4, 11), (5, 10)] {
+        let (x, y) = fwd_scale(c[a], c[b]);
+        c[a] = x;
+        c[b] = y;
+    }
+    for (a, b) in [(13usize, 12usize), (9, 8), (7, 3), (6, 2)] {
+        let (x, y) = fwd_rotate(c[a], c[b]);
+        c[a] = x;
+        c[b] = y;
+    }
+    quad(c, [10, 11, 14, 15], fwd_toddodd_pre);
+    // Table D.18 has the first of these take its second and third the other way
+    // about, which `T2x2h( )` gives back the other way about.
+    for q in [[0, 12, 3, 15], [1, 2, 13, 14], [4, 7, 8, 11], [5, 6, 9, 10]] {
+        quad(c, q, |a| t2x2h(a, 0));
+    }
+}
+
+/// The two filters a plane is walked with, which are all that sets one
+/// direction apart from the other.
+trait Filters {
+    /// Over the four samples of an edge or a corner.
+    fn four(c: &mut [i32; 4]);
+    /// Over the sixteen where four blocks meet.
+    fn sixteen(c: &mut [i32; 16]);
+}
+
+/// 9.9.8's, after the inverse transform.
+struct Post;
+
+impl Filters for Post {
+    fn four(c: &mut [i32; 4]) {
+        overlap_post_filter4(c);
+    }
+
+    fn sixteen(c: &mut [i32; 16]) {
+        overlap_post_filter4x4(c);
+    }
+}
+
+/// D.5's, before the forward one.
+struct Pre;
+
+impl Filters for Pre {
+    fn four(c: &mut [i32; 4]) {
+        overlap_pre_filter4(c);
+    }
+
+    fn sixteen(c: &mut [i32; 16]) {
+        overlap_pre_filter4x4(c);
+    }
+}
+
 /// Gathers four of sixteen values, applies `op`, and scatters them back.
 fn quad(c: &mut [i32; 16], at: [usize; 4], op: impl FnOnce(&mut [i32; 4])) {
     let mut local = [c[at[0]], c[at[1]], c[at[2]], c[at[3]]];
@@ -185,14 +315,24 @@ pub(crate) struct Geometry {
     pub(crate) num_tile_rows: usize,
 }
 
-/// A plane the filter walks: samples plus the row stride.
-struct Plane<'a> {
+/// A plane the filter walks: samples plus the row stride, and which way.
+struct Plane<'a, F: Filters> {
     data: &'a mut [i32],
     width: usize,
     height: usize,
+    by: core::marker::PhantomData<F>,
 }
 
-impl Plane<'_> {
+impl<'a, F: Filters> Plane<'a, F> {
+    fn new(data: &'a mut [i32], width: usize, height: usize) -> Self {
+        Plane {
+            data,
+            width,
+            height,
+            by: core::marker::PhantomData,
+        }
+    }
+
     fn get(&self, x: usize, y: usize) -> i32 {
         self.data
             .get(y * self.width + x)
@@ -219,7 +359,7 @@ impl Plane<'_> {
                 local[row * 4 + col] = self.get(x + col, y + row);
             }
         }
-        overlap_post_filter4x4(&mut local);
+        F::sixteen(&mut local);
         for row in 0..4 {
             for col in 0..4 {
                 self.set(x + col, y + row, local[row * 4 + col]);
@@ -238,7 +378,7 @@ impl Plane<'_> {
             self.get(x, y + 2),
             self.get(x, y + 3),
         ];
-        overlap_post_filter4(&mut local);
+        F::four(&mut local);
         for (row, v) in local.into_iter().enumerate() {
             self.set(x, y + row, v);
         }
@@ -255,7 +395,7 @@ impl Plane<'_> {
             self.get(x + 2, y),
             self.get(x + 3, y),
         ];
-        overlap_post_filter4(&mut local);
+        F::four(&mut local);
         for (col, v) in local.into_iter().enumerate() {
             self.set(x + col, y, v);
         }
@@ -273,7 +413,7 @@ impl Plane<'_> {
             self.get(x, y + 1),
             self.get(x + 1, y + 1),
         ];
-        overlap_post_filter4(&mut local);
+        F::four(&mut local);
         self.set(x, y, local[0]);
         self.set(x + 1, y, local[1]);
         self.set(x, y + 1, local[2]);
@@ -284,8 +424,10 @@ impl Plane<'_> {
 /// 9.9.6's structure, at whatever scale the level works in: 16 samples per
 /// macroblock for the second level, 4 for the first.
 ///
-/// See the module docs for why 9.9.3 needs no separate implementation.
-fn filter_plane(plane: &mut Plane<'_>, g: &Geometry, scale: usize) {
+/// See the module docs for why 9.9.3 needs no separate implementation, and why
+/// no two of these overlap, which is what lets the pre-filters be walked in the
+/// same order as the filters that undo them.
+fn filter_plane<F: Filters>(plane: &mut Plane<'_, F>, g: &Geometry, scale: usize) {
     let hard = g.hard_tiling;
     let last_col = g.num_tile_cols.saturating_sub(1);
     let last_row = g.num_tile_rows.saturating_sub(1);
@@ -411,6 +553,15 @@ fn tile_bounds(
 /// second copy of `filter_plane` written against a different index
 /// expression, which is the copy that would be wrong.
 pub(crate) fn first_level(dclp: &mut [i32], g: &Geometry) {
+    dc_plane_filtered::<Post>(dclp, g);
+}
+
+/// [`first_level`] undone: D.4's pre-filter of the DC-LP array.
+pub(crate) fn forward_first_level(dclp: &mut [i32], g: &Geometry) {
+    dc_plane_filtered::<Pre>(dclp, g);
+}
+
+fn dc_plane_filtered<F: Filters>(dclp: &mut [i32], g: &Geometry) {
     let (w, h) = (g.mb_width * 4, g.mb_height * 4);
     if w == 0 || h == 0 {
         return;
@@ -418,12 +569,7 @@ pub(crate) fn first_level(dclp: &mut [i32], g: &Geometry) {
     let mut dc = vec![0i32; w * h];
     for i in 0..g.components {
         gather_dc_plane(dclp, g, i, &mut dc, w);
-        let mut plane = Plane {
-            data: &mut dc,
-            width: w,
-            height: h,
-        };
-        filter_plane(&mut plane, g, 4);
+        filter_plane(&mut Plane::<F>::new(&mut dc, w, h), g, 4);
         scatter_dc_plane(dclp, g, i, &dc, w);
     }
 }
@@ -431,11 +577,13 @@ pub(crate) fn first_level(dclp: &mut [i32], g: &Geometry) {
 /// 9.9.6's `SecondLevelOverlapFiltering( )`, run whenever `OVERLAP_MODE` is
 /// not 0.
 pub(crate) fn second_level(samples: &mut [i32], g: &Geometry) {
-    let mut plane = Plane {
-        data: samples,
-        width: g.ext_width,
-        height: g.ext_height,
-    };
+    let mut plane = Plane::<Post>::new(samples, g.ext_width, g.ext_height);
+    filter_plane(&mut plane, g, 16);
+}
+
+/// [`second_level`] undone: D.4's pre-filter of the samples.
+pub(crate) fn forward_second_level(samples: &mut [i32], g: &Geometry) {
+    let mut plane = Plane::<Pre>::new(samples, g.ext_width, g.ext_height);
     filter_plane(&mut plane, g, 16);
 }
 

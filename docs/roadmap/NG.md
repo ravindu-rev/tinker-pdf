@@ -79,8 +79,7 @@ names what would move it.
   [features/xps.md](../features/xps.md) and
   [features/filters.md](../features/filters.md) carry the list;
   [design/jpeg-xr.md](../design/jpeg-xr.md) carries the reasoning and the
-  three first-party evidence legs that stand in an oracle's place. **Not the
-  same as JPEG XR encoding**, which is FO-20.
+  three first-party evidence legs that stand in an oracle's place.
 - **NG-07 — The arithmetic JPEG statistical model, adjudicated.** F.1.4.4's
   Tables F.4 and F.5, Table G.2, and B.2.4.3's DAC conditioning are read off
   the clause; the coder under them is pinned by T.81 Annex K.4.1, which

@@ -286,6 +286,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf-filters/tests/fingerprints.rs",
         test: "webp_encoding_is_stable_across_targets",
     },
+    // The files the JPEG XR encoder writes two pictures as, without loss and
+    // with some (FO-20.1).
+    Fingerprint {
+        file: "crates/tinker-pdf-filters/tests/fingerprints.rs",
+        test: "jxr_encoding_is_stable_across_targets",
+    },
     // The samples a save resamples a picture to by each of its filters
     // (ED-25.4).
     Fingerprint {

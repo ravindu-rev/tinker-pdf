@@ -1,4 +1,5 @@
-//! ITU-T T.832 Annex A: the tag-based file format that wraps a codestream.
+//! ITU-T T.832 Annex A: the tag-based file format that wraps a codestream, read
+//! and written.
 //!
 //! Annex A is TIFF's container shape — a four-byte file header, then image
 //! file directories of twelve-byte entries — with its own magic and its own
@@ -16,6 +17,7 @@
 #![deny(clippy::float_arithmetic)]
 
 use super::{JxrError, JxrWarning};
+use crate::exif::ImageOrientation;
 
 /// A.5.2 and A.5.3: `II`, then `0xBC`, then A.5.4's version.
 pub(crate) const FILE_MAGIC: [u8; 3] = [0x49, 0x49, 0xBC];
@@ -189,6 +191,30 @@ pub(crate) fn pixel_format_from_guid(guid: &[u8; 16]) -> Option<JxrPixelFormat> 
     }
     let tail = guid[15];
     PIXEL_FORMATS.iter().copied().find(|f| f.guid_tail == tail)
+}
+
+/// Table A.6's row for these samples at this depth, or where it has them in one
+/// order only, that one: with alpha they are blue first at eight bits and red
+/// first at sixteen, and without it red first at sixteen.
+#[must_use]
+pub(crate) fn pixel_format_of(channels: JxrChannels, bits: u8) -> JxrPixelFormat {
+    let of = |channels: JxrChannels| {
+        PIXEL_FORMATS
+            .iter()
+            .find(|f| f.channels == channels && f.bits_per_component == bits)
+    };
+    let other = match channels {
+        JxrChannels::Gray => JxrChannels::Gray,
+        JxrChannels::Rgb => JxrChannels::Bgr,
+        JxrChannels::Bgr => JxrChannels::Rgb,
+        JxrChannels::Bgra => JxrChannels::Rgba,
+        JxrChannels::Rgba => JxrChannels::Bgra,
+    };
+    // Every set of samples is in the table at both depths in one order or the
+    // other, so the first row is no answer to anything.
+    *of(channels)
+        .or_else(|| of(other))
+        .unwrap_or(&PIXEL_FORMATS[0])
 }
 
 /// Whether these sixteen bytes are one of Table A.6's GUIDs at all, decoded
@@ -486,4 +512,88 @@ pub(crate) fn read(file: &[u8]) -> Result<Container, JxrError> {
         resolution,
         warnings,
     })
+}
+
+/// How a file says its picture is to be shown.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shown {
+    pub(crate) orientation: ImageOrientation,
+    /// Pixels an inch along the rows and along the columns.
+    pub(crate) resolution: Option<(f32, f32)>,
+}
+
+/// The file header, one image file directory, and the coded images it locates:
+/// `image` in `format`, and `alpha` where the format has a plane of it (A.3.2).
+///
+/// The tags are Table A.4's required ones and those that say something: an
+/// orientation that is not upright, a resolution there is, and where the alpha
+/// is. A.5.5 and A.7.5 have the offsets of a directory and of its data even; the
+/// images may start anywhere.
+///
+/// # Errors
+/// The file's length, where 32 bits do not hold it.
+pub(crate) fn write(
+    format: JxrPixelFormat,
+    (width, height): (u32, u32),
+    shown: Shown,
+    image: &[u8],
+    alpha: Option<&[u8]>,
+) -> Result<Vec<u8>, u64> {
+    /// A.7.3's element types of the values here.
+    const BYTE: u16 = 1;
+    const ULONG: u16 = 4;
+    const FLOAT: u16 = 11;
+    /// The file header, whose last four bytes say where the directory is.
+    const HEADER: u32 = 8;
+
+    let turned = shown.orientation != ImageOrientation::TopLeft;
+    let entries = 5 + usize::from(turned) + 2 * usize::from(shown.resolution.is_some());
+    let entries = entries + 2 * usize::from(alpha.is_some());
+    // The sixteen bytes of the pixel format do not fit an entry, so they follow
+    // the directory, and the images follow them.
+    let guid_at = HEADER + 2 + 12 * entries as u32 + 4;
+    let image_at = guid_at + 16;
+    let lengths = [image.len(), alpha.map_or(0, <[u8]>::len)].map(|len| len as u64);
+    let whole = u64::from(image_at) + lengths[0] + lengths[1];
+    if u32::try_from(whole).is_err() {
+        return Err(whole);
+    }
+    // Each is under `whole`, which 32 bits hold.
+    let [image_len, alpha_len] = lengths.map(|len| len as u32);
+
+    let mut out = Vec::with_capacity(usize::try_from(whole).unwrap_or(0));
+    out.extend_from_slice(&FILE_MAGIC);
+    out.push(FILE_VERSION);
+    out.extend_from_slice(&HEADER.to_le_bytes());
+    out.extend_from_slice(&(entries as u16).to_le_bytes());
+    // A.7.2 has the tags ascend.
+    let mut entry = |tag: u16, element_type: u16, count: u32, value: u32| {
+        out.extend_from_slice(&tag.to_le_bytes());
+        out.extend_from_slice(&element_type.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&value.to_le_bytes());
+    };
+    entry(tag::PIXEL_FORMAT, BYTE, 16, guid_at);
+    if turned {
+        let value = u32::from(shown.orientation.spatial_transform());
+        entry(tag::SPATIAL_XFRM_PRIMARY, ULONG, 1, value);
+    }
+    entry(tag::IMAGE_WIDTH, ULONG, 1, width);
+    entry(tag::IMAGE_HEIGHT, ULONG, 1, height);
+    if let Some((across, down)) = shown.resolution {
+        entry(tag::WIDTH_RESOLUTION, FLOAT, 1, across.to_bits());
+        entry(tag::HEIGHT_RESOLUTION, FLOAT, 1, down.to_bits());
+    }
+    entry(tag::IMAGE_OFFSET, ULONG, 1, image_at);
+    entry(tag::IMAGE_BYTE_COUNT, ULONG, 1, image_len);
+    if alpha.is_some() {
+        entry(tag::ALPHA_OFFSET, ULONG, 1, image_at + image_len);
+        entry(tag::ALPHA_BYTE_COUNT, ULONG, 1, alpha_len);
+    }
+    out.extend_from_slice(&0u32.to_le_bytes()); // ZERO_OR_NEXT_IFD_OFFSET
+    out.extend_from_slice(&GUID_PREFIX);
+    out.push(format.guid_tail);
+    out.extend_from_slice(image);
+    out.extend_from_slice(alpha.unwrap_or_default());
+    Ok(out)
 }

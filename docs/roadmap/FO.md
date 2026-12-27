@@ -452,8 +452,8 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-20.1 | build | A JPEG XR encoder: the forward transforms, quantisation, coefficient coding, tiles, the container, and lossless mode. *Note:* The run takes this row after every other row of its tier: H-30's default orders it last. | `crates/tinker-pdf-filters/src/jxr/encode.rs` (new), `crates/tinker-pdf-filters/src/jxr/mod.rs` | Unit tests: outputs decode through the in-tree decoder, lossless exactly. | — |
-| FO-20.2 | build | The pixel formats the encoder writes, and JPEG XR raster output. | `crates/tinker-pdf-filters/src/jxr/encode.rs` (new), `crates/tinker-pdf/src/lib.rs` | Each format's outputs decode through the in-tree decoder, lossless exactly. | FO-20.1 |
+| FO-20.1b | measure | The wall-clock figures of the JPEG XR encoder's speed rows, `encode/lossless JPEG XR of the 1240x1754 photo` and `encode/lossy JPEG XR of the 1240x1754 photo`, taken in the timing phase on the named machine with nothing else running (ruling 15) by MS-04.10's fifteen runs, and committed as ruling 16 says. *Note:* The operations landed with the encoder, unmeasured and run once in count mode. They are not in tier P's table and sit at a floor of 1 against the planning baseline's baseline JPEG of the same photo, since that revision writes no JPEG XR; a target, or a floor under 1, is the owner's (H-77, H-78), and one outside MS-04's window on a run is sized again before its figure is committed. | `crates/tinker-pdf/benches/baseline.json` | The figures are committed and `cargo xtask baseline` holds them. | MS-04.10 |
+| FO-20.2 | build | The pixel formats the encoder writes, and JPEG XR raster output. | `crates/tinker-pdf-filters/src/jxr/encode.rs`, `crates/tinker-pdf/src/lib.rs` | Each format's outputs decode through the in-tree decoder, lossless exactly. | FO-20.1 |
 
 ## FO-21 — A print-layout API
 

@@ -32,6 +32,11 @@
 //!   tiles cannot turn leniency into an allocation attack.
 //! - a failure is a `JxrError`, which is a closed enum of decisions — there
 //!   is no "unknown error" arm for a caller to have to guess at.
+//! - **what the encoder writes of a small picture that decoded comes back**:
+//!   every sample of it without loss, and with some a whole picture of its size.
+//!   The control byte's upper four bits say how it is written, and are the
+//!   quantizers' parameter besides.
+//!
 //! # What this target cannot find, and what covers it instead
 //!
 //! Every assertion above is **structural**: the raster is the size its own
@@ -44,7 +49,9 @@
 //! whose lossless identity is bit-exact against rasters this repository
 //! authored — the one check in this tree that would catch a wrong JPEG XR
 //! decode, which is otherwise a soft plausible picture with faint seams at
-//! the block edges.
+//! the block edges. The encoder's is `src/jxr/tests/encode.rs`, which holds its
+//! packets to the platform encoder's: read back by the decoder beside it, a
+//! file says that the two agree and no more.
 //!
 //! This is the shape `brotli` records at length: an answer checked only
 //! against other answers of the same tree, which a misreading they share
@@ -53,11 +60,67 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
-use tinker_pdf_filters::{jxr_decode, JxrError, Limits};
+use tinker_pdf_filters::{
+    jxr_decode, jxr_encode, JxrCoding, JxrError, JxrImage, JxrOptions, JxrOrder, JxrOverlap,
+    JxrQuantizers, JxrSource, JxrTiles, Limits,
+};
 
 /// Annex A's four-byte file header (A.5.2 to A.5.5) with the first IFD at
 /// byte 8, which is where a wrapper puts it.
 const FILE_HEADER: [u8; 8] = [0x49, 0x49, 0xBC, 0x01, 0x08, 0x00, 0x00, 0x00];
+
+/// The most pixels of a picture that is written again: every tile, overlap and
+/// order an encode has is there in sixteen macroblocks.
+const WRITTEN: u64 = 1 << 12;
+
+/// `image` written without loss and with some, as the control byte says, and
+/// read back.
+fn written_again(image: &JxrImage, knobs: u8) {
+    let source = JxrSource {
+        width: image.width,
+        height: image.height,
+        channels: image.format.channels,
+        bits_per_component: image.bits_per_component(),
+        stride: image.data.len() / image.height as usize,
+        data: &image.data,
+    };
+    let overlaps = [
+        JxrOverlap::None,
+        JxrOverlap::Samples,
+        JxrOverlap::SamplesAndMeans,
+    ];
+    let options = JxrOptions {
+        overlap: overlaps[usize::from(knobs >> 4) % 3],
+        order: if knobs & 0x40 == 0 {
+            JxrOrder::Spatial
+        } else {
+            JxrOrder::Frequency
+        },
+        tiles: (knobs & 0x80 != 0).then_some(JxrTiles {
+            size: (1, 2),
+            hard: knobs & 0x10 != 0,
+        }),
+        orientation: image.orientation,
+        resolution: image.resolution,
+        ..JxrOptions::default()
+    };
+    let by = JxrQuantizers::uniform(knobs);
+    for coding in [JxrCoding::Lossless, JxrCoding::Lossy(by)] {
+        let options = JxrOptions { coding, ..options };
+        let file = jxr_encode(&source, &options).expect("a picture there is");
+        let again = jxr_decode(&file, &Limits::new(1 << 20)).expect("the encoder's own file");
+        assert!(again.complete && again.warnings.is_empty());
+        assert_eq!(
+            (again.width, again.height, again.format.channels),
+            (image.width, image.height, image.format.channels)
+        );
+        assert_eq!(again.orientation, image.orientation);
+        assert_eq!(again.resolution, image.resolution);
+        if coding == JxrCoding::Lossless {
+            assert_eq!(again.data, image.data, "{options:?} wrote another picture");
+        }
+    }
+}
 
 fuzz_target!(|data: &[u8]| {
     let (control, body) = data.split_at(data.len().min(1));
@@ -128,6 +191,9 @@ fuzz_target!(|data: &[u8]| {
                     image.warnings.len(),
                     "a warning was recorded more than once"
                 );
+                if u64::from(image.width) * u64::from(image.height) <= WRITTEN {
+                    written_again(&image, knobs);
+                }
             }
             Err(error) => {
                 // The error type is a closed enum of decisions; this match

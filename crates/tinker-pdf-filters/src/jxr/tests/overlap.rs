@@ -52,6 +52,9 @@
 //!
 //! Both are recorded in `docs/features/xps.md` and
 //! `docs/design/jpeg-xr.md` as decoded but unadjudicated.
+//! [`a_plane_is_lapped_and_unlapped_in_any_tiles`] runs both, against Annex D's
+//! pre-filters over the same places: it says that the filters undo what D.4
+//! does, and not that another encoder's tiles are where these are.
 
 use super::*;
 use crate::jxr::bitstream::BitReader;
@@ -257,6 +260,93 @@ fn the_dc_plane_round_trips_through_the_gather_and_scatter() {
         scatter_dc_plane(&mut dclp, &g, i, &dc, w);
     }
     assert_eq!(dclp, original, "gather and scatter are not inverses");
+}
+
+/// Numbers of the size that coefficients come to, one after another.
+fn draws(seed: u32) -> impl FnMut() -> i32 {
+    let mut state = seed;
+    move || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state as i32 >> 11
+    }
+}
+
+/// **Annex D's pre-filters and 9.9.8's filters undo each other**, whichever goes
+/// first. T.832 writes the two out apart, and so are they here: a slip in one is
+/// not a slip in the other.
+#[test]
+fn the_pre_filters_and_the_filters_undo_each_other() {
+    let mut draw = draws(7);
+    for _ in 0..2000 {
+        let four: [i32; 4] = core::array::from_fn(|_| draw());
+        let mut both = four;
+        overlap_pre_filter4(&mut both);
+        assert_ne!(both, four);
+        overlap_post_filter4(&mut both);
+        assert_eq!(both, four);
+        overlap_post_filter4(&mut both);
+        overlap_pre_filter4(&mut both);
+        assert_eq!(both, four);
+
+        let sixteen: [i32; 16] = core::array::from_fn(|_| draw());
+        let mut both = sixteen;
+        overlap_pre_filter4x4(&mut both);
+        assert_ne!(both, sixteen);
+        overlap_post_filter4x4(&mut both);
+        assert_eq!(both, sixteen);
+        overlap_post_filter4x4(&mut both);
+        overlap_pre_filter4x4(&mut both);
+        assert_eq!(both, sixteen);
+    }
+}
+
+/// **So they do over a whole plane, at both levels and in any tiles**, soft and
+/// hard, of one macroblock and of several. The pre-filters are walked in the
+/// order of the filters that undo them, which holds only as long as no two of
+/// them share a sample: this is where that is held.
+#[test]
+fn a_plane_is_lapped_and_unlapped_in_any_tiles() {
+    let mut draw = draws(11);
+    for (left, top) in [
+        (vec![0, 5], vec![0, 4]),
+        (vec![0, 1, 2, 3, 4, 5], vec![0, 1, 2, 3, 4]),
+        (vec![0, 2, 5], vec![0, 3, 4]),
+        (vec![0, 5], vec![0, 1, 4]),
+    ] {
+        for hard_tiling in [false, true] {
+            let g = Geometry {
+                components: 2,
+                mb_width: 5,
+                mb_height: 4,
+                ext_width: 80,
+                ext_height: 64,
+                hard_tiling,
+                num_tile_cols: left.len() - 1,
+                num_tile_rows: top.len() - 1,
+                left_mb_of_tile: left.clone(),
+                top_mb_of_tile: top.clone(),
+            };
+            let plane: Vec<i32> = (0..80 * 64).map(|_| draw()).collect();
+            let mut both = plane.clone();
+            forward_second_level(&mut both, &g);
+            // Two samples on each side of every edge of a block, which is all of
+            // a block of four, are lapped over: next to none is left as it was.
+            let same = both.iter().zip(&plane).filter(|(a, b)| a == b).count();
+            assert!(same < plane.len() / 100, "{same} samples as they were");
+            second_level(&mut both, &g);
+            assert!(both == plane, "{left:?} {top:?} {hard_tiling}");
+
+            let dclp: Vec<i32> = (0..5 * 4 * 2 * 16).map(|_| draw()).collect();
+            let mut both = dclp.clone();
+            forward_first_level(&mut both, &g);
+            let same = both.iter().zip(&dclp).filter(|(a, b)| a == b).count();
+            assert!(same < dclp.len() / 100, "{same} coefficients as they were");
+            first_level(&mut both, &g);
+            assert!(both == dclp, "{left:?} {top:?} {hard_tiling}");
+        }
+    }
 }
 
 #[test]

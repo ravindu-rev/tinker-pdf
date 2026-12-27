@@ -52,6 +52,12 @@ impl OutputClrFmt {
             _ => return None,
         })
     }
+
+    /// The row of Table 22 this is.
+    pub(crate) const fn bits(self) -> u32 {
+        // The variants are in the table's order, from its first row.
+        self as u32
+    }
 }
 
 /// Table 28's `INTERNAL_CLR_FMT`.
@@ -77,6 +83,18 @@ impl InternalClrFmt {
             // Table 28 rows 5 and 7 are RESERVED.
             _ => return None,
         })
+    }
+
+    /// The row of Table 28 this is.
+    pub(crate) const fn bits(self) -> u32 {
+        match self {
+            Self::YOnly => 0,
+            Self::Yuv420 => 1,
+            Self::Yuv422 => 2,
+            Self::Yuv444 => 3,
+            Self::Yuvk => 4,
+            Self::NComponent => 6,
+        }
     }
 
     /// Table 31's `DetermineNumComponents( )` for the non-NCOMPONENT rows.
@@ -140,6 +158,23 @@ impl OutputBitdepth {
         })
     }
 
+    /// The row of Table 23 this is.
+    pub(crate) const fn bits(self) -> u32 {
+        match self {
+            Self::Bd1White1 => 0,
+            Self::Bd8 => 1,
+            Self::Bd16 => 2,
+            Self::Bd16S => 3,
+            Self::Bd16F => 4,
+            Self::Bd32S => 6,
+            Self::Bd32F => 7,
+            Self::Bd5 => 8,
+            Self::Bd10 => 9,
+            Self::Bd565 => 10,
+            Self::Bd1Black1 => 15,
+        }
+    }
+
     /// 8.4.13: `SHIFT_BITS` is present for exactly these three.
     fn has_shift_bits(self) -> bool {
         matches!(self, Self::Bd16 | Self::Bd16S | Self::Bd32S)
@@ -169,6 +204,11 @@ impl BandsPresent {
             // Table 29 rows 4-15 are RESERVED.
             _ => return None,
         })
+    }
+
+    /// The row of Table 29 this is.
+    pub(crate) fn bits(self) -> u32 {
+        4 - self.num_bands()
     }
 
     /// Table 30's `NumBands`.
@@ -542,7 +582,7 @@ impl ImageHeader {
 
 /// 8.3.25 Table 24 / 8.3.26 Table 25: prefix sums closed with the total, with
 /// the overrun the clause's subtraction would otherwise hide made explicit.
-fn boundaries(sizes: &[u32], total: u32) -> Result<Vec<u32>, JxrError> {
+pub(crate) fn boundaries(sizes: &[u32], total: u32) -> Result<Vec<u32>, JxrError> {
     let mut out = Vec::with_capacity(sizes.len() + 1);
     out.push(0u32);
     let mut acc: u32 = 0;

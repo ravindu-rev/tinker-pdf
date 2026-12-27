@@ -134,8 +134,9 @@ pub use jpx::{
     JpxProgression, JpxRequest, JpxSource, JpxStep, JpxSteps, JpxWindow, Refusal as JpxRefusal,
 };
 pub use jxr::{
-    jxr_decode, jxr_decode_counted, JxrChannels, JxrError, JxrImage, JxrPixelFormat, JxrRefusal,
-    JxrWarning,
+    jxr_decode, jxr_decode_counted, jxr_encode, JxrBandQuantizers, JxrChannels, JxrCoding,
+    JxrEncodeError, JxrError, JxrImage, JxrOptions, JxrOrder, JxrOverlap, JxrPixelFormat,
+    JxrQuantizers, JxrRefusal, JxrSource, JxrTiles, JxrWarning,
 };
 pub use mq::{encoder::MqEncoder, MqContext, MqContexts, MqDecoder};
 pub use netpbm::{

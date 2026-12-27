@@ -334,6 +334,59 @@ impl CbpHpModel {
     }
 }
 
+/// 8.7.17.5.2's prediction of one block from another, a step after another: the
+/// blocks predicted from, as a mask of the pattern, and how far on those
+/// predicted are. No step reads what it writes, so each undoes itself.
+const FROM_BLOCK_TO_BLOCK: [(u32, u32); 6] = [
+    (0x0001, 1),
+    (0x0002, 3),
+    (0x0010, 1),
+    (0x0033, 2),
+    (0x00CC, 6),
+    (0x3300, 2),
+];
+
+impl CbpHpModel {
+    /// Which of a macroblock's sixteen blocks have coefficients that are coded,
+    /// from how that differs from what is predicted (8.7.17.5.2). `chroma` is 0
+    /// for the luma and 1 for the chroma, and `beside` says whether the block
+    /// next to the first one had any.
+    pub(crate) fn pattern(&mut self, chroma: usize, difference: u32, beside: u32) -> u32 {
+        let mut pattern = difference;
+        match self.state[chroma.min(1)] {
+            0 => {
+                pattern ^= beside;
+                for (from, on) in FROM_BLOCK_TO_BLOCK {
+                    pattern ^= (pattern & from) << on;
+                }
+            }
+            2 => pattern ^= 0xFFFF,
+            _ => {}
+        }
+        pattern &= 0xFFFF;
+        // The cast is exact: a 16-bit population count is at most 16.
+        self.update(chroma, pattern.count_ones() as i32);
+        pattern
+    }
+
+    /// [`CbpHpModel::pattern`] the other way: what `pattern` differs by.
+    pub(crate) fn difference(&mut self, chroma: usize, pattern: u32, beside: u32) -> u32 {
+        let mut difference = pattern;
+        match self.state[chroma.min(1)] {
+            0 => {
+                for (from, on) in FROM_BLOCK_TO_BLOCK.into_iter().rev() {
+                    difference ^= (difference & from) << on;
+                }
+                difference ^= beside;
+            }
+            2 => difference ^= 0xFFFF,
+            _ => {}
+        }
+        self.update(chroma, pattern.count_ones() as i32);
+        difference & 0xFFFF
+    }
+}
+
 // --- 8.11: adaptive inverse scanning ------------------------------------
 
 /// One adaptive scan order and the totals that reorder it (8.11.1).

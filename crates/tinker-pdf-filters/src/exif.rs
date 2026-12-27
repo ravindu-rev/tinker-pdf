@@ -93,6 +93,21 @@ impl ImageOrientation {
         }
     }
 
+    /// [`ImageOrientation::from_spatial_transform`] the other way.
+    #[must_use]
+    pub(crate) const fn spatial_transform(self) -> u8 {
+        match self {
+            ImageOrientation::TopLeft => 0,
+            ImageOrientation::BottomLeft => 1,
+            ImageOrientation::TopRight => 2,
+            ImageOrientation::BottomRight => 3,
+            ImageOrientation::RightTop => 4,
+            ImageOrientation::RightBottom => 5,
+            ImageOrientation::LeftTop => 6,
+            ImageOrientation::LeftBottom => 7,
+        }
+    }
+
     /// Whether the rows of the samples are columns of the picture shown, so that
     /// it is as wide as they are high.
     #[must_use]

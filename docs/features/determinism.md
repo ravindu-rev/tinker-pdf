@@ -1024,6 +1024,15 @@ group of codes is worth is weighed by integer arithmetic over the table of
 logarithms that the Brotli encoder's prices come from. Before it hashes, the test
 holds each file to decode to its picture. Nothing is read at run time.
 
+**So is the JPEG XR encoder**, by `jxr_encoding_is_stable_across_targets` in the
+same file: `tinker_pdf_filters::jxr_encode` writes the first two of those
+pictures, one at eight bits and one at sixteen, without loss, without loss again
+in lapped tiles and frequency order, and by quantizers of each band's and each
+channel's own, and the XXH64 of each file is held to a committed value
+(`JXR_ENCODINGS`). The transform is shifts and sums of integers, which the design
+doc's lossless identity already has every target agree on. Before it hashes, the
+test holds the lossless files to decode to their pictures.
+
 **A save's resampling is pinned by its samples.**
 `image_resampling_is_stable_across_targets` saves a page that draws a generated
 RGB picture turned, so that its resolution is a square root, at a resolution no

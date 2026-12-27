@@ -1,4 +1,5 @@
-//! ITU-T T.832 9.9.2, 9.9.5 and 9.9.7: the photo core transform (PCT).
+//! ITU-T T.832 9.9.2, 9.9.5 and 9.9.7: the photo core transform (PCT), and D.4's
+//! forward one, which an encoder runs.
 //!
 //! # Why this stage can be proved rather than only asserted
 //!
@@ -226,15 +227,16 @@ pub(crate) fn ict4x4(c: &mut [i32; 16]) {
     butterfly(c, [4, 7, 8, 11], |a| t2x2h(a, 0));
 }
 
-/// The forward core transform: [`ict4x4`]'s stages undone in reverse order.
+/// The forward core transform, D.4.5.1's `FCT4x4( )`: [`ict4x4`]'s stages undone
+/// in reverse order.
 ///
-/// Nothing in the decoder calls this. It exists so that
-/// [`tests::the_core_transform_round_trips_bit_exactly`] can hold the claim
+/// Each of its steps is reversed from 9.9.7's, and Annex D writes the same ones
+/// out: Table D.9's `TOdd( )` is [`fwd_todd`], Table D.10's `TOddOdd( )` is
+/// [`fwd_toddodd`], and Table D.11's permutation is Table 164's read the other
+/// way. [`tests::the_core_transform_round_trips_bit_exactly`] holds the claim
 /// this module is built on — that 9.9.7's transform is *reversible*, not
-/// approximately invertible — against something. `docs/design/jpeg-xr.md`
-/// records why that is the strongest evidence available at this stage and
-/// what it does not reach.
-#[allow(dead_code)] // Evidence, not decode path — see the doc comment.
+/// approximately invertible — by this function, and an encoder's lossless mode
+/// rests on it.
 pub(crate) fn fwd_ict4x4(c: &mut [i32; 16]) {
     butterfly(c, [4, 7, 8, 11], |a| t2x2h_inverse(a, 0));
     butterfly(c, [1, 2, 13, 14], |a| t2x2h_inverse(a, 0));
@@ -287,12 +289,50 @@ pub(crate) fn first_level(dclp: &mut [i32], components: usize, scaled: bool, mb_
     }
 }
 
+/// [`first_level`] undone: D.4's last step, the transform of the sixteen DC
+/// coefficients of each macroblock's component.
+///
+/// The factor of two that 9.9.2 puts back into a scaled image's chroma is taken
+/// out before, to the nearest: what it halves is a coefficient that is about to
+/// be quantized, in an image that is scaled because it is.
+pub(crate) fn forward_first_level(
+    dclp: &mut [i32],
+    components: usize,
+    scaled: bool,
+    mb_count: usize,
+) {
+    for (n, block) in dclp.chunks_exact_mut(16).enumerate() {
+        if n / components.max(1) >= mb_count {
+            return;
+        }
+        let mut local = [0i32; 16];
+        local.copy_from_slice(block);
+        if n % components.max(1) > 0 && scaled {
+            for v in &mut local {
+                *v = v.wrapping_add(1) >> 1;
+            }
+        }
+        fwd_ict4x4(&mut local);
+        block.copy_from_slice(&local);
+    }
+}
+
 /// 9.9.5's `SecondLevelInverseTransform( )`.
+pub(crate) fn second_level(plane: &mut [i32], width: usize, height: usize) {
+    each_block(plane, width, height, ict4x4);
+}
+
+/// [`second_level`] undone: D.4's transform of every 4x4 block of samples.
+pub(crate) fn forward_second_level(plane: &mut [i32], width: usize, height: usize) {
+    each_block(plane, width, height, fwd_ict4x4);
+}
+
+/// `by` over every 4x4 block of `plane`.
 ///
 /// `ExtendedWidth` and `ExtendedHeight` are multiples of 16 by 8.3.21 and
 /// 8.3.22, so the 4x4 grid divides both exactly and there is no partial block
 /// at the right or bottom edge — the reason this loop has no remainder case.
-pub(crate) fn second_level(plane: &mut [i32], width: usize, height: usize) {
+fn each_block(plane: &mut [i32], width: usize, height: usize, by: impl Fn(&mut [i32; 16])) {
     if width == 0 || height == 0 {
         return;
     }
@@ -306,7 +346,7 @@ pub(crate) fn second_level(plane: &mut [i32], width: usize, height: usize) {
                     local[row * 4 + col] = plane[(y + row) * width + x + col];
                 }
             }
-            ict4x4(&mut local);
+            by(&mut local);
             for row in 0..4 {
                 for col in 0..4 {
                     plane[(y + row) * width + x + col] = local[row * 4 + col];

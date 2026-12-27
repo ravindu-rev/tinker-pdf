@@ -251,6 +251,21 @@ pub(crate) struct MbPos {
     pub(crate) reset_totals: bool,
 }
 
+impl MbPos {
+    /// Whether the block next to this macroblock's first, in component `i`, has
+    /// coefficients that are coded: the one on its left, or at a tile's left edge
+    /// the one above, by `patterns`, `MBCBPHP[ ]` as far as it is known. In a
+    /// tile's first macroblock it is taken to have (8.7.17.5.2).
+    pub(crate) fn pattern_beside(&self, g: &PlaneGeometry, i: usize, patterns: &[u32]) -> u32 {
+        let of = |mb: usize, block: u32| (patterns[mb * g.components + i] >> block) & 1;
+        match (self.left_edge, self.top_edge) {
+            (false, _) => of(self.index - 1, 5),
+            (true, false) => of(self.index - g.mb_width, 10),
+            (true, true) => 1,
+        }
+    }
+}
+
 /// The quantization parameters in force for one tile, after 9.7's derivation.
 struct TileQp {
     dc: QpSet,
@@ -1128,7 +1143,7 @@ impl PlaneDecoder<'_> {
     }
 
     /// 8.7.13's `DECODE_ABS_LEVEL( )`.
-    fn decode_abs_level(
+    pub(crate) fn decode_abs_level(
         r: &mut BitReader<'_>,
         ctx: &mut Context,
         band: usize,
@@ -1380,33 +1395,10 @@ impl PlaneDecoder<'_> {
         }
         let nc = self.g.components;
         for i in 0..nc {
-            let c1 = usize::from(i > 0);
-            let mut v = diff.get(i).copied().unwrap_or(0);
-            if ctx.cbphp.state[c1] == 0 {
-                if pos.left_edge {
-                    if pos.top_edge {
-                        v ^= 1;
-                    } else {
-                        let up = self.cbphp[(pos.index - self.g.mb_width) * nc + i];
-                        v ^= (up >> 10) & 1;
-                    }
-                } else {
-                    let left = self.cbphp[(pos.index - 1) * nc + i];
-                    v ^= (left >> 5) & 1;
-                }
-                v ^= 0x02 & (v << 1);
-                v ^= 0x10 & (v << 3);
-                v ^= 0x20 & (v << 1);
-                v ^= (v & 0x33) << 2;
-                v ^= (v & 0x00CC) << 6;
-                v ^= (v & 0x3300) << 2;
-            } else if ctx.cbphp.state[c1] == 2 {
-                v ^= 0x0000_FFFF;
-            }
-            v &= 0xFFFF;
-            // The cast is exact: a 16-bit population count is at most 16.
-            ctx.cbphp.update(c1, v.count_ones() as i32);
-            self.cbphp[pos.index * nc + i] = v;
+            let beside = pos.pattern_beside(self.g, i, &self.cbphp);
+            let diff = diff.get(i).copied().unwrap_or(0);
+            let pattern = ctx.cbphp.pattern(usize::from(i > 0), diff, beside);
+            self.cbphp[pos.index * nc + i] = pattern;
         }
     }
 }
@@ -1557,7 +1549,7 @@ impl PlaneDecoder<'_> {
     }
 
     /// 8.7.18.5's `DECODE_BLOCK( )`, shared by the LP and HP bands.
-    fn decode_block(
+    pub(crate) fn decode_block(
         r: &mut BitReader<'_>,
         ctx: &mut Context,
         coeff: &mut [i32; 32],
@@ -1611,7 +1603,7 @@ impl PlaneDecoder<'_> {
     }
 
     /// 8.7.18.6's `DECODE_RUN( )`.
-    fn decode_run(r: &mut BitReader<'_>, max_run: i32) -> Result<i32, JxrError> {
+    pub(crate) fn decode_run(r: &mut BitReader<'_>, max_run: i32) -> Result<i32, JxrError> {
         const REMAP: [i32; 15] = [1, 2, 3, 5, 7, 1, 2, 3, 5, 7, 1, 2, 3, 4, 5];
         const RUN_BIN: [i32; 15] = [-1, -1, -1, -1, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0];
         const FIXED: [u32; 15] = [0, 0, 1, 1, 3, 0, 0, 1, 1, 2, 0, 0, 0, 0, 1];
