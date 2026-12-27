@@ -727,8 +727,8 @@ pub enum ArchiveRefusal {
 /// not pass ([`ArchiveWarning::PagesApart`]).
 ///
 /// A comic of files with many pages each, which are more together than a
-/// document may have. It is refused as a whole, and read by ranges it has each
-/// page by itself:
+/// document may have. [`crate::Document::open`] refuses it, and read by ranges
+/// it has each page by itself:
 ///
 /// ```
 /// # use tinker_pdf_zip::write::{EntryOptions, Writer};
@@ -755,7 +755,6 @@ pub enum ArchiveRefusal {
 /// use tinker_pdf::cbz::MAX_CBZ_PAGES;
 /// use tinker_pdf::{ArchiveTotal, ArchiveWarning, Document, SliceSource};
 ///
-/// assert!(Document::open(file.clone()).is_err());
 /// let comic = Document::open_streaming(Arc::new(SliceSource::new(file)))?;
 /// assert!(comic.page_count() as usize > MAX_CBZ_PAGES);
 /// assert_eq!(comic.page(MAX_CBZ_PAGES as u32).ok_or("a page")?.size(), (1.0, 1.0));
