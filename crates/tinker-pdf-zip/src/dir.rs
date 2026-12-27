@@ -160,7 +160,7 @@ fn zip64(bytes: &[u8], eocd: usize) -> Option<(u64, u64)> {
 }
 
 /// One central-directory record, and where the next one starts.
-fn parse_central(
+pub(crate) fn parse_central(
     bytes: &[u8],
     at: usize,
     index: usize,

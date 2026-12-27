@@ -1,4 +1,5 @@
-//! ZIP containers: bytes in, entries out, with no PDF vocabulary anywhere.
+//! ZIP containers: bytes in, entries out, and entries in, bytes out ([`write`]),
+//! with no PDF vocabulary anywhere.
 //!
 //! Feature documentation: `docs/features/cbz.md`.
 //!
@@ -60,6 +61,7 @@ mod le;
 pub mod limits;
 mod local;
 mod scan;
+pub mod write;
 
 #[cfg(test)]
 mod build;

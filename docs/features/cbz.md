@@ -75,6 +75,24 @@ what an entry was *permitted* to produce and never refunded, and name length.
 Everything tolerated is recorded as a typed `ZipWarning`, at most once per
 archive (ruling 10).
 
+**The archive writer.** `tinker_pdf_zip::write::Writer` writes a ZIP to any
+`std::io::Write`, one entry after another, and goes back over nothing it has
+written: what it holds meanwhile is the directory that the archive ends with. An
+entry whose data is there whole has its sizes and its checksum in front of it. One
+whose data comes in pieces has them behind it, in the data descriptor of APPNOTE
+4.3.9, so a page can go out as it is made. Entries are stored or deflated, at any of
+the deflater's three levels, or coded by somebody else and put in as they are. ZIP64's
+records are written for what the plain ones have no room for, a size or a place of
+4 GiB or 65 535 entries, and for an entry that comes in pieces unless its caller says
+at most how long it will be; or for everything, where that is asked for. A name is
+UTF-8, which bit 11 says of one that is not ASCII. Nothing is asked of a clock: when a
+file was changed and what attributes it has are what the caller says, and else the
+first of January 1980 and none, so the same calls write the same bytes, however the
+data was cut (`the_pieces_data_comes_in_do_not_show`). What it writes is read back by
+the reader above byte for byte and with nothing to warn of
+(`what_is_written_is_read_back_byte_for_byte`), and past 4 GiB its records are held to
+what a counting sink was given (`sizes_and_places_past_4_gib_are_in_zip64s_records`).
+
 **A `.cbt` is a tar of page images**, read by `tinker-pdf-archive` — a second
 leaf beside `tinker-pdf-zip` rather than three modules inside it, because that
 crate's `Archive::read` hands a stored entry back *borrowed* and a 7z solid
@@ -445,6 +463,14 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
   handed a `Coded` — an `LzmaStream` with 5.8.8's header already read, a
   bzip2 stream, or Zstandard frames), `read_with(index, decoder)` (method 14
   alone), `route()`, `warnings()` and `inflated()`.
+- `tinker_pdf_zip::write::Writer` — `new(sink)`, `add(name, data, &options)`,
+  `begin(name, at_most, &options)` with `write(data)` and `end()` for data that comes
+  in pieces, `add_precoded` and `begin_precoded` for data that is coded already,
+  `add_directory(name, &options)`, `with_zip64(Zip64::Always)`, `written()` and
+  `finish()`, which gives the sink back. `EntryOptions` are the `Packing`, the
+  `Modified` time and the `Attributes` of an entry. A name that no entry can have, or
+  that one has already, is refused (`WriteError::Name`) and the archive goes on
+  without it; an error of the sink, or an entry longer than was said, ends it.
 - **An archive of its own bytes.** The four `open_*` calls and each `open` take
   bytes that are lent or handed over (`impl Into<Cow<'a, [u8]>>`). An archive
   handed a `Vec` keeps it, so it is an `Archive<'static>`, and reads a stored

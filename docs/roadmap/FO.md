@@ -229,8 +229,7 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-11.1 | build | A ZIP writer: stored and deflated entries, the central directory, ZIP64 when needed and UTF-8 names. | `crates/tinker-pdf-zip/src/write.rs` (new), `crates/tinker-pdf-zip/src/lib.rs` | Unit tests: written archives re-read through the ZIP reader byte for byte, ZIP64 ones included. | — |
-| FO-11.2 | build | A CBZ writer: pages rasterised into a comic archive. | `crates/tinker-pdf/src/cbz_out.rs` (new), `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs` | The written archive re-opens through the CBZ reader to the same pixels. | FO-11.1 |
+| FO-11.2 | build | A CBZ writer: pages rasterised into a comic archive. | `crates/tinker-pdf/src/cbz_out.rs` (new), `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs` | The written archive re-opens through the CBZ reader to the same pixels. | — |
 
 ## FO-12a — An XPS writer
 
