@@ -7,8 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::types::{Name, Reader, Ty};
 use crate::coverage::macros::expanded;
 use crate::coverage::{
-    impl_path, items, iterator_of, module_items, module_of, spoken, use_leaves, walk, Def, Facade,
-    RawItem, Source, Tree,
+    items, module_of, spoken, use_leaves, walk, Def, Facade, OwnBlock, RawItem, Source, Tree,
 };
 
 /// A field of a struct or of an arm.
@@ -191,6 +190,16 @@ pub fn read(tree: &Tree) -> Surface {
     let tree = &expanded(tree);
     let mut facade = Facade::new(tree);
     let (paths, _) = walk(&mut facade);
+    read_with(tree, facade, paths).0
+}
+
+/// Reads the facade whose definitions `paths` has, out of `tree` with its
+/// macros written out, and hands `facade` back.
+pub(crate) fn read_with<'a>(
+    tree: &'a Tree,
+    facade: Facade<'a>,
+    paths: BTreeMap<Def, String>,
+) -> (Surface, Facade<'a>) {
     let mut walker = Walker {
         tree,
         facade,
@@ -228,7 +237,7 @@ pub fn read(tree: &Tree) -> Surface {
             }
         }
     }
-    out
+    (out, walker.facade)
 }
 
 /// The doc comment that ends on the line before the one byte `offset` is on,
@@ -265,15 +274,7 @@ impl<'a> Walker<'a> {
 
     /// The item `def` is, and the module inside its file it stands in.
     fn raw(&mut self, def: &Def) -> Option<(RawItem, Place)> {
-        let src = self.facade.source(&def.file)?;
-        let found = module_items(src).into_iter().find(|(item, _)| {
-            item.public
-                && item.keyword == def.keyword
-                && item.name.as_deref() == Some(def.name.as_str())
-                && item.body == def.body
-                && !item.hidden(src)
-        });
-        let (item, inner) = found?;
+        let (item, inner) = self.facade.raw(def)?;
         let mut module = module_of(&def.file);
         module.extend(inner);
         let krate = def.krate.clone();
@@ -396,10 +397,11 @@ impl<'a> Walker<'a> {
                 .cloned()
                 .collect();
             for file in files {
+                let listed = self.facade.items_in(&file);
                 let Some(src) = self.facade.source(&file) else {
                     continue;
                 };
-                for (item, _) in module_items(src) {
+                for (item, _) in listed.iter() {
                     if item.keyword != "impl" || item.hidden(src) {
                         continue;
                     }
@@ -456,29 +458,18 @@ impl<'a> Walker<'a> {
         let files = self.facade.blocks(def);
         let mut out = Vec::new();
         for file in files {
-            let Some(src) = self.facade.source(&file) else {
-                continue;
-            };
-            let own = def.name.as_str();
-            let mut blocks = Vec::new();
-            for (block, inner) in module_items(src) {
-                if block.keyword != "impl" || block.hidden(src) {
-                    continue;
-                }
-                let steps = iterator_of(src, block.head) == Some(own);
-                let of = impl_path(src, block.head).filter(|of| of.last() == Some(&own));
-                let of = of.or(steps.then(|| vec![own]));
-                if let (Some(body), Some(of)) = (block.body, of) {
-                    let of: Vec<String> = of.iter().map(ToString::to_string).collect();
-                    blocks.push((block, inner, body, steps, of));
-                }
-            }
-            blocks.retain(|(.., of)| self.facade.is_of(def, &file, of));
+            let blocks = self.facade.blocks_in(def, &file);
             let Some(src) = self.facade.source(&file) else {
                 continue;
             };
             let mut found = Vec::new();
-            for (block, inner, body, steps, _) in blocks {
+            for block in blocks {
+                let OwnBlock {
+                    item: block,
+                    module: inner,
+                    body,
+                    steps,
+                } = block;
                 let mut reader = Reader::new(src, block.head.0, block.head.1);
                 let generic = generics(&mut reader);
                 let inside = items(src, body.0, body.1);
@@ -784,8 +775,9 @@ impl<'a> Walker<'a> {
 
     /// What the alias `def` stands for.
     fn alias(&mut self, def: &Def) -> Option<Ty> {
+        let listed = self.facade.items_in(&def.file);
         let src = self.facade.source(&def.file)?;
-        let (item, inner) = module_items(src).into_iter().find(|(item, _)| {
+        let (item, inner) = listed.iter().find(|(item, _)| {
             item.keyword == "type" && item.name.as_deref() == Some(def.name.as_str())
         })?;
         let mut reader = Reader::new(src, item.head.0 + 1, item.head.1);
@@ -795,7 +787,7 @@ impl<'a> Walker<'a> {
         }
         let ty = reader.ty()?;
         let mut module = module_of(&def.file);
-        module.extend(inner);
+        module.extend(inner.iter().cloned());
         let place = Place {
             krate: def.krate.clone(),
             module,
@@ -806,8 +798,9 @@ impl<'a> Walker<'a> {
     /// The path a `use` of `place`, public or not, brings `name` in by.
     fn brought(&mut self, place: &Place, name: &str) -> Option<Vec<String>> {
         let loc = self.facade.locate(&place.krate, &place.module)?;
+        let listed = self.facade.items_at(&loc);
         let src = self.facade.source(&loc.file)?;
-        for item in items(src, loc.range.0, loc.range.1) {
+        for item in listed.iter() {
             if item.keyword != "use" || item.hidden(src) {
                 continue;
             }
@@ -825,11 +818,12 @@ impl<'a> Walker<'a> {
         let Some(loc) = self.facade.locate(&place.krate, &place.module) else {
             return Vec::new();
         };
+        let listed = self.facade.items_at(&loc);
         let Some(src) = self.facade.source(&loc.file) else {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for item in items(src, loc.range.0, loc.range.1) {
+        for item in listed.iter() {
             if item.keyword == "use" && !item.hidden(src) {
                 let leaves = use_leaves(src, item.head.0, item.head.1);
                 out.extend(leaves.into_iter().filter(|leaf| leaf.glob).map(|l| l.path));
@@ -852,11 +846,12 @@ impl<'a> Walker<'a> {
         let Some(loc) = self.facade.locate(&krate, &module) else {
             return Vec::new();
         };
+        let listed = self.facade.items_at(&loc);
         let Some(src) = self.facade.source(&loc.file) else {
             return Vec::new();
         };
-        items(src, loc.range.0, loc.range.1)
-            .into_iter()
+        listed
+            .iter()
             .filter(|item| {
                 matches!(
                     item.keyword.as_str(),

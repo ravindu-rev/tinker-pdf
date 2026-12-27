@@ -87,8 +87,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::rc::Rc;
 
-use crate::written::lex;
+use crate::written::{lex, lexed, Lexed};
 
 /// The header the C ABI is read from.
 pub const HEADER: &str = "crates/tinker-pdf-ffi/include/tinker_pdf.h";
@@ -105,6 +106,9 @@ const TABLE: &str = "crates/tinker-pdf-values/src/projected/table.rs";
 
 /// The step file whose SU-12 steps an owed row may name.
 pub const STEPS: &str = "docs/roadmap/SU.md";
+
+/// The facade, as a path names it.
+pub(crate) const FACADE: &str = "tinker_pdf";
 
 /// How deep a chain of re-exports is followed before it is given up on.
 const MAX_HOPS: usize = 24;
@@ -227,18 +231,25 @@ pub(crate) enum Tok {
 }
 
 /// A file lexed (comments and the insides of literals blanked) and cut into
-/// tokens, each with its byte offset, beside its string literals by offset.
+/// tokens, each with its byte offset, beside its string literals by offset and
+/// where each of its comments begins and ends.
 pub(crate) struct Source {
     pub(crate) toks: Vec<(usize, Tok)>,
     strings: Vec<(usize, String)>,
+    pub(crate) comments: Vec<(usize, usize)>,
 }
 
 impl Source {
     pub(crate) fn new(text: &str) -> Source {
-        let (code, strings) = lex(text);
+        let Lexed {
+            code,
+            strings,
+            comments,
+        } = lexed(text);
         Source {
             toks: tokens(&code),
             strings,
+            comments,
         }
     }
 
@@ -615,7 +626,7 @@ pub(crate) struct Def {
 }
 
 /// A module: the file it is in and the tokens that are its contents.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Loc {
     pub(crate) file: String,
     pub(crate) range: (usize, usize),
@@ -629,7 +640,14 @@ pub(crate) struct Facade<'a> {
     crates: BTreeSet<String>,
     /// Each crate's definitions and `impl` blocks, read once a crate.
     indexes: BTreeMap<String, CrateIndex>,
+    /// Each file's items, as [`module_items`] has them, read once a file, and
+    /// each module's own, read once a module.
+    listed: BTreeMap<String, Listed>,
+    modules: BTreeMap<Loc, Rc<Vec<RawItem>>>,
 }
+
+/// The items of a file, each with the module inside it that it stands in.
+type Listed = Rc<Vec<(RawItem, Vec<String>)>>;
 
 /// One crate's public definitions by name, and the public methods of its
 /// inherent `impl` blocks by the type they name, with the file of each and the
@@ -651,12 +669,26 @@ struct Block {
     methods: BTreeSet<String>,
 }
 
+/// One of a type's own `impl` blocks, in the file it stands in.
+pub(crate) struct OwnBlock {
+    pub(crate) item: RawItem,
+    /// The module inside its file that it stands in.
+    pub(crate) module: Vec<String>,
+    /// The tokens inside its braces.
+    pub(crate) body: (usize, usize),
+    /// Whether it is the one that makes the type an iterator.
+    pub(crate) steps: bool,
+}
+
 /// The public items of the facade, by path, and the variants and fields of
 /// its types a ledger entry may name.
 #[derive(Debug, Default)]
 pub struct Items {
     pub items: BTreeMap<String, Item>,
     pub parts: BTreeSet<String>,
+    /// The file each item is written in, where the walk could follow it; a
+    /// variant and a field are in their type's.
+    pub files: BTreeMap<String, String>,
 }
 
 impl<'a> Facade<'a> {
@@ -672,7 +704,32 @@ impl<'a> Facade<'a> {
             sources: BTreeMap::new(),
             crates,
             indexes: BTreeMap::new(),
+            listed: BTreeMap::new(),
+            modules: BTreeMap::new(),
         }
+    }
+
+    /// The items of the module at `loc`, at its own level.
+    pub(crate) fn items_at(&mut self, loc: &Loc) -> Rc<Vec<RawItem>> {
+        if let Some(listed) = self.modules.get(loc) {
+            return Rc::clone(listed);
+        }
+        let own = self.source(&loc.file);
+        let listed = own.map(|src| items(src, loc.range.0, loc.range.1));
+        let listed = Rc::new(listed.unwrap_or_default());
+        self.modules.insert(loc.clone(), Rc::clone(&listed));
+        listed
+    }
+
+    /// The items of `file`, at its top level and in its modules.
+    pub(crate) fn items_in(&mut self, file: &str) -> Listed {
+        if let Some(listed) = self.listed.get(file) {
+            return Rc::clone(listed);
+        }
+        let listed = self.source(file).map(module_items).unwrap_or_default();
+        let listed = Rc::new(listed);
+        self.listed.insert(file.to_string(), Rc::clone(&listed));
+        listed
     }
 
     /// `krate`'s index, read from its non-test files the first time.
@@ -792,9 +849,8 @@ impl<'a> Facade<'a> {
         }
         let (last, parent) = module.split_last()?;
         let parent = self.locate(krate, parent)?;
-        let src = self.source(&parent.file)?;
-        items(src, parent.range.0, parent.range.1)
-            .into_iter()
+        self.items_at(&parent)
+            .iter()
             .find(|item| item.keyword == "mod" && item.name.as_deref() == Some(last.as_str()))
             .and_then(|item| item.body)
             .map(|range| Loc {
@@ -877,12 +933,12 @@ impl<'a> Facade<'a> {
         let Some(loc) = self.locate(krate, module) else {
             return Vec::new();
         };
+        let listed = self.items_at(&loc);
         let Some(src) = self.source(&loc.file) else {
             return Vec::new();
         };
-        let listed = items(src, loc.range.0, loc.range.1);
         let mut uses = Vec::new();
-        for item in &listed {
+        for item in listed.iter() {
             if !item.public || item.hidden(src) {
                 continue;
             }
@@ -929,17 +985,17 @@ impl<'a> Facade<'a> {
 
     /// The public inherent methods and constants of `def`, from the `impl`
     /// blocks of its crate that are of it ([`Facade::is_of`]), and the `next`
-    /// of an iterator.
-    fn methods(&mut self, def: &Def) -> BTreeSet<String> {
+    /// of an iterator, each with the file it is written in.
+    fn methods(&mut self, def: &Def) -> BTreeMap<String, String> {
         let blocks = self.index(&def.krate).impls.get(&def.name);
         let blocks = blocks.into_iter().flatten();
         let blocks: Vec<(String, Vec<String>, BTreeSet<String>)> = blocks
             .map(|own| (own.file.clone(), own.of.clone(), own.methods.clone()))
             .collect();
-        let mut out = BTreeSet::new();
+        let mut out = BTreeMap::new();
         for (file, of, methods) in blocks {
             if self.is_of(def, &file, &of) {
-                out.extend(methods);
+                out.extend(methods.into_iter().map(|method| (method, file.clone())));
             }
         }
         out
@@ -950,6 +1006,51 @@ impl<'a> Facade<'a> {
         let blocks = self.index(&def.krate).impls.get(&def.name);
         let blocks = blocks.into_iter().flatten();
         blocks.map(|own| own.file.clone()).collect()
+    }
+
+    /// The item `def` is, and the module inside its file that it stands in.
+    pub(crate) fn raw(&mut self, def: &Def) -> Option<(RawItem, Vec<String>)> {
+        let listed = self.items_in(&def.file);
+        let src = self.source(&def.file)?;
+        let found = listed.iter().find(|(item, _)| {
+            item.public
+                && item.keyword == def.keyword
+                && item.name.as_deref() == Some(def.name.as_str())
+                && item.body == def.body
+                && !item.hidden(src)
+        });
+        found.cloned()
+    }
+
+    /// The `impl` blocks of `def` that stand in `file`, by the rule
+    /// [`Facade::methods`] finds its methods by.
+    pub(crate) fn blocks_in(&mut self, def: &Def, file: &str) -> Vec<OwnBlock> {
+        let own = def.name.as_str();
+        let listed = self.items_in(file);
+        let Some(src) = self.source(file) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for (item, module) in listed.iter() {
+            if item.keyword != "impl" || item.hidden(src) {
+                continue;
+            }
+            let steps = iterator_of(src, item.head) == Some(own);
+            let of = impl_path(src, item.head).filter(|of| of.last() == Some(&own));
+            let of = of.or(steps.then(|| vec![own]));
+            if let (Some(body), Some(of)) = (item.body, of) {
+                let of: Vec<String> = of.iter().map(ToString::to_string).collect();
+                let block = OwnBlock {
+                    item: item.clone(),
+                    module: module.clone(),
+                    body,
+                    steps,
+                };
+                found.push((block, of));
+            }
+        }
+        found.retain(|(_, of)| self.is_of(def, file, of));
+        found.into_iter().map(|(block, _)| block).collect()
     }
 
     /// Whether the type that `file`, one of `def`'s crate, names `of` is `def`:
@@ -992,9 +1093,10 @@ impl<'a> Facade<'a> {
             return None;
         }
         let loc = self.locate(krate, module)?;
+        let listed = self.items_at(&loc);
         let src = self.source(&loc.file)?;
         let mut uses = Vec::new();
-        for item in items(src, loc.range.0, loc.range.1) {
+        for item in listed.iter() {
             if item.is_type() && item.name.as_deref() == Some(name) {
                 return Some(loc.file);
             }
@@ -1019,8 +1121,9 @@ impl<'a> Facade<'a> {
         None
     }
 
-    /// The variants of an enum, or the public fields of a struct.
-    fn parts(&mut self, def: &Def) -> Vec<String> {
+    /// The variants of an enum, or the public fields of a struct, each with
+    /// the token it begins at, its attributes among it.
+    pub(crate) fn parts(&mut self, def: &Def) -> Vec<(String, usize)> {
         let Some((from, to)) = def.body else {
             return Vec::new();
         };
@@ -1031,6 +1134,7 @@ impl<'a> Facade<'a> {
         let mut at = from;
         while at < to {
             // One variant or field: attributes, then its name.
+            let begins = at;
             while src.is(at, '#') && src.is(at + 1, '[') {
                 at = src.close(at + 1, to);
             }
@@ -1038,13 +1142,13 @@ impl<'a> Facade<'a> {
             match def.keyword.as_str() {
                 "enum" => {
                     if let Some(name) = src.ident(at) {
-                        out.push(name.to_string());
+                        out.push((name.to_string(), begins));
                     }
                 }
                 _ => {
                     if src.ident(at) == Some("pub") && !src.is(at + 1, '(') {
                         if let Some(name) = src.ident(at + 1) {
-                            out.push(name.to_string());
+                            out.push((name.to_string(), begins));
                         }
                     }
                 }
@@ -1157,37 +1261,52 @@ pub(crate) fn impl_path(src: &Source, head: (usize, usize)) -> Option<Vec<&str>>
     (!path.is_empty()).then_some(path)
 }
 
-/// The facade's public definitions, each under the shortest path that reaches
-/// it, walked from its root with every `pub use` followed; and the paths of
-/// those re-exports whose definition the walk could not find.
-pub(crate) fn walk(facade: &mut Facade<'_>) -> (BTreeMap<Def, String>, BTreeMap<String, ()>) {
-    let mut defs: BTreeMap<Def, String> = BTreeMap::new();
-    let mut unresolved: BTreeMap<String, ()> = BTreeMap::new();
-    let mut pending: Vec<(String, Vec<String>, String)> =
-        vec![("tinker_pdf".to_string(), Vec::new(), String::new())];
-    let mut walked: BTreeSet<(String, Vec<String>)> = BTreeSet::new();
-    let place = |defs: &mut BTreeMap<Def, String>, def: Def, path: String| {
-        let better = defs.get(&def).is_none_or(|known| {
-            (known.matches("::").count(), known.len(), known.as_str())
-                > (path.matches("::").count(), path.len(), path.as_str())
-        });
-        if better {
-            defs.insert(def, path);
-        }
-    };
-    while let Some((krate, module, prefix)) = pending.pop() {
-        if !walked.insert((krate.clone(), module.clone())) {
+/// What a crate's public modules lead to.
+#[derive(Default)]
+pub(crate) struct Reached {
+    /// Each public definition, under every path that reaches it.
+    pub(crate) defs: BTreeMap<Def, BTreeSet<String>>,
+    /// Each public module by its path, the root's empty, as the crate and the
+    /// module that it is.
+    pub(crate) modules: BTreeMap<String, (String, Vec<String>)>,
+    /// The re-exports whose definition the walk could not find.
+    pub(crate) unresolved: BTreeSet<String>,
+}
+
+/// Everything `krate`'s public modules lead to, walked from its root with
+/// every `pub use` followed. A module is walked under each path that reaches
+/// it, but for one that would lead through the module itself.
+pub(crate) fn reached(facade: &mut Facade<'_>, krate: &str) -> Reached {
+    type Module = (String, Vec<String>);
+    let mut out = Reached::default();
+    let root = (krate.to_string(), Vec::new());
+    out.modules.insert(String::new(), root.clone());
+    // Each module still to walk, the path it has, `a::`, and the modules that
+    // lead to it.
+    let mut pending: Vec<(Module, String, Vec<Module>)> = vec![(root, String::new(), Vec::new())];
+    let mut walked: BTreeSet<(Module, String)> = BTreeSet::new();
+    while let Some((at, prefix, through)) = pending.pop() {
+        if through.contains(&at) || !walked.insert((at.clone(), prefix.clone())) {
             continue;
         }
-        let Some(loc) = facade.locate(&krate, &module) else {
+        let (krate, module) = &at;
+        let Some(loc) = facade.locate(krate, module) else {
             continue;
         };
+        let listed = facade.items_at(&loc);
         let Some(src) = facade.source(&loc.file) else {
             continue;
         };
-        let listed = items(src, loc.range.0, loc.range.1);
+        let mut through = through;
+        through.push(at.clone());
         let mut uses = Vec::new();
-        for item in &listed {
+        let mut inside = |out: &mut Reached, name: &str, at: Module| {
+            if !through.contains(&at) {
+                out.modules.insert(format!("{prefix}{name}"), at.clone());
+                pending.push((at, format!("{prefix}{name}::"), through.clone()));
+            }
+        };
+        for item in listed.iter() {
             if !item.public || item.hidden(src) {
                 continue;
             }
@@ -1196,7 +1315,7 @@ pub(crate) fn walk(facade: &mut Facade<'_>) -> (BTreeMap<Def, String>, BTreeMap<
                     if let Some(name) = &item.name {
                         let mut inner = module.clone();
                         inner.push(name.clone());
-                        pending.push((krate.clone(), inner, format!("{prefix}{name}::")));
+                        inside(&mut out, name, (krate.clone(), inner));
                     }
                 }
                 "use" => uses.extend(use_leaves(src, item.head.0, item.head.1)),
@@ -1209,46 +1328,68 @@ pub(crate) fn walk(facade: &mut Facade<'_>) -> (BTreeMap<Def, String>, BTreeMap<
                             keyword: item.keyword.clone(),
                             body: item.body,
                         };
-                        place(&mut defs, def, format!("{prefix}{name}"));
+                        let paths = out.defs.entry(def).or_default();
+                        paths.insert(format!("{prefix}{name}"));
                     }
                 }
                 _ => {}
             }
         }
+        let mut globs = Vec::new();
         for leaf in uses {
+            // The module that the leaf is, or that its glob is of.
+            let module_at = |facade: &mut Facade<'_>| -> Option<Module> {
+                let (target, mut at, used) = facade.start(krate, module, &leaf.path)?;
+                at.extend(leaf.path[used..].iter().cloned());
+                Some((target, at))
+            };
             if leaf.glob {
                 // Everything the glob's module holds, at this level.
-                if let Some((target, mut at_module, used)) =
-                    facade.start(&krate, &module, &leaf.path)
-                {
-                    at_module.extend(leaf.path[used..].iter().cloned());
-                    pending.push((target, at_module, prefix.clone()));
-                }
+                globs.extend(module_at(facade));
                 continue;
             }
             let Some(name) = leaf.name().map(str::to_string) else {
                 continue;
             };
-            let found = facade.resolve(&krate, &module, &leaf.path, 0);
+            let found = facade.resolve(krate, module, &leaf.path, 0);
             if found.is_empty() {
                 // A module brought in by name is walked under that name.
-                if let Some((target, mut at_module, used)) =
-                    facade.start(&krate, &module, &leaf.path)
-                {
-                    at_module.extend(leaf.path[used..].iter().cloned());
-                    if facade.locate(&target, &at_module).is_some() {
-                        pending.push((target, at_module, format!("{prefix}{name}::")));
+                if let Some(at) = module_at(facade) {
+                    if facade.locate(&at.0, &at.1).is_some() {
+                        inside(&mut out, &name, at);
                         continue;
                     }
                 }
-                unresolved.insert(format!("{prefix}{name}"), ());
+                out.unresolved.insert(format!("{prefix}{name}"));
             }
             for def in found {
-                place(&mut defs, def, format!("{prefix}{name}"));
+                let paths = out.defs.entry(def).or_default();
+                paths.insert(format!("{prefix}{name}"));
             }
         }
+        let globs = globs.into_iter();
+        pending.extend(globs.map(|at| (at, prefix.clone(), through.clone())));
     }
-    (defs, unresolved)
+    out
+}
+
+/// The facade's public definitions, each under the shortest path that reaches
+/// it, walked from its root with every `pub use` followed; and the paths of
+/// those re-exports whose definition the walk could not find.
+pub(crate) fn walk(facade: &mut Facade<'_>) -> (BTreeMap<Def, String>, BTreeSet<String>) {
+    let Reached {
+        defs, unresolved, ..
+    } = reached(facade, FACADE);
+    let each = defs.into_iter();
+    let each = each.map(|(def, paths)| (def, shortest(&paths).to_string()));
+    (each.collect(), unresolved)
+}
+
+/// The path a definition is known by, of all those that reach it: the shortest,
+/// and the first by the alphabet of two as short.
+pub(crate) fn shortest(paths: &BTreeSet<String>) -> &str {
+    let length = |path: &&String| (path.matches("::").count(), path.len());
+    paths.iter().min_by_key(length).map_or("", String::as_str)
 }
 
 /// The facade's public items: every definition the walk finds, each type's
@@ -1257,8 +1398,18 @@ pub fn facade(tree: &Tree) -> Items {
     let tree = &macros::expanded(tree);
     let mut facade = Facade::new(tree);
     let (defs, unresolved) = walk(&mut facade);
+    listed(&mut facade, defs, unresolved)
+}
+
+/// The items of the definitions that a walk found, and of the re-exports it
+/// could not follow.
+pub(crate) fn listed(
+    facade: &mut Facade<'_>,
+    defs: BTreeMap<Def, String>,
+    unresolved: BTreeSet<String>,
+) -> Items {
     let mut out = Items::default();
-    for path in unresolved.into_keys() {
+    for path in unresolved {
         if !defs.values().any(|known| *known == path) {
             let name = path.rsplit("::").next().unwrap_or(&path).to_string();
             out.items.insert(
@@ -1281,8 +1432,9 @@ pub fn facade(tree: &Tree) -> Items {
             _ => Kind::Type,
         };
         if matches!(def.keyword.as_str(), "struct" | "enum" | "union") {
-            for method in facade.methods(&def) {
+            for (method, file) in facade.methods(&def) {
                 let method_path = format!("{path}::{method}");
+                out.files.insert(method_path.clone(), file);
                 out.items.insert(
                     method_path.clone(),
                     Item {
@@ -1293,10 +1445,11 @@ pub fn facade(tree: &Tree) -> Items {
                     },
                 );
             }
-            for part in facade.parts(&def) {
+            for (part, _) in facade.parts(&def) {
                 out.parts.insert(format!("{path}::{part}"));
             }
         }
+        out.files.insert(path.clone(), def.file.clone());
         out.items.insert(
             path.clone(),
             Item {
@@ -1483,6 +1636,7 @@ fn wrapper_calls(surface: Surface, path: &str, text: &str) -> Option<BTreeSet<St
     let src = Source {
         toks: tokens(&code),
         strings: Vec::new(),
+        comments: Vec::new(),
     };
     let mut calls = BTreeSet::new();
     for at in 2..src.toks.len() {
@@ -1520,6 +1674,7 @@ fn declared_types(surface: Surface, text: &str) -> BTreeSet<String> {
     let src = Source {
         toks: tokens(&code),
         strings: Vec::new(),
+        comments: Vec::new(),
     };
     let mut found = BTreeSet::new();
     for at in 0..src.toks.len() {

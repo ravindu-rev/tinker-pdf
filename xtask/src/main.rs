@@ -9,8 +9,9 @@ use std::process::ExitCode;
 
 use xtask::version::{internal_dependencies, package_name};
 use xtask::{
-    bench, corpus, count, coverage, determinism, diff, fetch, footprint, fuzzaudit, fuzzservice,
-    names, parity, peaks, projection, release, remap, repo_root, split, version, written,
+    bench, corpus, count, coverage, determinism, diff, doc_examples, fetch, footprint, fuzzaudit,
+    fuzzservice, names, parity, peaks, projection, release, remap, repo_root, split, version,
+    written,
 };
 
 const USAGE: &str = "\
@@ -71,7 +72,15 @@ usage:
                         the C ABI's part the header is cbindgen's to write
                         again, by the command in
                         crates/tinker-pdf-ffi/cbindgen.toml
-  cargo xtask check     all sixteen of the above
+  cargo xtask doc-examples [MODULE...]
+                        list every public facade item that no tested example
+                        uses by name where a reader finds it, those of the
+                        modules named where any is, each with why the nearest
+                        example is none, then the problems: such an item in a
+                        module that {owed}
+                        does not name, or a module there that owes nothing.
+                        `check` runs it without the listing
+  cargo xtask check     all seventeen of the above
 
   cargo xtask release [options]  publish to crates.io, PyPI, npm and NuGet
 
@@ -307,6 +316,7 @@ fn usage() -> String {
             "{session}",
             &fuzzservice::SESSION_TIMEOUT_SECONDS.to_string(),
         )
+        .replace("{owed}", doc_examples::OWED)
 }
 
 fn main() -> ExitCode {
@@ -331,6 +341,7 @@ fn main() -> ExitCode {
         "profiles" => report("profiles", check_profiles()),
         "bindings-coverage" => report("bindings-coverage", coverage::run(&repo_root())),
         "bindings-project" => report("bindings-project", projection::run(&repo_root())),
+        "doc-examples" => report("doc-examples", doc_examples::run(&repo_root(), rest)),
         "footprint" if rest.is_empty() => report("footprint", footprint::check(&repo_root())),
         "footprint" => one("footprint", footprint::run(&repo_root(), rest)),
         "check" => {
@@ -350,6 +361,7 @@ fn main() -> ExitCode {
             let profiles = check_profiles();
             let covered = coverage::check(&repo_root());
             let projected = projection::check(&repo_root());
+            let shown = doc_examples::check(&repo_root());
             let mut problems = dag.err().unwrap_or_default();
             problems.extend(libm.err().unwrap_or_default());
             problems.extend(oracles.err().unwrap_or_default());
@@ -367,6 +379,7 @@ fn main() -> ExitCode {
             for (task, found) in [
                 ("bindings-coverage", covered),
                 ("bindings-project", projected),
+                ("doc-examples", shown),
             ] {
                 let found = found.err().unwrap_or_default().into_iter();
                 problems.extend(found.map(|problem| format!("{task}: {problem}")));
@@ -2670,6 +2683,16 @@ mod tests {
                 "{placeholder} is left unfilled"
             );
         }
+    }
+
+    /// `doc-examples`' usage text names the task and the list it reads, from
+    /// the constant it reads it by.
+    #[test]
+    fn the_usage_text_names_the_modules_that_owe_examples() {
+        let text = usage();
+        assert!(text.contains("cargo xtask doc-examples [MODULE...]"));
+        assert!(text.contains(doc_examples::OWED));
+        assert!(!text.contains("{owed}"), "{{owed}} is left unfilled");
     }
 
     /// `search-split`'s usage text names the task and its tenth.

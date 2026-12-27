@@ -219,6 +219,39 @@ fn a_block_is_of_the_type_its_path_leads_to() {
     );
 }
 
+/// **A module is walked under each path that reaches it**, since a reader finds
+/// what it has by any of them, and is not walked through itself; what it has is
+/// known by the shortest.
+#[test]
+fn a_module_is_walked_under_each_of_its_paths_and_not_through_itself() {
+    let tree = tree(&[(
+        "crates/tinker-pdf/src/lib.rs",
+        "pub mod a { pub use super::b; pub use super::*; pub struct A; }\n\
+         pub mod b { pub use super::a; pub struct B; }\n",
+    )]);
+    let found = reached(&mut Facade::new(&tree), FACADE);
+    let modules: Vec<&str> = found.modules.keys().map(String::as_str).collect();
+    assert_eq!(modules, ["", "a", "a::b", "b", "b::a"]);
+    let paths: Vec<(&str, Vec<&str>)> = found
+        .defs
+        .iter()
+        .map(|(def, paths)| {
+            let paths = paths.iter().map(String::as_str).collect();
+            (def.name.as_str(), paths)
+        })
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            ("A", vec!["a::A", "b::a::A"]),
+            ("B", vec!["a::b::B", "b::B"])
+        ]
+    );
+    let items = facade(&tree).items;
+    let items: Vec<&str> = items.keys().map(String::as_str).collect();
+    assert_eq!(items, ["a::A", "b::B"]);
+}
+
 /// **A re-export the walk cannot follow is still an item**, under the name
 /// it is brought in as, so a surface is held to it rather than it being
 /// dropped.

@@ -163,6 +163,14 @@ Unit tests live beside the code; integration tests in `tests/`. Property
 tests use proptest — "never panics on arbitrary bytes" is the standing
 property for every parser and decoder.
 
+A public item of the facade is used by name in an example of its own, of its
+type or of its module, which does what a caller would and asserts what comes out.
+`cargo xtask doc-examples` fails on an item that is not, but in the modules that
+`xtask/src/doc_examples_owed.txt` still names
+([docs/verification.md](docs/verification.md)). An example builds the small
+document it needs in its own lines, those a reader has no use for hidden behind
+`# `, and hands errors on with `?`.
+
 Fixtures in `testdata/` were generated with mutool (see
 [`testdata/README.md`](testdata/README.md)); do not modify them — committed
 goldens and parity tests assume their exact bytes.

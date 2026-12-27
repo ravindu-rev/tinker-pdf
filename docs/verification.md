@@ -1337,7 +1337,8 @@ so the caps are properties of inputs, not of machines.
   (transcendental ban on pixel paths), `oracles` (ruling 13's boundary: every
   program this repository spawns is written down with a reason), `written`
   (every test that writes a document calls the validate-on-save helper),
-  `vendor` (data-file provenance gate),
+  `doc-examples` (a tested example uses every public item of the facade by
+  name), `vendor` (data-file provenance gate),
   `versions`, `names` (the roadmap names no engine, viewer, validator or
   document tool), `tables` (the codec and raster crates build every table
   they derive at first use), `check`, `corpus-fetch` / `corpus-run` /
@@ -1363,6 +1364,32 @@ block, the CCITT decode before its rows and its row reader when it is made,
 the facade's one-bit image expansion before its rows — so the `LazyLock`'s
 check never runs once a byte. A shift in an array's length, `[Run; 1 << 9]`,
 is read as the length it is and not as the start of a generic.
+
+`cargo xtask doc-examples` holds every public item of the facade to an example
+that uses it by name: its types, functions, methods and constants, those it
+re-exports from the engine crates among them, and the public fields and the arms
+of its types. An example is a fenced block of a doc comment that rustdoc
+compiles and runs, and it asserts something. It counts where a reader of the
+item finds it: on the item's own page, which for a method, a field or an arm is
+its type's, or in the comment of a public module that has the item. The comment
+of a private module is on no page, and nor is that of an engine crate's module
+that the facade does not re-export. What counts there is what the lines a reader
+is shown do: a line hidden behind `# ` shows nothing, and neither does a `use`,
+which lists names. The check reads an example with the facade's signatures
+beside it, so that a call is of the type of the value it is on and shows no
+other type's method of that name; where it cannot tell the type of a value, a
+call on it counts for the one type on the page that has it and for none where
+several do. `no_run` counts for an item that needs a network or a file of the
+host's and for no other: the engine opens neither, so an example builds the
+document it needs in its own lines, and the table of such items in
+`xtask/src/doc_examples.rs` is empty.
+
+`xtask/src/doc_examples_owed.txt` names the modules, one a line, each its crate
+and its source file, that still have items without an example. The list only gets
+shorter: the check fails on an item without one in a module that is not on it, a
+new item among them, and on a module on it that owes nothing. `cargo xtask
+doc-examples MODULE` lists what a module owes, each item with why the nearest
+example is none for it.
 
 `cargo xtask names` holds the roadmap to the owner's answer on how far the
 never-name rule reaches (ruling 23, H-07): `docs/ROADMAP.md` and every file

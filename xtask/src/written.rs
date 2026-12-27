@@ -1004,14 +1004,30 @@ fn matching(bytes: &[u8], open: usize) -> Option<usize> {
     None
 }
 
+/// A source cut into its code, its string literals and its comments.
+pub struct Lexed {
+    /// The source with every comment and the inside of every literal blanked.
+    pub code: String,
+    /// Each string literal's contents, by where they begin.
+    pub strings: Vec<(usize, String)>,
+    /// Where each comment begins and ends.
+    pub comments: Vec<(usize, usize)>,
+}
+
+/// The code of `text` and its string literals, as [`lexed`] cuts them.
+pub fn lex(text: &str) -> (String, Vec<(usize, String)>) {
+    let Lexed { code, strings, .. } = lexed(text);
+    (code, strings)
+}
+
 /// Lexes `text`: line comments and nested block comments, string, raw-string,
 /// byte-string and C-string literals, and character and byte literals are
-/// blanked to spaces, line breaks kept; a lifetime or a label is code. Hands
-/// back the code and each string literal's contents, by where they begin.
-pub fn lex(text: &str) -> (String, Vec<(usize, String)>) {
+/// blanked to spaces, line breaks kept; a lifetime or a label is code.
+pub fn lexed(text: &str) -> Lexed {
     let src = text.as_bytes();
     let mut code = src.to_vec();
     let mut strings = Vec::new();
+    let mut comments = Vec::new();
     let mut blank = |code: &mut Vec<u8>, from: usize, to: usize, string: bool| {
         let to = to.min(src.len());
         if string {
@@ -1034,6 +1050,7 @@ pub fn lex(text: &str) -> (String, Vec<(usize, String)>) {
                 .position(|&b| b == b'\n')
                 .map_or(src.len(), |p| at + p);
             blank(&mut code, at, end, false);
+            comments.push((at, end));
             at = end;
             continue;
         }
@@ -1055,6 +1072,7 @@ pub fn lex(text: &str) -> (String, Vec<(usize, String)>) {
                 }
             }
             blank(&mut code, at, end, false);
+            comments.push((at, end.min(src.len())));
             at = end;
             continue;
         }
@@ -1122,7 +1140,11 @@ pub fn lex(text: &str) -> (String, Vec<(usize, String)>) {
     }
     let code = String::from_utf8(code)
         .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
-    (code, strings)
+    Lexed {
+        code,
+        strings,
+        comments,
+    }
 }
 
 #[cfg(test)]

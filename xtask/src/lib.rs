@@ -17,6 +17,7 @@ pub mod count;
 pub mod coverage;
 pub mod determinism;
 pub mod diff;
+pub mod doc_examples;
 pub mod face;
 pub mod fetch;
 pub mod footprint;
