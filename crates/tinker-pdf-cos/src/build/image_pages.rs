@@ -225,6 +225,9 @@ impl DocumentBuilder {
     /// but for its images and its forms, of which it has the one it draws; and no
     /// page added after it has that one.
     ///
+    /// A TIFF of more directories than are read of one has pages that are none here:
+    /// [`PictureFile::left_out`] says how many.
+    ///
     /// An album, a page for each picture and each as large as its own:
     ///
     /// ```
