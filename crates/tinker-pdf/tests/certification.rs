@@ -1139,3 +1139,263 @@ fn a_document_timestamp_is_no_change_at_any_level() {
         "a signature is a change"
     );
 }
+
+// ---- pages made of templates -----------------------------------------------------
+
+/// What the template and the pages made of it draw, `/X1` being a form.
+const SLIP: &str = "BT /F1 12 Tf 20 60 Td (A slip) Tj ET /X1 Do";
+
+/// The form that the template draws, whose text is in the font `font`.
+fn slip_form(font: u32) -> String {
+    let drawn = "BT /F1 8 Tf 2 2 Td (No.) Tj ET";
+    format!(
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 50 20] \
+         /Resources << /Font << /F1 {font} 0 R >> >> /Length {} >>\nstream\n{drawn}\nendstream",
+        drawn.len()
+    )
+}
+
+/// [`form_document`] with a hidden page template, `SLIP`, that has a field and a note on it.
+fn with_a_template() -> Vec<u8> {
+    let (slip, form) = (content(SLIP), slip_form(5));
+    laid_out(&[
+        "<< /Type /Catalog /Pages 2 0 R /Names << /Templates << /Names [(SLIP) 6 0 R] >> >> \
+         /AcroForm << /Fields [4 0 R 8 0 R] /DA (/Helv 12 Tf 0 g) >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /V () \
+         /Rect [10 10 200 40] /F 4 /P 3 0 R /DA (/Helv 12 Tf 0 g) >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "<< /Type /Template /MediaBox [0 0 200 100] /Resources << /Font << /F1 5 0 R >> \
+         /XObject << /X1 10 0 R >> >> /Contents 7 0 R /Annots [8 0 R 9 0 R] >>",
+        &slip,
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Item) /V () \
+         /Rect [10 10 90 30] /F 4 /P 6 0 R /DA (/Helv 12 Tf 0 g) >>",
+        "<< /Type /Annot /Subtype /Text /Rect [150 70 170 90] /F 4 /P 6 0 R /Contents (Tear off) >>",
+        &form,
+    ])
+}
+
+/// Instantiating a page template is what Table 254 has levels 2 and 3 permit: the page, its
+/// copies of the note and of the field, which is filled in at once, and the tree that has the
+/// page. Level 1 permits none of it.
+#[test]
+fn a_page_made_of_a_template_is_permitted_at_levels_two_and_three() {
+    for level in LEVELS {
+        let certified = certify(with_a_template(), level, None);
+        let document = Document::open(certified.clone()).expect("it opens");
+        let mut editor = document.editor();
+        for index in [1, 0] {
+            let made = editor.spawn_page(b"SLIP", index).expect("a page");
+            assert!(!made.prefix.is_empty());
+        }
+        let fields = editor.fields().into_iter();
+        let mut fields = fields.filter(|field| field.name.ends_with(".Item"));
+        let field = fields.next().expect("a field of the page").name;
+        editor.fill_field(&field, "One").expect("it is filled in");
+        let saved = editor.save(&incremental());
+        let saved = rewritten("two pages of a template", &certified, &saved);
+        assert_eq!(saved.page_count(), 3);
+        let report = report_of(&saved);
+        let made = |change: Change| {
+            let made = report.changes.iter();
+            let made = made.filter(|one| one.what == Touched::TemplateInstance);
+            made.filter(|one| one.change == change).count()
+        };
+        // Two pages and two notes, and what the notes are drawn as; and the tree.
+        assert!(made(Change::Added) >= 4, "{report:?}");
+        assert!(made(Change::Altered) >= 1, "{report:?}");
+        if level == Certification::NoChanges {
+            assert!(refused(&report).len() >= 5, "{report:?}");
+        } else {
+            assert_eq!(refused(&report), [], "{level:?}");
+        }
+    }
+}
+
+/// A page is one of a template by being drawn as that is, where every other page is as it was: what
+/// it says of itself is not enough.
+#[test]
+fn a_page_that_only_says_that_it_is_of_a_template_is_added() {
+    let resources = "/Resources << /Font << /F1 5 0 R >> /XObject << /X1 10 0 R >> >>";
+    let page = |says: &str| format!("<< /Type /Page /Parent 2 0 R {says} >>");
+    let of_it = format!("/TemplateInstantiated /SLIP /MediaBox [0 0 200 100] {resources}");
+    let (whole, other) = (
+        format!("{of_it} /Contents 7 0 R"),
+        format!("{of_it} /Contents 21 0 R"),
+    );
+    let nodes = |kids: &str, count: u32, more: &str| {
+        format!("<< /Type /Pages /Kids [{kids}] /Count {count} {more} >>")
+    };
+    let behind = nodes("3 0 R 20 0 R", 2, "");
+    let (same, over) = (content(SLIP), content("0 0 200 100 re f"));
+    let nothing = "null".to_owned();
+    let annotated = format!("{whole} /Annots [22 0 R]");
+    let note = "<< /Type /Annot /Subtype /Text /Rect [150 70 170 90] /F 4 /P 20 0 R /Contents (Tear off) >>";
+    let own = "<< /Type /Annot /Subtype /Square /Rect [0 0 200 100] /IC [1 1 1] /F 4 /P 20 0 R >>";
+    let sized = whole.replace("[0 0 200 100]", "[0 0 400 400]");
+    let named = whole.replace("/SLIP", "/OTHER");
+    let grouped = format!("{whole} /Group << /S /Transparency /CS /DeviceCMYK >>");
+    let acting = format!("{whole} /AA << /O << /S /JavaScript /JS (app.beep\\(0\\);) >> >>");
+    // A form of its own that is a copy of the template's, but for the font that it names.
+    let formed = whole.replace("/X1 10 0 R", "/X1 21 0 R");
+    let form = slip_form(22);
+    let font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned();
+    let another = font.replace("Helvetica", "Courier");
+    // The page, the tree, what is new beside them, and whether each of the two may be so.
+    type Case<'c> = (&'c str, String, String, [&'c String; 2], [bool; 2]);
+    let cases: [Case<'_>; 16] = [
+        (
+            "as it is",
+            page(&whole),
+            behind.clone(),
+            [&nothing, &nothing],
+            [true, true],
+        ),
+        (
+            "before",
+            page(&whole),
+            nodes("20 0 R 3 0 R", 2, ""),
+            [&nothing, &nothing],
+            [true, true],
+        ),
+        (
+            "by a copy",
+            page(&other),
+            behind.clone(),
+            [&same, &nothing],
+            [true, true],
+        ),
+        (
+            "drawn over",
+            page(&other),
+            behind.clone(),
+            [&over, &nothing],
+            [false, false],
+        ),
+        (
+            "with a copy of its form",
+            page(&formed),
+            behind.clone(),
+            [&form, &font],
+            [true, true],
+        ),
+        (
+            "with another font in its form",
+            page(&formed),
+            behind.clone(),
+            [&form, &another],
+            [false, false],
+        ),
+        (
+            "of another size",
+            page(&sized),
+            behind.clone(),
+            [&nothing, &nothing],
+            [false, false],
+        ),
+        (
+            "of no template",
+            page(&named),
+            behind.clone(),
+            [&nothing, &nothing],
+            [false, false],
+        ),
+        (
+            "of its own group",
+            page(&grouped),
+            behind.clone(),
+            [&nothing, &nothing],
+            [false, false],
+        ),
+        (
+            "with a script",
+            page(&acting),
+            behind.clone(),
+            [&nothing, &nothing],
+            [false, false],
+        ),
+        (
+            "for another",
+            page(&whole),
+            nodes("20 0 R", 1, ""),
+            [&nothing, &nothing],
+            [true, false],
+        ),
+        (
+            "in its place",
+            page(&whole),
+            nodes("3 0 R 20 0 R 3 0 R", 3, ""),
+            [&nothing, &nothing],
+            [true, false],
+        ),
+        (
+            "turning all",
+            page(&whole),
+            nodes("3 0 R 20 0 R", 2, "/Rotate 90"),
+            [&nothing, &nothing],
+            [false, false],
+        ),
+        (
+            "sizing none",
+            page(&whole),
+            nodes("3 0 R 20 0 R", 2, "/MediaBox [0 0 9 9]"),
+            [&nothing, &nothing],
+            [true, true],
+        ),
+        (
+            "with its note",
+            page(&annotated),
+            behind.clone(),
+            [&nothing, &note.to_owned()],
+            [true, true],
+        ),
+        (
+            "with another",
+            page(&annotated),
+            behind,
+            [&nothing, &own.to_owned()],
+            [true, true],
+        ),
+    ];
+    for level in [LEVELS[1], LEVELS[2]] {
+        let certified = certify(with_a_template(), level, None);
+        for (label, page, nodes, [drawn, note], [may_be, may_have_it]) in &cases {
+            let objects = [(20, page.as_str()), (2, nodes), (21, drawn), (22, note)];
+            let changed = appended(&certified, &objects, 1);
+            let report = report_of(&changed);
+            let label = format!("{label}, {level:?}");
+            assert_eq!(of_object(&report, 20).permitted, *may_be, "{label}");
+            assert_eq!(of_object(&report, 2).permitted, *may_have_it, "{label}");
+            if note.contains("/Annot") {
+                let is_a_copy = note.contains("Tear off");
+                let may_be = is_a_copy || level == LEVELS[2];
+                assert_eq!(of_object(&report, 22).permitted, may_be, "{label}");
+            }
+        }
+    }
+    // One that a later revision put into the document itself.
+    let certified = certify(with_a_template(), LEVELS[1], None);
+    let first = Document::open(certified.clone()).expect("it opens");
+    let root = first
+        .cos()
+        .trailer()
+        .get_ref(Name::ROOT)
+        .expect("a catalog");
+    let catalog = with_more(&first, root, "").replace("(SLIP)", "(SLIP) 23 0 R (SLOP)");
+    let template =
+        format!("<< /Type /Template /MediaBox [0 0 200 100] {resources} /Contents 21 0 R >>");
+    let (page, over) = (page(&other), content("0 0 200 100 re f"));
+    let nodes = nodes("3 0 R 20 0 R", 2, "");
+    let objects = [
+        (20, page.as_str()),
+        (2, &nodes),
+        (21, &over),
+        (23, &template),
+        (root.num, &catalog),
+    ];
+    let report = report_of(&appended(&certified, &objects, root.num));
+    for number in [20, 2, 21, 23, root.num] {
+        assert!(!of_object(&report, number).permitted, "{number}");
+    }
+}

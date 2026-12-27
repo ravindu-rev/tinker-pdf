@@ -39,8 +39,10 @@
 //!
 //! What is added for signatures to be validated by, a document security store
 //! or a document timestamp, is no change that a certification or a lock is asked
-//! about (`mdp/evidence.rs`). An object that the signed revision names and did not
-//! have is no part of either, whatever a later one has it be.
+//! about (`mdp/evidence.rs`). A page made of a template that the signed revision
+//! has is told by being drawn as that is, and by all the other pages being where
+//! they were (`mdp/instances.rs`). An object that the signed revision names and did
+//! not have is no part of any of these, whatever a later one has it be.
 //!
 //! The limit is a document made for this before it was signed, whose signed
 //! revision has a page draw a field's look as well, or name an object that it
@@ -68,6 +70,7 @@ use crate::signature::{as_signed, Coverage, Signature, UsageRight, UsageRights};
 use crate::Document;
 
 mod evidence;
+mod instances;
 
 /// How an object differs between the signed bytes and the whole file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +121,11 @@ pub enum Touched {
     /// has, added or added to: what signatures are validated by later on. Every
     /// level permits it, and so does every lock.
     ValidationData,
+    /// A page that was made of a template of the signed revision (12.7.6) and is
+    /// drawn as that is, with what it draws and its copies of the template's
+    /// annotations, or a part of the tree of the pages that only gained such
+    /// pages. Certification levels 2 and 3 permit it.
+    TemplateInstance,
 }
 
 /// One object a later revision touched.
@@ -217,9 +225,14 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
         true => evidence::timestamps(&are, &were),
         false => BTreeSet::new(),
     };
+    let made = match is_judged {
+        true => instances::instances(&are, &were),
+        false => instances::Instances::default(),
+    };
     let added = changed.iter().copied().filter(|num| {
-        let is_evidence = stamps.contains(num) || are.store.contains(num);
-        is_judged && is_evidence && were.classify(ObjRef::new(*num, 0)).is_none()
+        let of_it = [&stamps, &are.store, &made.own];
+        let is_of_it = of_it.iter().any(|own| own.contains(num));
+        is_judged && is_of_it && were.classify(ObjRef::new(*num, 0)).is_none()
     });
     let missed = evidence::missed(&before, &added.collect());
     for num in changed {
@@ -233,14 +246,26 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
             Some((_, false)) => Change::Removed,
             _ => Change::Altered,
         };
+        let its = [Some(num), of].into_iter().flatten();
+        let is_on_one = its.into_iter().any(|num| made.fields.contains(&num));
         let permits = |what: &Touched| {
             let rights = report.usage_rights.as_ref();
+            let is_let = |rights| {
+                lets(rights, done, what)
+                    || is_on_one && lets(rights, done, &Touched::TemplateInstance)
+            };
             own != Some(object)
-                && rights.is_none_or(|rights| lets(rights, done, what))
+                && rights.is_none_or(is_let)
                 && (stamps.contains(&num)
                     || permits(report.certification, report.field_lock.as_ref(), what))
         };
         let one = |change, what: Touched| {
+            let what = match what {
+                Touched::Page | Touched::Annotation | Touched::Other if made.own.contains(&num) => {
+                    Touched::TemplateInstance
+                }
+                what => what,
+            };
             // A store that loses something is not one that is added to.
             let is_lost = change == Change::Removed && what == Touched::ValidationData;
             let permitted = permits(&what) && !is_lost;
@@ -563,13 +588,17 @@ pub(crate) fn permits(
         Certification::NoChanges => false,
         Certification::FormFillAndSigning => matches!(
             what,
-            Touched::FormField { .. } | Touched::SignatureValue | Touched::FormPlumbing
+            Touched::FormField { .. }
+                | Touched::SignatureValue
+                | Touched::FormPlumbing
+                | Touched::TemplateInstance
         ),
         Certification::FormFillSigningAndAnnotations => matches!(
             what,
             Touched::FormField { .. }
                 | Touched::SignatureValue
                 | Touched::FormPlumbing
+                | Touched::TemplateInstance
                 | Touched::Annotation
         ),
     }
@@ -579,11 +608,11 @@ pub(crate) fn permits(
 /// done, or what holds them be changed for it (12.8.2.3).
 ///
 /// A right is one to what Table 255 has it called: a field that was there is
-/// filled in, one that was not is added, and signing one is neither. Instantiating
-/// a page template changes the tree of the pages, and a named embedded file the
-/// tree of the names, and what those hold besides cannot be told from it, so what
-/// `/SpawnTemplate` and `/EF` let be done is reported as not permitted. No right is
-/// one to add a security store.
+/// filled in, one that was not is added, and signing one is neither. A page made of
+/// a template is what `/SpawnTemplate` is for, with the fields on it. A named
+/// embedded file changes the tree of the names, and what that holds besides cannot
+/// be told from it, so what `/EF` lets be done is reported as not permitted. No
+/// right is one to add a security store.
 fn lets(rights: &UsageRights, done: Change, what: &Touched) -> bool {
     let signs = |right: &UsageRight| *right == UsageRight::SignatureModify;
     let of_it = |right: &UsageRight| match (what, done) {
@@ -602,6 +631,7 @@ fn lets(rights: &UsageRights, done: Change, what: &Touched) -> bool {
         }
         (Touched::Annotation, Change::Removed) => *right == UsageRight::AnnotsDelete,
         (Touched::FormPlumbing, _) => signs(right) || right.modifies() && right.entry() != "EF",
+        (Touched::TemplateInstance, _) => *right == UsageRight::FormSpawnTemplate,
         (Touched::Page | Touched::Catalog | Touched::Other | Touched::ValidationData, _) => false,
     };
     rights.granted.iter().any(of_it)
@@ -823,6 +853,7 @@ mod tests {
             Touched::Page,
             Touched::Catalog,
             Touched::Other,
+            Touched::TemplateInstance,
         ] {
             assert!(
                 !permits(Some(Certification::NoChanges), None, &what),
@@ -840,6 +871,7 @@ mod tests {
             name: Some("A".into()),
             kind: FieldKind::Text
         }));
+        assert!(permits(&Touched::TemplateInstance));
         assert!(!permits(&Touched::Annotation));
         assert!(!permits(&Touched::Page));
         assert!(!permits(&Touched::Other));

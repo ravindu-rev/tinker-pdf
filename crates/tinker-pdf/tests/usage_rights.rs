@@ -70,9 +70,15 @@ const GRANT: ObjRef = ObjRef { num: 8, gen: 0 };
 /// A page with a text field, `Name`, a place to sign, `Sign`, and a square, in a document whose
 /// `/Perms` is `perms`. Object 8 is a signature, with room for its value, that has `references`.
 fn document_with(perms: &str, references: &str) -> Vec<u8> {
+    document_having(&format!("/Perms << {perms} >>"), references, &[])
+}
+
+/// The document of [`document_with`] whose catalog says `more`, and which has the objects `others`
+/// after its own, the first of them object 9.
+fn document_having(more: &str, references: &str, others: &[&str]) -> Vec<u8> {
     let field = "/Type /Annot /Subtype /Widget /P 3 0 R";
     let bodies = [
-        format!("<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R /Perms << {perms} >> >>"),
+        format!("<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R {more} >>"),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> \
          /Annots [5 0 R 6 0 R 7 0 R] >>"
@@ -93,16 +99,22 @@ fn document_with(perms: &str, references: &str) -> Vec<u8> {
             "0".repeat(4096)
         ),
     ];
-    pdf_file(&bodies.map(String::into_bytes))
+    let bodies = bodies.into_iter().map(String::into_bytes);
+    let others = others.iter().map(|other| other.as_bytes().to_vec());
+    pdf_file(&bodies.chain(others).collect::<Vec<Vec<u8>>>())
+}
+
+/// The reference of a signature that grants what `rights` says.
+fn transform(rights: &str) -> String {
+    format!(
+        "<< /Type /SigRef /TransformMethod /UR3 /TransformParams \
+         << /Type /TransformParams /V /2.2 {rights} >> >>"
+    )
 }
 
 /// A document whose `/Perms` names, as `key`, a signature that grants what `rights` says.
 fn granting(key: &str, rights: &str) -> Vec<u8> {
-    let transform = format!(
-        "<< /Type /SigRef /TransformMethod /UR3 /TransformParams \
-         << /Type /TransformParams /V /2.2 {rights} >> >>"
-    );
-    document_with(&format!("/{key} 8 0 R"), &transform)
+    document_with(&format!("/{key} 8 0 R"), &transform(rights))
 }
 
 #[track_caller]
@@ -479,5 +491,33 @@ fn a_signature_takes_the_right_to_sign() {
         holds(verdict);
         let is_later = signature.coverage == Coverage::WholeFile;
         assert_eq!(signature.usage_rights.is_some(), !is_later);
+    }
+}
+
+/// A page made of a template is what one right is to, with the field that is on it, and no other
+/// right is to that.
+#[test]
+fn a_page_of_a_template_takes_the_right_to_make_one() {
+    let more = "/Perms << /UR3 8 0 R >> /Names << /Templates << /Names [(SLIP) 9 0 R] >> >>";
+    let others = [
+        "<< /Type /Template /MediaBox [0 0 100 100] /Resources << >> /Contents 10 0 R \
+         /Annots [11 0 R] >>",
+        "<< /Length 13 >>\nstream\n0 0 9 9 re f \nendstream",
+        "<< /Type /Annot /Subtype /Widget /P 9 0 R /FT /Tx /T (Item) /Rect [20 20 80 40] /F 4 >>",
+    ];
+    for (rights, is_let) in [
+        ("/Form [/SpawnTemplate]", true),
+        (
+            "/Form [/Add /FillIn /Import] /Annots [/Create /Import]",
+            false,
+        ),
+    ] {
+        let file = covered_in_place(document_having(more, &transform(rights), &others));
+        let document = opened(&file);
+        let mut editor = document.editor();
+        editor.spawn_page(b"SLIP", 1).expect("a page");
+        let made = rewritten("a page of a template", &file, editor.save(&incremental()));
+        assert_eq!(made.page_count(), 2);
+        assert_eq!(is_permitted(&made), is_let, "{rights}");
     }
 }

@@ -202,6 +202,15 @@ timestamp whose widget shows or does something, and an object that the signed re
 names and did not have are changes like any other
 (`a_store_that_loses_something_or_hides_something_is_a_change`).
 
+A page made of a page template (12.7.6), which levels 2 and 3 permit, is
+`Touched::TemplateInstance`: one whose `/TemplateInstantiated` names a template of the
+signed revision and that is drawn as that is, by the same content and resources and in the
+same boxes, with its copies of the template's annotations and the tree of the pages that it
+is put in, where every page that there was is in it still, in its place and reading as it
+did (`a_page_made_of_a_template_is_permitted_at_levels_two_and_three`). A page that says so
+and is another, and one of a template that was not signed, is a page that was added
+(`a_page_that_only_says_that_it_is_of_a_template_is_added`).
+
 **Usage rights.** A signature that the catalog's `/Perms` names as `/UR3`, or
 as `/UR`, the entry before it, lets programs do more with the document than
 they do for any (12.8.4). `Signature::usage_rights` has what it grants, as the
@@ -222,9 +231,9 @@ engine asks for a right. A change that none of the rights is to ends them, so
 `Signature::modifications` holds what came after to them: a field that is filled
 in takes `/Form /FillIn` or `/Import`, one that is added `/Add`, a signature in
 a field that is there `/Signature /Modify`, a comment that is changed
-`/Annots /Modify` or `/Import`. Instantiating a page template and changing an
-embedded file are reported as not permitted whatever is granted, because what
-they write, the tree of the pages or of the names, says other things as well.
+`/Annots /Modify` or `/Import`, and a page made of a template, with the fields on it,
+`/Form /SpawnTemplate`. Changing an embedded file is reported as not permitted whatever
+is granted, because what it writes, the tree of the names, says other things as well.
 
 **Writing.** `DocumentEditor::save_signed` reserves the `/Contents` gap,
 finishes the file, patches `/ByteRange` to describe what it finished, digests

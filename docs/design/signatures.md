@@ -344,8 +344,11 @@ object, and one parse of each object that moved says what it is. Two things chan
 of their own to say so, and are looked for: an object in an object stream that was itself
 written again (7.5.7), and the catalog, where a trailer names another (7.5.5). The streams a
 save adds to store objects and their places in are no change. `/DocMDP` `/P` (12.8.2.2): level 1
-permits nothing; 2, which is Table 254's default, permits form fill and signing; 3 adds
-annotations. `/FieldMDP` (12.8.2.4) narrows to the named fields under its `/Action`, and
+permits nothing; 2, which is Table 254's default, permits form fill, signing and pages made of
+the page templates; 3 adds annotations. Whether a page is one of a template is not taken from its
+saying so: `mdp/instances.rs` compares it with the template of the signed revision, object by
+object where a program copied them, and the pages of the two revisions by their order and by
+what each reads as, whatever nodes the tree has. `/FieldMDP` (12.8.2.4) narrows to the named fields under its `/Action`, and
 overrides the level: a locked field may not change however permissive `/P` is. The output is a
 list with each entry classified and marked `permitted`. What only adds a document security
 store or a document timestamp is ignored by both, at every level: Table 236 of ISO 32000-2 as the
