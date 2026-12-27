@@ -121,6 +121,7 @@ mod odd_support;
 
 /// The report made in code that the layout group times, and its markup.
 #[path = "../benches/support/made.rs"]
+#[cfg(feature = "html")]
 mod made;
 use plates::overprint_page;
 // The predefined CMaps the substituted CJK page reads its collection through
@@ -2223,7 +2224,7 @@ const FALLBACK_CHARACTERS: [(char, &[&str]); 5] = [
 /// each drawn in the face the fallback lookup gives it and embedded as a
 /// composite font. It asserts the document embeds at least two of the
 /// fallback faces, so the hash is about them.
-#[cfg(feature = "fallback-fonts")]
+#[cfg(all(feature = "fallback-fonts", feature = "html"))]
 fn fallback_produced_page() -> Vec<u8> {
     use tinker_pdf::{DocumentBuilder, FromHtml, PageBox};
     let html = concat!(
@@ -3457,6 +3458,7 @@ const GOLDEN: &[Fixture] = &[
     // of the page's 16 000 pixels and the floor is under half: a glyph drawn
     // as its outline keeps some ink, which is the hash's, and one drawn as
     // nothing paints none.
+    #[cfg(feature = "svg")]
     Fixture {
         name: "colour_glyphs",
         build: colour_support::colour_glyphs_page,
@@ -3556,7 +3558,7 @@ const GOLDEN: &[Fixture] = &[
     // mathematics, each embedded in the face the lookup gives it. The page
     // asserts it embeds two fallback faces at least, so the hash is about
     // them; a page whose faces stop drawing lands under the floor.
-    #[cfg(feature = "fallback-fonts")]
+    #[cfg(all(feature = "fallback-fonts", feature = "html"))]
     Fixture {
         name: "fallback_produced",
         build: fallback_produced_page,
@@ -3878,6 +3880,7 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     ),
     // A colour face's `COLR` version 1, `sbix` and `SVG ` glyphs written as
     // Type 3 procedures, on every target.
+    #[cfg(feature = "svg")]
     (
         "colour_glyphs",
         "749e7432242e35a68fac2b920d6db2b0e30e7665b026796db543b7a2ad90dbee",
@@ -3920,7 +3923,7 @@ const FINGERPRINTS: &[(&str, &str)] = &[
         "edited",
         "486a18a4d46ee77140ccfab060d3cb53b03426b8cd740b154b25aea7c9fcdb7f",
     ),
-    #[cfg(feature = "fallback-fonts")]
+    #[cfg(all(feature = "fallback-fonts", feature = "html"))]
     (
         "fallback_produced",
         "305f6be9d429ba45fca1708db1b4a069412f66ea6c0f52505fa118ae26a1cd4f",
@@ -4384,6 +4387,7 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "hyphenation",
         "e3cdac657ba49ed2d8f473f3fb6f75b984201388dbf1b5ab72cd3ccfe624105e",
     ),
+    #[cfg(feature = "svg")]
     (
         "colour_glyphs",
         "4771cf79b8d55def9f536a7a88f4ebb128e670d0ff7b95db153d5a2a69e5a9bd",
@@ -4420,7 +4424,7 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "edited",
         "dafcffb20af7c2cc6972a17a7c01221a577ee31950b1d91dd90914df0865ae37",
     ),
-    #[cfg(feature = "fallback-fonts")]
+    #[cfg(all(feature = "fallback-fonts", feature = "html"))]
     (
         "fallback_produced",
         "9e015f0b0d20ace5d350316c1421de9cda3ca000dd29035aa548f3b5af578252",
@@ -4881,6 +4885,7 @@ fn svg_output_is_stable_across_targets() {
             "hyphenation",
             "debd91b21ea7c95543b9d0d79c22957eee0fdb61e6f1499e60c36491ae84c9a9",
         ),
+        #[cfg(feature = "svg")]
         (
             "colour_glyphs",
             "e4e920b0078c5e27863366c98c1e2111e3c9eb241fadc9dc4478c4221d0fbe98",
@@ -4917,7 +4922,7 @@ fn svg_output_is_stable_across_targets() {
             "edited",
             "86be79633ae045b0442cbf18103c2e9e3c5e4a3f61e0456e8cc0646e92b63947",
         ),
-        #[cfg(feature = "fallback-fonts")]
+        #[cfg(all(feature = "fallback-fonts", feature = "html"))]
         (
             "fallback_produced",
             "0f61514a935c42f47cb15493f7ae0311daaf30028ab880d76b24b9e7fe6c036c",
@@ -6296,6 +6301,7 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "hyphenation",
         "(42.0, 42.80400000000009, 248.1240000000001, 310.404) (42, 49, 207, 269)",
     ),
+    #[cfg(feature = "svg")]
     (
         "colour_glyphs",
         "(24.0, 22.0, 136.0, 56.0) (24, 24, 112, 34)",
@@ -6329,7 +6335,7 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "edited",
         "(0.09999999999999964, 8.649999999999999, 285.0, 200.0) (0, 0, 285, 192)",
     ),
-    #[cfg(feature = "fallback-fonts")]
+    #[cfg(all(feature = "fallback-fonts", feature = "html"))]
     (
         "fallback_produced",
         "(42.516, 62.672000000000004, 102.264, 151.16) (42, 48, 61, 90)",
@@ -6711,6 +6717,7 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
         "hyphenation",
         "62e8662b8b07310240ed931f06e7b0d732be15b180f1fd812e8b7b210ca04e03",
     ),
+    #[cfg(feature = "svg")]
     (
         "colour_glyphs",
         "3aa52a237bf3c892286d58b0fa4a0f315efe50adced96e870c86f51989ed08e6",
@@ -11275,6 +11282,7 @@ const PAGE_FORMULAS: [&str; 10] = [
 /// them in a sentence, laid out from their MathML. Its words and its formulas
 /// are set in the committed mathematics face, which the page's own style
 /// carries, so every build lays out one page.
+#[cfg(feature = "html")]
 fn page_of_formulas() -> Vec<u8> {
     use mathml_support::face::{data_url, MathFace};
     use tinker_pdf::{FromHtml as _, PageBox};
@@ -11307,6 +11315,7 @@ fn page_of_formulas() -> Vec<u8> {
 /// one that moved a token another tree. Before it hashes, it holds both readings
 /// of every formula to the MathML it was laid out from, so a page that stops
 /// being read fails rather than becomes the pin.
+#[cfg(feature = "html")]
 #[test]
 fn page_mathematics_is_stable_across_targets() {
     use tinker_pdf::math::canonical;
@@ -13303,6 +13312,7 @@ const WATERMARKED_PAGE: &str = "b621b67f2d9dc1e191317aa47d329efdd6b0d92a82c1ef66
 /// the turn's own sine and cosine and by what the letters cover, and the record
 /// of each. Before it hashes, it holds the two renders to be other pictures and
 /// the records to be read back.
+#[cfg(feature = "svg")]
 #[test]
 fn a_watermarked_page_is_the_same_on_every_target() {
     use tinker_pdf::typeset::{TextFont, TextStyle};
@@ -15003,6 +15013,7 @@ const HTML_IN_A_BOX: &str = "5d9ecca5746100a708e4269d3f552a83a64f23319901c49d209
 /// lines' lengths choose, where the box stands by the turn's own sine and cosine, and
 /// the link's corners there. Before it hashes, it holds that the text was made
 /// smaller and is read back.
+#[cfg(feature = "html")]
 #[test]
 fn html_in_a_box_is_the_same_on_every_target() {
     use tinker_pdf::epub::read::{Resources, Unavailable};
@@ -15679,6 +15690,7 @@ fn page_of_a_form_with_a_font() -> Vec<u8> {
 /// the lines' lengths choose, the lines themselves, where a caption's are, and how the page
 /// they are set on becomes the look; the file is hashed, and its pixels. Before it hashes, it
 /// holds that the size is one that was chosen, and that each look is read as its text is.
+#[cfg(feature = "html")]
 #[test]
 fn a_rich_text_is_drawn_the_same_on_every_target() {
     use tinker_pdf::{annotate, Annotation, AnnotationPayload, RichText, WarningKind};
@@ -15767,6 +15779,7 @@ const RICH_FIELDS: &str = "e84e54a4bb54a69fb2e20c38d60d0004d5a87882a4d71ae4be235
 /// look of its widget; the file is hashed, and its pixels. Before it hashes, it holds that
 /// both are read as they are written, and that both are smaller than a field's text is that
 /// has room.
+#[cfg(feature = "html")]
 #[test]
 fn rich_fields_are_drawn_the_same_on_every_target() {
     use tinker_pdf::field_flags::{MULTILINE, RICH_TEXT};
@@ -16024,6 +16037,7 @@ const LAYOUT_MADE_IN_CODE: &str =
 /// hyphens, lists, columns with a rule between them, and a table over pages in each
 /// chapter, its header and its footer on each of them. Before it hashes, it holds that the
 /// report is the document its markup is, to the byte, and that a table is read once.
+#[cfg(feature = "html")]
 #[test]
 fn a_layout_made_in_code_is_the_same_on_every_target() {
     let files = made::Files {

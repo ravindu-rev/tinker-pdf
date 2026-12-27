@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use tinker_pdf_layout::math::operators::{entry, Form};
+use tinker_pdf_unicode::math::operators::{entry, Form};
 
 use super::element::MathElement;
 use super::tree::{Atom, Built, Hung, Line, Reader};

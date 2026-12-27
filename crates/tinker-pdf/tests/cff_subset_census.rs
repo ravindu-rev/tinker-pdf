@@ -74,12 +74,15 @@ fn open_corpus_file(bytes: Vec<u8>) -> Opened {
 /// so the walk can count a document this engine laid out apart from the PDFs.
 #[test]
 fn the_walk_counts_a_synthesised_document_apart_from_the_pdfs() {
-    let html = b"<!DOCTYPE html>\n<html><head><title>A page</title></head>\n\
-                 <body><p>A page of HTML under a .pdf name.</p></body></html>\n";
-    assert!(
-        matches!(open_corpus_file(html.to_vec()), Opened::Synthesised),
-        "an HTML page is laid out, not read"
-    );
+    #[cfg(feature = "html")]
+    {
+        let html = b"<!DOCTYPE html>\n<html><head><title>A page</title></head>\n\
+                     <body><p>A page of HTML under a .pdf name.</p></body></html>\n";
+        assert!(
+            matches!(open_corpus_file(html.to_vec()), Opened::Synthesised),
+            "an HTML page is laid out, not read"
+        );
+    }
 
     let mut builder = tinker_pdf::DocumentBuilder::new();
     builder.add_page(100.0, 100.0, |_| {});

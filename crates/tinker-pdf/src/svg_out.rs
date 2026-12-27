@@ -70,7 +70,7 @@
 //!   image four hundred times is four hundred copies of the image in the
 //!   markup. Smaller pictures are written in place, where a reference would
 //!   save less than it costs, and so is every picture past the
-//!   [`tinker_pdf_svg::Limits::DEFAULT`] number of expansions, so a file this
+//!   number that `tinker-pdf-svg` expands, so a file this
 //!   writes is never one its reader refuses for having too many.
 //! - **A number is never `inf` or `NaN`.** A path segment with a point that
 //!   is not finite is dropped, as the rasterizer's path builder drops it, so
@@ -282,7 +282,18 @@ const REUSE_AT: usize = 512;
 
 /// How many `<use>` references one page's markup may make: as many as
 /// `tinker-pdf-svg` expands, so the reader never refuses a file for them.
-const MAX_REFERENCES: usize = tinker_pdf_svg::Limits::DEFAULT.max_uses;
+const MAX_REFERENCES: usize = 4_096;
+
+/// How many nodes and how many segments of paths `tinker-pdf-svg` draws of one file.
+const DRAWN: (usize, usize) = (65_536, 1 << 20);
+
+/// The reader's own numbers, which this writer keeps to in a build without it.
+#[cfg(feature = "svg")]
+const _: () = {
+    let limits = tinker_pdf_svg::Limits::DEFAULT;
+    assert!(MAX_REFERENCES == limits.max_uses);
+    assert!(DRAWN.0 == limits.max_nodes && DRAWN.1 == limits.max_segments);
+};
 
 /// The budget a write runs under: the caller's, and never more than the cap.
 fn budget(options: &SvgOptions) -> usize {

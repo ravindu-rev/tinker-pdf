@@ -103,6 +103,7 @@ dependencies = [
  "tinker-pdf-render",
  "tinker-pdf-shape",
  "tinker-pdf-svg",
+ "tinker-pdf-unicode",
  "tinker-pdf-xml",
  "tinker-pdf-zip",
 ]

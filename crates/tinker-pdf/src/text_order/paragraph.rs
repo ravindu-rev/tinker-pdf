@@ -56,9 +56,9 @@
 //!   edge whatever ended it, so two show a paragraph no better than a list.
 
 use tinker_pdf_content::{TextChar, TextLine, WritingMode};
-use tinker_pdf_layout::unicode::{line_break_class, Class};
 use tinker_pdf_shape::bidi::{draws, logical_order, order_in_paragraph, BaseDirection, Context};
 use tinker_pdf_shape::unicode::{bidi_class, bracket, BidiClass};
+use tinker_pdf_unicode::unicode::{line_break_class, Class};
 
 use super::{extent, found_baseline, is_mark, may_share, Cell, INSERTED_SPACE_GAP};
 
@@ -604,9 +604,9 @@ mod tests {
         add_line, adrift, said, signs_before_numbers, Paragraphs, Round, CONTEXT, LOOK_BACK,
     };
     use tinker_pdf_content::{Quad, TextBlock, TextChar, TextLine, TextPage, WritingMode};
-    use tinker_pdf_layout::uax14::{opportunities, Tailoring};
     use tinker_pdf_shape::bidi::{BaseDirection, Paragraph};
     use tinker_pdf_shape::unicode::bidi_class;
+    use tinker_pdf_unicode::uax14::{opportunities, Tailoring};
     use BaseDirection::{LeftToRight, RightToLeft};
 
     /// **A mark that stands apart from its word is told**: what UAX #14 keeps with what is

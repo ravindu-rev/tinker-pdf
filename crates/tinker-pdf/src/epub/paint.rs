@@ -135,6 +135,7 @@ use tinker_pdf_layout::{
     BackgroundLayer, BoxFragment, BoxNode, ClipFragment, Content, CutFragment, Decoration,
     Embedding, EmbeddingKind, FrameKind, MathRun, Page as LayoutPage, ReplacedFragment, TextRun,
 };
+use tinker_pdf_math::affine::{concat, invert, rotation, IDENTITY};
 use tinker_pdf_shape::bidi::{
     drawn_direction, order_units, reorder, BaseDirection, Level, Paragraph,
 };
@@ -144,7 +145,6 @@ use tinker_pdf_shape::unicode::{
     bidi_class, canonical_composite, joining_type, mark_category, BidiClass, JoiningType,
 };
 use tinker_pdf_shape::{ShapedRun, Tag};
-use tinker_pdf_svg::transform::{concat, invert, rotation, IDENTITY};
 
 use super::controls::{self, Mark};
 use super::math_face::{grown, Grown};
@@ -161,6 +161,8 @@ use crate::colour_glyphs::forbids_transparency;
 // imported above under that name and is a different thing: layout's is a
 // measurement and this one is a position on a page.
 use crate::shaping::Placed;
+pub(crate) use crate::standard_faces::{base_font_name, standard_width};
+pub use crate::standard_faces::{Face, Generic};
 use crate::structure::{part_of, Declarations};
 
 /// How many codes one overflow font holds: 32 through 255.
@@ -176,38 +178,6 @@ pub const OVERFLOW_FIRST: u8 = 32;
 /// The resource name of the Symbol font a formula is drawn in where no text
 /// face has its characters.
 const SYMBOL_RESOURCE: &[u8] = b"Bs";
-
-/// Which of the three generic families a run resolved to.
-///
-/// `cursive` and `fantasy` are `css-fonts-4` generic families this build has
-/// no face for, and they resolve to `serif` — **which is what a reading system
-/// with no such face does**, and is the one place here where a value is mapped
-/// onto a neighbour. It is recorded rather than silent: the resolution is a
-/// property of having only the standard 14, and a book that embeds a face
-/// under a family name it also lists gets that face instead.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Generic {
-    /// `serif`, and the initial value.
-    Serif,
-    /// `sans-serif`.
-    SansSerif,
-    /// `monospace`.
-    Monospace,
-}
-
-/// One of the twelve text faces of the standard 14.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Face {
-    /// The generic family.
-    pub generic: Generic,
-    /// `font-weight` at or above 600, which is `css-fonts-4` §2.2's own
-    /// threshold for a face that has only two weights.
-    pub bold: bool,
-    /// `font-style` other than `normal`. Times has an italic and Helvetica an
-    /// oblique, and `css-fonts-4` §5.2 makes either an acceptable match for
-    /// the other.
-    pub italic: bool,
-}
 
 /// Which face one character is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -976,43 +946,6 @@ impl Face {
         generic * 4 + usize::from(self.bold) * 2 + usize::from(self.italic)
     }
 
-    /// The `/BaseFont` name, from Annex D.1's table.
-    #[must_use]
-    pub fn base_font(self) -> &'static [u8] {
-        match (self.generic, self.bold, self.italic) {
-            (Generic::Serif, false, false) => b"Times-Roman",
-            (Generic::Serif, false, true) => b"Times-Italic",
-            (Generic::Serif, true, false) => b"Times-Bold",
-            (Generic::Serif, true, true) => b"Times-BoldItalic",
-            (Generic::SansSerif, false, false) => b"Helvetica",
-            (Generic::SansSerif, false, true) => b"Helvetica-Oblique",
-            (Generic::SansSerif, true, false) => b"Helvetica-Bold",
-            (Generic::SansSerif, true, true) => b"Helvetica-BoldOblique",
-            (Generic::Monospace, false, false) => b"Courier",
-            (Generic::Monospace, false, true) => b"Courier-Oblique",
-            (Generic::Monospace, true, false) => b"Courier-Bold",
-            (Generic::Monospace, true, true) => b"Courier-BoldOblique",
-        }
-    }
-
-    /// The face whose **advances** this one shares.
-    ///
-    /// Helvetica and Helvetica-Oblique publish the same widths and so do the
-    /// four Couriers, which is why [`Standard14`] has nine variants for twelve
-    /// faces rather than twelve.
-    #[must_use]
-    pub fn standard(self) -> Standard14 {
-        match (self.generic, self.bold, self.italic) {
-            (Generic::Serif, false, false) => Standard14::TimesRoman,
-            (Generic::Serif, false, true) => Standard14::TimesItalic,
-            (Generic::Serif, true, false) => Standard14::TimesBold,
-            (Generic::Serif, true, true) => Standard14::TimesBoldItalic,
-            (Generic::SansSerif, false, _) => Standard14::Helvetica,
-            (Generic::SansSerif, true, _) => Standard14::HelveticaBold,
-            (Generic::Monospace, _, _) => Standard14::Courier,
-        }
-    }
-
     /// The ascent and descent, as fractions of the em.
     ///
     /// Adobe's published AFM `Ascender` and `Descender` for the three families,
@@ -1148,48 +1081,6 @@ pub(super) fn stand_in(face: Face) -> Option<&'static Sfnt<'static>> {
 #[cfg(not(feature = "bundled-fonts"))]
 pub(super) fn stand_in(_face: Face) -> Option<&'static Sfnt<'static>> {
     None
-}
-
-/// How wide `face` sets `ch` where no stand-in draws it — through the simple
-/// font's own encoding or through its overflow font — in thousandths of an
-/// em. The one number for both ends: [`BookMetrics::advance`] measures with
-/// it and [`Fonts::register`] writes the overflow font's `/Widths` from it,
-/// so the pen layout moved and the pen a reader moves agree.
-///
-/// - **A nonspacing mark (`Bidi_Class` `NSM`) is zero.** It is the kind of
-///   character that has no advance of its own, and the standard 14 have no
-///   glyph for one to say otherwise; [`Standard14::advance`] answers with a
-///   space's width for any character its table lacks, and a Hebrew point or
-///   an Arabic haraka measured that way was a glyph as wide as a letter,
-///   drawn after its letter. Extraction pairs a mark with the base it sits
-///   on, and a letter's second such mark sat past its letter's box, nearer
-///   the glyph drawn next, and was read with it:
-///   `sample-regime-anticancer-arabic.epub`'s `يًّا` came back with its
-///   FATHATAN on the letter before (CI run 38041540464). Zero, it is drawn
-///   on its letter ([`draw_coded`]). The class is the one [`mark_clusters`]
-///   and ruling 14's pairing both test, so a character measured as a mark
-///   is drawn and read as one. Zero comes first: a combining kana voiced
-///   sound mark is `W` to UAX #11 and a mark all the same.
-/// - **An East Asian character is one em**, in every face that has one, and
-///   the standard 14 have none at all — so the number cannot come from
-///   `Standard14`, which would set a Japanese line at a third of its width.
-///   UAX #11's own classification is what decides, through the table
-///   `tinker-pdf-layout` already vendors for UAX #14.
-/// - **Anything else is `Standard14`'s**: Adobe's published advance, or its
-///   base letter's, or a space's.
-///
-/// Not [`Standard14::advance`] itself, which a PDF *read* without `/Widths`
-/// also asks: a leaf crate has no `Bidi_Class` table, and whether a document
-/// that names a standard face and maps a code to a mark meant it to advance
-/// is that document's to say, not this painter's.
-pub(crate) fn standard_width(face: Face, ch: char) -> f64 {
-    if bidi_class(ch) == BidiClass::NSM {
-        return 0.0;
-    }
-    if tinker_pdf_layout::unicode::is_east_asian(ch) {
-        return 1000.0;
-    }
-    f64::from(face.standard().advance(ch).0)
 }
 
 /// Advances and line heights for a book, through whichever face each character
@@ -3925,24 +3816,6 @@ impl<'a> Fonts<'a> {
                 })
             }
         }
-    }
-}
-
-/// A `/BaseFont` name for an embedded face, from the family the book declared.
-///
-/// Reduced to the characters a PDF name may hold without escaping, because a
-/// family name is an author's string and may contain a space, a `#` or a
-/// parenthesis. An empty result becomes `Embedded`, so a face declared under a
-/// family of punctuation still gets a name rather than an empty one.
-pub(crate) fn base_font_name(family: &str) -> Vec<u8> {
-    let cleaned: String = family
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .collect();
-    if cleaned.is_empty() {
-        b"Embedded".to_vec()
-    } else {
-        cleaned.into_bytes()
     }
 }
 

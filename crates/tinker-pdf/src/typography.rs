@@ -9,7 +9,37 @@
 //! Design and measures: `docs/design/epub-layout.md`.
 
 /// How a paragraph is broken into lines ([`Typography::line_breaking`]).
-pub use tinker_pdf_layout::LineBreaking;
+///
+/// A text in a narrow column, opened with its lines broken in each way:
+///
+/// ```
+/// use tinker_pdf::{Document, LineBreaking, OpenError, OpenOptions};
+///
+/// let text = "The old mill at a riverside stood for a hundred years, notwithstanding floods.";
+/// let lines = |line_breaking| {
+///     let mut options = OpenOptions::at_page(240.0, 300.0);
+///     options.typography.line_breaking = line_breaking;
+///     let document = Document::open_markdown(text.as_bytes(), &options)?;
+///     let read = document.page(0).expect("a page").text().plain_text();
+///     Ok::<_, OpenError>(Vec::from_iter(read.lines().map(str::to_owned)))
+/// };
+/// let [greedy, optimal] = [lines(LineBreaking::Greedy)?, lines(LineBreaking::Optimal)?];
+/// assert_eq!(greedy[0], "The old mill at a riverside stood");
+/// // A word fewer, so that the lines after it are nearer to it in length.
+/// assert_eq!(optimal[0], "The old mill at a riverside");
+/// assert_eq!(greedy.len(), optimal.len());
+/// # Ok::<(), OpenError>(())
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LineBreaking {
+    /// Line by line, each with as much as it has room for.
+    #[default]
+    Greedy,
+    /// All of its lines at once, so that they are as evenly filled as they can be: the least
+    /// total demerits of all the ways to break it (`docs/design/epub-layout.md`).
+    Optimal,
+}
 
 /// How finely text is set, for a document whose pages its own file does not have.
 ///

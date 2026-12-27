@@ -2920,7 +2920,8 @@ What it does:
   graphic its decoder refuses or that nothing places — a strike of no size,
   a `CBDT` glyph with no horizontal bearings (`BitmapRefused`, with a
   `BitmapRefusal` saying which) — an `SVG ` document the table or the scene
-  refused, or a glyph whose element it does not hold (`SvgRefused`, with an
+  refused, a glyph whose element it does not hold, or any such document in a build
+  without the feature `svg` (`SvgRefused`, with an
   `SvgGlyphRefusal`) — and, under a profile that forbids
   transparency, one needing an alpha, a soft mask, a group or a blend mode,
   a bitmap's `/SMask` and an `SVG ` scene's translucent or masked shapes and

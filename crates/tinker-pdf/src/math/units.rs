@@ -14,10 +14,10 @@ use std::sync::Arc;
 
 use tinker_pdf_content::{HeldBoxes, Quad, TextChar, TextPage, TextPosition, WritingMode};
 use tinker_pdf_font::base14::{Standard14, StandardGlyph};
-use tinker_pdf_layout::math::letters;
-use tinker_pdf_layout::math::operators::{entry, pieces, Form};
-use tinker_pdf_layout::metrics::StretchAxis;
-use tinker_pdf_layout::unicode;
+use tinker_pdf_unicode::math::letters;
+use tinker_pdf_unicode::math::operators::{entry, pieces, Form};
+use tinker_pdf_unicode::math::StretchAxis;
+use tinker_pdf_unicode::unicode;
 
 use super::zones::accent_side;
 use crate::tables::TableRule;

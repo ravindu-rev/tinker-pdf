@@ -60,6 +60,21 @@ pub enum BuildFeature {
     Ofd,
     /// `xps`: XPS and OpenXPS documents.
     Xps,
+    /// `fb2`: FictionBook 2 books, loose or in a ZIP of the one file.
+    Fb2,
+    /// `mail`: mails, by [`Document::open_mail`](crate::Document::open_mail).
+    Mail,
+    /// `markdown`: Markdown, by [`Document::open_markdown`](crate::Document::open_markdown) and
+    /// [`FromHtml::from_markdown`](crate::FromHtml::from_markdown).
+    Markdown,
+    /// `text`: plain texts, by [`Document::open_text`](crate::Document::open_text).
+    Text,
+    /// `html`: HTML and CSS, opened and made into documents ([`FromHtml`](crate::FromHtml)), the
+    /// layout API, HTML in a box on a page, and rich text shown in its own style.
+    Html,
+    /// `svg`: SVG, opened, placed on a page ([`Artwork`](crate::Artwork)) and drawn as the glyphs
+    /// of a colour font.
+    Svg,
 }
 
 impl BuildFeature {
@@ -71,6 +86,12 @@ impl BuildFeature {
         BuildFeature::Mobi,
         BuildFeature::Ofd,
         BuildFeature::Xps,
+        BuildFeature::Fb2,
+        BuildFeature::Mail,
+        BuildFeature::Markdown,
+        BuildFeature::Text,
+        BuildFeature::Html,
+        BuildFeature::Svg,
     ];
 
     /// The name that Cargo has for it, as `epub`.
@@ -83,6 +104,12 @@ impl BuildFeature {
             BuildFeature::Mobi => "mobi",
             BuildFeature::Ofd => "ofd",
             BuildFeature::Xps => "xps",
+            BuildFeature::Fb2 => "fb2",
+            BuildFeature::Mail => "mail",
+            BuildFeature::Markdown => "markdown",
+            BuildFeature::Text => "text",
+            BuildFeature::Html => "html",
+            BuildFeature::Svg => "svg",
         }
     }
 
@@ -96,6 +123,12 @@ impl BuildFeature {
             BuildFeature::Mobi => cfg!(feature = "mobi"),
             BuildFeature::Ofd => cfg!(feature = "ofd"),
             BuildFeature::Xps => cfg!(feature = "xps"),
+            BuildFeature::Fb2 => cfg!(feature = "fb2"),
+            BuildFeature::Mail => cfg!(feature = "mail"),
+            BuildFeature::Markdown => cfg!(feature = "markdown"),
+            BuildFeature::Text => cfg!(feature = "text"),
+            BuildFeature::Html => cfg!(feature = "html"),
+            BuildFeature::Svg => cfg!(feature = "svg"),
         }
     }
 
@@ -108,6 +141,12 @@ impl BuildFeature {
             BuildFeature::Mobi => "Mobipocket books",
             BuildFeature::Ofd => "OFD files",
             BuildFeature::Xps => "XPS documents",
+            BuildFeature::Fb2 => "FictionBook files",
+            BuildFeature::Mail => "mails",
+            BuildFeature::Markdown => "Markdown",
+            BuildFeature::Text => "plain texts",
+            BuildFeature::Html => "HTML",
+            BuildFeature::Svg => "SVG drawings",
         }
     }
 
@@ -136,7 +175,9 @@ pub(crate) fn left_out_by(container: Container) -> Option<BuildFeature> {
 pub(crate) fn left_out_alone(kind: Standalone) -> Option<BuildFeature> {
     match kind {
         Standalone::Image(_) => BuildFeature::Images.left_out(),
-        Standalone::Svg | Standalone::Html | Standalone::Fb2 => None,
+        Standalone::Fb2 => BuildFeature::Fb2.left_out(),
+        Standalone::Html => BuildFeature::Html.left_out(),
+        Standalone::Svg => BuildFeature::Svg.left_out(),
     }
 }
 

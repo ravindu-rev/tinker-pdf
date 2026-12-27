@@ -43,7 +43,7 @@
 //! and takes at most [`tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`] of one and
 //! [`tinker_pdf_zip::limits::MAX_ZIP_INFLATED`] of them all. What is past one
 //! of these is not taken, and [`crate::ArchiveWarning::HostResourceRefused`]
-//! says so. A name is at most [`crate::epub::MAX_OCF_PATH_LEN`] bytes, and what
+//! says so. A name is at most 65 535 bytes, as a path in an EPUB is, and what
 //! it is resolved against at most [`tinker_pdf_zip::limits::MAX_ZIP_NAME_LEN`]
 //! up to its last `/`, so that a short document cannot make many long names; a
 //! reference past either names nothing.
@@ -57,9 +57,11 @@ use tinker_pdf_cos::filespec::FilePath;
 use tinker_pdf_zip::limits::MAX_ZIP_NAME_LEN;
 use tinker_pdf_zip::Limits as ContainerLimits;
 
-use crate::epub::ocf::{resolve_reference, OCF_ROOT};
+#[cfg(feature = "html")]
 use crate::epub::read::{Resources, Unavailable};
+#[cfg(feature = "html")]
 use crate::epub::Limits;
+use crate::paths::{self, OCF_ROOT};
 
 /// A host that answers for what a document names outside itself.
 ///
@@ -376,20 +378,20 @@ impl HostResources {
     }
 
     /// The name of what `reference`, made at `referring`, names, where it names
-    /// anything a host could answer for.
+    /// anything a host could answer for and is no more than `most` bytes.
     pub(crate) fn name(
         &self,
         referring: &str,
         reference: &str,
-        limits: &Limits,
+        most: usize,
     ) -> Option<ResourceName> {
-        self.place.name(referring, reference, limits)
+        self.place.name(referring, reference, most)
     }
 
     /// The name of the file at `path`, a path in a file specification, which is
     /// from where the document lies or from the root (7.11.2.2): its names are
     /// what they are, and not the parts of a URL with escapes to undo.
-    pub(crate) fn file(&self, path: &FilePath, limits: &Limits) -> Option<ResourceName> {
+    pub(crate) fn file(&self, path: &FilePath, most: usize) -> Option<ResourceName> {
         // One that ends at a folder names no file.
         let last = path.names.last()?;
         if matches!(last.as_str(), "" | "." | "..") {
@@ -398,7 +400,7 @@ impl HostResources {
         // Charged before anything is built from it, as `Place::name` charges
         // what it is handed.
         let long = path.names.iter().map(|name| name.len() + 1).sum::<usize>();
-        if long > limits.max_path_len {
+        if long > most {
             return None;
         }
         let mut reference = String::with_capacity(long);
@@ -414,10 +416,11 @@ impl HostResources {
                 }
             }
         }
-        self.name("", &reference, limits)
+        self.name("", &reference, most)
     }
 
     /// What `name` stands for, asked for the first time and remembered after.
+    #[cfg(feature = "html")]
     pub(crate) fn ask(&mut self, name: ResourceName) -> Result<(String, Vec<u8>), Unavailable> {
         match self.answer(&name) {
             Ok(bytes) => Ok((name.as_str().to_owned(), bytes.to_vec())),
@@ -479,6 +482,7 @@ impl core::fmt::Debug for HostResources {
     }
 }
 
+#[cfg(feature = "html")]
 impl Resources for HostResources {
     fn fetch(
         &mut self,
@@ -487,13 +491,13 @@ impl Resources for HostResources {
         limits: &Limits,
     ) -> Result<(String, Vec<u8>), Unavailable> {
         let name = self
-            .name(referring, reference, limits)
+            .name(referring, reference, limits.max_path_len)
             .ok_or(Unavailable::Missing)?;
         self.ask(name)
     }
 
     fn rebase(&mut self, href: Option<&str>, limits: &Limits) {
-        self.place.rebase(href, limits);
+        self.place.rebase(href, limits.max_path_len);
     }
 }
 
@@ -510,6 +514,7 @@ pub(crate) fn is_outside(referring: &str, reference: &str) -> bool {
 #[derive(Clone)]
 struct Place {
     /// The document's own address.
+    #[cfg(feature = "html")]
     address: Base,
     /// That, or what its `<base href>` names.
     base: Base,
@@ -528,6 +533,7 @@ enum Base {
     Url(String),
     /// Somewhere no name reaches: a `<base>` that climbs above the root, or one
     /// that names a host and no scheme to reach it by.
+    #[cfg(feature = "html")]
     Nowhere,
 }
 
@@ -535,6 +541,7 @@ impl Place {
     fn of(address: Base, rooted: bool) -> Place {
         Place {
             base: address.clone(),
+            #[cfg(feature = "html")]
             address,
             rooted,
         }
@@ -551,8 +558,10 @@ impl Place {
         } else {
             Base::Path(host_path(address)?)
         };
-        let (Base::Url(text) | Base::Path(text)) = &address else {
-            return None;
+        let text = match &address {
+            Base::Url(text) | Base::Path(text) => text,
+            #[cfg(feature = "html")]
+            Base::Nowhere => return None,
         };
         is_near(text).then(|| Place::of(address, true))
     }
@@ -560,16 +569,15 @@ impl Place {
     /// The name of what `reference` names, written in the document at
     /// `referring`: this one where that is empty, and else a resource it was
     /// answered with, by its name.
-    fn name(&self, referring: &str, reference: &str, limits: &Limits) -> Option<ResourceName> {
+    fn name(&self, referring: &str, reference: &str, most: usize) -> Option<ResourceName> {
         // Charged before anything is built from it, as `resolve_reference`
         // charges a container's.
-        if reference.len() > limits.max_path_len {
+        if reference.len() > most {
             return None;
         }
         let reference = stripped(reference);
         let reference = reference.split('#').next().filter(|r| !r.is_empty())?;
-        let url =
-            |url: String| (url.len() <= limits.max_path_len).then_some(ResourceName::Url(url));
+        let url = |url: String| (url.len() <= most).then_some(ResourceName::Url(url));
         if scheme_of(reference).is_some() {
             return url(absolute(reference)?);
         }
@@ -580,16 +588,18 @@ impl Place {
             _ if !referring.is_empty() => referring,
             Base::Path(path) => path,
             Base::Url(base) => return url(relative(base, reference)?),
+            #[cfg(feature = "html")]
             Base::Nowhere => return None,
         };
-        beside(from, self.rooted, reference, limits).map(ResourceName::Beside)
+        beside(from, self.rooted, reference, most).map(ResourceName::Beside)
     }
 
     /// Sets what the document's references resolve against: what its
     /// `<base href>` names (HTML §4.2.3), itself resolved against where the
     /// document lies, and that address where it has none that is a base.
-    fn rebase(&mut self, href: Option<&str>, limits: &Limits) {
-        let href = href.filter(|href| href.len() <= limits.max_path_len);
+    #[cfg(feature = "html")]
+    fn rebase(&mut self, href: Option<&str>, most: usize) {
+        let href = href.filter(|href| href.len() <= most);
         let href = stripped(href.unwrap_or_default());
         self.base = match href.split('#').next() {
             None | Some("") => self.address.clone(),
@@ -600,7 +610,7 @@ impl Place {
             Some(href) => match &self.address {
                 Base::Url(from) => relative(from, href).map_or(Base::Nowhere, Base::Url),
                 Base::Path(from) => {
-                    folder(from, self.rooted, href, limits).map_or(Base::Nowhere, Base::Path)
+                    folder(from, self.rooted, href, most).map_or(Base::Nowhere, Base::Path)
                 }
                 Base::Nowhere => Base::Nowhere,
             },
@@ -641,7 +651,7 @@ fn host_path(address: &str) -> Option<String> {
             ".." => {
                 names.pop()?;
             }
-            _ if crate::epub::ocf::segment_defect(name).is_some() => return None,
+            _ if paths::segment_defect(name).is_some() => return None,
             _ => names.push(name),
         }
     }
@@ -654,7 +664,7 @@ fn host_path(address: &str) -> Option<String> {
 
 /// The path `reference` names from the document at `from`, or `None` where it
 /// names none below the root.
-fn beside(from: &str, rooted: bool, reference: &str, limits: &Limits) -> Option<String> {
+fn beside(from: &str, rooted: bool, reference: &str, most: usize) -> Option<String> {
     let path = reference.split('?').next()?.replace('\\', "/");
     // `//host/a` names another host, with no scheme to reach it by, and `a/`,
     // `a/.` and `a/..` name folders.
@@ -670,13 +680,14 @@ fn beside(from: &str, rooted: bool, reference: &str, limits: &Limits) -> Option<
     // An escaped `.` is a `.` (RFC 3986 §6.2.2.2), a dot segment's among them.
     let path = unescaped(path);
     let names: Vec<&str> = path.split('/').filter(|name| !name.is_empty()).collect();
-    resolve_reference(from, &names.join("/"), limits).ok()
+    paths::resolve(from, &names.join("/"), most).ok()
 }
 
 /// The folder `href` names from the document at `from`, ending in `/` where it
 /// is not the root: what is left of its path once its last name is taken off,
 /// `.` and `..` being folders.
-fn folder(from: &str, rooted: bool, href: &str, limits: &Limits) -> Option<String> {
+#[cfg(feature = "html")]
+fn folder(from: &str, rooted: bool, href: &str, most: usize) -> Option<String> {
     let path = href.split('?').next()?.replace('\\', "/");
     let last = path.rsplit('/').next()?;
     let up_to = if matches!(last, "." | "..") {
@@ -685,7 +696,7 @@ fn folder(from: &str, rooted: bool, href: &str, limits: &Limits) -> Option<Strin
         path.get(..path.len() - last.len())?.to_owned()
     };
     // A file in the folder is named, and its name taken off again.
-    beside(from, rooted, &format!("{up_to}x"), limits)?
+    beside(from, rooted, &format!("{up_to}x"), most)?
         .strip_suffix('x')
         .map(str::to_owned)
 }

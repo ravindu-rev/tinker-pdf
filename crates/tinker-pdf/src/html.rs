@@ -379,6 +379,7 @@ pub trait FromHtml: Sized {
     ///
     /// # Errors
     /// The same as [`FromHtml::from_html`].
+    #[cfg(feature = "markdown")]
     fn from_markdown(
         text: &str,
         stylesheet: &str,
@@ -393,6 +394,7 @@ pub trait FromHtml: Sized {
     ///
     /// # Errors
     /// The same as [`FromHtml::from_html`].
+    #[cfg(feature = "markdown")]
     fn from_markdown_with<R: Resources>(
         text: &str,
         stylesheet: &str,

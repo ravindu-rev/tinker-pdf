@@ -47,6 +47,7 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod affine;
 pub mod geo;
 
 /// π/2, split so that the product with the quadrant count is exact.

@@ -46,11 +46,11 @@
 use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_font::Sfnt;
-use tinker_pdf_layout::unicode::{
+use tinker_pdf_shape::unicode::{script, Script};
+use tinker_pdf_unicode::unicode::{
     is_emoji_presentation, is_extended_pictographic, is_math, is_math_or_other_symbol,
     is_other_number,
 };
-use tinker_pdf_shape::unicode::{script, Script};
 
 /// The faces a build carries, as the lookup asks them.
 pub(crate) trait FaceTable {
@@ -63,6 +63,7 @@ pub(crate) trait FaceTable {
 /// crate that made it, and the characters its `cmap` maps.
 pub(crate) struct CarriedFace {
     /// The family, as the design's tables and the lookup name it.
+    #[cfg(feature = "html")]
     family: &'static str,
     /// The program, as `tinker_pdf_font::bundled` made it ready.
     program: Arc<Vec<u8>>,
@@ -73,6 +74,7 @@ pub(crate) struct CarriedFace {
 
 impl CarriedFace {
     /// The family, as the lookup names it.
+    #[cfg(feature = "html")]
     pub(crate) fn family(&self) -> &'static str {
         self.family
     }
@@ -105,6 +107,7 @@ impl CarriedFace {
             }
         }
         Some(CarriedFace {
+            #[cfg(feature = "html")]
             family,
             program,
             coverage,
@@ -248,6 +251,7 @@ impl Carried {
     }
 
     /// How many faces the build carries.
+    #[cfg(feature = "html")]
     pub(crate) fn len(&self) -> usize {
         self.families.len()
     }
@@ -788,7 +792,7 @@ pub(crate) fn fallback_face_drawing(
 mod tests {
     use super::*;
     use std::collections::HashMap;
-    use tinker_pdf_layout::unicode::is_letter_or_number;
+    use tinker_pdf_unicode::unicode::is_letter_or_number;
 
     /// **The reading path reports the scripts the design reports**: the
     /// codes of [`REPORTED`] are, ascending, those of the design's three

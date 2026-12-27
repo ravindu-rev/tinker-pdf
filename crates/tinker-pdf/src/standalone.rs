@@ -131,14 +131,21 @@
 //! missing by the warning that is there for it.
 
 use std::borrow::Cow;
+#[cfg(feature = "html")]
 use std::sync::Arc;
 
+#[cfg(feature = "html")]
 use tinker_pdf_cos::{CosDocument, DocumentEditor, EmbeddedFile, WriteOptions};
 use tinker_pdf_filters::is_bmp;
 
-use crate::cbz::{image_format, ArchiveRefusal, ArchiveReport, ArchiveWarning, ImageFormat};
+use crate::book::BookLayout;
+#[cfg(feature = "html")]
+use crate::cbz::ArchiveWarning;
+use crate::cbz::{image_format, ArchiveRefusal, ArchiveReport, ImageFormat};
+#[cfg(feature = "html")]
 use crate::epub::read::{Resources, Unavailable};
-use crate::epub::{self, BookLayout, Loose};
+#[cfg(feature = "html")]
+use crate::epub::{self, Loose};
 use crate::host_resources::HostResources;
 use crate::typography::Typography;
 use crate::DocumentLimits;
@@ -626,6 +633,13 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// [`ArchiveRefusal::TooLarge`] when the synthesised document is past
 /// [`crate::cbz::MAX_SYNTHESISED_PDF`]. Nothing else refuses: a document this
 /// build recognises and cannot read is a page saying so.
+#[cfg_attr(
+    not(feature = "html"),
+    allow(
+        unused_variables,
+        reason = "a picture is laid out on nothing and by nobody"
+    )
+)]
 pub(crate) fn synthesise(
     kind: Standalone,
     bytes: &[u8],
@@ -640,9 +654,7 @@ pub(crate) fn synthesise(
         // `image_format` does not recognise, and the sniff said it did.
         #[cfg(feature = "images")]
         Standalone::Image(_) => crate::cbz::pages_from_picture(bytes, &limits.comics()),
-        // What this build was made without is refused by whoever sniffed it.
-        #[cfg(not(feature = "images"))]
-        Standalone::Image(_) => Err(ArchiveRefusal::NotAZip),
+        #[cfg(feature = "svg")]
         Standalone::Svg => laid_out(
             vec![(String::new(), Loose::Svg(bytes))],
             Vec::new(),
@@ -650,7 +662,9 @@ pub(crate) fn synthesise(
             host,
             Page::plain(layout, typography, limits),
         ),
+        #[cfg(feature = "fb2")]
         Standalone::Fb2 => fb2(bytes, layout, typography, limits, host),
+        #[cfg(feature = "html")]
         Standalone::Html => laid_out(
             vec![(
                 String::new(),
@@ -661,6 +675,9 @@ pub(crate) fn synthesise(
             host,
             Page::plain(layout, typography, limits),
         ),
+        // What this build was made without is refused by whoever sniffed it.
+        #[cfg(not(all(feature = "fb2", feature = "images", feature = "svg")))]
+        _ => Err(ArchiveRefusal::NotAZip),
     }
 }
 
@@ -670,6 +687,7 @@ pub(crate) fn synthesise(
 ///
 /// # Errors
 /// [`synthesise`]'s.
+#[cfg(feature = "markdown")]
 pub(crate) fn markdown(
     bytes: &[u8],
     layout: &BookLayout,
@@ -698,6 +716,7 @@ pub(crate) fn markdown(
 /// # Errors
 /// [`synthesise`]'s, and [`ArchiveRefusal::TooLarge`] for a text past
 /// [`crate::MAX_TEXT_CHARACTERS`] or of more pages than one layout has.
+#[cfg(feature = "text")]
 pub(crate) fn text(
     bytes: &[u8],
     layout: &BookLayout,
@@ -726,6 +745,7 @@ pub(crate) fn text(
 ///
 /// # Errors
 /// [`synthesise`]'s, and those of [`crate::mail::made`].
+#[cfg(feature = "mail")]
 pub(crate) fn mail(
     bytes: &[u8],
     layout: &BookLayout,
@@ -753,6 +773,7 @@ pub(crate) fn mail(
 }
 
 /// The warnings of what a translation had to do, over all of a document.
+#[cfg(any(feature = "fb2", feature = "markdown", feature = "text"))]
 fn translated(
     defects: impl IntoIterator<Item = (TranslationDefect, usize)>,
 ) -> Vec<ArchiveWarning> {
@@ -768,6 +789,7 @@ fn translated(
 /// translated by [`crate::fb2`] into an XHTML document whose pictures are its
 /// own `<binary>` elements, and laid out with the format's reading-system sheet
 /// ahead of the book's own.
+#[cfg(feature = "fb2")]
 fn fb2(
     bytes: &[u8],
     layout: &BookLayout,
@@ -822,6 +844,7 @@ fn fb2(
 
 /// The bytes as UTF-8, each malformed sequence read as U+FFFD, and how many
 /// there were.
+#[cfg(any(feature = "markdown", feature = "text"))]
 pub(crate) fn lossy_utf8(bytes: &[u8]) -> (String, usize) {
     let mut text = String::with_capacity(bytes.len());
     let mut malformed = 0;
@@ -836,6 +859,7 @@ pub(crate) fn lossy_utf8(bytes: &[u8]) -> (String, usize) {
 }
 
 /// What a loose document is laid out with besides its own markup.
+#[cfg(feature = "html")]
 struct Page<'a> {
     /// The page box and base font size.
     layout: &'a BookLayout,
@@ -856,6 +880,7 @@ struct Page<'a> {
     files: Vec<EmbeddedFile>,
 }
 
+#[cfg(feature = "html")]
 impl<'a> Page<'a> {
     fn plain(layout: &'a BookLayout, typography: Typography, limits: &DocumentLimits) -> Page<'a> {
         Page {
@@ -874,11 +899,13 @@ impl<'a> Page<'a> {
 /// What a document brings itself — the pictures an FB2 carries, the face a plain
 /// text's boxes are drawn in — and behind it the host that answers for everything
 /// else.
+#[cfg(feature = "html")]
 struct HeldOrHost {
     held: Option<Box<dyn Resources>>,
     host: Option<HostResources>,
 }
 
+#[cfg(feature = "html")]
 impl Resources for HeldOrHost {
     fn fetch(
         &mut self,
@@ -901,6 +928,7 @@ impl Resources for HeldOrHost {
 /// Loose content documents laid out as a book, each a chapter of it by its name,
 /// written and reported; `before` is what was tolerated on the way to the trees, and
 /// `held` and `host` are what [`HeldOrHost`] says.
+#[cfg(feature = "html")]
 fn laid_out(
     contents: Vec<(String, Loose<'_>)>,
     before: Vec<ArchiveWarning>,
@@ -968,6 +996,7 @@ fn laid_out(
 /// `pdf`, a document that was just written, with these files attached to it (ISO 32000-2
 /// 7.11.4). They are not of what [`epub::Limits::max_synthesised`] bounds: none of them
 /// is made here, so all of them together are no longer than what was opened.
+#[cfg(feature = "html")]
 fn with_files(pdf: Vec<u8>, files: Vec<EmbeddedFile>) -> Result<Vec<u8>, ArchiveRefusal> {
     if files.is_empty() {
         return Ok(pdf);
@@ -1014,8 +1043,10 @@ fn with_files(pdf: Vec<u8>, files: Vec<EmbeddedFile>) -> Result<Vec<u8>, Archive
 /// }
 /// assert_eq!(resources.0.tally().answered, 1);
 /// ```
+#[cfg(feature = "html")]
 pub struct DataUrls<R>(pub R);
 
+#[cfg(feature = "html")]
 impl<R: Resources> Resources for DataUrls<R> {
     fn fetch(
         &mut self,
@@ -1033,6 +1064,7 @@ impl<R: Resources> Resources for DataUrls<R> {
 
 /// The path and the bytes of a reference that carries its own, which is a
 /// `data:` URL, as [`Resources::fetch`] answers them; `None` for any other.
+#[cfg(feature = "html")]
 pub(crate) fn carried(reference: &str) -> Option<Result<(String, Vec<u8>), Unavailable>> {
     let url = reference.trim();
     let scheme = url.get(..5)?;

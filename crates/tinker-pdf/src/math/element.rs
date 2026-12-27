@@ -2,10 +2,10 @@
 //! canonical form two pieces of markup are compared in
 //! (`docs/design/math-extraction.md`, "The canonical form").
 
-use tinker_pdf_layout::math::letters::{self, Variant};
-use tinker_pdf_layout::math::operators::{axis, entry, lookup, Form};
-use tinker_pdf_layout::math::{boolean, is_invisible_operator, MathLength};
-use tinker_pdf_layout::metrics::StretchAxis;
+use tinker_pdf_unicode::math::letters::{self, Variant};
+use tinker_pdf_unicode::math::operators::{axis, entry, lookup, Form};
+use tinker_pdf_unicode::math::StretchAxis;
+use tinker_pdf_unicode::math::{boolean, is_invisible_operator, MathLength};
 use tinker_pdf_xml::{Doctype, Event, Limits, Source};
 
 use super::MAX_MATH_DEPTH;

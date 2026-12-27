@@ -11,8 +11,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use tinker_pdf_layout::math::letters::{self, Variant};
-use tinker_pdf_layout::math::operators::{entry, Form};
+use tinker_pdf_unicode::math::letters::{self, Variant};
+use tinker_pdf_unicode::math::operators::{entry, Form};
 
 use super::element::{self, MathElement, Nested, Pair};
 use super::frames::within;

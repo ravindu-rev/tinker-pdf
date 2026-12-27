@@ -5,6 +5,17 @@
 //! itself, on a page of the box's size with no margin, drawn where the box is
 //! through a matrix worked out from where the corners of that page land.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+#![cfg(feature = "html")]
+
 mod epub_support;
 mod pagination_support;
 mod pdfa_support;

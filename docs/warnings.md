@@ -2514,6 +2514,7 @@ Why an `SVG ` glyph's document was not read.
 | --- | --- | --- |
 | `Document` | The document index refused it: an offset or length of zero, one past the table, or a gzip-encoded document that does not inflate within its cap. | What [`colour_glyphs::SvgRefusal`](#colour_glyphssvgrefusal) says |
 | `Scene` | `tinker_pdf_svg` refused the document or the element: markup it does not read, past a limit, or no element of the glyph's id. | What [`SvgReadRefusal`](#svgreadrefusal) says |
+| `NotInThisBuild` | This build was made without what reads one, its feature `svg` (`BuildFeature::Svg`). | Build the engine with the feature `svg`, which it has by default. |
 
 ### `colour_glyphs::SvgRefusal`
 
@@ -2553,7 +2554,7 @@ Which of a caller's numbers could not be used.
 | `PageWidth` | The page width is not finite, is not positive, or is past `MAX_PAGE_SIDE`. | Give a finite width of more than 0 points. |
 | `PageHeight` | The page height, likewise. | Give a finite height of more than 0 points. |
 | `FontSize` | The base font size is not finite, is not positive, or is larger than the page it would be set on. | Give a finite size of more than 0 points that fits the page. |
-| `Margin` | The margin a creation call asked for is not finite, is negative, or leaves the page no content area (`crate::FromHtml`). A book's margin is `PAGE_MARGIN` and is never the caller's, so no book reports this. | Give a margin that leaves room on the page. |
+| `Margin` | The margin a creation call asked for is not finite, is negative, or leaves the page no content area (`FromHtml`). A book's margin is `epub::PAGE_MARGIN` and is never the caller's, so no book reports this. | Give a margin that leaves room on the page. |
 | `Address` | `crate::OpenOptions::address` is neither a path below the root its provider serves nor an absolute URL a reference can be resolved against, so the document was read as lying at the root. | Give a path below the root, or an absolute URL. |
 
 ### `epub::SpineDefect`
@@ -2614,7 +2615,7 @@ Why a reference is not a container path.
 | Variant | What it means |
 | --- | --- |
 | `Empty` | Nothing, or nothing left after resolution. |
-| `TooLong` | Past `super::MAX_OCF_PATH_LEN`. |
+| `TooLong` | Past `MAX_OCF_PATH_LEN`. |
 | `Absolute` | A leading `/`. §4.2.3's paths are relative to the container root and a container has no absolute one. |
 | `Scheme` | The first segment carries a `:`, which is how a scheme is spelled — an `http:` or a `data:` reference names something outside the container, and this engine performs no I/O of any kind. |
 | `ClimbsOut` | A `..` that climbs above the container root. |

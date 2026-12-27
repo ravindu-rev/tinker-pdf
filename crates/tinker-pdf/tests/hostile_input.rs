@@ -15,6 +15,16 @@
 //! file that opens is not required to be *right* — half of them are nonsense,
 //! and reporting nonsense calmly is the whole point of the leniency ladder.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use std::mem::size_of;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -33,6 +43,7 @@ use tinker_pdf::{
 /// The run `fuzz/fuzz_targets/content_text.rs` makes of an input.
 #[path = "../../../fuzz/src/content_text.rs"]
 mod content_text;
+#[cfg(feature = "markdown")]
 mod export_support;
 /// What `fuzz/fuzz_targets/form_data.rs` asks of the annotations of a file.
 #[path = "../../../fuzz/src/form_annotations.rs"]
@@ -238,8 +249,11 @@ fn hold_exports(doc: &Document) {
             pages: Some(0..1),
             inference: tinker_pdf::InferenceOptions { hide_structure },
         });
-        export_support::reads_back(&export);
-        export_support::cut_well(&export, 60);
+        #[cfg(feature = "markdown")]
+        {
+            export_support::reads_back(&export);
+            export_support::cut_well(&export, 60);
+        }
     }
 }
 
@@ -1503,6 +1517,7 @@ fn mutated_standalone_documents_never_panic() {
             // The FB2 translation writes every element it opens and closes it,
             // so what it hands the reader is XML wherever the FB2 was — the
             // property `fuzz/fuzz_targets/fb2.rs` holds deeply.
+            #[cfg(feature = "fb2")]
             if *name == "fb2" {
                 if let Some(xhtml) = tinker_pdf::fb2::to_xhtml(&mutated) {
                     let dom = tinker_pdf::epub::read::markup(
@@ -1519,6 +1534,7 @@ fn mutated_standalone_documents_never_panic() {
             // The creation call reads the same markup through the same reader
             // with a stylesheet of the caller's in front, and what it builds is
             // finished and opened like anything else.
+            #[cfg(feature = "html")]
             if matches!(*name, "xhtml" | "soup" | "mathml") {
                 use tinker_pdf::{DocumentBuilder, FromHtml, PageBox};
                 if let Ok((builder, _)) = DocumentBuilder::from_html(
@@ -1587,6 +1603,7 @@ fn mutated_gzip_files_never_panic() {
 /// tree — every node reached once, every child naming its parent — and the
 /// EPUB tree the facade builds from it no deeper than the XML reader's cap.
 /// `fuzz/fuzz_targets/html.rs` is the deep version.
+#[cfg(feature = "html")]
 #[test]
 fn mutated_tag_soup_never_panics_the_html_parser() {
     use tinker_pdf_xml::html::{self, Document, Namespace};
@@ -1674,6 +1691,7 @@ fn mutated_tag_soup_never_panics_the_html_parser() {
 /// hold the bytes every import shares to `MAX_CSS_BYTES` and one sheet past
 /// it, and the loose SVG must open, its `data:` imports read.
 /// `fuzz/fuzz_targets/svg.rs` is the deep version.
+#[cfg(feature = "svg")]
 #[test]
 fn mutated_svg_style_sheets_never_panic_and_hold_their_bytes() {
     use std::cell::Cell;
@@ -1736,6 +1754,7 @@ fn mutated_svg_style_sheets_never_panic_and_hold_their_bytes() {
 /// mark may reach the caller as a colour; every fourth case is opened as a
 /// loose file, whose facade reads it a second time with its own metrics.
 /// `fuzz/fuzz_targets/svg.rs` is the deep version.
+#[cfg(feature = "svg")]
 #[test]
 fn mutated_svg_text_boxes_never_panic_and_leak_no_mark() {
     use tinker_pdf_svg::{MeasureText, Node, Paint, RunMetrics, TextStyle};
@@ -1843,6 +1862,7 @@ fn mutated_svg_text_boxes_never_panic_and_leak_no_mark() {
 /// "by design", which is how three hundred nested `<em>` losing every block
 /// after them went unflagged.)
 /// `fuzz/fuzz_targets/markdown.rs` is the deep version.
+#[cfg(feature = "markdown")]
 #[test]
 fn markdown_never_panics_hangs_or_hands_the_reader_bad_xml() {
     use tinker_pdf::epub::read::markup;
@@ -1993,6 +2013,7 @@ fn markdown_never_panics_hangs_or_hands_the_reader_bad_xml() {
 /// A plain text (`plain_text.rs`) refuses nothing but its length: shapes that each lean
 /// on one thing it does, and texts in each encoding with bytes of them changed, all open
 /// as a document that holds, however little of them is a text.
+#[cfg(feature = "text")]
 #[test]
 fn damaged_plain_texts_open_and_never_panic() {
     use tinker_pdf::OpenOptions;
@@ -2075,6 +2096,7 @@ fn damaged_plain_texts_open_and_never_panic() {
 /// A mail (`mail.rs`) is read as far as it can be: messages whose header, boundaries,
 /// codings and names were damaged open as documents that hold, or are no mail, and those
 /// that lean on one thing its reader does cost no more than they are long.
+#[cfg(feature = "mail")]
 #[test]
 fn damaged_mails_open_or_are_none() {
     use tinker_pdf::{ArchiveRefusal, OpenError, OpenOptions};

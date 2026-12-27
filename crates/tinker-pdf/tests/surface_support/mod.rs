@@ -173,6 +173,7 @@ pub fn html_page() -> Document {
 /// CommonMark 0.31.2: an ATX heading (4.2), a paragraph (4.8) with emphasis
 /// and strong emphasis (6.2), and an ordered list (5.3) of two items (5.2),
 /// laid out as the XHTML the reader translates them to.
+#[cfg(feature = "markdown")]
 pub fn markdown_page() -> Document {
     let text = "## A heading\n\nSome *emphasis* and **strong** words.\n\n1. One\n2. Two\n";
     converted(

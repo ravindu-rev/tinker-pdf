@@ -937,6 +937,7 @@ const CBZ_COMIC_INFO: &str = include_str!("../src/cbz/comic_info.rs");
 const XML_LIMITS: &str = include_str!("../../tinker-pdf-xml/src/limits.rs");
 const XML_TESTS: &str = include_str!("../../tinker-pdf-xml/src/tests.rs");
 const EPUB: &str = include_str!("../src/epub.rs");
+const PATHS: &str = include_str!("../src/paths.rs");
 const EPUB_TESTS: &str = include_str!("epub_ocf.rs");
 const EPUB_UNIT_TESTS: &str = include_str!("../src/epub/tests.rs");
 const CSS_LIMITS: &str = include_str!("../../tinker-pdf-css/src/limits.rs");
@@ -1912,7 +1913,7 @@ fn ledger() -> Vec<Bound> {
             // number sits two thousand times below it.
             reachable: zip_limits::MAX_ZIP_ENTRY_BYTES as u128,
             reachable_because: "a `full-path` attribute may be as long as the entry that holds it",
-            declared_in: EPUB,
+            declared_in: PATHS,
             fires_in: (
                 "a_content_path_past_the_length_cap_is_refused_by_name",
                 EPUB_TESTS,
@@ -7289,8 +7290,10 @@ fn every_cap_says_whether_a_caller_may_set_it() {
         "tinker-pdf-font/src/container.rs",
         "tinker-pdf/src/cbz",
         "tinker-pdf/src/xps.rs",
+        "tinker-pdf/src/book.rs",
         "tinker-pdf/src/epub.rs",
         "tinker-pdf/src/epub/nav.rs",
+        "tinker-pdf/src/paths.rs",
         "tinker-pdf/src/gunzip.rs",
         "tinker-pdf/src/standalone.rs",
         "tinker-pdf/src/plain_text.rs",

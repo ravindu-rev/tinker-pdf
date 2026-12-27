@@ -67,7 +67,7 @@ use tinker_pdf_cos::{
 
 use crate::annotations::{kind_of, rect_of, rich_stream, AnnotationKind, Annots};
 use crate::copies::Copies;
-use crate::rich_text::plain_text;
+use crate::rich_words::plain_text;
 use crate::{Document, DocumentError, OpenOptions, Stats, TextOptions};
 
 /// How [`Document::search`] reads a document: the page search's options, and

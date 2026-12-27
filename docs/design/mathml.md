@@ -70,8 +70,8 @@ Each is refused by name in [features/epub.md](../features/epub.md).
 
 ```text
 MATH table        tinker-pdf-font    math_table.rs      bytes to numbers
-operators         tinker-pdf-layout  math/operators.rs  the dictionary, B.1's algorithm
-letters           tinker-pdf-layout  math/letters.rs    the italic and the other styles
+operators         tinker-pdf-unicode math/operators.rs  the dictionary, B.1's algorithm
+letters           tinker-pdf-unicode math/letters.rs    the italic and the other styles
 the formula       tinker-pdf-layout  math/mod.rs        the elements, a MathNode each
 its layout        tinker-pdf-layout  math/arrange.rs    MathNode in, positioned pieces out
 its notations     tinker-pdf-layout  math/arrange/      operators; fractions and radicals; scripts and limits
@@ -185,7 +185,7 @@ figures draw or its own notes state:
 
 ### Operators
 
-`crates/tinker-pdf-layout/data/mathml-operators/` holds the operator dictionary
+`crates/tinker-pdf-unicode/data/mathml-operators/` holds the operator dictionary
 the W3C publishes in its entity definitions (`unicode.xml`, under the W3C
 Software Notice and License), the source MathML Core's Appendix B is generated
 from: an entry a character or string and form, with its spaces in eighteenths of

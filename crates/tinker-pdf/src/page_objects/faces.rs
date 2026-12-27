@@ -25,11 +25,11 @@ use tinker_pdf_shape::{Orientation, Plans, Shaper};
 use super::codes::{marks_nothing, Spelled};
 use super::ObjectId;
 use crate::embed::licence;
-use crate::epub::paint::{base_font_name, standard_width, Face as Standard, Generic};
 use crate::fallback::{carried, fallback_face_drawing, Asked};
 use crate::font_metrics::in_standard_latin;
 use crate::fonts::{effective, FontRequest};
 use crate::resources::PageResources;
+use crate::standard_faces::{base_font_name, standard_width, Face as Standard, Generic};
 use crate::{DocumentEditor, FontMetrics, LeftReason};
 
 /// What showing a text took that its caller may want to know of.

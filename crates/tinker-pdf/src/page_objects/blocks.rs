@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 use tinker_pdf_content::objects::{ObjectKind as Drawn, StreamObjects};
 use tinker_pdf_content::text::FLUSH_EMS;
-use tinker_pdf_layout::uax14::{opportunities, Tailoring};
 use tinker_pdf_shape::bidi::BaseDirection;
+use tinker_pdf_unicode::uax14::{opportunities, Tailoring};
 
 use super::edges::{alignment, both, by_itself, middle, Edges, KERNED_EMS};
 use super::paragraph::{ideographic, Placed, Whose};

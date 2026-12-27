@@ -46,7 +46,7 @@ tinker-pdf-css = { workspace = true }
 # The sixteenth amendment: UAX #14, UAX #29 and the UCD tables both read live
 # in a leaf below this one, which `tinker-pdf-cos` breaks a free text
 # annotation's lines by too. Re-exported as `uax14`, `grapheme` and `unicode`,
-# so this crate's own paths to them are what they were.
+# and its operator dictionary and letters of mathematics under `math`.
 tinker-pdf-unicode = { workspace = true }
 
 [dev-dependencies]

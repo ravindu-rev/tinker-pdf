@@ -2666,7 +2666,7 @@ fn dir_auto_is_the_direction_of_the_first_strong_character() {
 /// `sin` rounds its last bit its own way: at 9.2° the C library's sine and
 /// `tinker-pdf-math`'s differ in the last place on the machine this was
 /// written on. The line's ends are worked out here from
-/// `tinker_pdf_svg::transform::rotation`, the turn `transform: rotate()`
+/// `tinker_pdf_math::affine::rotation`, the turn `transform: rotate()`
 /// takes, by `paint::gradient_paint`'s own arithmetic — the line through the
 /// centre, `|w sin A| + |h cos A|` long, the end colours held 0.001 pt past
 /// the end stops — and must be those bits. A corner's direction is the box's
@@ -2704,7 +2704,7 @@ fn a_gradients_angle_is_turned_by_the_deterministic_sine() {
         let (a, b) = (point(-1e-3), point(length + 1e-3));
         [a.0, a.1, b.0, b.1]
     };
-    let [cos, sin, ..] = tinker_pdf_svg::transform::rotation(9.2);
+    let [cos, sin, ..] = tinker_pdf_math::affine::rotation(9.2);
     let bits = |c: [f64; 4]| c.map(f64::to_bits);
     assert_eq!(
         bits(coords(LinearDirection::Angle(9.2))),

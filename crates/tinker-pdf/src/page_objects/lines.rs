@@ -1,13 +1,19 @@
-//! Where a line of a paragraph ends, which the layout crate's line breaking says of
-//! what is to stand on it, handed over as words whose width is known
-//! (`docs/design/text-editing.md`, "The lines").
-
-use tinker_pdf_css::cascade::ComputedStyle;
-use tinker_pdf_css::property::{Display, LineHeight, WhiteSpace};
-use tinker_pdf_layout::metrics::{FontRequest, Metrics, Vertical};
-use tinker_pdf_layout::{layout_with, BoxNode, Budget, Limits, Options};
+//! Where a line of a paragraph ends, of words whose width is known
+//! (`docs/design/text-editing.md`, "The lines"): each line holds as much as it has room
+//! for, the spaces it ends in hanging past its edge, as `css-text-3` has a line of
+//! preserved spaces (4.1.2, 5.3). It is the rule the layout crate fills a line by, which
+//! a build that lays nothing out is without, and is held to that crate's own where it is
+//! there.
 
 use super::EditError;
+
+/// The most atoms that the lines of one paragraph are looked for in, those that are
+/// looked at for two lines counted twice: past what a page could show.
+const MAX_ATOMS: usize = 2_097_152;
+
+/// By how much more than its measure a line may hold: a width that is the sum of the same
+/// widths in another order is no reason to end a line sooner.
+const NEARLY: f64 = 1e-6;
 
 /// Something a line holds or does not, and how wide it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,44 +43,6 @@ impl Atom {
     }
 }
 
-/// How wide the text that stands for each atom is, which the size it is asked for at
-/// names.
-struct Widths<'a>(&'a [Atom]);
-
-impl Widths<'_> {
-    /// The size the atom at `at` is asked for at.
-    fn size(at: usize) -> f64 {
-        (at + 1) as f64
-    }
-
-    fn of(&self, font: &FontRequest<'_>) -> Option<Atom> {
-        let at = (font.size as usize).checked_sub(1)?;
-        self.0.get(at).copied()
-    }
-}
-
-impl Metrics for Widths<'_> {
-    fn advance(&self, _: char, _: &FontRequest<'_>) -> f64 {
-        0.0
-    }
-
-    fn vertical(&self, _: &FontRequest<'_>) -> Vertical {
-        Vertical {
-            ascent: 1.0,
-            descent: 0.0,
-        }
-    }
-
-    fn measure(&self, text: &str, font: &FontRequest<'_>) -> f64 {
-        match (self.of(font), text) {
-            (Some(Atom::Parted(_, hyphen)), "-") => hyphen,
-            // A soft hyphen by itself is no part of the word it is after.
-            (Some(atom), text) if text.starts_with(['x', ' ']) => atom.wide(),
-            _ => 0.0,
-        }
-    }
-}
-
 /// What a line holds of the atoms there are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Held {
@@ -84,10 +52,10 @@ pub(super) struct Held {
     pub(super) hyphen: bool,
 }
 
-/// What breaks the lines of one paragraph, which has the layout crate's limits all of it
-/// together.
+/// What breaks the lines of one paragraph.
 pub(super) struct Breaker {
-    budget: Budget,
+    /// How many atoms its lines have been looked for in.
+    looked_at: usize,
     /// How long its text is.
     bytes: usize,
 }
@@ -96,7 +64,7 @@ impl Breaker {
     /// What breaks a text of `bytes`.
     pub(super) fn of(bytes: usize) -> Breaker {
         Breaker {
-            budget: Budget::new(&Limits::DEFAULT),
+            looked_at: 0,
             bytes,
         }
     }
@@ -106,7 +74,7 @@ impl Breaker {
     ///
     /// # Errors
     ///
-    /// What `next` refuses, and a text past the layout crate's limits.
+    /// What `next` refuses, and a text of more than [`MAX_ATOMS`].
     pub(super) fn line(
         &mut self,
         measure: f64,
@@ -125,62 +93,56 @@ impl Breaker {
                 wide += atom.wide();
                 atoms.push(atom);
             }
-            let held = self.first(&atoms, measure)?;
+            self.looked_at += atoms.len();
+            if self.looked_at > MAX_ATOMS {
+                return Err(EditError::TooLarge { bytes: self.bytes });
+            }
+            let held = first(&atoms, measure);
             if held.atoms < atoms.len() || is_all {
                 return Ok(held);
             }
             enough = 2 * atoms.len();
         }
     }
+}
 
-    /// What the first line of a block `measure` wide holds, whose text `atoms` are.
-    fn first(&mut self, atoms: &[Atom], measure: f64) -> Result<Held, EditError> {
-        let style = ComputedStyle {
-            line_height: LineHeight::Px(1.0),
-            white_space: WhiteSpace::PreWrap,
-            ..ComputedStyle::initial()
+/// What the first line of a text `measure` wide holds, whose text `atoms` are: all up to
+/// the last place it may end at that it has room for, or up to the first where it has room
+/// for none.
+fn first(atoms: &[Atom], measure: f64) -> Held {
+    let room = measure.max(f64::MIN_POSITIVE) + NEARLY;
+    // Up to the last place a line may end at, from there on, and of the spaces since the
+    // last word.
+    let (mut wide, mut since, mut hanging) = (0.0, 0.0, 0.0);
+    let mut best = None;
+    for (at, atom) in atoms.iter().enumerate() {
+        since += atom.wide();
+        hanging = match atom {
+            Atom::Space(space) => hanging + space,
+            Atom::Word(_) | Atom::Parted(..) => 0.0,
         };
-        let words = atoms
-            .iter()
-            .zip(0..)
-            .enumerate()
-            .map(|(at, (atom, anchor))| {
-                let text = match atom {
-                    Atom::Word(_) => "x",
-                    Atom::Parted(..) => "x\u{AD}",
-                    Atom::Space(_) => " ",
-                };
-                let style = ComputedStyle {
-                    font_size: Widths::size(at),
-                    ..style.clone()
-                };
-                BoxNode::text(style, text).with_anchor(anchor)
-            });
-        let words = words.collect();
-        let block = ComputedStyle {
-            display: Display::Block,
-            ..style.clone()
+        // A line ends behind the last of the spaces between two words, in the hyphen of a
+        // word that another stands beside, or with the text.
+        let hyphen = match (atom, atoms.get(at + 1)) {
+            (Atom::Word(_), Some(_)) | (_, Some(Atom::Space(_))) => continue,
+            (Atom::Parted(_, hyphen), Some(_)) => Some(*hyphen),
+            (_, None) | (Atom::Space(_), Some(_)) => None,
         };
-        let block = BoxNode::element(block, words);
-        let options = Options::new(measure.max(f64::MIN_POSITIVE), 1.0).unpaginated();
-        let (limits, budget) = (&Limits::DEFAULT, &mut self.budget);
-        let laid = layout_with(&block, &Widths(atoms), &options, limits, budget);
-        let laid = laid.map_err(|_| EditError::TooLarge { bytes: self.bytes })?;
-        let mut runs = laid.pages.iter().flat_map(|page| &page.runs).peekable();
-        let first = runs.peek().map_or(0.0, |run| run.y);
-        let last = runs.rfind(|run| run.y == first);
-        let last = last.and_then(|run| Some((run.anchor?, run.hyphenated)));
-        Ok(last.map_or(
-            Held {
-                atoms: atoms.len(),
-                hyphen: false,
-            },
-            |(anchor, hyphen)| Held {
-                atoms: usize::try_from(anchor).map_or(atoms.len(), |last| last + 1),
-                hyphen,
-            },
-        ))
+        wide += since;
+        since = 0.0;
+        let held = Held {
+            atoms: at + 1,
+            hyphen: hyphen.is_some(),
+        };
+        if wide - hanging + hyphen.unwrap_or(0.0) > room {
+            return best.unwrap_or(held);
+        }
+        best = Some(held);
     }
+    best.unwrap_or(Held {
+        atoms: atoms.len(),
+        hyphen: false,
+    })
 }
 
 #[cfg(test)]
@@ -262,5 +224,146 @@ mod tests {
         assert!(broken.iter().all(|line| *line == (10, false)));
         let back: Vec<Atom> = [Word(30.0), Space(-30.0)].repeat(50);
         assert_eq!(lines(&back, 30.0), [(100, false)]);
+    }
+
+    /// A paragraph past the bound is refused, however few of its atoms each line looks at.
+    #[test]
+    fn a_text_past_the_bound_is_refused() {
+        let mut breaker = Breaker::of(7);
+        breaker.looked_at = MAX_ATOMS - 1;
+        let mut one = [Word(1.0)].into_iter();
+        assert!(breaker.line(2.0, || Ok(one.next())).is_ok());
+        let mut two = [Word(1.0)].into_iter();
+        let refused = breaker.line(2.0, || Ok(two.next()));
+        assert_eq!(refused, Err(EditError::TooLarge { bytes: 7 }));
+    }
+
+    /// **A line holds what the layout crate has it hold**, over many texts and measures.
+    #[cfg(feature = "html")]
+    #[test]
+    fn a_line_is_the_layout_crates() {
+        let mut seed = 0x2545_F491_4F6C_DD1D_u64;
+        let mut upto = |most: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % most
+        };
+        for _ in 0..400 {
+            let count = 1 + upto(24);
+            let atoms: Vec<Atom> = (0..count)
+                .map(|_| {
+                    let wide = upto(40) as f64 / 7.0;
+                    match upto(5) {
+                        0 | 1 => Space(wide / 4.0 - f64::from(u8::from(upto(9) == 0))),
+                        2 => Parted(wide, upto(9) as f64 / 11.0),
+                        _ => Word(wide),
+                    }
+                })
+                .collect();
+            let measure = upto(120) as f64 / 5.0;
+            assert_eq!(
+                first(&atoms, measure),
+                engine::first(&atoms, measure),
+                "{atoms:?} at {measure}"
+            );
+        }
+    }
+
+    /// The layout crate asked for the same line.
+    #[cfg(feature = "html")]
+    mod engine {
+        use tinker_pdf_css::cascade::ComputedStyle;
+        use tinker_pdf_css::property::{Display, LineHeight, WhiteSpace};
+        use tinker_pdf_layout::metrics::{FontRequest, Metrics, Vertical};
+        use tinker_pdf_layout::{layout_with, BoxNode, Budget, Limits, Options};
+
+        use super::super::{Atom, Held};
+
+        /// How wide the text that stands for each atom is, which the size it is asked for at
+        /// names.
+        struct Widths<'a>(&'a [Atom]);
+
+        impl Widths<'_> {
+            /// The size the atom at `at` is asked for at.
+            fn size(at: usize) -> f64 {
+                (at + 1) as f64
+            }
+
+            fn of(&self, font: &FontRequest<'_>) -> Option<Atom> {
+                let at = (font.size as usize).checked_sub(1)?;
+                self.0.get(at).copied()
+            }
+        }
+
+        impl Metrics for Widths<'_> {
+            fn advance(&self, _: char, _: &FontRequest<'_>) -> f64 {
+                0.0
+            }
+
+            fn vertical(&self, _: &FontRequest<'_>) -> Vertical {
+                Vertical {
+                    ascent: 1.0,
+                    descent: 0.0,
+                }
+            }
+
+            fn measure(&self, text: &str, font: &FontRequest<'_>) -> f64 {
+                match (self.of(font), text) {
+                    (Some(Atom::Parted(_, hyphen)), "-") => hyphen,
+                    // A soft hyphen by itself is no part of the word it is after.
+                    (Some(atom), text) if text.starts_with(['x', ' ']) => atom.wide(),
+                    _ => 0.0,
+                }
+            }
+        }
+
+        pub(super) fn first(atoms: &[Atom], measure: f64) -> Held {
+            let style = ComputedStyle {
+                line_height: LineHeight::Px(1.0),
+                white_space: WhiteSpace::PreWrap,
+                ..ComputedStyle::initial()
+            };
+            let words = atoms
+                .iter()
+                .zip(0..)
+                .enumerate()
+                .map(|(at, (atom, anchor))| {
+                    let text = match atom {
+                        Atom::Word(_) => "x",
+                        Atom::Parted(..) => "x\u{AD}",
+                        Atom::Space(_) => " ",
+                    };
+                    let style = ComputedStyle {
+                        font_size: Widths::size(at),
+                        ..style.clone()
+                    };
+                    BoxNode::text(style, text).with_anchor(anchor)
+                });
+            let words = words.collect();
+            let block = ComputedStyle {
+                display: Display::Block,
+                ..style.clone()
+            };
+            let block = BoxNode::element(block, words);
+            let options = Options::new(measure.max(f64::MIN_POSITIVE), 1.0).unpaginated();
+            let (limits, mut budget) = (&Limits::DEFAULT, Budget::new(&Limits::DEFAULT));
+            let laid = layout_with(&block, &Widths(atoms), &options, limits, &mut budget);
+            let laid = laid.expect("a text of a few words");
+            let mut runs = laid.pages.iter().flat_map(|page| &page.runs).peekable();
+            let first = runs.peek().map_or(0.0, |run| run.y);
+            let last = runs.rfind(|run| run.y == first);
+            let last = last.and_then(|run| Some((run.anchor?, run.hyphenated)));
+            last.map_or(
+                Held {
+                    atoms: atoms.len(),
+                    hyphen: false,
+                },
+                |(anchor, hyphen)| Held {
+                    atoms: usize::try_from(anchor).map_or(atoms.len(), |last| last + 1),
+                    hyphen,
+                },
+            )
+        }
     }
 }

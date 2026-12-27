@@ -2,14 +2,21 @@
 //! out*): in whatever build these tests are made, a file of each format opens where the part
 //! that opens it is there, and is refused by the name of its feature where it is not.
 
+mod look_support;
+mod render_support;
 mod written_support;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use look_support::{edited, page_file, unlooked, FIRST_OBJECT};
 use tinker_pdf::standalone::SNIFF_WINDOW;
-use tinker_pdf::{BuildFeature, CountingSource, Document, OpenError, OpenOptions, SliceSource};
+use tinker_pdf::{
+    BuildFeature, CountingSource, Document, OpenError, OpenOptions, RichTextFault, SliceSource,
+    WarningKind,
+};
 use tinker_pdf_filters::crc32;
+use tinker_pdf_zip::write::{EntryOptions, Writer};
 use written_support::synthesised;
 
 fn root() -> PathBuf {
@@ -18,11 +25,14 @@ fn root() -> PathBuf {
 
 /// A committed file of each format that a part opens, and the part.
 fn files() -> Vec<(&'static str, Vec<u8>, BuildFeature)> {
-    [
+    let mut files: Vec<_> = [
         ("testdata/formats/book.epub", BuildFeature::Epub),
         ("testdata/formats/comic.cbz", BuildFeature::Comics),
         ("testdata/formats/pages.xps", BuildFeature::Xps),
         ("testdata/formats/picture.png", BuildFeature::Images),
+        ("testdata/formats/drawing.svg", BuildFeature::Svg),
+        ("testdata/formats/page.html", BuildFeature::Html),
+        ("testdata/formats/story.fb2", BuildFeature::Fb2),
         (
             "crates/tinker-pdf-filters/tests/images/bmp/pillow-rgb-13x7.bmp",
             BuildFeature::Images,
@@ -48,7 +58,15 @@ fn files() -> Vec<(&'static str, Vec<u8>, BuildFeature)> {
         let bytes = std::fs::read(root().join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
         (name, bytes, part)
     })
-    .into()
+    .into();
+    // A FictionBook file in a ZIP of its own, as most of them come.
+    let story = files.iter().find(|file| file.2 == BuildFeature::Fb2);
+    let mut zip = Writer::new(Vec::new());
+    zip.add("story.fb2", &story.expect("it").1, &EntryOptions::DEFLATED)
+        .expect("an entry");
+    let zip = zip.finish().expect("an archive");
+    files.push(("story.fb2 in a ZIP", zip, BuildFeature::Fb2));
+    files
 }
 
 /// `data` as a gzip file of stored blocks (RFC 1952, RFC 1951 3.2.4).
@@ -133,4 +151,35 @@ fn a_file_of_a_part_that_is_left_out_is_not_fetched_whole() {
     assert_eq!(refused == left_out, !BuildFeature::Comics.is_on());
     let is_whole = source.bytes_read() > 4 * SNIFF_WINDOW as u64;
     assert_eq!(is_whole, BuildFeature::Comics.is_on());
+}
+
+/// **A rich text is set by a build that has what sets one, and by another the plain text beside
+/// it is shown** (12.7.3.4), which the document is warned of.
+#[test]
+fn a_rich_text_that_is_not_set_shows_the_plain_one() {
+    let annotation = "<< /Type /Annot /Subtype /FreeText /Rect [10 10 190 90] /DA (/Cv 20 Tf 0 g) \
+                      /Contents (AA) /RC (<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>AAAA</p>\
+                      </body>) >>";
+    let file = page_file((200.0, 100.0), "", &[annotation.as_bytes().to_vec()]);
+    let mut faults = Vec::new();
+    let shown = edited("a rich text", file, |editor| {
+        let dict = unlooked(editor, FIRST_OBJECT);
+        let added = editor.add_annotation(0, dict);
+        added.expect("the annotation is added");
+        let warnings = editor.document().warnings().to_vec().into_iter();
+        faults.extend(warnings.filter_map(|warning| match warning.kind {
+            WarningKind::RichText(fault) => Some(fault),
+            _ => None,
+        }));
+    });
+    let text = shown.page(0).expect("the page").annotation_text(0);
+    let text = text.expect("it is drawn").plain_text();
+    if BuildFeature::Html.is_on() {
+        assert_eq!((text.trim_end(), &faults[..]), ("AAAA", &[][..]));
+    } else {
+        assert_eq!(
+            (text.trim_end(), &faults[..]),
+            ("AA", &[RichTextFault::Unset][..])
+        );
+    }
 }

@@ -9,6 +9,7 @@
 //! The face has a glyph for each letter and one for `fi`, all of them half an em wide. Text is
 //! set at twelve points, so a letter is six wide and `fi` is as wide as one.
 
+#![cfg(feature = "html")]
 #![cfg_attr(
     not(feature = "full"),
     allow(
@@ -615,7 +616,12 @@ fn html(head: &str, body: &str) -> String {
 
 /// **Whatever lays text out takes it**: a book, HTML, Markdown, FB2, a plain text and a mail
 /// that are opened, and documents that are made of HTML, of Markdown and of blocks.
-#[cfg(feature = "epub")]
+#[cfg(all(
+    feature = "epub",
+    feature = "fb2",
+    feature = "mail",
+    feature = "markdown"
+))]
 #[test]
 fn every_way_to_lay_text_out_takes_it() {
     let program = face();

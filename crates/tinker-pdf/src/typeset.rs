@@ -151,12 +151,12 @@ use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice};
 use tinker_pdf_cos::build::{CjkFont, DocumentBuilder, Glyph, PageBuilder};
 use tinker_pdf_font::container::{face_program, FaceRefusal, MAX_UNPACKED_FACE};
 use tinker_pdf_font::{Cff, Sfnt, Type1};
-use tinker_pdf_layout::grapheme;
 pub use tinker_pdf_shape::bidi::BaseDirection;
 use tinker_pdf_shape::bidi::{mirror, reorder, Level, Paragraph};
 use tinker_pdf_shape::shape::{itemize, Plans, Run};
 use tinker_pdf_shape::unicode::{bidi_class, canonical_composite, default_ignorable, BidiClass};
 use tinker_pdf_shape::Shaper;
+use tinker_pdf_unicode::grapheme;
 
 use crate::shaping::{self, Placed, Setting};
 use crate::{Alignment, FontInstance};

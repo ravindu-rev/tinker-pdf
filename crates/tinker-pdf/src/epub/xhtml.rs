@@ -152,10 +152,12 @@
 use tinker_pdf_css::selector::UiState;
 use tinker_pdf_css::Element as CssElement;
 use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
-use tinker_pdf_svg::document::SVG_NAMESPACE;
 use tinker_pdf_xml::{Doctype, Error as XmlError, Event, Limits as XmlLimits, Source};
 
 use super::read::is_image_button;
+
+/// SVG's namespace, whose elements are in the tree of a document that holds a drawing.
+const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 
 /// The XHTML namespace, which is what tells an `<image>` from an `<img>`.
 pub const XHTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";

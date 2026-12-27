@@ -48,7 +48,7 @@ fails the same allowlist a crate licence would.
 | `crates/tinker-pdf-layout/data/hyphenation-pl` | Polish hyphenation patterns, `hyph-pl.tex` of the same collection at the same commit, taken under the MIT choice its header offers beside a public-domain notice | `MIT` |
 | `crates/tinker-pdf-layout/data/hyphenation-pt` | Portuguese hyphenation patterns, `hyph-pt.tex` of the same collection at the same commit | `BSD-3-Clause` |
 | `crates/tinker-pdf-layout/data/hyphenation-sk` | Slovak hyphenation patterns, `hyph-sk.tex` of the same collection at the same commit | `MIT` |
-| `crates/tinker-pdf-layout/data/mathml-operators` | MathML's operator dictionary, the `operator-dictionary` entries of `unicode.xml` from [w3c/xml-entities](https://github.com/w3c/xml-entities) at `efed20d` (2026-09-28, fetched 2026-12-22) | `W3C` |
+| `crates/tinker-pdf-unicode/data/mathml-operators` | MathML's operator dictionary, the `operator-dictionary` entries of `unicode.xml` from [w3c/xml-entities](https://github.com/w3c/xml-entities) at `efed20d` (2026-09-28, fetched 2026-12-22) | `W3C` |
 | `crates/tinker-pdf-font-cjk-jp/data/source-han-sans` | [adobe-fonts/source-han-sans](https://github.com/adobe-fonts/source-han-sans), release `2.005R` (2025-06-18), `SubsetOTF/JP/SourceHanSansJP-Regular.otf`, made WOFF2 by Debian's `woff2` 1.0.2-2 | `OFL-1.1` |
 | `crates/tinker-pdf-font-cjk-cn/data/source-han-sans` | The same release, `SubsetOTF/CN/SourceHanSansCN-Regular.otf`, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-font-cjk-tw/data/source-han-sans` | The same release, `SubsetOTF/TW/SourceHanSansTW-Regular.otf`, made WOFF2 by the same encoder | `OFL-1.1` |
@@ -1360,7 +1360,7 @@ its licence and the reason it is not here (ruling 18): the American English
 patterns, for one, state an all-permissive notice (`FSFAP`) the allowlist does
 not admit, and are not committed.
 
-### `crates/tinker-pdf-layout/data/mathml-operators`
+### `crates/tinker-pdf-unicode/data/mathml-operators`
 
 The **operator dictionary**: for each operator of mathematics and each place it
 can stand in, before an operand, between two or after one, the space either
@@ -1383,7 +1383,7 @@ the part of it that is the dictionary: every `character` element with an
 `operator-dictionary` child, 1 156 of them, on one line with its `id` and `dec`
 and those children, 1 177 of them, as they stand; the comment at its head is the
 file's own copyright notice and says what was changed and when, as the licence
-asks. `crates/tinker-pdf-layout/build.rs` compiles it into tables, and nothing
+asks. `crates/tinker-pdf-unicode/build.rs` compiles it into tables, and nothing
 under `data/` is opened at run time.
 
 **The licence.** The file states that its use and distribution are permitted
@@ -1396,7 +1396,7 @@ so it is what the tables compiled from this tree are distributed under too.
 
 **What is not in it.** Three short tables the specification prints and
 publishes no data file for are transcribed into
-`crates/tinker-pdf-layout/src/math/`, as facts and in this repository's own
+`crates/tinker-pdf-unicode/src/math/`, as facts and in this repository's own
 form: which operators stretch along the line (Core's figure 28) and the
 characters a tall or wide operator is built from (B.4) in `operators.rs`, and
 the italic letter of each letter (C.1) in `letters.rs`, which the test of each

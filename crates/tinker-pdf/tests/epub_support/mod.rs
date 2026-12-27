@@ -39,6 +39,7 @@ mod written_support;
 
 pub mod book;
 pub mod conservation;
+#[cfg(feature = "html")]
 pub mod layout;
 pub mod reading;
 #[cfg(feature = "epub")]

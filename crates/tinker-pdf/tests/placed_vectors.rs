@@ -7,6 +7,16 @@
 //! The scales are powers of two, so both sides reach the rasteriser with the
 //! same coordinates and nothing is left to a tolerance.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use std::sync::Arc;
 
 use tinker_pdf::{
@@ -100,6 +110,7 @@ fn holds(what: &str, artwork: &Artwork, source: &Document, index: u32) {
     }
 }
 
+#[cfg(feature = "svg")]
 #[test]
 fn a_placed_svg_renders_as_the_opened_svg() {
     let source = Document::open(PICTURE.as_bytes()).expect("it opens");
@@ -117,6 +128,7 @@ fn a_placed_svg_renders_as_the_opened_svg() {
 /// A clip of shapes that no one outline is, a ring under a square and a bar cut by a
 /// clip of its own (SVG 1.1 §14.3.5), is the same placed as opened: what is inside any
 /// of them is there and nothing else.
+#[cfg(feature = "svg")]
 #[test]
 fn a_placed_svg_is_clipped_by_the_union_of_its_clips_shapes() {
     const CLIPPED: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160">
@@ -142,6 +154,7 @@ fn a_placed_svg_is_clipped_by_the_union_of_its_clips_shapes() {
 
 /// An SVG placed as an image is as large as it says it is, by whichever of
 /// its root's three ways of saying it.
+#[cfg(feature = "svg")]
 #[test]
 fn an_svg_is_as_large_as_its_root_says() {
     let sized = |root: &str| {
@@ -175,6 +188,7 @@ fn an_svg_is_as_large_as_its_root_says() {
 }
 
 /// An SVG is drawn by the call that draws an image of pixels, beside one.
+#[cfg(feature = "svg")]
 #[test]
 fn an_svg_is_an_image_source() {
     let square = r##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">
@@ -421,6 +435,7 @@ fn pages_placed_from_one_document_share_what_they_are_drawn_with() {
 /// Under an archival profile a placed page is held to what the builder is: a
 /// font that is not embedded, a colour the output intent gives no meaning,
 /// transparency and layers in part 1.
+#[cfg(feature = "svg")]
 #[test]
 fn a_placed_page_is_held_to_the_profile() {
     let profile = |part, space| ArchivalProfile {
@@ -477,6 +492,7 @@ fn a_placed_page_is_held_to_the_profile() {
 
 /// A form registered under a placed page's name is that form from then on, in
 /// its own space.
+#[cfg(feature = "svg")]
 #[test]
 fn a_form_under_a_placed_page_s_name_is_a_form() {
     let artwork = Artwork::svg(PICTURE.as_bytes()).expect("an SVG");
@@ -496,6 +512,7 @@ fn a_form_under_a_placed_page_s_name_is_a_form() {
 }
 
 /// `Artwork` is handed between threads and cloned for the price of a count.
+#[cfg(feature = "svg")]
 #[test]
 fn artwork_is_shared() {
     fn shared<T: Clone + Send + Sync>(_: &T) {}

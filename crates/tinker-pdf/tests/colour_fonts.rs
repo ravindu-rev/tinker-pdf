@@ -13,6 +13,16 @@
 //! (`epub_support::typeface`), their colour tables written here field by
 //! field from the OpenType chapters' layouts.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod colour_support;
 mod epub_support;
 mod pdfa_support;
@@ -3146,6 +3156,7 @@ fn two_glyphs_at(n: u16, [x, y]: [f64; 2]) -> [u8; 3] {
 /// points in each shape and outside them, each at a device pixel's centre,
 /// the colour the test reads off the markup, within FT-06.1's two levels for
 /// a fill and three for the gradient; and the text `AB` extracts.
+#[cfg(feature = "svg")]
 #[test]
 fn svg_glyphs_draw_their_document() {
     for document in [TWO_GLYPHS.as_bytes().to_vec(), gzip(TWO_GLYPHS.as_bytes())] {
@@ -3183,11 +3194,34 @@ fn svg_glyphs_draw_their_document() {
     }
 }
 
+/// **A build that has no reader of SVG draws the outline of a glyph that its font has a
+/// document for**, and says so of each.
+#[cfg(not(feature = "svg"))]
+#[test]
+fn an_svg_glyph_is_its_outline_where_nothing_reads_svg() {
+    use tinker_pdf::colour_glyphs::SvgGlyphRefusal;
+    let face = svg_face(TWO_GLYPHS.as_bytes().to_vec(), Vec::new());
+    let (bytes, warnings) =
+        colour_document(&face, "AB", PaletteChoice::Default, DocumentBuilder::new());
+    let left_out = ['A', 'B'].map(|letter| ColourWarning::SvgRefused {
+        glyph: face.glyph_of(letter).expect("covered"),
+        refusal: SvgGlyphRefusal::NotInThisBuild,
+    });
+    assert_eq!(warnings, left_out);
+    let (bitmap, text) = rendered(bytes);
+    assert_eq!(text, "AB");
+    for pen in [0.0, 1.0] {
+        let outline = pixel(&bitmap, at_units(pen, [350.0, 350.0]), 100.0);
+        assert!(close(outline, TEXT_GREEN, 2), "{outline:?}");
+    }
+}
+
 /// An `SVG ` glyph takes its palette and the text's colour as the SVG
 /// chapter's *Color palettes* and *Colors* say: `var(--color1)` the chosen
 /// palette's entry 1, its alpha multiplied into the shape's opacity, a
 /// variable past the palette its fallback, and `currentColor` the colour the
 /// text is shown in — unless the document sets a `color`, which it then is.
+#[cfg(feature = "svg")]
 #[test]
 fn svg_glyphs_take_the_palette_and_the_text_colour() {
     let document = r##"<svg version="1.1" xmlns="http://www.w3.org/2000/svg">
@@ -3225,6 +3259,7 @@ fn svg_glyphs_take_the_palette_and_the_text_colour() {
 /// `<text>`, and `<a>` with what it holds — the rest drawn; a glyph whose
 /// element is missing, a document past its table and a gzip member that does
 /// not check drawn as the outline.
+#[cfg(feature = "svg")]
 #[test]
 fn what_an_svg_glyphs_document_cannot_give_is_named() {
     use tinker_pdf::colour_glyphs::SvgGlyphRefusal;
@@ -3315,6 +3350,7 @@ fn what_an_svg_glyphs_document_cannot_give_is_named() {
 
 /// Under a profile that forbids transparency an opaque `SVG ` glyph is drawn,
 /// and one whose shape is translucent is drawn as its outline and named.
+#[cfg(feature = "svg")]
 #[test]
 fn a_translucent_svg_glyph_under_a_profile_without_transparency_is_drawn_as_the_outline() {
     let document = r##"<svg version="1.1" xmlns="http://www.w3.org/2000/svg">

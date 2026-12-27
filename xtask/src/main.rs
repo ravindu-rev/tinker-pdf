@@ -1228,6 +1228,12 @@ const ALLOWED: &[(&str, &[&str])] = &[
             // ink lands, so its tangent is the pinned one (ruling 4). An edge
             // into the bottom of the graph needs no argument.
             "tinker-pdf-math",
+            // Where a line may break, what a character is and what mathematics
+            // has it be, for what the facade edits and reads: `layout` re-exports
+            // the same, and a build that lays nothing out has them without it.
+            // The edge goes down into a leaf with nothing under it, which ruling
+            // 8 allows without argument.
+            "tinker-pdf-unicode",
         ],
     ),
     // Ruling 11: bindings sit on the facade only, and on the one crate beside

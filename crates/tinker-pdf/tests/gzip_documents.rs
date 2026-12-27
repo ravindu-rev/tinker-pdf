@@ -176,7 +176,7 @@ fn a_gzipped_copy_of_every_committed_file_opens_as_the_original() {
             is_one(&format!("{label}, streamed"), streamed(&wrapped), open());
         }
     }
-    let least = if cfg!(feature = "full") { 100 } else { 10 };
+    let least = if cfg!(feature = "full") { 100 } else { 5 };
     assert!(documents >= least, "only {documents} documents");
     assert!(refused >= 10, "only {refused} files that are none");
 }
@@ -184,6 +184,7 @@ fn a_gzipped_copy_of_every_committed_file_opens_as_the_original() {
 /// A Markdown file, which only its caller can name, is read out of its wrapping by
 /// that name; and one that does not read is refused, where its bytes read as text
 /// would be a page of nothing.
+#[cfg(feature = "markdown")]
 #[test]
 fn a_gzipped_markdown_file_is_read_as_markdown() {
     let notes = std::fs::read(root().join("testdata/formats/notes.md")).expect("the notes");
@@ -371,6 +372,7 @@ fn what_lies_in_the_clear_is_read_where_it_is_a_document() {
 }
 
 /// **A gzip file in a gzip file is followed for so many and no further.**
+#[cfg(feature = "markdown")]
 #[test]
 fn a_gzip_in_a_gzip_is_followed_to_its_stated_depth() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"/>"#;

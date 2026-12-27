@@ -74,6 +74,7 @@ mod associated_files;
 pub mod barcode;
 pub mod bates;
 mod bilevel;
+mod book;
 pub mod bookmarks;
 mod cache;
 pub mod cbz;
@@ -89,10 +90,12 @@ mod document_search;
 mod drawers;
 mod elements;
 mod embed;
+#[cfg(feature = "html")]
 pub mod epub;
 pub mod export;
 mod external;
 mod fallback;
+#[cfg(feature = "fb2")]
 pub mod fb2;
 pub mod feature_report;
 mod font_metrics;
@@ -108,8 +111,11 @@ pub mod geometry;
 mod glyph_match;
 mod gunzip;
 pub mod host_resources;
+#[cfg(feature = "html")]
 pub mod html;
+#[cfg(feature = "html")]
 mod html_box;
+#[cfg(feature = "html")]
 mod html_tree;
 mod icc_destination;
 mod images;
@@ -120,12 +126,16 @@ pub mod json_form;
 mod judged;
 mod kept;
 pub mod layers;
+#[cfg(feature = "html")]
 pub mod layout_api;
 mod layout_text;
 mod limits;
 mod links;
+#[cfg(feature = "mail")]
 mod mail;
+#[cfg(feature = "markdown")]
 pub mod markdown;
+mod markdown_signs;
 mod marks;
 mod matching;
 pub mod math;
@@ -152,16 +162,19 @@ pub mod page_ranges;
 pub mod pagination;
 mod parallel;
 mod patch;
+mod paths;
 pub mod patterns;
 pub mod pdfa;
 pub mod pdfua;
 pub mod pdfx;
 mod placing;
+#[cfg(feature = "text")]
 mod plain_text;
 mod png_read;
 pub mod portfolio;
 pub mod print_marks;
 mod pwg_out;
+mod ramps;
 pub mod reading_order;
 mod recode;
 pub mod recolour;
@@ -170,7 +183,9 @@ mod render_part;
 mod resample;
 mod resources;
 pub mod review;
+#[cfg(feature = "html")]
 pub mod rich_text;
+mod rich_words;
 mod samples;
 mod separations;
 pub mod shaping;
@@ -184,6 +199,7 @@ pub mod split;
 mod stamps;
 mod stand_ins;
 pub mod standalone;
+mod standard_faces;
 mod stats;
 pub mod structure;
 pub mod structure_edit;
@@ -220,6 +236,7 @@ use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages, settings, ReadS
 use tinker_pdf_filters::is_gzip;
 
 use arriving::Inner;
+use book::{BookLayout, BookOptionDefect};
 use cbz::Refused;
 #[cfg(any(feature = "epub", feature = "xps"))]
 use cbz::Routed;
@@ -284,8 +301,11 @@ pub use host_resources::{HostRefusal, HostResources, HostTally, ResourceName, Re
 /// HTML and CSS to PDF as a creation API (tier 5): with [`FromHtml`] in scope,
 /// `DocumentBuilder::from_html(markup, stylesheet, page)` lays markup out
 /// through the EPUB reader's cascade, layout and painter.
+#[cfg(feature = "html")]
 pub use html::{FromHtml, HtmlError, HtmlReport, PageBox};
+#[cfg(feature = "html")]
 pub use html_box::{HtmlBox, HtmlBoxError, LaidElement, LaidHtml, PlacedElement};
+#[cfg(feature = "html")]
 pub use html_tree::{HtmlNode, HtmlTree, HtmlTreeError};
 /// What a validator did not get to, of a verdict that stopped before the end of a document, and how
 /// far one goes.
@@ -509,6 +529,7 @@ pub use tinker_pdf_cos::{FontKind, ProgramKey};
 /// may refuse.
 pub use tinker_pdf_cos::{ObjectChange, ObjectChangeKind, RevisionChanges, RevisionError};
 /// What a book's style sheets are bounded by, as [`epub::Limits`] has it.
+#[cfg(feature = "html")]
 pub use tinker_pdf_css::Limits as CssLimits;
 pub use tinker_pdf_filters::GzipError;
 /// Why a face at an instance of its axes was not made of a variable one, as an
@@ -519,10 +540,12 @@ pub use tinker_pdf_font::{
 };
 /// What laying a book's boxes out is bounded by, as [`epub::Limits`] has it,
 /// and what it tolerates, as a report's [`cbz::ArchiveWarning`]s say it.
+#[cfg(feature = "html")]
 pub use tinker_pdf_layout::{Limits as BoxLayoutLimits, Warning as BoxLayoutWarning};
 /// What reading a drawing in SVG tolerates and what it refuses one for: what a
 /// report's [`cbz::ArchiveWarning`]s say of a book's drawings and of one opened
 /// by itself.
+#[cfg(feature = "svg")]
 pub use tinker_pdf_svg::{
     Limits as SvgLimits, Refusal as SvgReadRefusal, Warning as SvgReadWarning,
 };
@@ -632,6 +655,7 @@ pub use images::{
     NotCarried, PageImage, SampleCodec,
 };
 /// How deep and how many of the parts of a mail [`Document::open_mail`] reads.
+#[cfg(feature = "mail")]
 pub use mail::{MAX_MAIL_NESTING, MAX_MAIL_PARTS};
 /// Documents put into one, each whole: [`Merge`], which holds the editor of the
 /// document they are put into (`docs/design/merge.md`).
@@ -647,6 +671,7 @@ pub use parallel::Parallelism;
 /// it rendered a page whole when it did.
 pub use patch::{Patch, PatchFallback};
 /// The most characters of a plain text that [`Document::open_text`] sets.
+#[cfg(feature = "text")]
 pub use plain_text::MAX_TEXT_CHARACTERS;
 /// Why [`Bitmap::from_png`] would not read a file: the decoder's own reason,
 /// named rather than collapsed, because "not a PNG" and "a colour type Table
@@ -3463,8 +3488,8 @@ pub struct OpenOptions {
 impl Default for OpenOptions {
     fn default() -> Self {
         OpenOptions {
-            page: epub::DEFAULT_PAGE,
-            font_size: epub::DEFAULT_FONT_SIZE,
+            page: book::DEFAULT_PAGE,
+            font_size: book::DEFAULT_FONT_SIZE,
             fonts: None,
             metric_matching: false,
             cache_limits: None,
@@ -3756,13 +3781,14 @@ impl OpenOptions {
 
     /// How a book in a ZIP is laid out, all of it or a part of it, and which of these
     /// options could not be used for it.
-    fn book_layout(&self) -> (epub::BookLayout, Vec<epub::BookOptionDefect>) {
-        epub::BookLayout::sanitised(self.page, self.font_size)
+    #[cfg(any(feature = "epub", feature = "fb2"))]
+    fn book_layout(&self) -> (BookLayout, Vec<BookOptionDefect>) {
+        BookLayout::sanitised(self.page, self.font_size)
     }
 
     /// What answers for a document's resources in one open, and which of these
     /// options could not be used for it.
-    fn host(&self) -> (Option<HostResources>, Option<epub::BookOptionDefect>) {
+    fn host(&self) -> (Option<HostResources>, Option<BookOptionDefect>) {
         let Some(provider) = &self.resources else {
             return (None, None);
         };
@@ -3772,7 +3798,7 @@ impl OpenOptions {
             None => (Some(here()), None),
             Some(address) => match HostResources::at(Arc::clone(provider), address) {
                 Some(host) => (Some(host.within(limits)), None),
-                None => (Some(here()), Some(epub::BookOptionDefect::Address)),
+                None => (Some(here()), Some(BookOptionDefect::Address)),
             },
         }
     }
@@ -3936,6 +3962,13 @@ fn open_container(
 /// Routes an open ZIP by what it holds, in [`open_container`]'s order. One of a format whose
 /// reader this build was made without is refused before the others are asked, each of which
 /// takes what those before it hand on.
+#[cfg_attr(
+    not(any(feature = "epub", feature = "fb2")),
+    allow(
+        unused_variables,
+        reason = "a comic and a fixed document are laid out as they are"
+    )
+)]
 fn open_zip(
     archive: cbz::ZipArchive<'_>,
     options: &OpenOptions,
@@ -3951,13 +3984,16 @@ fn open_zip(
     // A caller's number is checked once, here, before any book is read: the
     // defects belong in the report of the document that was laid out at the
     // replacement, and a book that turns out not to be one never sees them.
-    let (layout, mut unusable) = options.book_layout();
-    unusable.extend(options.host().1);
-    let typography = options.typography;
+    #[cfg(any(feature = "epub", feature = "fb2"))]
+    let (layout, unusable) = {
+        let (layout, mut unusable) = options.book_layout();
+        unusable.extend(options.host().1);
+        (layout, unusable)
+    };
     #[cfg(feature = "epub")]
     let archive = {
         let (limits, (host, _)) = (options.limits.books(), options.host());
-        match epub::routed(archive, &limits, &layout, typography, host)? {
+        match epub::routed(archive, &limits, &layout, options.typography, host)? {
             Routed::Document(pdf, mut report) => {
                 for defect in unusable {
                     report.warn(ArchiveWarning::UnusableOption(defect));
@@ -3985,22 +4021,28 @@ fn open_zip(
     if let [only] = files[..] {
         if let Ok(inner) = cbz::read_entry(&mut archive, only) {
             if standalone::sniff(&inner) == Some(Standalone::Fb2) {
-                let (host, _) = options.host();
-                let (pdf, mut report) = standalone::synthesise(
-                    Standalone::Fb2,
-                    &inner,
-                    &layout,
-                    typography,
-                    &options.limits,
-                    host,
-                )?;
-                for warning in archive.warnings() {
-                    report.warn(ArchiveWarning::Zip(*warning));
+                if let Some(feature) = gates::left_out_alone(Standalone::Fb2) {
+                    return Err(Refused::LeftOut(feature));
                 }
-                for defect in unusable {
-                    report.warn(ArchiveWarning::UnusableOption(defect));
+                #[cfg(feature = "fb2")]
+                {
+                    let (host, _) = options.host();
+                    let (pdf, mut report) = standalone::synthesise(
+                        Standalone::Fb2,
+                        &inner,
+                        &layout,
+                        options.typography,
+                        &options.limits,
+                        host,
+                    )?;
+                    for warning in archive.warnings() {
+                        report.warn(ArchiveWarning::Zip(*warning));
+                    }
+                    for defect in unusable {
+                        report.warn(ArchiveWarning::UnusableOption(defect));
+                    }
+                    return Ok((pdf, report));
                 }
-                return Ok((pdf, report));
             }
         }
     }
@@ -4252,7 +4294,7 @@ impl Document {
         if let Some(feature) = gates::left_out_alone(kind) {
             return Err(OpenError::NotInThisBuild(feature));
         }
-        let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
+        let (layout, mut unusable) = BookLayout::sanitised(options.page, options.font_size);
         let (host, unplaced) = options.host();
         unusable.extend(unplaced);
         let (typography, limits) = (options.typography, &options.limits);
@@ -4383,6 +4425,7 @@ impl Document {
     /// assert!(text.contains("No swimming.") && !text.contains('#'));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
+    #[cfg(feature = "markdown")]
     pub fn open_markdown(
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
@@ -4395,7 +4438,7 @@ impl Document {
         if bytes.is_empty() {
             return Err(OpenError::Empty);
         }
-        let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
+        let (layout, mut unusable) = BookLayout::sanitised(options.page, options.font_size);
         let (host, unplaced) = options.host();
         unusable.extend(unplaced);
         let (typography, limits) = (options.typography, &options.limits);
@@ -4442,6 +4485,7 @@ impl Document {
     /// assert_eq!(text.lines().nth(1), Some("08.40 It arrives."));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
+    #[cfg(feature = "text")]
     pub fn open_text(
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
@@ -4490,6 +4534,7 @@ impl Document {
     /// assert_eq!(document.attachments()[0].name, "t.csv");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
+    #[cfg(feature = "mail")]
     pub fn open_mail(
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
@@ -4499,12 +4544,13 @@ impl Document {
 
     /// Opens what a host names the format of, which is translated by `translate` and asks
     /// the host for nothing: in a gzip file or not, for `options`' page.
+    #[cfg(feature = "text")]
     fn open_named(
         bytes: Arc<[u8]>,
         options: &OpenOptions,
         translate: fn(
             &[u8],
-            &epub::BookLayout,
+            &BookLayout,
             Typography,
             &DocumentLimits,
         ) -> Result<standalone::Made, ArchiveRefusal>,
@@ -4515,7 +4561,7 @@ impl Document {
         if bytes.is_empty() {
             return Err(OpenError::Empty);
         }
-        let (layout, unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
+        let (layout, unusable) = BookLayout::sanitised(options.page, options.font_size);
         let translated = translate(&bytes, &layout, options.typography, &options.limits);
         let (pdf, mut report) = translated.map_err(OpenError::UnsupportedArchive)?;
         for defect in unusable {

@@ -19,9 +19,11 @@ use tinker_pdf_content::{
 use tinker_pdf_cos::limits::Held;
 pub use tinker_pdf_cos::limits::{ModelLimits, ObjectLimits, ScriptLimits};
 use tinker_pdf_cos::CosDocument;
+#[cfg(any(feature = "html", feature = "images", feature = "xps"))]
+use tinker_pdf_filters::Limits as FilterLimits;
 use tinker_pdf_filters::{
-    Jbig2Limits, Limits as FilterLimits, MAX_ANIMATION_SAMPLES, MAX_BMP_SAMPLES, MAX_GIF_SAMPLES,
-    MAX_PNG_SAMPLES, MAX_TIFF_SAMPLES, MAX_WEBP_SAMPLES,
+    Jbig2Limits, MAX_ANIMATION_SAMPLES, MAX_BMP_SAMPLES, MAX_GIF_SAMPLES, MAX_PNG_SAMPLES,
+    MAX_TIFF_SAMPLES, MAX_WEBP_SAMPLES,
 };
 use tinker_pdf_font::container::MAX_UNPACKED_FACE;
 use tinker_pdf_render::{RenderLimits, MAX_DISPLAY_LIST_BYTES};
@@ -29,15 +31,14 @@ use tinker_pdf_render::{RenderLimits, MAX_DISPLAY_LIST_BYTES};
 #[cfg(feature = "comics")]
 use crate::cbz::{RarLimits, SevenZipLimits, TarLimits};
 use crate::cbz::{ZipLimits, MAX_CBZ_PAGES, MAX_SYNTHESISED_PDF};
-use crate::epub::{
-    MAX_EPUB_FALLBACK_DEPTH, MAX_EPUB_MANIFEST_ITEMS, MAX_EPUB_SPINE_ITEMS, MAX_OCF_PATH_LEN,
-};
 use crate::gunzip::{MAX_GUNZIPPED_BYTES, MAX_GZIP_NESTING};
-use crate::mail::{MAX_MAIL_NESTING, MAX_MAIL_PARTS};
-use crate::markdown::{MAX_MARKDOWN_NESTING, MAX_MARKDOWN_REFERENCE_BYTES};
-use crate::plain_text::MAX_TEXT_CHARACTERS;
+use crate::paths::MAX_OCF_PATH_LEN;
 use crate::standalone::MAX_PROLOG_BYTES;
-use crate::{BoxLayoutLimits, CssLimits, SvgLimits, XmlLimits};
+#[cfg(feature = "svg")]
+use crate::SvgLimits;
+use crate::XmlLimits;
+#[cfg(feature = "html")]
+use crate::{BoxLayoutLimits, CssLimits};
 
 /// The caps of the readers that a build may be made without ([`crate::BuildFeature`]), by
 /// number. A limit has its name and its default in every build, so that what sets one is the
@@ -67,6 +68,22 @@ caps_of_parts! {
     "epub" {
         NAV_DEPTH = 8, crate::epub::nav::MAX_NAV_DEPTH;
         NAV_SIBLINGS = 4_096, crate::epub::nav::MAX_NAV_SIBLINGS;
+    }
+    "html" {
+        EPUB_MANIFEST_ITEMS = 8_192, crate::epub::MAX_EPUB_MANIFEST_ITEMS;
+        EPUB_SPINE_ITEMS = 4_096, crate::epub::MAX_EPUB_SPINE_ITEMS;
+        EPUB_FALLBACK_DEPTH = 16, crate::epub::MAX_EPUB_FALLBACK_DEPTH;
+    }
+    "mail" {
+        MAIL_PARTS = 1_000, crate::mail::MAX_MAIL_PARTS;
+        MAIL_NESTING = 32, crate::mail::MAX_MAIL_NESTING;
+    }
+    "markdown" {
+        MARKDOWN_NESTING = 100, crate::markdown::MAX_MARKDOWN_NESTING;
+        MARKDOWN_REFERENCE_BYTES = 100 << 10, crate::markdown::MAX_MARKDOWN_REFERENCE_BYTES;
+    }
+    "text" {
+        TEXT_CHARACTERS = 16_000_000, crate::plain_text::MAX_TEXT_CHARACTERS;
     }
     "xps" {
         XPS_PARTS = 8_192, crate::xps::MAX_XPS_PARTS;
@@ -150,10 +167,13 @@ pub struct DocumentLimits {
     /// Each part of it that is XML or HTML.
     pub xml: XmlLimits,
     /// The style sheets of a book, all together.
+    #[cfg(feature = "html")]
     pub css: CssLimits,
     /// What is laid out in lines and boxes, all together.
+    #[cfg(feature = "html")]
     pub layout: BoxLayoutLimits,
     /// Each of its pictures that is SVG.
+    #[cfg(feature = "svg")]
     pub svg: SvgLimits,
 }
 
@@ -216,6 +236,7 @@ impl ImageLimits {
     };
 
     /// Those of a PNG picture that is decoded into `bytes`, as its decoder takes them.
+    #[cfg(any(feature = "html", feature = "images", feature = "xps"))]
     pub(crate) fn png(&self, bytes: usize) -> FilterLimits {
         self.decoded(bytes, self.max_png_samples)
     }
@@ -233,15 +254,18 @@ impl ImageLimits {
     }
 
     /// Those of a GIF picture.
+    #[cfg(any(feature = "html", feature = "images"))]
     pub(crate) fn gif(&self, bytes: usize) -> FilterLimits {
         self.decoded(bytes, self.max_gif_samples)
     }
 
     /// Those of a WebP picture.
+    #[cfg(any(feature = "html", feature = "images"))]
     pub(crate) fn webp(&self, bytes: usize) -> FilterLimits {
         self.decoded(bytes, self.max_webp_samples)
     }
 
+    #[cfg(any(feature = "html", feature = "images", feature = "xps"))]
     fn decoded(&self, bytes: usize, samples: u64) -> FilterLimits {
         let limits = FilterLimits::new(bytes).with_samples(samples);
         limits.with_animation_samples(self.max_animation_samples)
@@ -562,17 +586,17 @@ impl FormatLimits {
         max_xps_resource_depth: XPS_RESOURCE_DEPTH,
         max_xps_visual_depth: XPS_VISUAL_DEPTH,
         max_ocf_path_len: MAX_OCF_PATH_LEN,
-        max_epub_manifest_items: MAX_EPUB_MANIFEST_ITEMS,
-        max_epub_spine_items: MAX_EPUB_SPINE_ITEMS,
-        max_epub_fallback_depth: MAX_EPUB_FALLBACK_DEPTH,
+        max_epub_manifest_items: EPUB_MANIFEST_ITEMS,
+        max_epub_spine_items: EPUB_SPINE_ITEMS,
+        max_epub_fallback_depth: EPUB_FALLBACK_DEPTH,
         max_nav_depth: NAV_DEPTH,
         max_nav_siblings: NAV_SIBLINGS,
         max_unpacked_face: MAX_UNPACKED_FACE,
-        max_text_characters: MAX_TEXT_CHARACTERS,
-        max_markdown_nesting: MAX_MARKDOWN_NESTING,
-        max_markdown_reference_bytes: MAX_MARKDOWN_REFERENCE_BYTES,
-        max_mail_parts: MAX_MAIL_PARTS,
-        max_mail_nesting: MAX_MAIL_NESTING,
+        max_text_characters: TEXT_CHARACTERS,
+        max_markdown_nesting: MARKDOWN_NESTING,
+        max_markdown_reference_bytes: MARKDOWN_REFERENCE_BYTES,
+        max_mail_parts: MAIL_PARTS,
+        max_mail_nesting: MAIL_NESTING,
     };
 }
 
@@ -670,6 +694,7 @@ impl Default for ArchiveLimits {
 }
 
 /// Those of an SVG picture, at most.
+#[cfg(feature = "svg")]
 const fn of_svg() -> SvgLimits {
     let mut limits = SvgLimits::DEFAULT;
     limits.max_nodes = 1 << 20;
@@ -679,7 +704,8 @@ const fn of_svg() -> SvgLimits {
     limits
 }
 
-/// Hands the macro `$use` every limit there is, by its group and its name.
+/// Hands the macro `$use` every limit there is, by its group and its name, each group that is
+/// a part's own with the `cfg` that it has in [`DocumentLimits`].
 macro_rules! every_limit {
     ($use:ident) => {
         $use! {
@@ -738,15 +764,18 @@ macro_rules! every_limit {
                 max_depth, max_attributes, max_name_len, max_tokens,
                 max_html_active_formatting, max_html_clone_bytes,
             }
+            #[cfg(feature = "html")]
             css {
                 max_bytes, max_tokens, max_rules, max_declarations, max_selector_parts,
                 max_import_depth, max_elements, max_matches, max_shadows, max_feature_settings,
                 max_gradient_stops,
             }
+            #[cfg(feature = "html")]
             layout {
                 max_depth, max_boxes, max_break_work, max_layout_work, max_pages,
                 max_embedding_depth, max_math_assembly_glyphs,
             }
+            #[cfg(feature = "svg")]
             svg { max_depth, max_nodes, max_segments, max_uses, max_warnings }
         }
     };
@@ -766,8 +795,11 @@ impl DocumentLimits {
         zip: ZipLimits::DEFAULT,
         archives: ArchiveLimits::DEFAULT,
         xml: XmlLimits::DEFAULT,
+        #[cfg(feature = "html")]
         css: CssLimits::DEFAULT,
+        #[cfg(feature = "html")]
         layout: BoxLayoutLimits::DEFAULT,
+        #[cfg(feature = "svg")]
         svg: SvgLimits::DEFAULT,
     };
 
@@ -922,6 +954,7 @@ impl DocumentLimits {
                 max_html_active_formatting: 1 << 13,
                 max_html_clone_bytes: 1 << 30,
             },
+            #[cfg(feature = "html")]
             css: CssLimits {
                 max_bytes: 128 << 20,
                 max_tokens: 16_000_000,
@@ -935,6 +968,7 @@ impl DocumentLimits {
                 max_feature_settings: 256,
                 max_gradient_stops: 256,
             },
+            #[cfg(feature = "html")]
             layout: BoxLayoutLimits {
                 max_depth: 256,
                 max_boxes: 1 << 22,
@@ -944,6 +978,7 @@ impl DocumentLimits {
                 max_embedding_depth: 125,
                 max_math_assembly_glyphs: 1 << 14,
             },
+            #[cfg(feature = "svg")]
             svg: of_svg(),
         }
     }
@@ -953,16 +988,17 @@ impl DocumentLimits {
         let most = DocumentLimits::ceilings();
         /// Each limit by its name, with what is asked and the most that may be.
         macro_rules! asked {
-            ($($group:ident { $($field:ident),+ $(,)? })+) => {
-                [$($((
+            ($($(#[$part:meta])? $group:ident { $($field:ident),+ $(,)? })+) => {
+                [$($(#[$part])? &[$((
                     concat!(stringify!($group), ".", stringify!($field)),
                     self.$group.$field as u64,
                     most.$group.$field as u64,
-                )),+),+]
+                )),+]),+]
             };
         }
-        let each: &[(&'static str, u64, u64)] = &every_limit!(asked);
-        match each.iter().find(|(_, asked, ceiling)| asked > ceiling) {
+        let groups: &[&[(&'static str, u64, u64)]] = &every_limit!(asked);
+        let mut each = groups.iter().copied().flatten();
+        match each.find(|(_, asked, ceiling)| asked > ceiling) {
             Some((limit, asked, ceiling)) => Err(LimitRefusal {
                 limit,
                 asked: *asked,
@@ -978,8 +1014,10 @@ impl DocumentLimits {
     fn of_an_editor(&self) -> DocumentLimits {
         let (own, mut limits) = (DocumentLimits::DEFAULT, *self);
         macro_rules! raised {
-            ($($group:ident { $($field:ident),+ $(,)? })+) => {
-                $($(limits.$group.$field = limits.$group.$field.max(own.$group.$field);)+)+
+            ($($(#[$part:meta])? $group:ident { $($field:ident),+ $(,)? })+) => {
+                $($(#[$part])? {
+                    $(limits.$group.$field = limits.$group.$field.max(own.$group.$field);)+
+                })+
             };
         }
         every_limit!(raised);
@@ -1034,6 +1072,7 @@ impl DocumentLimits {
     /// Those of a text of so many characters, which its lines are the work of: where a caller
     /// lets no less be broken into lines than the engine does, a text is held to
     /// [`FormatLimits::max_text_characters`] alone.
+    #[cfg(feature = "text")]
     pub(crate) fn texts(&self, characters: usize) -> crate::epub::Limits {
         let mut limits = self.books();
         let most = &mut limits.layout.max_break_work;
@@ -1044,6 +1083,7 @@ impl DocumentLimits {
     }
 
     /// Those of a book, and of whatever else is laid out as one.
+    #[cfg(feature = "html")]
     pub(crate) fn books(&self) -> crate::epub::Limits {
         crate::epub::Limits {
             max_path_len: self.formats.max_ocf_path_len,
@@ -1060,6 +1100,7 @@ impl DocumentLimits {
             xml: self.xml,
             css: self.css,
             layout: self.layout,
+            #[cfg(feature = "svg")]
             svg: self.svg,
             images: self.images,
         }

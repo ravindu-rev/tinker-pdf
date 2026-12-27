@@ -16,7 +16,7 @@
 //! stretch along the line (figure 28) and the assemblies of B.4, are written
 //! out here from its tables.
 
-use crate::metrics::StretchAxis;
+use super::StretchAxis;
 
 /// Where an operator stands among its neighbours (3.2.4.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

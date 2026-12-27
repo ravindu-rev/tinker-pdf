@@ -15,10 +15,22 @@ use std::process::Command;
 /// that part and what it turns on has beyond the PDF build.
 pub const PARTS: &[(&str, &[&str])] = &[
     ("comics", &["tinker-pdf-archive"]),
-    ("epub", &[]),
+    (
+        "epub",
+        &["tinker-pdf-css", "tinker-pdf-layout", "tinker-pdf-svg"],
+    ),
+    ("fb2", &["tinker-pdf-css", "tinker-pdf-layout"]),
+    ("html", &["tinker-pdf-css", "tinker-pdf-layout"]),
     ("images", &[]),
+    ("mail", &["tinker-pdf-css", "tinker-pdf-layout"]),
+    ("markdown", &["tinker-pdf-css", "tinker-pdf-layout"]),
     ("mobi", &[]),
     ("ofd", &[]),
+    (
+        "svg",
+        &["tinker-pdf-css", "tinker-pdf-layout", "tinker-pdf-svg"],
+    ),
+    ("text", &["tinker-pdf-css", "tinker-pdf-layout"]),
     ("xps", &[]),
 ];
 

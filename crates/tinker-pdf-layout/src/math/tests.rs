@@ -929,37 +929,6 @@ fn a_formula_too_deep_is_refused_by_name() {
     ));
 }
 
-/// Values MathML's attributes take: lengths, the named spaces of MathML 3, and
-/// what is no value.
-#[test]
-fn an_attribute_is_a_length_or_nothing() {
-    let cases = [
-        ("12px", Some(MathLength::Px(12.0))),
-        (" 1.5em ", Some(MathLength::Em(1.5))),
-        ("2ex", Some(MathLength::Em(1.0))),
-        ("-.5EM", Some(MathLength::Em(-0.5))),
-        ("50%", Some(MathLength::Percent(50.0))),
-        ("0", Some(MathLength::Px(0.0))),
-        ("72pt", Some(MathLength::Px(96.0))),
-        ("1in", Some(MathLength::Px(96.0))),
-        ("6pc", Some(MathLength::Px(96.0))),
-        ("thickmathspace", Some(MathLength::Em(5.0 / 18.0))),
-        ("negativethinmathspace", Some(MathLength::Em(-3.0 / 18.0))),
-        ("3", None),
-        ("1.px", None),
-        ("px", None),
-        ("", None),
-        ("2rem", None),
-        ("1e3px", None),
-        ("\u{0661}px", None),
-    ];
-    for (value, expected) in cases {
-        assert_eq!(MathLength::read(value), expected, "{value:?}");
-    }
-    assert_eq!(boolean(Some(" TRUE ")), Some(true));
-    assert_eq!(boolean(Some("yes")), None);
-}
-
 /// `mathvariant` is the characters it stands for, inherited until `normal`
 /// ends it; `ms` keeps the quotes it states; and a lone letter is italic.
 #[test]

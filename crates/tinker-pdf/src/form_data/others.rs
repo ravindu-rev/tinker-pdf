@@ -11,8 +11,8 @@ use tinker_pdf_cos::{decode_text_string, AuthError, CosDocument, PageTemplate, T
 
 use super::applied::PageError;
 use super::file::{FdfData, FdfNamedFile, WhichData};
-use crate::epub::Limits;
 use crate::host_resources::{HostResources, ResourceName};
+use crate::paths::MAX_OCF_PATH_LEN;
 
 /// The pages of a document that have a name, by what they are filed under, and by the text that
 /// this is.
@@ -135,10 +135,9 @@ impl<'h> Others<'h> {
     /// What a host is asked for that is to have `file`.
     fn asked_for(&self, file: &FdfNamedFile) -> Option<ResourceName> {
         let host = self.host.as_ref()?;
-        let limits = &Limits::DEFAULT;
         match file.is_url {
-            true => host.name("", &file.name, limits),
-            false => host.file(&FilePath::parse(&file.name), limits),
+            true => host.name("", &file.name, MAX_OCF_PATH_LEN),
+            false => host.file(&FilePath::parse(&file.name), MAX_OCF_PATH_LEN),
         }
     }
 

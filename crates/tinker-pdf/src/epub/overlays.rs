@@ -252,11 +252,12 @@ use std::collections::{HashMap, HashSet};
 use tinker_pdf_xml::{Doctype, Element, Event, Source};
 use tinker_pdf_zip::Limits as ZipLimits;
 
-use super::ocf::{self, percent_decode, resolve_reference, Ocf};
+use super::ocf::{self, resolve_reference, Ocf};
 use super::package::{Item, OverlayMetadata, Package};
 use super::xhtml::OPS_NAMESPACE;
 use super::Limits;
 use crate::cbz::{open_archive, ArchiveRefusal};
+use crate::paths::percent_decode;
 
 /// SMIL 3.0's namespace, which every element of an overlay document is in (§9.2.2):
 /// as the example of that section and the books spell it, and as its text does.

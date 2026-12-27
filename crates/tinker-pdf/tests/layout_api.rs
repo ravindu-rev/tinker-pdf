@@ -6,6 +6,17 @@
 //! beside them. A table that is given its rows one at a time is held to the one that has
 //! them all.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+#![cfg(feature = "html")]
+
 mod epub_support;
 mod guard_support;
 mod pagination_support;

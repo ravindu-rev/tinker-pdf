@@ -16,6 +16,8 @@
 //! 96/72. That factor is read off the scene (`size` against the written width)
 //! and checked to be exactly that, once, rather than assumed.
 
+#![cfg(feature = "svg")]
+
 mod written_support;
 
 use tinker_pdf::{

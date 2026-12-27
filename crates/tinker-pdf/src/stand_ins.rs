@@ -13,18 +13,34 @@
 
 use std::sync::Arc;
 
+#[cfg(not(feature = "html"))]
+use tinker_pdf_cos::appearance::{RichTextAsked, RichTextFault, RichTextSet, RichTexts};
 use tinker_pdf_cos::appearance::{StandIn, StandInAsked, StandIns};
 use tinker_pdf_font::face_facts;
-use tinker_pdf_layout::grapheme::Units;
 use tinker_pdf_shape::unicode::{canonical_composite, default_ignorable};
+use tinker_pdf_unicode::grapheme::Units;
 
 use crate::fallback::{asked as carries_any, carried, fallback_face, Asked, FaceTable};
+#[cfg(feature = "html")]
 use crate::rich_text::set::Setter;
 use crate::DocumentEditor;
 
 /// The faces this build carries.
 #[derive(Debug)]
 pub(crate) struct BuildFaces;
+
+/// What sets rich text in a build without the cascade and the layout that it is set by: nothing,
+/// and it says so of each, whose plain text is drawn in its place.
+#[cfg(not(feature = "html"))]
+#[derive(Debug)]
+struct Setter;
+
+#[cfg(not(feature = "html"))]
+impl RichTexts for Setter {
+    fn set(&self, _: &RichTextAsked<'_>) -> Result<RichTextSet, RichTextFault> {
+        Err(RichTextFault::Unset)
+    }
+}
 
 /// `editor`, with these to set text in and with rich text set by the one who reads it in this
 /// crate ([`Setter`]): every editor that is handed out has both.

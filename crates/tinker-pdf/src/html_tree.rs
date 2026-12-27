@@ -597,6 +597,7 @@ impl HtmlTree {
 
     /// Makes an element of a name and attributes that this crate states, with this text
     /// in it, or none, and puts it in `parent` before what is `place`th in it.
+    #[cfg(feature = "mail")]
     pub(crate) fn put_element(
         &mut self,
         parent: HtmlNode,
@@ -620,6 +621,7 @@ impl HtmlTree {
     }
 
     /// Puts a text behind what is in `parent`.
+    #[cfg(feature = "mail")]
     pub(crate) fn put_text(&mut self, parent: HtmlNode, text: &str) {
         let text = self.create_text(text);
         self.put(parent.0, usize::MAX, text.0);

@@ -975,6 +975,10 @@ pub(crate) fn into_logical_order_knowing(
 
 /// [`into_logical_order_knowing`], and each line it read in its paragraph
 /// otherwise than alone.
+#[cfg_attr(
+    not(feature = "html"),
+    allow(dead_code, reason = "a painter of what is laid out here asks it")
+)]
 pub(crate) fn into_logical_order_noting(
     page: &mut TextPage,
     known: &mut Readings,

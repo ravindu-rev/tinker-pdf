@@ -266,7 +266,7 @@ fn font_names(doc: &Document) -> Vec<String> {
 /// the first in the census's order, the Simplified Chinese; the kana take
 /// the Japanese face whatever the tag. Each document embeds that one face
 /// and no other, and draws no `.notdef`.
-#[cfg(feature = "cjk-fonts")]
+#[cfg(all(feature = "cjk-fonts", feature = "html"))]
 #[test]
 fn han_is_drawn_in_the_face_its_language_selects() {
     use tinker_pdf::{DocumentBuilder, FromHtml, PageBox};

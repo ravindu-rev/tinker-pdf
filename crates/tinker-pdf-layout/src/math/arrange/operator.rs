@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use tinker_pdf_css::property::{Direction, MathStyle};
+use tinker_pdf_unicode::math::FARTHEST;
 
 use super::stretch::{along, build, display_size, shape, Shaped};
 use super::{extents, Core, Drawn, Engine, Ink, Item, Kid, Laid, Properties, Size};
-use crate::math::{is_invisible_operator, operators, Operator, FARTHEST};
+use crate::math::{is_invisible_operator, operators, Operator};
 use crate::metrics::{Assembly, AssemblyPart, Growth, MathGlyph, StretchAxis};
 use crate::style::Consumed;
 use crate::{MathPart, MathRun, Refusal, TextRun, Warning};

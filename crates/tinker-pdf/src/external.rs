@@ -501,10 +501,12 @@ fn file_of(
             return Ok((ExternalFile::Embedded(stream), file.data));
         }
     }
-    let limits = &crate::limits::of(editor.document()).books();
+    let most = crate::limits::of(editor.document())
+        .formats
+        .max_ocf_path_len;
     let name = match named_file(editor, specification) {
-        Some(NamedFile::Url(url)) => host.name("", &url, limits),
-        Some(NamedFile::Path(path)) => host.file(&path, limits),
+        Some(NamedFile::Url(url)) => host.name("", &url, most),
+        Some(NamedFile::Path(path)) => host.file(&path, most),
         _ => None,
     };
     let name = name.ok_or(ExternalRefusal::Unnamed)?;

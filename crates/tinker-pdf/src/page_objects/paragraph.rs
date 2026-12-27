@@ -10,11 +10,11 @@ use std::sync::Arc;
 use tinker_pdf_content::objects::{ObjectKind as Drawn, StreamObjects};
 use tinker_pdf_content::plain::{hyphen_join, HyphenJoin};
 use tinker_pdf_cos::ObjRef;
-use tinker_pdf_layout::uax14::{opportunities, Tailoring};
-use tinker_pdf_layout::unicode::{
+use tinker_pdf_shape::bidi::BaseDirection;
+use tinker_pdf_unicode::uax14::{opportunities, Tailoring};
+use tinker_pdf_unicode::unicode::{
     is_east_asian, is_extended_pictographic, line_break_class, Class,
 };
-use tinker_pdf_shape::bidi::BaseDirection;
 
 use super::blocks::{self, Free};
 use super::claims::{Claimed, Sequence, Shown};

@@ -373,6 +373,7 @@ pub const DOCUMENT_OVERHEAD: usize = 4_096;
 /// Shared with [`crate::xps`] rather than copied, so a fixed page whose markup
 /// is not painted yet and a comic page whose image would not decode look the
 /// same — which they should, because they are the same statement.
+#[cfg(any(feature = "html", feature = "images", feature = "xps"))]
 pub(crate) const PLACEHOLDER_GREY: f64 = 191.0 / 255.0;
 
 /// The page size a placeholder falls back to when the book never says.
@@ -1270,6 +1271,7 @@ pub enum ArchiveWarning {
     /// spine item does not renumber a page, it **removes a chapter**, and a book
     /// that jumps from chapter 4 to chapter 6 reads as a bad conversion rather
     /// than as a bug.
+    #[cfg(feature = "html")]
     SpinePage {
         /// Zero-based page index.
         page: u32,
@@ -1300,7 +1302,7 @@ pub enum ArchiveWarning {
     /// Not a claim about the file, which is why it is not an
     /// [`ArchiveRefusal`]: a host that passes a page width of `NaN` should still
     /// get its book, and should be told which of its numbers was thrown away.
-    UnusableOption(crate::epub::BookOptionDefect),
+    UnusableOption(crate::book::BookOptionDefect),
     /// A font provider was attached **after** the book was paginated.
     ///
     /// [`crate::Document::with_fonts`] arrives after `open`, and a reflowable
@@ -1323,6 +1325,7 @@ pub enum ArchiveWarning {
     /// unescaped `&` in its last paragraph should lose that paragraph and not
     /// the chapter. The item is named because a book has many of them and
     /// "some markup was truncated" is not something a host can act on.
+    #[cfg(feature = "html")]
     Markup {
         /// The container path of the content document.
         item: String,
@@ -1336,6 +1339,7 @@ pub enum ArchiveWarning {
     /// `<animate>` elements is one sentence and not four hundred. The item is
     /// named because a book has many of them and *"a filter was not drawn"* is
     /// not something a host can act on.
+    #[cfg(feature = "svg")]
     Svg {
         /// The container path of the SVG content document.
         item: String,
@@ -1494,6 +1498,7 @@ pub enum ArchiveWarning {
     /// implemented, and this one says a property that *is* implemented met a
     /// case this build does not lay out — a float, a line with nowhere to
     /// break, content wider than the page.
+    #[cfg(feature = "html")]
     Layout {
         /// Which one.
         warning: tinker_pdf_layout::Warning,
@@ -1552,6 +1557,7 @@ pub enum ArchiveWarning {
     /// one family across thirteen chapters' stylesheets would otherwise produce
     /// thirteen identical warnings, and a book whose fonts are all WOFF2 would
     /// bury the one sentence a producer needs under a list.
+    #[cfg(feature = "html")]
     FontFace {
         /// The `font-family` the rule declared, in lower case, as the names of
         /// families are compared.
@@ -1682,6 +1688,7 @@ pub struct PageOrigin {
 
 impl PageOrigin {
     /// A page of `name` that is no one file's picture.
+    #[cfg(any(feature = "html", feature = "xps"))]
     pub(crate) fn laid_out(name: String) -> PageOrigin {
         PageOrigin {
             name,
@@ -1706,8 +1713,8 @@ pub struct ArchiveReport {
     #[cfg(feature = "xps")]
     dialect: Option<crate::xps::Dialect>,
     parsed_parts: usize,
-    layout: Option<crate::epub::BookLayout>,
-    cost: Option<crate::epub::BookCost>,
+    layout: Option<crate::book::BookLayout>,
+    cost: Option<crate::book::BookCost>,
     host: Option<crate::HostTally>,
     /// Boxed, and the reason is measured rather than stylistic: six
     /// `Option<String>`s inline push this struct past the point where
@@ -1781,12 +1788,13 @@ impl ArchiveReport {
     /// have a page geometry the file states, and a book has one the caller
     /// chose. [`ArchiveReport::layout`] is `Some` exactly for the second, which
     /// is what [`crate::Document::with_fonts`] keys on.
+    #[cfg(feature = "html")]
     pub(crate) fn book(
         warnings: Vec<ArchiveWarning>,
         pages: Vec<PageOrigin>,
         synthesised_bytes: usize,
-        layout: crate::epub::BookLayout,
-        cost: crate::epub::BookCost,
+        layout: crate::book::BookLayout,
+        cost: crate::book::BookCost,
     ) -> ArchiveReport {
         ArchiveReport {
             warnings,
@@ -1809,6 +1817,7 @@ impl ArchiveReport {
 
     /// Records what came of the resources the document asked its host for:
     /// the tally, and a warning for each that was not taken.
+    #[cfg(feature = "html")]
     pub(crate) fn answered_by(&mut self, host: &crate::HostResources) {
         self.host = Some(host.tally());
         for (name, refusal) in host.refusals() {
@@ -1914,7 +1923,7 @@ impl ArchiveReport {
     /// looking at `page_count()` has no other way to know which kind of number
     /// it is holding.
     #[must_use]
-    pub fn layout(&self) -> Option<crate::epub::BookLayout> {
+    pub fn layout(&self) -> Option<crate::book::BookLayout> {
         self.layout
     }
 
@@ -1934,7 +1943,7 @@ impl ArchiveReport {
     /// a caller-chosen page box, so a zero here would claim a measurement that
     /// was never taken.
     #[must_use]
-    pub fn book_cost(&self) -> Option<crate::epub::BookCost> {
+    pub fn book_cost(&self) -> Option<crate::book::BookCost> {
         self.cost
     }
 

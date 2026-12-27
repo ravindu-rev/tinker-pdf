@@ -24,9 +24,9 @@ use core::ops::Range;
 use std::borrow::Cow;
 
 use tinker_pdf_cos::build::{DocumentBuilder, PageBuilder};
-use tinker_pdf_layout::uax14::{self, Tailoring};
-use tinker_pdf_layout::{grapheme, unicode::is_east_asian};
 use tinker_pdf_shape::unicode::{bidi_class, script, BidiClass, Script};
+use tinker_pdf_unicode::uax14::{self, Tailoring};
+use tinker_pdf_unicode::{grapheme, unicode::is_east_asian};
 
 use super::{Line, Runs, TextStyle, SOFT_HYPHEN};
 use crate::shaping::Placed;

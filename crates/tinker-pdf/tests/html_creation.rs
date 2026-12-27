@@ -18,6 +18,7 @@
 //!   passed with the layout engine deleted would be one where two empty
 //!   documents agree, and the mismatch is what stops that.
 
+#![cfg(feature = "html")]
 #![cfg_attr(
     not(feature = "full"),
     allow(

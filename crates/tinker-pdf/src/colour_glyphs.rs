@@ -55,7 +55,7 @@
 //!
 //! Every number reaches the content through one rounding to a ten-thousandth
 //! of a font unit, and every angle reaches a matrix through
-//! `tinker_pdf_svg::transform`'s `tinker-pdf-math` helpers, so the procedures
+//! `tinker_pdf_math::affine`'s, so the procedures
 //! are the same bytes on every target (ruling 4).
 
 use std::cell::RefCell;
@@ -76,10 +76,10 @@ use tinker_pdf_font::{
     glyf, CbdtImage, Cff, Cff2, ColourBitmaps, ColourIndex, Colr, Cpal, Graphic, Layer,
     LayerColour, Outline, Sbix, Segment, Sfnt, SvgTable,
 };
+use tinker_pdf_math::affine;
 use tinker_pdf_shape::Shaper;
-use tinker_pdf_svg::{transform, Spread};
 
-use crate::epub::svg::{bisect, fold};
+use crate::ramps::{bisect, fold};
 use crate::shaping::{write_run, Run};
 
 /// How a face is drawn ([`ColourProgram`]), and what the tables of one say that a
@@ -147,6 +147,7 @@ const SVG: u32 = u32::from_be_bytes(*b"SVG ");
 /// application "must ignore and not render": `<text>`, `<font>` and the
 /// elements of each, `<foreignObject>`, `<switch>`, `<script>`, `<a>` and
 /// `<view>`.
+#[cfg(feature = "svg")]
 const OPENTYPE_RESTRICTED: &[&str] = &[
     "text",
     "tspan",
@@ -352,6 +353,7 @@ pub enum ColourWarning {
     /// What reading an `SVG ` glyph's element passed over, as the scene names
     /// it: an element the SVG chapter forbids, a filter, a value that is not
     /// its property's grammar. The rest of the element is drawn.
+    #[cfg(feature = "svg")]
     SvgWarning {
         /// The glyph.
         glyph: u16,
@@ -391,7 +393,13 @@ pub enum SvgGlyphRefusal {
     Document(SvgRefusal),
     /// `tinker_pdf_svg` refused the document or the element: markup it does
     /// not read, past a limit, or no element of the glyph's id.
+    #[cfg(feature = "svg")]
     Scene(tinker_pdf_svg::Refusal),
+    /// This build was made without what reads one, its feature `svg`
+    /// ([`BuildFeature::Svg`](crate::BuildFeature::Svg)).
+    ///
+    /// Remedy: build the engine with the feature `svg`, which it has by default.
+    NotInThisBuild,
 }
 
 /// Why a bitmap glyph's bitmap was not drawn.
@@ -993,6 +1001,7 @@ impl<'a> ColourFace<'a> {
     /// refuses its document, and, under a profile that forbids transparency,
     /// where the scene needs an alpha, a group, a mask or an image's;
     /// each named.
+    #[cfg(feature = "svg")]
     fn svg_glyph(
         &self,
         builder: &mut DocumentBuilder,
@@ -1075,8 +1084,22 @@ impl<'a> ColourFace<'a> {
         })
     }
 
+    /// The glyph's `SVG ` description, in a build without what reads one: named
+    /// where there is one, and never drawn.
+    #[cfg(not(feature = "svg"))]
+    fn svg_glyph(&self, _: &mut DocumentBuilder, _: &[u8], glyph: u16) -> Option<Drawn> {
+        let refusal = match self.svg.as_ref()?.document(glyph) {
+            Ok(Some(_)) => SvgGlyphRefusal::NotInThisBuild,
+            Ok(None) => return None,
+            Err(refusal) => SvgGlyphRefusal::Document(refusal),
+        };
+        self.warn(ColourWarning::SvgRefused { glyph, refusal });
+        None
+    }
+
     /// The chosen palette's entries as `var(--colorN)`'s values, each
     /// `[r, g, b, alpha]` in `[0, 1]`, as far as the palette's records reach.
+    #[cfg(feature = "svg")]
     fn svg_palette(&self) -> Vec<[f64; 4]> {
         let Some(cpal) = self.cpal.as_ref() else {
             return Vec::new();
@@ -1885,7 +1908,7 @@ impl Walk<'_, '_> {
                     return;
                 };
                 let matrix = transform_of(transformed, self.face.deltas());
-                let inverse = matrix.and_then(transform::invert);
+                let inverse = matrix.and_then(affine::invert);
                 let (Some(matrix), Some(inverse)) = (matrix, inverse) else {
                     self.face
                         .warn(ColourWarning::TransformUnusable { glyph: self.glyph });
@@ -2833,12 +2856,7 @@ fn line_program(line: &Line, alphas: bool) -> Vec<CalculatorOp> {
             ]
         }
         Extend::Repeat | Extend::Reflect => {
-            let spread = if line.extend == Extend::Repeat {
-                Spread::Repeat
-            } else {
-                Spread::Reflect
-            };
-            let mut program = fold(spread, first.offset, last.offset - first.offset);
+            let mut program = fold(line.extend, first.offset, last.offset - first.offset);
             program.extend(search);
             program
         }
@@ -2974,12 +2992,12 @@ fn transform_of(paint: &Paint, deltas: Option<&ColrDeltas<'_>>) -> Option<[f64; 
             let s = f2(0);
             ([s, 0.0, 0.0, s, 0.0, 0.0], centre_at(1, centre))
         }
-        Paint::Rotate { centre, .. } => (transform::rotation(f2(0) * 180.0), centre_at(1, centre)),
+        Paint::Rotate { centre, .. } => (affine::rotation(f2(0) * 180.0), centre_at(1, centre)),
         Paint::Skew { centre, .. } => (
             [
                 1.0,
-                transform::tangent(f2(1) * 180.0),
-                -transform::tangent(f2(0) * 180.0),
+                affine::tangent(f2(1) * 180.0),
+                -affine::tangent(f2(0) * 180.0),
                 1.0,
                 0.0,
                 0.0,
@@ -2991,8 +3009,8 @@ fn transform_of(paint: &Paint, deltas: Option<&ColrDeltas<'_>>) -> Option<[f64; 
     let matrix = match centre {
         Some([cx, cy]) => {
             // To the centre's origin, the transform, and back.
-            transform::concat(
-                transform::concat([1.0, 0.0, 0.0, 1.0, -cx, -cy], matrix),
+            affine::concat(
+                affine::concat([1.0, 0.0, 0.0, 1.0, -cx, -cy], matrix),
                 [1.0, 0.0, 0.0, 1.0, cx, cy],
             )
         }
@@ -3042,6 +3060,7 @@ fn place_image(out: &mut Vec<u8>, name: &[u8], rect: [f64; 4]) {
 
 /// An `SVG ` glyph's `<image>`, from a `data:` URL: the one source a
 /// document inside a font can name.
+#[cfg(feature = "svg")]
 fn data_image(href: &str) -> Option<Vec<u8>> {
     let scheme = href.get(..5)?;
     if !scheme.eq_ignore_ascii_case("data:") {
@@ -3054,6 +3073,7 @@ fn data_image(href: &str) -> Option<Vec<u8>> {
 /// points — control points among them, which hold its curves — widened by its
 /// stroke's reach, each image's rectangle through its matrix, and every
 /// group's nodes; `None` for a scene that draws nothing.
+#[cfg(feature = "svg")]
 fn scene_bounds(nodes: &[tinker_pdf_svg::Node]) -> Option<[f64; 4]> {
     use tinker_pdf_svg::path::Segment as Step;
     use tinker_pdf_svg::Node;
@@ -3104,6 +3124,7 @@ fn scene_bounds(nodes: &[tinker_pdf_svg::Node]) -> Option<[f64; 4]> {
 /// Whether a scene needs transparency to be drawn as it is: a translucent
 /// fill or stroke, a translucent or masked group, or an image, whose alpha is
 /// the decoder's to find.
+#[cfg(feature = "svg")]
 fn scene_transparent(nodes: &[tinker_pdf_svg::Node]) -> bool {
     use tinker_pdf_svg::Node;
     nodes.iter().any(|node| match node {
@@ -3190,7 +3211,7 @@ fn mapped(matrix: [f64; 6], rect: [f64; 4]) -> [f64; 4] {
         [rect[2], rect[3]],
         [rect[0], rect[3]],
     ]
-    .map(|corner| transform::apply(matrix, corner));
+    .map(|corner| affine::apply(matrix, corner));
     let mut out = [corners[0][0], corners[0][1], corners[0][0], corners[0][1]];
     for [x, y] in corners {
         out = [out[0].min(x), out[1].min(y), out[2].max(x), out[3].max(y)];
@@ -3312,11 +3333,11 @@ mod tests {
             var_index_base: None,
         };
         let matrix = transform_of(&paint, None).expect("a number");
-        let centre = transform::apply(matrix, [500.0, 500.0]);
+        let centre = affine::apply(matrix, [500.0, 500.0]);
         assert!((centre[0] - 500.0).abs() < 1e-9 && (centre[1] - 500.0).abs() < 1e-9);
         // A quarter turn counter-clockwise takes (+1, 0) from the centre to
         // (0, +1).
-        let right = transform::apply(matrix, [501.0, 500.0]);
+        let right = affine::apply(matrix, [501.0, 500.0]);
         assert!((right[0] - 500.0).abs() < 1e-9 && (right[1] - 501.0).abs() < 1e-9);
     }
 
@@ -3361,7 +3382,7 @@ mod tests {
             transform_of(&paint, None),
             Some([1.0, 0.5, -1.0, 2.0, 10.0, -5.0])
         );
-        let at = transform::apply(transform_of(&paint, None).expect("a number"), [1.0, 1.0]);
+        let at = affine::apply(transform_of(&paint, None).expect("a number"), [1.0, 1.0]);
         // x' = xx x + xy y + dx, y' = yx x + yy y + dy.
         assert_eq!(at, [1.0 - 1.0 + 10.0, 0.5 + 2.0 - 5.0]);
     }

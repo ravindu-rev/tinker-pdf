@@ -2325,6 +2325,11 @@ fn new_contents_are_said_richly_too() {
             .expect("it is drawn")
             .plain_text();
         let words: Vec<&str> = text.split_whitespace().collect();
+        // Where nothing sets a rich text the plain one is shown.
+        let plain = read.contents.clone().unwrap_or_default();
+        let plain: Vec<&str> = plain.split_whitespace().collect();
+        let is_set = cfg!(feature = "html");
+        let shown = if is_set { shown } else { &plain.join(" ") };
         assert_eq!(words.join(" "), shown, "{what}");
         // Nothing else is said in it than an annotation made so says.
         let made = look_of(what, &read);

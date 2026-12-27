@@ -11,6 +11,7 @@
 //! a URL of its own; and what a caller may, that a document opened with no
 //! host is the document it always was.
 
+#![cfg(feature = "html")]
 #![cfg_attr(
     not(feature = "full"),
     allow(
@@ -293,6 +294,7 @@ fn an_html_file_draws_as_its_self_contained_twin() {
 
 /// **A loose SVG's picture and its sheet's `@import` come from its host**, and
 /// a picture whose text has to be measured, which is read twice, asks once.
+#[cfg(feature = "svg")]
 #[test]
 fn an_svg_draws_as_its_self_contained_twin() {
     let svg = |sheet: &str, picture: &str| {
@@ -322,6 +324,7 @@ fn an_svg_draws_as_its_self_contained_twin() {
 }
 
 /// **A Markdown file's pictures come from its host.**
+#[cfg(feature = "markdown")]
 #[test]
 fn a_markdown_file_draws_as_its_self_contained_twin() {
     let text = |picture: &str| format!("# A heading\n\nWords.\n\n![A picture]({picture})\n");
@@ -343,6 +346,7 @@ fn a_markdown_file_draws_as_its_self_contained_twin() {
 /// **An FB2's pictures are its own `<binary>` elements first, and its host's
 /// where it names a file**, loose and in the ZIP it is shipped as. What it
 /// names by an `id` it does not hold is asked of nobody.
+#[cfg(feature = "fb2")]
 #[test]
 fn an_fb2_draws_as_its_self_contained_twin() {
     let fb2 = |href: &str, binary: &str| {
@@ -399,6 +403,7 @@ fn an_fb2_draws_as_its_self_contained_twin() {
 
 /// **The creation calls take the same host**, for HTML and for Markdown, and
 /// one held across two documents answers the second from what it knows.
+#[cfg(feature = "markdown")]
 #[test]
 fn a_creation_call_takes_a_host() {
     let page = PageBox::new(300.0, 400.0);
@@ -663,6 +668,7 @@ fn a_census_counts_the_books_a_host_answered_for_apart_from_the_rest() {
 
 /// **With no host, and with one that answers nothing, what a document names is
 /// missing and named**, as it is by the warnings each reference has.
+#[cfg(feature = "svg")]
 #[test]
 fn without_an_answer_each_reference_is_named_as_missing() {
     let svg = concat!(

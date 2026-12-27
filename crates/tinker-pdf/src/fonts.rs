@@ -337,8 +337,8 @@ impl MappedText {
     /// The scripts, emoji and characters of `texts`, each a code's text, in
     /// the order of their codes.
     fn read(texts: &[String]) -> MappedText {
-        use tinker_pdf_layout::unicode::{is_emoji_presentation, is_extended_pictographic};
         use tinker_pdf_shape::unicode::{default_ignorable, script, Script};
+        use tinker_pdf_unicode::unicode::{is_emoji_presentation, is_extended_pictographic};
 
         // Each script, in the order it was first met, and how many of the
         // characters are in it.

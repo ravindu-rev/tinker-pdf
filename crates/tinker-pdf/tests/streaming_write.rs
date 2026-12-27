@@ -2,6 +2,16 @@
 //! (`docs/features/creation.md`, *A document written as it is built*): each is the one that
 //! is written whole, however much of it was there when the sink came.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod epub_support;
 mod pdfa_support;
 mod render_support;
@@ -1007,6 +1017,7 @@ fn a_document_is_not_streamed_by_what_takes_all_of_it() {
 }
 
 /// A streamed builder is given to whatever takes a builder, and to another thread.
+#[cfg(feature = "svg")]
 #[test]
 fn a_streamed_builder_is_a_builder() {
     fn is_sent<T: Send + Sync>(_: &T) {}

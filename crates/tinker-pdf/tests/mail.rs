@@ -5,6 +5,8 @@
 //! mail is sent in, by this test's own hand. What is held is what a reader has of one:
 //! the text of the pages, the pictures on them, and each file byte for byte.
 
+#![cfg(feature = "mail")]
+
 mod written_support;
 
 use std::sync::atomic::{AtomicUsize, Ordering};

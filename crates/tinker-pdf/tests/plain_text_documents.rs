@@ -7,6 +7,8 @@
 //! in the build that carries faces and in the one that carries none, which draws no
 //! letter that its host has no face for.
 
+#![cfg(feature = "text")]
+
 mod written_support;
 
 use tinker_pdf::standalone::TranslationDefect::{

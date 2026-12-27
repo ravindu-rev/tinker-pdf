@@ -2496,8 +2496,8 @@ text is laid out where the old one stood (`a_reflowed_paragraph_stays_in_its_box
   began one and all after it is the same. The lines from there on stay, or move whole by
   as many lines as there are more or fewer
   (`what_follows_a_change_stands_where_it_can`). A line holds the words that fit the box
-  from where it begins, by the layout crate's line breaking (UAX #14), and one that fits
-  no line stands on one by itself;
+  from where it begins, parted where UAX #14 lets a line end, and one that fits no line
+  stands on one by itself;
 - **a line stands where one of the paragraph did**: on the baseline of the one of its
   number, and past the last a leading below the one before it. It begins where the
   paragraph's lines begin, ends where they end or has its middle where theirs is, as the
@@ -3497,7 +3497,10 @@ honoured of one that is shown: `WarningKind::RichText` with a `RichTextFault`
 a pop-up's window show an `/RC` too, the captions in lines of their own where a plain one
 stands (`rich_captions_and_windows_render_as_their_xhtml`,
 `a_rich_caption_is_where_a_plain_one_is`). An editor made of `tinker_pdf_cos` alone reads no
-markup, and draws `/Contents`.
+markup, and draws `/Contents`; a build without the feature `html`
+([architecture](../architecture.md), *What a build leaves out*) has nothing to set it by, and
+does the same with `RichTextFault::Unset` said of each
+(`a_rich_text_that_is_not_set_shows_the_plain_one`).
 
 **Changing an annotation.** `annotate::update(&mut editor, reference, &annotation)`
 writes an annotation that was read and changed over the one it was, whether the file

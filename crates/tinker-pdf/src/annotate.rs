@@ -56,7 +56,7 @@ use tinker_pdf_cos::{
 use crate::annotations::{
     self, sides, Annotation, AnnotationKind, AnnotationList, FileSpec, RichText, MAX_ANNOTS,
 };
-use crate::{annots, rich_text, DisplayList, XmlLimits};
+use crate::{annots, rich_words, DisplayList, XmlLimits};
 
 /// Why an annotation was not written. Nothing of it was.
 ///
@@ -1035,7 +1035,7 @@ fn reworded<'a>(
     };
     let contents = annotation.contents.as_deref().unwrap_or_default();
     let has_them = {
-        let said = rich_text::plain_text(&markup, &XmlLimits::DEFAULT);
+        let said = rich_words::plain_text(&markup, &XmlLimits::DEFAULT);
         said.split_whitespace().eq(contents.split_whitespace())
     };
     if has_them {

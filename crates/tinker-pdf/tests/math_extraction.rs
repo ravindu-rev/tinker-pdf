@@ -8,6 +8,16 @@
 //! for both again by what it draws alone. Nothing here is compared with another
 //! reader's answer (ruling 13).
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod mathml_support;
 mod written_support;
 
@@ -19,9 +29,11 @@ use tinker_pdf::math::{
     canonical, MathOptions, MathSource, MathWarning, MathZone, MAX_MATH_GLYPHS,
 };
 use tinker_pdf::{
-    Document, DocumentBuilder, FontProvider, FontRequest, FromHtml as _, PageBox, StructElement,
-    StructKid, TextPage, TextPosition,
+    Document, DocumentBuilder, FontProvider, FontRequest, StructElement, StructKid, TextPage,
+    TextPosition,
 };
+#[cfg(feature = "html")]
+use tinker_pdf::{FromHtml as _, PageBox};
 
 /// A formula the tests lay out and read: what stands in its `math` element, and
 /// the LaTeX of that, written by hand, where it is displayed and where it
@@ -756,6 +768,7 @@ fn grids() -> Vec<String> {
 /// A document laid out from `body`, its formulas set in the committed
 /// mathematics face where `face` is one and in the faces of the build where
 /// it is not.
+#[cfg(feature = "html")]
 #[track_caller]
 fn laid_out(face: Option<&MathFace>, body: &str) -> Document {
     let style = face.map_or(String::new(), |face| {
@@ -909,6 +922,7 @@ fn assert_zones_are_the_formulas(document: &Document) -> usize {
 /// paragraphs and the others in sentences, and gives `hold` each with what is
 /// read of it: from what its page draws alone, and from the structure that
 /// states it.
+#[cfg(feature = "html")]
 #[track_caller]
 fn read_each(face: Option<&MathFace>, sources: &[String], mut hold: impl FnMut(usize, &MathZone)) {
     let body: String = sources
@@ -946,6 +960,7 @@ fn read_each(face: Option<&MathFace>, sources: &[String], mut hold: impl FnMut(u
 
 /// Holds what is read of each of `sources` to its MathML, and the LaTeX of the
 /// two readings to one another.
+#[cfg(feature = "html")]
 #[track_caller]
 fn assert_read_back(face: Option<&MathFace>, sources: &[String]) {
     let form = |markup: &str| canonical(markup).expect("well formed");
@@ -1072,6 +1087,7 @@ fn zones_of(content: &str) -> Vec<String> {
 /// characters and no other, displayed where it stands alone and inline where
 /// it stands in a sentence; prose is none; and a zone past the cap is named
 /// and not read.
+#[cfg(feature = "html")]
 #[test]
 fn zones_are_found_on_generated_formulas() {
     let face = MathFace::committed();
@@ -1145,6 +1161,7 @@ fn zones_are_found_on_generated_formulas() {
 /// nest three deep, reads back to its MathML from what its page draws and from
 /// the structure that states it, with a mathematics face and in the standard
 /// ones.
+#[cfg(feature = "html")]
 #[test]
 fn scripts_read_back_to_their_mathml() {
     let face = MathFace::committed();
@@ -1165,6 +1182,7 @@ fn scripts_read_back_to_their_mathml() {
 /// FT-34.4's exit: every formula of fractions, radicals, large operators and
 /// what stands over and under others, and every way two of those nest, reads
 /// back to its MathML, and so do those three deep that are taken in turn.
+#[cfg(feature = "html")]
 #[test]
 fn fractions_radicals_and_operators_read_back() {
     let face = MathFace::committed();
@@ -1193,6 +1211,7 @@ fn fractions_radicals_and_operators_read_back() {
 /// FT-34.5's exit: matrices, cases and fenced expressions, those written out and
 /// those [`grids`] generates, read back to their MathML, the generated ones in the
 /// standard faces taken in turn.
+#[cfg(feature = "html")]
 #[test]
 fn matrices_and_fences_read_back() {
     let face = MathFace::committed();
@@ -1219,6 +1238,7 @@ fn matrices_and_fences_read_back() {
 /// FT-34.6's exit: the LaTeX of every formula of the file, of what its page draws
 /// and of the structure that states it, is what is written beside its MathML by
 /// hand.
+#[cfg(feature = "html")]
 #[test]
 fn latex_is_written_from_the_tree() {
     let face = MathFace::committed();
@@ -1541,6 +1561,7 @@ fn the_parts_of_a_delimiter_are_one_fence() {
 
 /// The lines of a ruled table divide no fraction, and a formula in a cell is
 /// the cell's alone, though the next one stands nearer than a word.
+#[cfg(feature = "html")]
 #[test]
 fn a_ruled_tables_lines_are_no_formulas_bars() {
     let face = MathFace::committed();
@@ -1690,6 +1711,7 @@ fn an_arrow_two_faces_draw_is_one_over_its_letters() {
 /// A formula the structure tree states is answered from it, in the page's
 /// order among the ones read from the page, and one with nothing to say it is
 /// mathematics but the tree is answered from the tree alone.
+#[cfg(feature = "html")]
 #[test]
 fn a_stated_formula_is_answered_from_the_tree() {
     // An upright letter, in a face that says nothing of what it sets: a build
@@ -1757,6 +1779,7 @@ fn stated_trees(document: &Document, index: u32) -> Vec<String> {
 /// What the structure states is answered as it stands: with the elements that
 /// draw nothing and the attributes that do not show, and a formula inside
 /// another as text of the token that holds it.
+#[cfg(feature = "html")]
 #[test]
 fn a_stated_tree_is_the_markup_the_structure_holds() {
     let whole = "<math alttext=\"a sum\" display=\"block\"><mfrac linethickness=\"0\">\

@@ -877,6 +877,7 @@ impl Stream {
                 unresolved_sheets: 0,
                 refused_sheets: 0,
             }),
+            #[cfg(feature = "svg")]
             svg: None,
             pages,
             bases,

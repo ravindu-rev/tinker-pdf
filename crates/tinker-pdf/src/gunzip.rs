@@ -16,6 +16,7 @@
 //! held to a file or to a member: [`Unwrapping`] is spent by the open, member
 //! after member and wrapping after wrapping, and is never refunded.
 
+#[cfg(any(feature = "markdown", feature = "text", test))]
 use std::sync::Arc;
 
 use tinker_pdf_filters::{gzip_decode, is_gzip, GzipError, Limits};
@@ -167,6 +168,7 @@ impl std::error::Error for GzipRefusal {}
 /// What one open may yet unwrap.
 pub(crate) struct Unwrapping {
     /// How many files all together.
+    #[cfg(any(feature = "markdown", feature = "text", test))]
     most: usize,
     files: usize,
     bytes: usize,
@@ -177,6 +179,7 @@ impl Unwrapping {
     /// [`MAX_GUNZIPPED_BYTES`] where nobody set them.
     pub(crate) const fn under(limits: &DocumentLimits) -> Unwrapping {
         Unwrapping {
+            #[cfg(any(feature = "markdown", feature = "text", test))]
             most: limits.formats.max_gzip_nesting,
             files: limits.formats.max_gzip_nesting,
             bytes: limits.formats.max_gunzipped_bytes,
@@ -208,6 +211,7 @@ impl Unwrapping {
     ///
     /// # Errors
     /// The first [`GzipRefusal`] on the way in.
+    #[cfg(any(feature = "markdown", feature = "text", test))]
     pub(crate) fn innermost(
         mut self,
         mut bytes: Arc<[u8]>,

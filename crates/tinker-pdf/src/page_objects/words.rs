@@ -5,9 +5,9 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use tinker_pdf_layout::grapheme;
-use tinker_pdf_layout::uax14::{opportunities, Tailoring};
-use tinker_pdf_layout::unicode::{line_break_class, Class};
+use tinker_pdf_unicode::grapheme;
+use tinker_pdf_unicode::uax14::{opportunities, Tailoring};
+use tinker_pdf_unicode::unicode::{line_break_class, Class};
 
 /// A word of a text made out of another, or white space between two.
 #[derive(Clone, Debug, PartialEq, Eq)]

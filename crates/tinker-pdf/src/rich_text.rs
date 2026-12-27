@@ -38,12 +38,12 @@ use tinker_pdf_css::property::{
     TextAlign, TextDecoration, VerticalAlign,
 };
 use tinker_pdf_layout::flow::{SUB_DROP, SUPER_RISE};
-use tinker_pdf_xml::Limits as XmlLimits;
 
 use crate::epub::read::{NoResources, Reading, PX_TO_PT};
 use crate::epub::xhtml::{self, Child, Dom, MarkupDefect};
 use crate::epub::{self, BookLayout, Limits, Sheet};
 use crate::layout_api::Align;
+use crate::rich_words::markup_of;
 use crate::typography::Typography;
 use crate::Color;
 use declared::{Declared, Stretched};
@@ -539,21 +539,6 @@ impl Readied {
     }
 }
 
-/// The markup of a rich text, whose characters are known already: without a byte order mark
-/// or white space before it, and without the XML declaration, which says what the characters
-/// of a file are written in.
-fn markup_of(rich: &str) -> &str {
-    let blank = |c: char| c == '\u{FEFF}' || c.is_ascii_whitespace();
-    let markup = rich.trim_matches(blank);
-    let declaration = markup
-        .strip_prefix("<?xml")
-        .filter(|rest| rest.starts_with(|c: char| c.is_ascii_whitespace()));
-    match declaration.and_then(|rest| rest.split_once("?>")) {
-        Some((_, rest)) => rest.trim_start_matches(blank),
-        None => markup,
-    }
-}
-
 fn note_unsupported(warnings: &mut Vec<RichTextWarning>, name: String, more: usize) {
     for warning in warnings.iter_mut() {
         if let RichTextWarning::PropertyUnsupported {
@@ -723,69 +708,6 @@ fn rise_of(style: &ComputedStyle, outer: &ComputedStyle) -> f64 {
     px * PX_TO_PT
 }
 
-/// The elements whose end ends a line of rich text: XHTML's blocks and its
-/// line break.
-const BLOCKS: [&str; 13] = [
-    "p", "div", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "dt", "dd",
-];
-
-/// The text of a rich text: the character data of its XHTML (Table 170), each end of a
-/// block element or a line break a line's end; text that does not parse as
-/// XML, as it stands.
-pub(crate) fn plain_text(markup: &str, limits: &XmlLimits) -> String {
-    let Ok(source) = tinker_pdf_xml::Source::new(markup.as_bytes()) else {
-        return markup.to_string();
-    };
-    let mut out = String::new();
-    for event in source.reader(limits) {
-        match event {
-            Ok(tinker_pdf_xml::Event::Text(text) | tinker_pdf_xml::Event::Cdata(text)) => {
-                out.push_str(&text);
-            }
-            Ok(tinker_pdf_xml::Event::End(name)) if BLOCKS.contains(&name.local()) => {
-                out.push('\n');
-            }
-            Ok(_) => {}
-            Err(_) => return markup.to_string(),
-        }
-    }
-    out
-}
-
-/// The words that a rich text says: its characters, with a line feed where a paragraph or a line
-/// ends, and nothing of what is in a `<style>`. One that is not well-formed is read as HTML, as
-/// [`RichTextTree`] reads it.
-pub(crate) fn words(markup: &str, limits: &XmlLimits) -> String {
-    const NO_WORDS: [&str; 4] = ["head", "script", "style", "title"];
-    let markup = markup_of(markup).as_bytes();
-    let read = xhtml::read_markup_or_html(markup, limits).taken_as_xhtml();
-    let mut out = String::new();
-    // Each element that is open, and which of what is in it is next.
-    let mut open: Vec<(usize, usize)> = read.root.map(|root| (root, 0)).into_iter().collect();
-    while let Some((element, next)) = open.pop() {
-        let Some(node) = read.nodes.get(element) else {
-            continue;
-        };
-        match node.children.get(next) {
-            None if BLOCKS.contains(&node.name.as_str()) => out.push('\n'),
-            None => {}
-            Some(child) => {
-                open.push((element, next + 1));
-                match child {
-                    Child::Text(text) => out.push_str(text),
-                    Child::Element(inner) => {
-                        let name = read.nodes.get(*inner).map_or("", |node| node.name.as_str());
-                        if !NO_WORDS.contains(&name) {
-                            open.push((*inner, 0));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
 /// The word that CSS has for a kind of family.
 fn keyword_of(family: &FontFamily) -> &'static str {
     match family {
@@ -795,62 +717,5 @@ fn keyword_of(family: &FontFamily) -> &'static str {
         FontFamily::Fantasy => "fantasy",
         FontFamily::Math => "math",
         FontFamily::Serif | FontFamily::Named(_) => "serif",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The text of `markup`, read under the engine's own limits.
-    fn plain_text(markup: &str) -> String {
-        super::plain_text(markup, &XmlLimits::DEFAULT)
-    }
-
-    /// The words of `markup`, read under the engine's own limits.
-    fn words(markup: &str) -> String {
-        super::words(markup, &XmlLimits::DEFAULT)
-    }
-
-    /// A rich text's text is its character data, a block or a line break a line's
-    /// end, references resolved; text that is not XML is read as it stands.
-    #[test]
-    fn a_rich_text_has_its_character_data_a_block_a_line() {
-        assert_eq!(
-            plain_text("<body><p>One <b>two</b></p><p>three</p></body>"),
-            "One two\nthree\n"
-        );
-        assert_eq!(plain_text("<body>a<br/>b</body>"), "a\nb");
-        assert_eq!(plain_text("<p>fish &amp; chips</p>"), "fish & chips\n");
-        assert_eq!(plain_text("not <xml"), "not <xml");
-        assert_eq!(plain_text("<p>unclosed"), "<p>unclosed");
-    }
-
-    /// The words of a rich text are what is read of it by a person: in their order, whatever
-    /// elements they are in, one that is a style or the title of a page has none, and one that
-    /// is not well-formed has them all the same.
-    #[test]
-    fn a_rich_text_says_the_words_that_are_shown_of_it() {
-        for (markup, said) in [
-            ("", ""),
-            ("plain", "plain"),
-            (
-                "<body><p>One <b>tw</b>o</p><p>three</p></body>",
-                "One two\nthree\n",
-            ),
-            ("<?xml version=\"1.0\"?><body>a<br/>b</body>", "a\nb"),
-            ("<p>fish &amp; chips</p>", "fish & chips\n"),
-            (
-                "<html><head><title>No</title><style>p { color: red }</style></head>\
-                 <body><style>b {}</style><p>shown</p></body></html>",
-                "shown\n",
-            ),
-            ("<p>unclosed & <b>loose", "unclosed & loose\n"),
-        ] {
-            assert_eq!(words(markup), said, "{markup:?}");
-        }
-        // Elements in elements, as deep as they are read, are gone through and not into.
-        let deep = "<i>".repeat(10_000) + "x" + &"</i>".repeat(10_000);
-        assert!(words(&deep).len() <= deep.len());
     }
 }

@@ -9,9 +9,9 @@
 //! the string needs no package, and a character that has none is written as
 //! itself.
 
-use tinker_pdf_layout::math::boolean;
-use tinker_pdf_layout::math::letters::{self, Variant};
-use tinker_pdf_layout::math::operators::{entry, lookup, Form};
+use tinker_pdf_unicode::math::boolean;
+use tinker_pdf_unicode::math::letters::{self, Variant};
+use tinker_pdf_unicode::math::operators::{entry, lookup, Form};
 
 use super::element::{self, MathElement};
 use super::units::{is_function, operator, Kind};

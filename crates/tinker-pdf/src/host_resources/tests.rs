@@ -1,8 +1,19 @@
 //! The names a reference comes to, and what is taken of the host's answers.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use std::sync::Mutex;
 
 use super::*;
+use crate::paths::MAX_OCF_PATH_LEN;
 
 /// A host that answers from a list, and remembers what it was asked for.
 #[derive(Default)]
@@ -56,7 +67,7 @@ fn name_of(address: Option<&str>, referring: &str, reference: &str) -> Option<Re
         Some(address) => Place::at(address).expect("the address is one"),
         None => Place::of(Base::Path(String::new()), false),
     };
-    place.name(referring, reference, &Limits::DEFAULT)
+    place.name(referring, reference, MAX_OCF_PATH_LEN)
 }
 
 /// A reference beside a document is one path, however it is spelled.
@@ -126,7 +137,7 @@ fn what_leaves_the_root_is_no_name() {
     ] {
         assert_eq!(name_of(None, "", reference), None, "{reference:?}");
     }
-    let long = "a".repeat(Limits::DEFAULT.max_path_len + 1);
+    let long = "a".repeat(MAX_OCF_PATH_LEN + 1);
     assert_eq!(name_of(None, "", &long), None);
 }
 
@@ -208,6 +219,7 @@ fn an_address_places_the_document() {
 
 /// HTML §4.2.3: a document's `<base href>` is what its references are resolved
 /// from, and is itself resolved from where the document lies.
+#[cfg(feature = "html")]
 #[test]
 fn a_base_element_moves_what_references_resolve_against() {
     let based = |address: Option<&str>, href: &str, reference: &str| {
@@ -215,8 +227,8 @@ fn a_base_element_moves_what_references_resolve_against() {
             Some(address) => Place::at(address).expect("the address is one"),
             None => Place::of(Base::Path(String::new()), false),
         };
-        place.rebase(Some(href), &Limits::DEFAULT);
-        place.name("", reference, &Limits::DEFAULT)
+        place.rebase(Some(href), MAX_OCF_PATH_LEN);
+        place.name("", reference, MAX_OCF_PATH_LEN)
     };
     assert_eq!(based(None, "img/", "a.png"), Some(path("img/a.png")));
     assert_eq!(
@@ -261,14 +273,15 @@ fn a_base_element_moves_what_references_resolve_against() {
 }
 
 /// The next document read is not based on the last one's `<base>`.
+#[cfg(feature = "html")]
 #[test]
 fn a_base_is_one_document_s() {
     let mut place = Place::of(Base::Path(String::new()), false);
-    place.rebase(Some("img/"), &Limits::DEFAULT);
-    place.rebase(Some("css/"), &Limits::DEFAULT);
-    assert_eq!(place.name("", "a", &Limits::DEFAULT), Some(path("css/a")));
-    place.rebase(None, &Limits::DEFAULT);
-    assert_eq!(place.name("", "a", &Limits::DEFAULT), Some(path("a")));
+    place.rebase(Some("img/"), MAX_OCF_PATH_LEN);
+    place.rebase(Some("css/"), MAX_OCF_PATH_LEN);
+    assert_eq!(place.name("", "a", MAX_OCF_PATH_LEN), Some(path("css/a")));
+    place.rebase(None, MAX_OCF_PATH_LEN);
+    assert_eq!(place.name("", "a", MAX_OCF_PATH_LEN), Some(path("a")));
 }
 
 /// RFC 3986 §5.4's own examples, normal and abnormal, of references resolved
@@ -405,6 +418,7 @@ fn a_url_that_deceives_or_names_nothing_is_no_name() {
 
 /// A name is asked for once, answered or not, however often and however it is
 /// spelled, and by whichever document names it.
+#[cfg(feature = "html")]
 #[test]
 fn no_name_is_asked_for_twice() {
     let shelf = Shelf::of(&[(path("a.css"), b"a"), (url("https://example.com/b"), b"b")]);
@@ -453,6 +467,7 @@ fn no_name_is_asked_for_twice() {
 
 /// What is past a bound is refused by name, once, and what fits after it is
 /// taken.
+#[cfg(feature = "html")]
 #[test]
 fn an_answer_past_a_bound_is_not_taken() {
     let shelf = Shelf::of(&[
@@ -491,6 +506,7 @@ fn an_answer_past_a_bound_is_not_taken() {
 
 /// Past the count no name is asked for, and one refusal says so; a name asked
 /// for before it still means what it did.
+#[cfg(feature = "html")]
 #[test]
 fn a_document_asks_for_so_many_names() {
     let shelf = Shelf::of(&[(path("a"), b"a")]);

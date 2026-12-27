@@ -51,6 +51,8 @@
 //! What it decides with the numbers is plain functions, tested on every
 //! target.
 
+#![cfg(feature = "html")]
+
 mod written_support;
 
 use std::io::Read;

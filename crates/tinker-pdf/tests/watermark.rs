@@ -179,10 +179,11 @@ fn things() -> Vec<Thing> {
     assert!(editor.set_crop_box(0, 20.0, 20.0, 160.0, 100.0));
     assert!(editor.rotate_page(0, 90));
     let paper = saved("the same, turned", &paper, &editor, WriteMode::Rewrite);
+    #[cfg(feature = "svg")]
     let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60">
         <path d="M4 4 L76 20 L30 56 Z" fill="#c33"/><circle cx="50" cy="30" r="12"/></svg>"##;
     let artwork = |artwork: Option<Artwork>| Of::Artwork(artwork.expect("artwork"));
-    let of = [
+    let of: Vec<(&'static str, Of)> = vec![
         (
             "a text",
             Of::Text("fluff\u{2029}of", slanted(40.0), [0.8, 0.2, 0.1]),
@@ -193,9 +194,11 @@ fn things() -> Vec<Thing> {
         ),
         ("an image", Of::Image),
         ("a page", artwork(Artwork::page(&paper, 0))),
+        #[cfg(feature = "svg")]
         ("an SVG", artwork(Artwork::svg(svg))),
     ];
-    of.map(|(name, of)| Thing { name, of }).into()
+    let things = of.into_iter().map(|(name, of)| Thing { name, of });
+    things.collect()
 }
 
 /// What takes a thing of `size` to where `mark` has it on a page of `page`'s

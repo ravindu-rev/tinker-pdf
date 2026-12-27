@@ -86,6 +86,7 @@
 
 mod formula;
 
+use crate::markdown_signs::{atx_marker, flanking, is_punctuation, opening_fence, thematic_break};
 use crate::standalone::TranslationDefect;
 use crate::DocumentLimits;
 use formula::Formula;
@@ -1093,18 +1094,6 @@ fn is_ascii_ws(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{000B}' | '\u{000C}')
 }
 
-/// `^#{1,6}(?:[ \t]+|$)`, answering the number of `#`.
-fn atx_marker(rest: &str) -> Option<usize> {
-    let hashes = rest.bytes().take_while(|&b| b == b'#').count();
-    if !(1..=6).contains(&hashes) {
-        return None;
-    }
-    match rest.as_bytes().get(hashes) {
-        None | Some(b' ' | b'\t') => Some(hashes),
-        _ => None,
-    }
-}
-
 /// An ATX heading's content: the closing sequence of `#`s and the spaces
 /// around it removed (§4.2).
 fn atx_content(rest: &str) -> String {
@@ -1120,22 +1109,6 @@ fn atx_content(rest: &str) -> String {
         return without.trim_end_matches([' ', '\t']).to_owned();
     }
     rest.to_owned()
-}
-
-/// `^`{3,}(?!.*`)|^~{3,}`: the fence character and length.
-fn opening_fence(rest: &str) -> Option<(u8, usize)> {
-    let c = *rest.as_bytes().first()?;
-    if c != b'`' && c != b'~' {
-        return None;
-    }
-    let len = rest.bytes().take_while(|&b| b == c).count();
-    if len < 3 {
-        return None;
-    }
-    if c == b'`' && rest.get(len..).unwrap_or("").contains('`') {
-        return None;
-    }
-    Some((c, len))
 }
 
 /// `^(?:`{3,}|~{3,})(?=[ \t]*$)`: a closing fence's length.
@@ -1167,25 +1140,6 @@ fn setext_underline(rest: &str) -> Option<u8> {
         .bytes()
         .all(|b| b == b' ' || b == b'\t')
         .then_some(if c == b'=' { 1 } else { 2 })
-}
-
-/// Three or more of one of `*`, `-`, `_`, with only spaces and tabs between.
-fn thematic_break(rest: &str) -> bool {
-    let Some(&c) = rest.as_bytes().first() else {
-        return false;
-    };
-    if !matches!(c, b'*' | b'-' | b'_') {
-        return false;
-    }
-    let mut count = 0;
-    for b in rest.bytes() {
-        if b == c {
-            count += 1;
-        } else if b != b' ' && b != b'\t' {
-            return false;
-        }
-    }
-    count >= 3
 }
 
 const BLOCK_TAGS: &[&str] = &[
@@ -1333,40 +1287,6 @@ fn html_block_closes(kind: u8, line: &str) -> bool {
         5 => line.contains("]]>"),
         _ => false,
     }
-}
-
-/// Where in `line`, which begins a paragraph, a backslash keeps it from beginning
-/// another block, and `None` where it begins none. `hyphen` says that the `-` of a
-/// list's item is before it on its line, with which two more are a thematic break.
-/// The line is under an empty one or behind an item's marker, so what is a block only
-/// under a paragraph is not asked of; and it begins with no space, bracket or tag.
-pub(crate) fn opens_block(line: &str, hyphen: bool) -> Option<usize> {
-    let bytes = line.as_bytes();
-    let ends_at = |at: usize| matches!(bytes.get(at), None | Some(b' ' | b'\t'));
-    let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
-    let opens = match bytes.first()? {
-        b'>' => true,
-        b'#' => atx_marker(line).is_some(),
-        b'`' | b'~' => opening_fence(line).is_some(),
-        b'*' | b'+' | b'-' if ends_at(1) => true,
-        b'*' | b'-' | b'_' => thematic_break(line) || (hyphen && line == "--"),
-        b'0'..=b'9' if digits <= 9 => {
-            matches!(bytes.get(digits), Some(b'.' | b')')) && ends_at(digits + 1)
-        }
-        _ => false,
-    };
-    opens.then_some(digits)
-}
-
-/// Whether `text` begins with what a reader takes for a character reference (§2.5):
-/// any of HTML's by the form of it, more of them than [`entity`] knows.
-pub(crate) fn opens_reference(text: &str) -> bool {
-    let Some(rest) = text.strip_prefix('&') else {
-        return false;
-    };
-    let name = rest.strip_prefix('#').unwrap_or(rest);
-    let after = name.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
-    after.len() < name.len() && after.starts_with(';')
 }
 
 // ---- raw HTML grammar (§6.6) -------------------------------------------------
@@ -1565,35 +1485,6 @@ struct InlineParser<'a> {
 
 fn is_escapable(c: u8) -> bool {
     c.is_ascii_punctuation()
-}
-
-fn is_unicode_whitespace(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{000C}' | '\r' | ' ' | '\u{00A0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}'
-    )
-}
-
-fn is_punctuation(c: char) -> bool {
-    if c.is_ascii() {
-        c.is_ascii_punctuation()
-    } else {
-        tinker_pdf_layout::unicode::is_punctuation_or_symbol(c)
-    }
-}
-
-/// Whether a run of delimiters with `before` and `after` on its two sides, a line's
-/// end where the text has none, is left-flanking and whether it is right-flanking
-/// (§6.2): a run of asterisks opens an emphasis where it is the one, and closes one
-/// where it is the other.
-pub(crate) fn flanking(before: char, after: char) -> (bool, bool) {
-    let (before_ws, after_ws) = (is_unicode_whitespace(before), is_unicode_whitespace(after));
-    let (before_punct, after_punct) = (is_punctuation(before), is_punctuation(after));
-    (
-        !after_ws && (!after_punct || before_ws || before_punct),
-        !before_ws && (!before_punct || after_ws || after_punct),
-    )
 }
 
 impl<'a> InlineParser<'a> {

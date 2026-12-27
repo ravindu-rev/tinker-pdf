@@ -26,6 +26,7 @@ use cbz_support::{rgb_png, zip, Damage, ZipFile};
 use epub_support::book::{chapter, packaged_book};
 use epub_support::typeface::covering;
 use tinker_pdf::cbz::{self, PageDefect, ZipLimits};
+#[cfg(feature = "epub")]
 use tinker_pdf::epub::SpineDefect;
 use tinker_pdf::{
     ArchiveRefusal, ArchiveTotal, ArchiveWarning, ByteSource, CountingSource, Document,
@@ -709,6 +710,7 @@ fn a_zip_of_one_file_is_what_that_file_is() {
     );
     for (what, file) in [
         ("a picture", ZipFile::stored("a.png", &picture(3, 9, 7))),
+        #[cfg(feature = "fb2")]
         ("an FB2", ZipFile::deflated("a.fb2", fb2.as_bytes())),
     ] {
         let bytes = zip(&[file], Damage::None);
@@ -911,6 +913,7 @@ fn a_comic_that_passes_a_total_has_its_pages_one_at_a_time() {
 /// are, and of which entry, in a comic that comes at once and in one that comes by ranges, and
 /// of a TIFF that is opened by itself. The pages before them are there, and so are those of
 /// what comes after the file.
+#[cfg(feature = "comics")]
 #[test]
 fn the_directories_of_a_tiff_that_are_on_no_page_are_told_of() {
     let left_out = |item: &str, directories: usize| ArchiveWarning::DirectoriesLeftOut {

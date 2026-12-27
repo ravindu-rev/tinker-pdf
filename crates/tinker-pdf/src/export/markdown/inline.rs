@@ -5,14 +5,14 @@
 //! A character a reader takes for its own has a backslash before it (§2.4): one that
 //! opens or closes something wherever it stands, an ampersand that begins a character
 //! reference, an exclamation mark before a link, and what would open a block where the
-//! text begins one ([`crate::markdown::opens_block`]) or would be the end of a
+//! text begins one ([`crate::markdown_signs::opens_block`]) or would be the end of a
 //! heading's marks. White space is one space, and what HTML has no place for, which a
 //! reader makes of it, U+FFFD.
 //!
 //! # What is emphasised
 //!
 //! A run of asterisks opens an emphasis, or closes one, by the characters on its two
-//! sides (§6.2, [`crate::markdown::flanking`]), so a mark is written with asterisks only where
+//! sides (§6.2, [`crate::markdown_signs::flanking`]), so a mark is written with asterisks only where
 //! they are read as what they are, and as `<em>` and `<strong>` where they are not
 //! ([`Line::settle`]). With every asterisk of the text behind a backslash, the runs a
 //! reader sees are those written here, and each of these is right:
@@ -33,7 +33,7 @@ use tinker_pdf_content::serialize::html_char;
 use super::super::text::collapses;
 use super::super::{ExportFormula, ExportImage, Inline, LinkTarget};
 use super::page_name;
-use crate::markdown::{flanking, opens_block, opens_reference};
+use crate::markdown_signs::{flanking, opens_block, opens_reference};
 
 /// What a block says, as it is written.
 #[derive(Default)]

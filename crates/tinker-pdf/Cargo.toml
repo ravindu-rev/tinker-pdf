@@ -18,17 +18,44 @@ default = ["cmap-predefined", "full"]
 #
 # What a gate brings is in `BuildFeature` (src/gates.rs) by its name, and the
 # crates that come with it are held by `cargo xtask parts`.
-full = ["comics", "epub", "images", "mobi", "ofd", "xps"]
+full = [
+  "comics",
+  "epub",
+  "fb2",
+  "html",
+  "images",
+  "mail",
+  "markdown",
+  "mobi",
+  "ofd",
+  "svg",
+  "text",
+  "xps",
+]
 # Comic archives: a ZIP, a tar, a 7z or a RAR of pictures opened as a document.
 comics = ["images", "dep:tinker-pdf-archive"]
-# EPUB books.
-epub = []
+# EPUB books, whose chapters are HTML and SVG.
+epub = ["svg"]
+# FictionBook 2 books, loose or in a ZIP of the one file.
+fb2 = ["html"]
+# HTML and CSS: documents opened and made of them, the layout API, HTML in a box on
+# a page that is there, and rich text shown in its own style.
+html = ["dep:tinker-pdf-css", "dep:tinker-pdf-layout"]
 # A picture file opened as a document, a page for each of its pictures.
 images = []
+# Mails, by `Document::open_mail`. What one says is a text, or HTML.
+mail = ["text"]
+# Markdown, by `Document::open_markdown` and `FromHtml::from_markdown`.
+markdown = ["html"]
 # Mobipocket books, read by the module `mobi`.
 mobi = []
 # OFD files, read by the module `ofd`.
 ofd = []
+# SVG: drawings opened as documents, placed on a page as artwork and drawn as the
+# glyphs of a colour font. Its text is set as HTML's is.
+svg = ["html", "dep:tinker-pdf-svg"]
+# Plain texts, by `Document::open_text`.
+text = ["html"]
 # XPS and OpenXPS documents.
 xps = []
 # The predefined CMaps of 9.7.5.2, on by default. This is the switch a host
@@ -78,12 +105,12 @@ fallback-fonts = [
 # (`tinker_pdf_layout::hyphenate`, docs/design/hyphenation.md). Off by default
 # for ruling 19's reason: they are locale data, an opt-in profile's; without
 # them `auto` is set as `manual` and counted.
-hyphenation = ["tinker-pdf-layout/hyphenation"]
+hyphenation = ["html", "tinker-pdf-layout/hyphenation"]
 # `text-justify: auto` on a run that joins elongated as `inter-character` is
 # (`tinker-pdf-layout`'s feature of the name, docs/design/shaping.md, *The
 # price of the default*). Off, and on in no build the repository ships: H-143
 # rules that `auto` is justified over its spaces.
-auto-elongation = ["tinker-pdf-layout/auto-elongation"]
+auto-elongation = ["html", "tinker-pdf-layout/auto-elongation"]
 
 [dependencies]
 tinker-pdf-cos = { workspace = true }
@@ -113,15 +140,15 @@ tinker-pdf-xml = { workspace = true }
 # that `tests/bounds_ledger.rs` could read the constants; the graph check counts
 # a dev-dependency as an edge, so promoting them adds no edge `xtask dag` did
 # not already allow and the fifth and sixth amendments already argue.
-tinker-pdf-css = { workspace = true }
-tinker-pdf-layout = { workspace = true }
+tinker-pdf-css = { workspace = true, optional = true }
+tinker-pdf-layout = { workspace = true, optional = true }
 tinker-pdf-shape = { workspace = true }
 # The SVG lane, milestone 7: `src/epub/svg.rs` turns a `tinker_pdf_svg::Scene`
 # into content-stream operators, which is what makes an SVG spine item a page
 # that draws instead of a grey rectangle. The edge points **down** like every
 # other on this row -- that crate takes bytes and a limits struct and returns
 # plain structs, and knows nothing about a PDF, a page or a spine.
-tinker-pdf-svg = { workspace = true }
+tinker-pdf-svg = { workspace = true, optional = true }
 # Signatures milestone 3: `tests/cms_census.rs` reads the CMS blob out of every
 # signed document in the fetched corpora and parses it, which is the only way
 # to find out what real producers emit rather than what the specification says
@@ -149,6 +176,11 @@ tinker-pdf-3d = { workspace = true }
 # `docs/design/metric-substitution.md`). The edge goes down into the bottom of
 # the graph, which needs no argument.
 tinker-pdf-math = { workspace = true }
+# Where a line may break, what a character is and what mathematics has it be:
+# editing breaks the lines of a paragraph by them, and reading order, spelling,
+# splitting and the reading of formulas ask them. The layout crate re-exports the
+# same, and a build that lays nothing out has these without it.
+tinker-pdf-unicode = { workspace = true }
 
 [dev-dependencies]
 # A third-party crate, exempt tooling by name in `Cargo.toml`'s header rule
@@ -176,19 +208,6 @@ tinker-pdf-zip = { workspace = true }
 # all, which is why those tests live here rather than in the leaf — a leaf that
 # reaches sideways to test itself is a leaf with an edge it did not need.
 tinker-pdf-xml = { workspace = true }
-# `tests/bounds_ledger.rs` reads gap 31 milestone 6's eight CSS constants and
-# the `limits.rs` they publish themselves in, which needs the crate in this one.
-# It is a dev-dependency and not a real one because the facade does not use CSS
-# yet: the element tree, the UA stylesheet and the cascade over a content
-# document arrive at milestone 8. The graph check counts a dev-dependency as an
-# edge, which is why `tinker-pdf-css` is in the facade's row in `ALLOWED`
-# already, with the argument for the edge written out beside it.
-tinker-pdf-css = { workspace = true }
-# And milestone 7's four layout constants, for the same reason and under the
-# same rule: the facade does not lay anything out until milestone 8, and the
-# graph check counts a dev-dependency as an edge, so the sixth amendment in
-# `ALLOWED` carries the argument for this one too.
-tinker-pdf-layout = { workspace = true }
 
 # The planning baseline, `61adcde`, builds the bench files below in place of
 # its own under `--cfg tinker_planning_baseline` (`benches/support/mod.rs`),

@@ -5,6 +5,16 @@
 //! [`own_call`] has the own call of each format, by the format's name: one that is
 //! registered and is not there fails every test that goes through them all.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod written_support;
 
 use std::collections::BTreeSet;
@@ -268,6 +278,7 @@ fn files(name: &str, document: &Document, pages: &[u32], with: &OutputOptions) -
 /// The exit of FO-17.1: each format that is registered comes out of the one writer in the
 /// bytes that its own call gives, under the defaults and under other options, which come
 /// out otherwise; or is refused as that refuses it. None of them is refused everywhere.
+#[cfg(feature = "full")]
 #[test]
 fn each_format_writes_what_its_own_call_does() {
     let documents = [
@@ -520,7 +531,9 @@ fn what_is_not_written_is_said_by_name() {
     let not_tagged = OutputError::AccessibleHtml(AccessibleHtmlError::NotTagged);
     let own = refused("accessible-html", &document, &[0, 1, 2], &with);
     assert_eq!(own, not_tagged);
+    #[cfg(feature = "epub")]
     let tagged = open("formats/book.epub");
+    #[cfg(feature = "epub")]
     for pages in [&[0][..], &[1, 0], &[0, 1, 1]] {
         let own = refused("accessible-html", &tagged, pages, &with);
         assert_eq!(own, OutputError::NotTheWhole, "{pages:?}");

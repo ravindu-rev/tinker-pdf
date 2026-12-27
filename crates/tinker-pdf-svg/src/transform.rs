@@ -5,55 +5,7 @@
 //! never transposes one.
 
 use tinker_pdf_math as math;
-
-/// The identity.
-pub const IDENTITY: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-
-/// `inner` then `outer`, which is the order a nested `transform` composes in:
-/// a child's own matrix applies first, in its parent's space.
-#[must_use]
-pub fn concat(inner: [f64; 6], outer: [f64; 6]) -> [f64; 6] {
-    [
-        inner[0] * outer[0] + inner[1] * outer[2],
-        inner[0] * outer[1] + inner[1] * outer[3],
-        inner[2] * outer[0] + inner[3] * outer[2],
-        inner[2] * outer[1] + inner[3] * outer[3],
-        inner[4] * outer[0] + inner[5] * outer[2] + outer[4],
-        inner[4] * outer[1] + inner[5] * outer[3] + outer[5],
-    ]
-}
-
-/// A point through a matrix.
-#[must_use]
-pub fn apply(matrix: [f64; 6], point: [f64; 2]) -> [f64; 2] {
-    [
-        matrix[0] * point[0] + matrix[2] * point[1] + matrix[4],
-        matrix[1] * point[0] + matrix[3] * point[1] + matrix[5],
-    ]
-}
-
-/// The matrix that undoes `matrix`, or `None` for one that flattens the plane.
-///
-/// A degenerate matrix has no inverse, and §7.6 makes a `scale(0)` legal: the
-/// element draws nothing, and a bounding box of it in its own space has no
-/// answer. `None` says so rather than dividing by zero.
-#[must_use]
-pub fn invert(matrix: [f64; 6]) -> Option<[f64; 6]> {
-    let [a, b, c, d, e, f] = matrix;
-    let determinant = a * d - b * c;
-    if !determinant.is_finite() || determinant == 0.0 {
-        return None;
-    }
-    let out = [
-        d / determinant,
-        -b / determinant,
-        -c / determinant,
-        a / determinant,
-        (c * f - d * e) / determinant,
-        (b * e - a * f) / determinant,
-    ];
-    out.iter().all(|v| v.is_finite()).then_some(out)
-}
+pub use tinker_pdf_math::affine::{apply, concat, invert, rotation, tangent, IDENTITY};
 
 /// Reads §7.6's transform list.
 ///
@@ -82,31 +34,6 @@ pub fn list(text: &str) -> Option<[f64; 6]> {
         rest = rest[close + 1..].trim_start_matches([',', ' ', '\t', '\r', '\n']);
     }
     Some(out)
-}
-
-/// §7.6's `rotate(a)`: a turn of `a` degrees about the origin, clockwise in
-/// SVG's downward space.
-///
-/// Public because §10.5's per-glyph `rotate` is the same turn about each
-/// glyph's own origin, and the caller that places a glyph — which has the
-/// metrics this crate does not — must not compute a second one with a
-/// platform `sin` (ruling 4).
-#[must_use]
-pub fn rotation(degrees: f64) -> [f64; 6] {
-    let radians = math::to_radians(degrees);
-    let (sin, cos) = (math::sin(radians), math::cos(radians));
-    [cos, sin, -sin, cos, 0.0, 0.0]
-}
-
-/// The tangent of an angle of `degrees`, through `tinker-pdf-math` — the
-/// number §7.6's `skewX` and `skewY` put in their matrices.
-///
-/// Public for [`rotation`]'s reason: a caller writing a skew of its own — a
-/// colour font's `PaintSkew` — must not compute it with a platform `tan`
-/// (ruling 4).
-#[must_use]
-pub fn tangent(degrees: f64) -> f64 {
-    math::tan(math::to_radians(degrees))
 }
 
 /// One transform function, as its own matrix.

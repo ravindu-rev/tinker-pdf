@@ -32,7 +32,9 @@ use cbz_support::{broken_png, distinct_pixels, grey_jpeg, rgb_png, zip, Damage, 
 use epub_support::{ocf_zip, OcfEntry};
 use render_support::{curvy_font, ink};
 use tinker_pdf::cbz::{ImageDefect, ImageFormat, PageDefect};
+#[cfg(feature = "html")]
 use tinker_pdf::epub::read::PX_TO_PT;
+#[cfg(feature = "html")]
 use tinker_pdf::epub::{SpineDefect, DEFAULT_PAGE};
 use tinker_pdf::{
     ArchiveWarning, Bitmap, Document, OpenError, OpenOptions, RenderOptions, ShreddedSource,
@@ -268,6 +270,7 @@ fn utf16(text: &str, big_endian: bool, mark: bool) -> Vec<u8> {
 /// built on it; a sniff that walked the prolog only as UTF-8 sent all three to
 /// the PDF parser and `NotAPdf`, while `fb2::to_xhtml` translated the same
 /// bytes.
+#[cfg(all(feature = "fb2", feature = "svg"))]
 #[test]
 fn a_utf_16_document_is_sniffed_as_what_it_is() {
     let fb2 = concat!(
@@ -322,6 +325,7 @@ const RED_SQUARE: &str = concat!(
 ///
 /// 200 × 100 CSS pixels are 150 × 75 points (CSS 2.2 §4.3.2's 96 to 72). The
 /// red square covers the left half; the right half is the page's white.
+#[cfg(feature = "svg")]
 #[test]
 fn an_svg_is_one_page_at_the_size_its_root_states() {
     let document = open(RED_SQUARE.as_bytes());
@@ -344,6 +348,7 @@ fn an_svg_is_one_page_at_the_size_its_root_states() {
 /// **An SVG stated in absolute units is that size on paper**: a millimetre of its
 /// root is a millimetre of the page (SVG 1.1 §7.10, a page's px being CSS's), so a
 /// drawing of 210 mm by 297 mm is a page of A4, whatever its view box counts in.
+#[cfg(feature = "svg")]
 #[test]
 fn an_svg_in_millimetres_is_that_size_on_paper() {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm"
@@ -362,6 +367,7 @@ fn an_svg_in_millimetres_is_that_size_on_paper() {
 /// **An SVG with no size of its own fills the caller's page box**, which is
 /// what `width="100%"` asks for and what its absence defaults to (SVG 2
 /// §8.2).
+#[cfg(feature = "svg")]
 #[test]
 fn an_svg_with_no_size_takes_the_callers_box() {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>"##;
@@ -379,6 +385,7 @@ fn an_svg_with_no_size_takes_the_callers_box() {
 ///
 /// The internal subset is what `tinker-pdf-xml` refuses by name, and the sniff
 /// walks past it to find the root — so the two disagree here on purpose.
+#[cfg(feature = "svg")]
 #[test]
 fn an_svg_that_will_not_read_is_a_placeholder_naming_the_refusal() {
     let document =
@@ -400,6 +407,7 @@ fn an_svg_that_will_not_read_is_a_placeholder_naming_the_refusal() {
 /// **An `<image>` carrying a `data:` URL is drawn, and one naming a file that
 /// is not there is named.** A file opened from its bytes has nothing beside
 /// it, and RFC 2397's URL is the one reference that carries its own bytes.
+#[cfg(feature = "svg")]
 #[test]
 fn an_svg_image_resolves_from_a_data_url_and_names_a_missing_file() {
     let png = rgb_png(4, 4, &[0, 0, 255].repeat(16));
@@ -455,6 +463,7 @@ fn a_loose_xhtml_file_is_the_one_chapter_of_a_book_pixel_for_pixel() {
 
 /// **The `<title>` is the document's `/Title`**, white space collapsed, the
 /// way a book's `dc:title` is.
+#[cfg(feature = "html")]
 #[test]
 fn the_title_element_is_the_documents_title() {
     let document = open(xhtml("<title>  A loose\n page </title>", "<p>x</p>").as_bytes());
@@ -463,6 +472,7 @@ fn the_title_element_is_the_documents_title() {
 
 /// **An intra-document link lands on the page its target is on**, through the
 /// book's own cross-reference pass.
+#[cfg(feature = "html")]
 #[test]
 fn a_fragment_link_lands_on_the_page_its_target_is_on() {
     use tinker_pdf_cos::dest::{Action, Destination};
@@ -484,6 +494,7 @@ fn a_fragment_link_lands_on_the_page_its_target_is_on() {
 /// **What a loose file names beside itself is missing, and each is named**:
 /// the stylesheet by `StylesheetUnresolved`, the picture by `ImageNotDrawn`.
 /// The picture carried in a `data:` URL is drawn.
+#[cfg(feature = "html")]
 #[test]
 fn what_a_loose_file_names_beside_itself_is_named_as_missing() {
     let png = rgb_png(8, 8, &[0, 160, 0].repeat(64));
@@ -538,6 +549,7 @@ fn what_a_loose_file_names_beside_itself_is_named_as_missing() {
 /// from the standard and the way html5lib's suite writes such trees. The
 /// soup's pages are the twin's pages, byte for byte, and the report says the
 /// soup was not XML and nothing else.
+#[cfg(feature = "html")]
 #[test]
 fn tag_soup_opens_as_the_tree_html_builds_pixel_for_pixel() {
     let cases: [(&str, &str); 3] = [
@@ -591,6 +603,7 @@ fn tag_soup_opens_as_the_tree_html_builds_pixel_for_pixel() {
 /// other, and none of the rest: the page is, pixel for pixel, the page whose
 /// `<selectedcontent>` has that option's content written in it, and what is shown is no
 /// other where the page is XML, whose reader copies nothing into it.
+#[cfg(feature = "html")]
 #[test]
 fn a_select_with_a_button_shows_the_option_it_selects() {
     let page = |shown: &str, end: &str| {
@@ -625,6 +638,7 @@ fn a_select_with_a_button_shows_the_option_it_selects() {
 /// baseline one `line-height` below the first — twenty CSS pixels, 15 pt —
 /// and eleven characters, none of them drawn for the break. Both read back
 /// as the one line `firstsecond` before.
+#[cfg(feature = "html")]
 #[test]
 fn a_br_breaks_the_line_in_tag_soup_and_in_xhtml() {
     let style =
@@ -670,6 +684,7 @@ fn a_br_breaks_the_line_in_tag_soup_and_in_xhtml() {
 /// and HTML's adoption agency can nest clones deeper than its own stack. An
 /// element past the cap is not made; its text is kept in the deepest element
 /// the cap allows, and `TooDeep` says so.
+#[cfg(feature = "html")]
 #[test]
 fn an_html_tree_deeper_than_the_cap_keeps_its_text_and_says_so() {
     use tinker_pdf::epub::xhtml::{from_html, MarkupDefect};
@@ -718,6 +733,7 @@ fn an_html_tree_deeper_than_the_cap_keeps_its_text_and_says_so() {
 /// as anything else; and **HTML in windows-1252** — not UTF-8, and saying
 /// nothing about its encoding — is decoded by HTML's default rather than
 /// lost.
+#[cfg(feature = "html")]
 #[test]
 fn xml_is_still_xml_and_an_undeclared_eight_bit_page_is_windows_1252() {
     let xhtml = open(
@@ -743,6 +759,7 @@ fn xml_is_still_xml_and_an_undeclared_eight_bit_page_is_windows_1252() {
 /// refused for its encoding, handed to HTML's parser — which reads no XML
 /// declaration — and set as `Ïðèâåò`, windows-1252's letters for the bytes of
 /// `Привет`, with a warning saying only that it was not XML.
+#[cfg(feature = "html")]
 #[test]
 fn a_loose_xhtml_file_is_read_in_the_single_byte_encoding_it_declares() {
     let privet = [0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2];
@@ -805,6 +822,7 @@ fn a_loose_xhtml_file_is_read_in_the_single_byte_encoding_it_declares() {
 /// and a well-formed file declaring Shift_JIS was set in windows-1252's
 /// letters saying only `NotXml`, where a `<meta charset>` naming the same
 /// encoding says `EncodingNotDecoded`.
+#[cfg(feature = "html")]
 #[test]
 fn a_loose_file_xml_cannot_read_is_read_in_the_encoding_it_names() {
     use tinker_pdf::epub::xhtml::MarkupDefect;
@@ -886,6 +904,7 @@ fn a_loose_file_xml_cannot_read_is_read_in_the_encoding_it_names() {
 /// `<div/>` is an empty element where HTML's parser would have opened one —
 /// over UTF-8 bytes and behind a UTF-16LE byte order mark alike, exactly as
 /// with `encoding="utf-8"`.
+#[cfg(feature = "html")]
 #[test]
 fn a_loose_file_declaring_another_label_for_utf_8_or_utf_16_is_xml() {
     let markup_defects = |document: &Document| {
@@ -1099,7 +1118,7 @@ fn an_image_this_build_does_not_read_is_a_placeholder_naming_why() {
 // ---- streamed ----------------------------------------------------------------
 
 /// **A streamed open is the same document**, fetched whole, and says so.
-#[cfg(feature = "images")]
+#[cfg(all(feature = "images", feature = "svg"))]
 #[test]
 fn a_streamed_standalone_document_is_the_same_document() {
     let png = rgb_png(5, 3, &distinct_pixels(5, 3));

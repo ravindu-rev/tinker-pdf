@@ -736,6 +736,7 @@ pub(crate) fn spans_read(
 /// each glyph's text, and the spans [`draw`] writes it in, by the glyphs
 /// each holds — a stretch of inserted glyphs in a line no character of
 /// which reads otherwise among them, stating nothing.
+#[cfg(feature = "html")]
 pub(crate) fn read_back(placed: &[Placed]) -> (Vec<String>, Vec<(Range<usize>, String)>) {
     let claims = claims_of(placed);
     let spans = spans_stated(placed, &claims);

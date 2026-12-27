@@ -13,8 +13,8 @@ Everything here stands on what other rows built: the page's objects, their
 spans, their writer and their splice (ED-01), a text set in a run's style with
 the faces that show what its font lacks (ED-03), the subset extended by glyphs
 of its source (FT-11), the page's lines grouped into blocks (FT-30), the shaper
-and the bidi algorithm, and the layout crate's line breaking. There is no second
-one of any of these.
+and the bidi algorithm, and UAX #14, which the layout crate breaks its lines by.
+There is no second one of any of these.
 
 ## Scope
 
@@ -345,12 +345,14 @@ run, in a font of its own, and is named by a `FaceWarning`.
 
 ### The lines
 
-**Where a line ends is the layout crate's.** Its UAX #14 says where one may, which is
-what parts the words. How many of them a line holds is asked of `layout` for each line by
-itself, since each has a room of its own: the words are handed over as runs of text whose
-widths are known, white space kept, and what comes to stand on the first line of the block
-they make is the line. It hangs the white space at a line's end, and keeps room for a
-hyphen at a soft one. A word too wide for the box is not broken: it does not fit. A script
+**Where a line ends is as the layout crate has it.** UAX #14 says where one may
+(`tinker-pdf-unicode`), which is what parts the words. How many of them a line holds is
+asked for each line by itself, since each has a room of its own: as many as it has room
+for, the white space at its end hanging past it, and room kept for a hyphen at a soft one
+(`page_objects/lines.rs`). That is how `tinker-pdf-layout` fills a line whose white space
+is kept, and it is written here once more because a build may be without that crate; where
+it is there the two are held to one answer over many texts
+(`a_line_is_the_layout_crates`). A word too wide for the box is not broken: it does not fit. A script
 that sets no space between its words and has none of its rules in UAX #14, as Thai, is
 broken at a space or where a line of the paragraph ended, for want of a dictionary.
 
@@ -622,12 +624,12 @@ is of values, so it crosses.
 ### The caps and the counted work
 
 A paragraph costs what its glyphs and its texts are long: glyphs are put on lines by
-sorting, the words are compared by sorting, and the layout crate's own `Limits` bound
-what it breaks. One with text from the right is read back for each of the few ways its
+sorting, the words are compared by sorting, and the lines are looked for among no more
+than some two million places where one may end (`MAX_ATOMS`). One with text from the right is read back for each of the few ways its
 runs may show it, and no more of what is painted between them is looked at than a
 bounded number of things. A clip is looked at side by side as often as some millions of
-times for a paragraph, and is taken to cut what is left then. Nothing here has a cap of
-its own beside ED-01's; a paragraph past the layout crate's limits is refused as
+times for a paragraph, and is taken to cut what is left then. Beside ED-01's caps nothing
+here has another of its own; a paragraph with more places than that is refused as
 `TooLarge`. What is read of the elements that state a text is bounded as
 `Document::structure` bounds it, by `MAX_STRUCTURE_BYTES`; one past that is read as
 stating nothing. Reading paragraphs and editing them count into the reader's tally. The
@@ -686,4 +688,4 @@ paragraph is the same bytes on every target.
 | The program is not the face the caller believes it is | The source test compares the two glyph by glyph; where it fails nothing is extended, and the word is shown in another face, which is told |
 | An extended program changes what another font of the document draws | Every font that names the program goes on drawing the glyphs it did: extension only adds, and codes are given only where they showed nothing |
 | Text moves out from under a clip, or into a hidden layer | A word stays with the state of its run, layer and clip among it, and one its clip would cut is refused |
-| A hostile page asks for the square of its size | Lines and words are found by sorting, each caller's list is planned once, and the layout crate's limits hold what is broken |
+| A hostile page asks for the square of its size | Lines and words are found by sorting, each caller's list is planned once, and the places that a line is looked for in are bounded |

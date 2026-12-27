@@ -1094,6 +1094,7 @@ struct Priced {
 
 /// The list, in the design's order: every pinned page the default and
 /// `bundled-fonts` builds draw through a substituted face.
+#[cfg(feature = "full")]
 const PRICED: &[Priced] = &[
     Priced {
         pin: "determinism.rs `epub`",
@@ -1351,14 +1352,17 @@ fn visible_signature(on: bool) -> Vec<Vec<u8>> {
     surface(surface_support::visible_signature(), on)
 }
 
+#[cfg(feature = "full")]
 fn html_page(on: bool) -> Vec<Vec<u8>> {
     surface(surface_support::html_page(), on)
 }
 
+#[cfg(feature = "full")]
 fn markdown_page(on: bool) -> Vec<Vec<u8>> {
     surface(surface_support::markdown_page(), on)
 }
 
+#[cfg(feature = "full")]
 fn fb2_page(on: bool) -> Vec<Vec<u8>> {
     surface(surface_support::fb2_page(), on)
 }
@@ -1490,7 +1494,7 @@ fn rewritten_cid(on: bool) -> Vec<Vec<u8>> {
 /// Ignored: it prices a default the switch does not have (ruling 23 keeps
 /// it opt-in), so no pin it lists moves in any build, and it is run when the
 /// list is drawn up again.
-#[cfg(feature = "epub")]
+#[cfg(feature = "full")]
 #[test]
 #[ignore = "prices the metric-matching switch: every listed pin drawn on and off"]
 fn the_listed_pins_are_the_ones_that_move() {

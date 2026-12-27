@@ -16,9 +16,9 @@
 
 use std::collections::BTreeMap;
 
-use tinker_pdf_layout::math::operators::{self, entry, Form};
-use tinker_pdf_layout::metrics::StretchAxis;
-use tinker_pdf_layout::unicode;
+use tinker_pdf_unicode::math::operators::{self, entry, Form};
+use tinker_pdf_unicode::math::StretchAxis;
+use tinker_pdf_unicode::unicode;
 
 use super::units::{Bar, Kind, Rect, Sheet, Unit};
 use super::MAX_MATH_GLYPHS;

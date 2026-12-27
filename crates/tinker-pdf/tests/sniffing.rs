@@ -242,6 +242,7 @@ fn prologs(long: bool) -> Vec<(&'static str, String)> {
 /// says so of the one and of the other. HTML has none (WHATWG HTML §13.2.5's DOCTYPE
 /// states), and reads what follows its first `>` as text, so that a longer one is
 /// another page.
+#[cfg(all(feature = "fb2", feature = "svg"))]
 #[test]
 fn a_root_past_the_window_opens_as_it_does_inside_it() {
     for (what, kind, markup) in [
@@ -282,6 +283,7 @@ fn a_root_past_the_window_opens_as_it_does_inside_it() {
 
 /// The walk goes over UTF-16 as it goes over UTF-8, in both byte orders, marked
 /// or not, and past the window too.
+#[cfg(feature = "html")]
 #[test]
 fn a_root_past_the_window_is_found_in_utf_16() {
     let text = format!("<!--{}-->{XHTML}", licence(SNIFF_WINDOW));
@@ -303,6 +305,7 @@ fn a_root_past_the_window_is_found_in_utf_16() {
 }
 
 /// An FB2 packed alone in a ZIP is told by the bytes in it, a long prolog or not.
+#[cfg(feature = "fb2")]
 #[test]
 fn a_zipped_fb2_with_a_long_prolog_is_the_book() {
     let far = format!("<!--{}-->{FB2}", licence(SNIFF_WINDOW));
@@ -314,6 +317,7 @@ fn a_zipped_fb2_with_a_long_prolog_is_the_book() {
 /// **The walk ends at its cap**: a root whose name, and the byte after it, end
 /// with the last byte of [`MAX_PROLOG_BYTES`] is told, and one a byte further on
 /// is no document.
+#[cfg(feature = "svg")]
 #[test]
 fn a_root_past_the_cap_is_no_document() {
     let behind = |bytes: usize| {
@@ -370,6 +374,7 @@ fn is_the_pdf(label: &str, document: &Document, parsed: &CosDocument) {
 /// **A file with a PDF header in its first 4 096 bytes is a PDF, whatever else it
 /// is**, over every committed PDF: behind a bitmap's header and behind the
 /// beginning of a prolog that a root follows, the parser reads it as before.
+#[cfg(feature = "svg")]
 #[test]
 fn a_pdf_header_in_the_window_wins() {
     let bitmap = &bitmaps()[0].1[..30];
@@ -412,6 +417,7 @@ fn a_pdf_header_in_the_window_wins() {
 /// **A PDF whose header is out of the parser's reach, which it opens by the
 /// objects in the file, is that PDF still**, although what it begins with is a
 /// whole bitmap or a whole markup document behind a long prolog.
+#[cfg(all(feature = "fb2", feature = "svg"))]
 #[test]
 fn a_pdf_the_parser_opens_without_its_header_stays_that_pdf() {
     let mut opened = 0;
@@ -503,7 +509,7 @@ fn what_is_no_document_is_refused() {
 
 /// **A file that has not all come says which part it lacks**, and opens once it
 /// has: a bitmap and a document with a long prolog are read whole.
-#[cfg(feature = "images")]
+#[cfg(all(feature = "html", feature = "images"))]
 #[test]
 fn a_file_still_arriving_says_what_it_lacks() {
     let bitmap = bitmaps()

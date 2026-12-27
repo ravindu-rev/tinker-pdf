@@ -583,16 +583,20 @@ fn formats(caps: &mut Vec<Cap>) {
         MAX_XPS_VISUAL_DEPTH => formats.max_xps_visual_depth up to 8,
             "a brush is drawn inside another, on a stack of 512 KiB";
     );
-    caps!(caps, "tinker-pdf/src/epub.rs", epub;
+    caps!(caps, "tinker-pdf/src/paths.rs", epub;
         MAX_OCF_PATH_LEN => formats.max_ocf_path_len up to 65_535,
             "OCF has no path longer than that";
+    );
+    caps!(caps, "tinker-pdf/src/book.rs", epub;
+        MAX_PAGE_SIDE => Reading, "a page of PDF is no longer or wider";
+    );
+    caps!(caps, "tinker-pdf/src/epub.rs", epub;
         MAX_EPUB_MANIFEST_ITEMS => formats.max_epub_manifest_items up to 1 << 16,
             "some hundred bytes each";
         MAX_EPUB_SPINE_ITEMS => formats.max_epub_spine_items up to 1 << 16,
             "each is a document that is laid out";
         MAX_EPUB_FALLBACK_DEPTH => formats.max_epub_fallback_depth up to 64,
             "an item is looked for among all of them at each";
-        MAX_PAGE_SIDE => Reading, "a page of PDF is no longer or wider";
     );
     caps!(caps, "tinker-pdf/src/epub/nav.rs", nav;
         MAX_NAV_DEPTH => formats.max_nav_depth up to 8,

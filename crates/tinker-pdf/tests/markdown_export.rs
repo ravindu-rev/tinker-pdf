@@ -11,6 +11,7 @@
 //! the sentences of the export ([`cut_well`]). Every committed document and
 //! book is held to both.
 
+#![cfg(feature = "markdown")]
 #![cfg_attr(
     not(feature = "full"),
     allow(

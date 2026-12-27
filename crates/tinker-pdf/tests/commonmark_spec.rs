@@ -21,6 +21,8 @@
 //! [`RAN`] or [`SKIPPED`]. `TINKER_COMMONMARK_SPEC_REQUIRED=1` makes a skip a
 //! failure, which is what the CI job sets.
 
+#![cfg(feature = "markdown")]
+
 use std::path::PathBuf;
 
 use tinker_pdf::markdown::to_html;

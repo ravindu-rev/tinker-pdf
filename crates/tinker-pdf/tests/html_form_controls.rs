@@ -6,6 +6,8 @@
 //! in a control is read off the page as any text is, and its marks are among the page's own
 //! lines and fills.
 
+#![cfg(feature = "html")]
+
 mod written_support;
 
 use tinker_pdf::{Document, DocumentBuilder, FromHtml, PageBox, TextLine, VectorOptions};

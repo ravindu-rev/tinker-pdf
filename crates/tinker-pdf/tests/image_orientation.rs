@@ -412,6 +412,7 @@ fn on_a_screen(label: &str, source: Vec<u8>) -> Pixels {
 /// which is as large as the picture is shown, as a background, once and repeated,
 /// and as an SVG's `<image>`. The page is that of the same picture with its
 /// samples stored upright.
+#[cfg(feature = "svg")]
 #[test]
 fn a_picture_in_a_document_is_the_way_up_its_file_says() {
     let picture = Pixels::distinct(24, 16);
@@ -452,6 +453,7 @@ fn a_picture_in_a_document_is_the_way_up_its_file_says() {
 /// **`image-orientation: none` shows a picture as its samples are stored**, on
 /// the elements it is set for and those inside them, and a picture shown both
 /// ways up in one document is each where it is asked for.
+#[cfg(feature = "svg")]
 #[test]
 fn a_document_can_ask_for_a_picture_as_it_is_stored() {
     let picture = Pixels::distinct(24, 16);

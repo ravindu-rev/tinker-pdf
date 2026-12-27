@@ -349,6 +349,7 @@ pub(crate) mod places;
 #[doc(hidden)]
 pub mod read;
 #[doc(hidden)]
+#[cfg(feature = "svg")]
 pub mod svg;
 mod tagging;
 pub mod typeface;
@@ -379,22 +380,26 @@ use tinker_pdf_layout::{
     layout_with, BoxNode, Budget as LayoutBudget, FrameFragment, FrameKind, Limits as LayoutLimits,
     Options as LayoutOptions, Page as LayoutPage, TextRun, Warning as LayoutWarning,
 };
-use tinker_pdf_svg::Limits as SvgLimits;
+#[cfg(feature = "svg")]
+use tinker_pdf_svg::{Limits as SvgLimits, Scene};
 use tinker_pdf_xml::Limits as XmlLimits;
 use tinker_pdf_zip::limits as zip_limits;
 #[cfg(feature = "epub")]
 use tinker_pdf_zip::{Archive, EntryError};
 
-use crate::cbz::{
-    image_format, ArchiveWarning, ImageDefect, ImageFormat, PageOrigin, MAX_SYNTHESISED_PDF,
-    PLACEHOLDER_GREY,
+pub use crate::book::{
+    BookCost, BookLayout, BookOptionDefect, DEFAULT_FONT_SIZE, DEFAULT_PAGE, MAX_PAGE_SIDE,
 };
+#[cfg(feature = "svg")]
+use crate::cbz::{image_format, ImageFormat};
 #[cfg(feature = "epub")]
 use crate::cbz::{
     ArchiveRefusal, ArchiveReport, ArchiveTotal, Refused, Routed, DOCUMENT_OVERHEAD, PAGE_OVERHEAD,
 };
+use crate::cbz::{ArchiveWarning, ImageDefect, PageOrigin, MAX_SYNTHESISED_PDF, PLACEHOLDER_GREY};
 #[cfg(feature = "epub")]
 use crate::host_resources::HostResources;
+pub use crate::paths::MAX_OCF_PATH_LEN;
 use crate::typography::Typography;
 use crate::ImageLimits;
 use ocf::resolve_reference;
@@ -430,46 +435,6 @@ fn ranked_face_defects(defects: &[(String, FaceDefect)]) -> Vec<(String, FaceDef
 }
 
 // ---- Bounds -----------------------------------------------------------------
-
-/// The most bytes one container path may be.
-///
-/// OCF 3.3 §4.2.3's own number, taken rather than invented: *"content paths
-/// MUST NOT exceed 65535 bytes"*. It is a bound in ruling 1's sense as well as
-/// a validity rule, because a path is a `String` this engine builds out of an
-/// attacker-chosen XML attribute value — and an attribute value may be as long
-/// as the part that holds it.
-///
-/// | | Bytes |
-/// | --- | --- |
-/// | The most any fixture in this repository spends | 65 535 (the container built *past* this cap names a path of 65 536; the longest path in any real book here is 39) |
-/// | A 200-page comic | 0 |
-/// | A 200-page fixed document | 0 |
-/// | **This cap** | **65 535** |
-///
-/// Charged against the reference **before** it is merged with a base and before
-/// its dot segments are removed, which is `tinker-pdf-zip`'s own posture: a
-/// permit is what has been promised, not what happened to arrive. Charging
-/// afterwards would mean allocating the 128 MiB path first and refusing it
-/// second.
-///
-/// **Not** a cap on a container path's *depth*, and that absence is argued
-/// rather than overlooked: nothing here touches a filesystem, so depth bounds
-/// no allocation and no recursion — `remove_dot_segments` is a loop over a
-/// `Vec` — and length is what costs. It is `tinker-pdf-zip`'s stated reason for
-/// having no such cap either.
-///
-/// **Not** a cap on one *segment*, and that is a different absence with a
-/// different argument. §4.2.3 also says a file name must not exceed 255 bytes,
-/// and that clause is enforced by nothing here: it is an interoperability rule
-/// about somebody else's file system, this engine never writes a file, and
-/// refusing a path that names an entry the container actually holds would lose
-/// a book over it. See [`ocf::resolve_reference`].
-///
-/// Reachable: `a_content_path_past_the_length_cap_is_refused_by_name` builds
-/// the real 65 536-byte reference rather than lowering the constant, because a
-/// cap proved only against a lowered copy of itself has not been proved to
-/// fire.
-pub const MAX_OCF_PATH_LEN: usize = 65_535;
 
 /// Manifest items admitted from one package document (§5.6).
 ///
@@ -620,6 +585,7 @@ pub struct Limits {
     /// Held whole for `css`'s reason exactly: `tinker_pdf_svg::Limits` already
     /// says what each of its five numbers bounds, and a copy of that reasoning
     /// in a second struct is a copy that goes out of date.
+    #[cfg(feature = "svg")]
     pub svg: SvgLimits,
     /// Items that stand in for one another, one after another. See
     /// [`MAX_EPUB_FALLBACK_DEPTH`].
@@ -649,6 +615,7 @@ impl Limits {
         xml: XmlLimits::DEFAULT,
         css: CssLimits::DEFAULT,
         layout: LayoutLimits::DEFAULT,
+        #[cfg(feature = "svg")]
         svg: SvgLimits::DEFAULT,
         max_fallback_depth: MAX_EPUB_FALLBACK_DEPTH,
         #[cfg(feature = "epub")]
@@ -668,23 +635,6 @@ impl Default for Limits {
 }
 
 // ---- The page box a book has no opinion about -------------------------------
-
-/// The page box a reflowable book is laid out into when the caller states none:
-/// **432 × 648 points, six inches by nine.**
-///
-/// A number has to be chosen and defended, exactly as gap 29 had to defend one
-/// image pixel to one PDF point:
-///
-/// - It is the size the medium is printed at. A trade paperback is 6 × 9
-///   inches, and an EPUB is a book rather than a report; US Letter would set
-///   ninety-character lines no typographer would.
-/// - `Page::size()` then reports a number a host can size a viewport with, and
-///   `RenderOptions::default()` at 72 dpi renders it at 432 × 648 pixels.
-/// - And it is **stated**, here, with the sentence that has to be said:
-///   **for a reflowable book the page count is a function of this number and is
-///   not a property of the file.** Two hosts that pass different boxes get
-///   different books, on purpose.
-pub const DEFAULT_PAGE: (f64, f64) = (432.0, 648.0);
 
 /// The margin between the page box and the text, in points: **36, half an
 /// inch**.
@@ -707,86 +657,6 @@ pub const DEFAULT_PAGE: (f64, f64) = (432.0, 648.0);
 /// edge rather than at it.
 pub const PAGE_MARGIN: f64 = 36.0;
 
-/// The base font size a reflowable book is laid out at, in points, when the
-/// caller states none.
-///
-/// Twelve, which is what `1rem` and an unstyled paragraph resolve to. How many
-/// pages a book has goes by it as it does by the page: larger letters break into
-/// more lines.
-pub const DEFAULT_FONT_SIZE: f64 = 12.0;
-
-/// The largest page side this build will lay a book into, in points.
-///
-/// PDF 1.7 Annex C.2 fixes the maximum coordinate of a page at 14 400 units —
-/// two hundred inches — so a caller asking for more is asking for a page no
-/// conforming reader will display. The side is [`DEFAULT_PAGE`]'s then and the
-/// book is not refused, because it is the *caller's* number rather than the
-/// file's and a host that passes nonsense should still get its book.
-pub const MAX_PAGE_SIDE: f64 = 14_400.0;
-
-/// What one book spent against the caps that bound it (gap 31, milestone 13).
-///
-/// **A bound nobody can measure is a bound nobody can check**, which is the
-/// argument [`crate::cbz::ArchiveReport::synthesised_bytes`] already carries
-/// for one cap, generalised to the ten this format's own reading path spends
-/// against. Milestone 13's ledger row asks for a **book yardstick** beside gap
-/// 29's comic and gap 30's fixed document, and a yardstick written as arithmetic
-/// alone is a guess that nothing contradicts: this is what turns it into a
-/// figure a test can hold a real book against.
-///
-/// Every field is a **book total** rather than a per-document one, because
-/// [`crate::epub::synthesise`] makes one CSS budget and one layout budget for
-/// the whole spine and never refunds either. The two exceptions carry their own
-/// sentence below. The last two count shaping work rather than a cap of this
-/// format's: what the book's embedded faces built of their kept plans and
-/// indexes, which a face builds once whatever the spine's length.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct BookCost {
-    /// Manifest items admitted. See [`MAX_EPUB_MANIFEST_ITEMS`].
-    pub manifest_items: usize,
-    /// Spine `<itemref>`s admitted. See [`MAX_EPUB_SPINE_ITEMS`].
-    pub spine_items: usize,
-    /// CSS tokens charged across the book. See
-    /// [`tinker_pdf_css::limits::MAX_CSS_TOKENS`].
-    pub css_tokens: usize,
-    /// Qualified rules admitted. See [`tinker_pdf_css::limits::MAX_CSS_RULES`].
-    pub css_rules: usize,
-    /// Declarations admitted. See
-    /// [`tinker_pdf_css::limits::MAX_CSS_DECLARATIONS`].
-    pub css_declarations: usize,
-    /// Compound-against-element tests. See
-    /// [`tinker_pdf_css::limits::MAX_SELECTOR_MATCHES`].
-    pub selector_matches: usize,
-    /// Boxes generated. See [`tinker_pdf_layout::limits::MAX_BOX_TREE_NODES`].
-    pub boxes: usize,
-    /// Break opportunities evaluated. See
-    /// [`tinker_pdf_layout::limits::MAX_LINE_BREAK_WORK`].
-    pub break_work: usize,
-    /// Float examinations. See
-    /// [`tinker_pdf_layout::limits::MAX_LAYOUT_WORK`].
-    pub layout_work: usize,
-    /// Pages the spine fragmented into. See
-    /// [`tinker_pdf_layout::limits::MAX_LAYOUT_PAGES`].
-    ///
-    /// **The one figure here that is a function of the caller's page box rather
-    /// than of the book**, which is [`DEFAULT_PAGE`]'s own sentence arriving in
-    /// a measurement: two hosts that pass different boxes get different numbers
-    /// out of the same file, on purpose.
-    pub pages: usize,
-    /// Shaping plans the book's embedded faces built: one for each distinct
-    /// `(table, script, language, features)` a stage of its text asked for,
-    /// each built once per face however many runs, lines and pages ask
-    /// again (`tinker_pdf_shape::Plans::plans_built`), an instance of a
-    /// variable face, and a face the build carries that its text was drawn
-    /// in, counting as a face. Bounded per face by
-    /// `tinker_pdf_shape::Limits::max_index_bytes`.
-    pub shaping_plans: usize,
-    /// Lookup coverage indexes the book's embedded faces built: once per
-    /// lookup a plan names, per face (`tinker_pdf_shape::Plans::indexes_built`).
-    pub shaping_indexes: usize,
-}
-
 /// What a book's embedded faces, the instances of its variable ones and the
 /// faces the build carries that its text was drawn in built of their shaping
 /// plans and indexes, summed:
@@ -804,109 +674,6 @@ fn shaping_built(faces: &FaceSet) -> (usize, usize) {
         usize::try_from(plans).unwrap_or(usize::MAX),
         usize::try_from(indexes).unwrap_or(usize::MAX),
     )
-}
-
-/// What a reflowable book needs decided before it has any pages.
-///
-/// Built from [`crate::OpenOptions`] by [`BookLayout::sanitised`], which is
-/// where a caller's number stops being arbitrary. It is a plain `Copy` struct
-/// and holds no font provider: a provider decides *metrics*, which is milestone
-/// 7's business, and keeping it in the facade is what keeps this module off
-/// `crate::fonts`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BookLayout {
-    /// The page box, in points.
-    pub page: (f64, f64),
-    /// The base font size, in points.
-    pub font_size: f64,
-}
-
-impl Default for BookLayout {
-    fn default() -> Self {
-        BookLayout {
-            page: DEFAULT_PAGE,
-            font_size: DEFAULT_FONT_SIZE,
-        }
-    }
-}
-
-/// Which of a caller's numbers could not be used.
-///
-/// Three names and not one, because a caller that passed a bad width and a bad
-/// font size has two bugs, and a report that said "the options were unusable"
-/// tells it neither.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum BookOptionDefect {
-    /// The page width is not finite, is not positive, or is past
-    /// [`MAX_PAGE_SIDE`].
-    ///
-    /// Remedy: give a finite width of more than 0 points.
-    PageWidth,
-    /// The page height, likewise.
-    ///
-    /// Remedy: give a finite height of more than 0 points.
-    PageHeight,
-    /// The base font size is not finite, is not positive, or is larger than the
-    /// page it would be set on.
-    ///
-    /// Remedy: give a finite size of more than 0 points that fits the page.
-    FontSize,
-    /// The margin a creation call asked for is not finite, is negative, or
-    /// leaves the page no content area ([`crate::FromHtml`]). A book's margin
-    /// is [`PAGE_MARGIN`] and is never the caller's, so no book reports this.
-    ///
-    /// Remedy: give a margin that leaves room on the page.
-    Margin,
-    /// [`crate::OpenOptions::address`] is neither a path below the root its
-    /// provider serves nor an absolute URL a reference can be resolved
-    /// against, so the document was read as lying at the root.
-    ///
-    /// Remedy: give a path below the root, or an absolute URL.
-    Address,
-}
-
-impl BookLayout {
-    /// A usable layout, and what had to be replaced to get one.
-    ///
-    /// Each field is checked on its own and replaced with its default on its
-    /// own, so a caller that passed a good box and a bad font size keeps the
-    /// box. Nothing here refuses: a page box is the caller's number and a
-    /// refusal would be an `OpenError` about the *file*, which would be a lie.
-    #[must_use]
-    pub fn sanitised(page: (f64, f64), font_size: f64) -> (BookLayout, Vec<BookOptionDefect>) {
-        let usable = |value: f64| value.is_finite() && value > 0.0 && value <= MAX_PAGE_SIDE;
-        let mut defects = Vec::new();
-        let width = if usable(page.0) {
-            page.0
-        } else {
-            defects.push(BookOptionDefect::PageWidth);
-            DEFAULT_PAGE.0
-        };
-        let height = if usable(page.1) {
-            page.1
-        } else {
-            defects.push(BookOptionDefect::PageHeight);
-            DEFAULT_PAGE.1
-        };
-        // A font larger than the page it is set on paginates into one glyph per
-        // page, or into none, and either way it is not a book. The bound is the
-        // page rather than a constant, because a 14 400-point page can honestly
-        // carry a 400-point heading.
-        let font_size = if font_size.is_finite() && font_size > 0.0 && font_size <= height {
-            font_size
-        } else {
-            defects.push(BookOptionDefect::FontSize);
-            DEFAULT_FONT_SIZE
-        };
-        (
-            BookLayout {
-                page: (width, height),
-                font_size,
-            },
-            defects,
-        )
-    }
 }
 
 // ---- What one spine item became ---------------------------------------------
@@ -952,6 +719,7 @@ pub enum SpineDefect {
     /// or one of the four ceilings. The refusal travels so a caller can tell a
     /// bomb from a truncated file, which is ruling 10 applied to the one place
     /// an SVG produces no picture at all.
+    #[cfg(feature = "svg")]
     SvgUnreadable(tinker_pdf_svg::Refusal),
     /// §3.5.1's fallback chain does not reach an EPUB content document.
     #[cfg(feature = "epub")]
@@ -1121,7 +889,8 @@ struct Chapter {
     /// both, and a build that made an SVG pretend to be a `Reading` would have
     /// to answer `dom`, `census` and `font_faces` for a document with no
     /// elements a cascade has ever heard of.
-    svg: Option<tinker_pdf_svg::Scene>,
+    #[cfg(feature = "svg")]
+    svg: Option<Scene>,
     /// The pages this chapter's text needed, or empty for a placeholder.
     pages: Vec<LayoutPage>,
     /// The base direction UAX #9's P2 and P3 found for each bidi paragraph
@@ -1818,6 +1587,7 @@ struct PassOne<'a> {
 /// joins `declared` with it as the base, for `typeface::load` to load beside
 /// the book's own — which is how a run naming that family is set in it.
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "svg")]
 fn read_svg<R: read::Resources + ?Sized>(
     resources: &mut R,
     path: &str,
@@ -1827,7 +1597,7 @@ fn read_svg<R: read::Resources + ?Sized>(
     limits: &Limits,
     declared: &mut Vec<FontFace>,
     warnings: &mut Vec<ArchiveWarning>,
-) -> Result<tinker_pdf_svg::Scene, SpineDefect> {
+) -> Result<Scene, SpineDefect> {
     let box_ = (page.0 / read::PX_TO_PT, page.1 / read::PX_TO_PT);
     let imports = SvgImports {
         imports: read::Imports::new(resources, *limits),
@@ -1878,6 +1648,7 @@ fn read_svg<R: read::Resources + ?Sized>(
 /// second did not leaves the item's warnings, and one the second raised that
 /// the first did not joins them, after the item's last.
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "svg")]
 fn measure_svg<R: read::Resources + ?Sized>(
     resources: &mut R,
     path: &str,
@@ -1886,7 +1657,7 @@ fn measure_svg<R: read::Resources + ?Sized>(
     name: &str,
     limits: &Limits,
     metrics: &BookMetrics<'_>,
-    scene: &mut tinker_pdf_svg::Scene,
+    scene: &mut Scene,
     warnings: &mut Vec<ArchiveWarning>,
 ) {
     let box_ = (page.0 / read::PX_TO_PT, page.1 / read::PX_TO_PT);
@@ -1940,11 +1711,13 @@ fn measure_svg<R: read::Resources + ?Sized>(
 /// address of its own is a `<style>` element and the XHTML reader hands the
 /// document's path in for it. The SVG leaf has no path to hand in (ruling 8),
 /// so this fills it in: a `<style>` element's base is the document's.
+#[cfg(feature = "svg")]
 struct SvgImports<'b, R: ?Sized> {
     imports: read::Imports<'b, R>,
     path: &'b str,
 }
 
+#[cfg(feature = "svg")]
 impl<R: read::Resources + ?Sized> tinker_pdf_css::ImportResolver for SvgImports<'_, R> {
     fn resolve(&self, href: &str, base: Option<&str>) -> Option<(String, Vec<u8>)> {
         self.imports.resolve(href, Some(base.unwrap_or(self.path)))
@@ -2013,7 +1786,7 @@ fn read_markup<R: read::Resources + ?Sized>(
 fn chapter_frame(
     reflowable: Frame,
     fixed: bool,
-    scene: Option<&tinker_pdf_svg::Scene>,
+    #[cfg(feature = "svg")] scene: Option<&Scene>,
     reading: Option<&read::Reading>,
     unwarned: Option<&str>,
     warnings: &mut Vec<ArchiveWarning>,
@@ -2025,6 +1798,7 @@ fn chapter_frame(
     // reaches `FixedLayoutWithoutViewport`: there is no `<meta>` to look for
     // and nothing was left unsaid. Its page is the size its root states, in
     // points.
+    #[cfg(feature = "svg")]
     if let Some(read) = scene {
         return Frame {
             page: (read.size.0 * read::PX_TO_PT, read.size.1 * read::PX_TO_PT),
@@ -2070,6 +1844,10 @@ pub(crate) enum Loose<'a> {
     Markup(xhtml::Dom),
     /// SVG bytes. Laid out as EPUB 3.3 §8.2's pre-paginated, because a
     /// standalone picture's page is the size its root states.
+    #[cfg_attr(
+        not(feature = "svg"),
+        allow(dead_code, reason = "none is made in a build that reads none")
+    )]
     Svg(&'a [u8]),
 }
 
@@ -2097,7 +1875,10 @@ fn options_of(frame: &Frame, typography: Typography) -> LayoutOptions {
     let (width, height) = frame.content_px();
     let margin = frame.margin / read::PX_TO_PT;
     LayoutOptions {
-        line_breaking: typography.line_breaking,
+        line_breaking: match typography.line_breaking {
+            crate::LineBreaking::Greedy => tinker_pdf_layout::LineBreaking::Greedy,
+            crate::LineBreaking::Optimal => tinker_pdf_layout::LineBreaking::Optimal,
+        },
         optical_margins: typography.optical_margins.then_some(margin),
         ..LayoutOptions::new(width, height)
     }
@@ -2470,17 +2251,22 @@ fn compose_all<R: read::Resources + ?Sized>(
     let mut declared: Vec<FontFace> = Vec::new();
     let mut chapters = Vec::with_capacity(contents.len());
     // What each that is an SVG is read out of.
+    #[cfg(feature = "svg")]
     let mut svgs = Vec::with_capacity(contents.len());
     for (name, content) in contents {
         // The first one's has been told, before the sheet was read.
         if !chapters.is_empty() {
             resources.rebase(base_of(&content).as_deref(), limits);
         }
+        #[cfg(feature = "svg")]
         svgs.push(match &content {
             Loose::Svg(bytes) => Some(*bytes),
             Loose::Markup(_) => None,
         });
-        let (fixed, reading, scene, defect) = match content {
+        #[cfg(feature = "svg")]
+        let mut scene = None;
+        let (fixed, reading, defect) = match content {
+            #[cfg(feature = "svg")]
             Loose::Svg(bytes) => match read_svg(
                 resources,
                 &name,
@@ -2491,10 +2277,15 @@ fn compose_all<R: read::Resources + ?Sized>(
                 &mut declared,
                 &mut warnings,
             ) {
-                Ok(scene) => (true, None, Some(scene), None),
-                Err(why) => (true, None, None, Some(why)),
+                Ok(read) => {
+                    scene = Some(read);
+                    (true, None, None)
+                }
+                Err(why) => (true, None, Some(why)),
             },
-            Loose::Markup(_) if sheet_refused => (false, None, None, Some(SpineDefect::NotStyled)),
+            #[cfg(not(feature = "svg"))]
+            Loose::Svg(_) => (true, None, Some(SpineDefect::NotStyled)),
+            Loose::Markup(_) if sheet_refused => (false, None, Some(SpineDefect::NotStyled)),
             Loose::Markup(dom) => {
                 let mut pass = PassOne {
                     css_budget: &mut css_budget,
@@ -2508,14 +2299,15 @@ fn compose_all<R: read::Resources + ?Sized>(
                     ..context
                 };
                 match read_markup(resources, &name, &name, dom, &context, &mut pass) {
-                    Ok(reading) => (false, Some(reading), None, None),
-                    Err(why) => (false, None, None, Some(why)),
+                    Ok(reading) => (false, Some(reading), None),
+                    Err(why) => (false, None, Some(why)),
                 }
             }
         };
         let frame = chapter_frame(
             reflowable,
             fixed,
+            #[cfg(feature = "svg")]
             scene.as_ref(),
             reading.as_ref(),
             defect.is_none().then_some(name.as_str()),
@@ -2529,6 +2321,7 @@ fn compose_all<R: read::Resources + ?Sized>(
             name,
             defect,
             reading,
+            #[cfg(feature = "svg")]
             svg: scene,
             pages: Vec::new(),
             bases: BTreeMap::new(),
@@ -2557,6 +2350,7 @@ fn compose_all<R: read::Resources + ?Sized>(
     scale_formulas(resources, &mut chapters, &faces, &context, &mut css_budget);
     size_controls(&mut chapters, &faces);
     // `synthesise`'s second read of an SVG, for the same reason.
+    #[cfg(feature = "svg")]
     for (chapter, bytes) in chapters.iter_mut().zip(svgs) {
         let unmeasured = chapter.svg.as_mut().filter(|scene| svg::unmeasured(scene));
         if let (Some(bytes), Some(scene)) = (bytes, unmeasured) {
@@ -2947,6 +2741,7 @@ struct Told {
     /// The page that is a placeholder, and why.
     placeholder: Option<(u32, SpineDefect)>,
     /// How many references of an SVG name no picture.
+    #[cfg(feature = "svg")]
     svg_images: usize,
     /// The element names that a full role map refused.
     unmapped: BTreeSet<String>,
@@ -3070,6 +2865,13 @@ impl Written {
 
     /// Writes the pages of one of `chapters`, which have the `pictures`: each an
     /// element and the name of what it shows.
+    #[cfg_attr(
+        not(feature = "svg"),
+        allow(
+            unused_variables,
+            reason = "what a drawing names is read as it is drawn"
+        )
+    )]
     fn write_chapter<R: read::Resources + ?Sized>(
         &mut self,
         resources: &mut R,
@@ -3095,6 +2897,7 @@ impl Written {
         // §6.2's other content-document language, drawn rather than paginated:
         // an SVG is one page by construction, because it has no line boxes to
         // break and no overflow to carry.
+        #[cfg(feature = "svg")]
         if let Some(scene) = &chapter.svg {
             let (page_width, page_height) = chapter.frame.page;
             let placement = svg::Placement {
@@ -3389,6 +3192,7 @@ impl Written {
             if let Some((page, defect)) = told.placeholder {
                 warnings.push(ArchiveWarning::SpinePage { page, defect });
             }
+            #[cfg(feature = "svg")]
             if told.svg_images > 0 {
                 warnings.push(ArchiveWarning::SvgImageUnresolved {
                     item: told.name.clone(),
@@ -3473,6 +3277,7 @@ fn note_characters(chapter: &Chapter, fonts: &mut Fonts<'_>, told: &mut Told) {
     // page, and a character outside `WinAnsiEncoding` needs a code chosen
     // before anything is drawn. Doing it here rather than at the drawing is
     // what makes SVG text and book text share one encoding decision.
+    #[cfg(feature = "svg")]
     if let Some(scene) = &chapter.svg {
         svg::note(scene, fonts);
     }
@@ -3791,6 +3596,7 @@ impl Written {
 /// container that the document was read from (§5.7), or, where that is in no format
 /// that is drawn there, the first in its place that is
 /// ([`read::Resources::fallback`]).
+#[cfg(feature = "svg")]
 fn svg_image<R: read::Resources + ?Sized>(
     resources: &mut R,
     source: &str,

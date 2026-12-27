@@ -5,6 +5,16 @@
 //! counted on `Stats`, and every page of the reopened document held to a fresh
 //! open of the joined bytes, pixels, warnings and text.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod written_support;
 
 use std::collections::HashSet;
@@ -514,6 +524,7 @@ impl FontProvider for Counting {
 /// open handed the same provider does; a document synthesised from Markdown
 /// keeps its report, the same one, and its update is held as the conversion's
 /// own writing.
+#[cfg(feature = "markdown")]
 #[test]
 fn the_reopened_document_carries_the_font_provider_and_the_archive_report() {
     let provider = Arc::new(Counting::default());
@@ -711,6 +722,7 @@ fn an_update_to_an_update_reads_only_its_own_section() {
 /// and a cache budget, each revision held to a fresh open of what was then the
 /// file under the same three; and a converted book's first save keeps the
 /// report of what it was converted from.
+#[cfg(feature = "markdown")]
 #[test]
 fn a_document_at_a_revision_reads_as_that_save_did() {
     let original = annotated(3);

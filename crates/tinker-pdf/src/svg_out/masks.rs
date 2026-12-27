@@ -28,7 +28,7 @@
 //!
 //! A reader draws a mask anew for each element that names it, as it does a
 //! `<use>`'s target, and `tinker-pdf-svg` refuses a file that comes to more than
-//! its [`tinker_pdf_svg::Limits`]. So elements that lie apart from one another
+//! its limits. So elements that lie apart from one another
 //! share one reference ([`Run`]), a mask whose content is large is a picture, and
 //! so is each reference past half of what the reader would expand for a page.
 
@@ -74,8 +74,8 @@ impl Cost {
     /// What one page may come to with the masks it names: half of what
     /// `tinker-pdf-svg` draws of a file.
     const PAGE: Cost = Cost {
-        nodes: tinker_pdf_svg::Limits::DEFAULT.max_nodes / 2,
-        segments: tinker_pdf_svg::Limits::DEFAULT.max_segments / 2,
+        nodes: super::DRAWN.0 / 2,
+        segments: super::DRAWN.1 / 2,
     };
 
     /// What one mask of vectors may come to.

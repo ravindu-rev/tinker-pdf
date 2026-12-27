@@ -501,14 +501,7 @@ impl Metrics for FixedPitch {
 
 // ---- mathematics ------------------------------------------------------------
 
-/// The direction an operator stretches in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum StretchAxis {
-    /// The line's own: an arrow over a word, a brace over a sum.
-    Inline,
-    /// Across it: a fence round a fraction, a radical.
-    Block,
-}
+pub use tinker_pdf_unicode::math::StretchAxis;
 
 /// The measures MathML Core places a formula's parts by (5.1), in CSS pixels
 /// at the size a request asks for; the two last are fractions.

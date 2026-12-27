@@ -152,6 +152,7 @@ impl Resources for Face {
 
 /// The face of the boxes for a sheet that sets text in the cell that is this module's,
 /// and what it is asked for by.
+#[cfg(feature = "mail")]
 pub(crate) fn boxes() -> (&'static str, Vec<u8>) {
     (BOXES, box_drawing::face(CELL))
 }
@@ -367,26 +368,31 @@ impl Typed {
     }
 
     /// Its pages, each its lines, some of them in each of its blocks.
+    #[cfg(feature = "mail")]
     pub(crate) fn pages(&self) -> impl Iterator<Item = &[String]> {
         self.pages.iter().map(|page| page.blocks.as_slice())
     }
 
     /// How many blank lines it ends in, which take no room on its pages.
+    #[cfg(feature = "mail")]
     pub(crate) fn blank(&self) -> usize {
         self.pages.last().map_or(0, |page| page.blank)
     }
 
     /// How many characters all its lines have, their ends among them.
+    #[cfg(feature = "mail")]
     pub(crate) fn characters(&self) -> usize {
         self.characters
     }
 
     /// How many control characters of it nothing was done for.
+    #[cfg(feature = "mail")]
     pub(crate) fn dropped(&self) -> usize {
         self.dropped
     }
 
     /// Whether it has a character of the face of the boxes.
+    #[cfg(feature = "mail")]
     pub(crate) fn has_boxes(&self) -> bool {
         self.has_boxes
     }

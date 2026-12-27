@@ -71,7 +71,7 @@ tinker-pdf-svg      → xml, css, math
 tinker-pdf-cos      → filters, crypto, font, pki, shape, pool, unicode, math
 tinker-pdf-content  → cos, font, color, math
 tinker-pdf-render   → content, raster, font, color
-tinker-pdf          → every crate above but unicode, ocr and the face crates
+tinker-pdf          → every crate above but ocr and the face crates
 tinker-pdf-values   → tinker-pdf
 tinker-pdf-ffi      → tinker-pdf, sysfonts, values
 
@@ -137,7 +137,9 @@ that need a second leaf's decoder cost an argument rather than an edge),
 line breaking, UAX #29's grapheme clusters and the UCD tables they and
 `text-transform` read, which live in a leaf of their own because `cos` breaks
 a free text annotation's lines by them too and may not depend on `layout`;
-`layout` re-exports them), `pki → crypto` (RFC 5280's
+`layout` re-exports them, and the operator dictionary and the letters of
+mathematics that it sets formulas by, which the facade reads them off a page by),
+`pki → crypto` (RFC 5280's
 key identifier is a SHA-1, and DER stays out of the cipher crate because the
 two fail differently — a wrong number caught by published vectors, against a
 panic or an overread on untrusted structure), `shape → font` (`Sfnt` parses
@@ -257,7 +259,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-css` | CSS engine | [epub](features/epub.md) | `css` |
 | `tinker-pdf-svg` | SVG 1.1: markup in, a display list out | [epub](features/epub.md) | `svg` |
 | `tinker-pdf-layout` | box model, fragmentation, line breaking | [epub](features/epub.md) | `layout` |
-| `tinker-pdf-unicode` | UAX #14 line breaking, UAX #29 extended grapheme clusters, and the UCD tables they and `text-transform` read | [epub](features/epub.md), [editing](features/editing.md) | — (driven via `layout` and `annotation_appearance`) |
+| `tinker-pdf-unicode` | UAX #14 line breaking, UAX #29 extended grapheme clusters, the UCD tables they and `text-transform` read, and the operator dictionary and the letters of mathematics | [epub](features/epub.md), [editing](features/editing.md) | — (driven via `layout` and `annotation_appearance`) |
 | `tinker-pdf-values` | the facade's values as trees of nodes, taken apart and put together for the C ABI, Python and JavaScript, one block of bytes, and the table of what each type is made of | [design/bindings-write.md](design/bindings-write.md) | — (a host's block is held to its lengths) |
 | `tinker-pdf-ffi` | C ABI | [bindings](features/bindings.md) | — |
 
@@ -383,16 +385,21 @@ The facade is PDF and the parts that a build turns on, each a Cargo feature of
 `crates/tinker-pdf`. The feature `full` turns on all of them and is a default, so a
 dependent that asks for nothing has the whole engine. `--no-default-features` has none of
 them: it reads, draws, edits, checks and writes a PDF as the whole engine does, with what
-that takes. HTML, SVG, FictionBook, Markdown, mails and plain texts are in every build,
-and so are a form's scripts, signing and what a text recogniser found.
+that takes. A form's scripts, signing and what a text recogniser found are in every build.
 
 | Feature | The part | Turns on | Crates it brings |
 | --- | --- | --- | --- |
 | `comics` | comic archives: the ZIP, tar, 7z and RAR readers' pages, and `ComicInfo.xml` | `images` | `tinker-pdf-archive` |
-| `epub` | books | | |
+| `epub` | books | `svg` | |
+| `fb2` | FictionBook files, loose or in a ZIP of their own | `html` | |
+| `html` | HTML and CSS: documents opened and made of them, the layout API, HTML in a box on a page that is there, and rich text shown in its own style | | `tinker-pdf-css`, `tinker-pdf-layout` |
 | `images` | a picture file opened as a document of its pages | | |
+| `mail` | mails | `text` | |
+| `markdown` | Markdown | `html` | |
 | `mobi` | the readers of Palm databases and of Mobipocket books | | |
 | `ofd` | the reader of OFD packages | | |
+| `svg` | SVG: drawings opened as documents, placed on a page and drawn as the glyphs of a colour font | `html` | `tinker-pdf-svg` |
+| `text` | plain texts | `html` | |
 | `xps` | XPS and OpenXPS packages | | |
 
 - **What is a part's own goes with it**, its module, its types, its tables and the crates
@@ -402,12 +409,18 @@ and so are a form's scripts, signing and what a text recogniser found.
 - **What a PDF has to do with stays, the same in every build.** `Document`,
   `ArchiveReport`, `OpenOptions`, `HostResources` and the enums of what is refused and
   warned of have one signature whatever is turned on. An arm of an enum goes with a part
-  only where what it holds is a type of that part.
+  only where what it holds is a type of that part. `DocumentLimits` is the same by that
+  rule: each limit has its name and its default in every build, those of a reader that is
+  left out too, and the groups whose types are a part's go with it, `css` and `layout`
+  with `html` and `svg` with `svg`.
 - **A file that only a part which is left out would open is refused by its name**,
   `OpenError::NotInThisBuild(BuildFeature)` ([opening](features/opening.md)): what tells one
   format from another is in every build, in `crates/tinker-pdf/src/gates.rs`, and nothing
   that a build lacks is ever read as something else or met by a panic. `BuildFeature` has
   an arm for each part, and `BuildFeature::is_on` says whether this build has it.
+- **What a PDF asks of a part that is left out is drawn as far as it goes, and said.** A
+  rich text that nothing sets shows the plain text beside it, `RichTextFault::Unset`; a
+  glyph that a font draws by an SVG document is its outline, `SvgGlyphRefusal::NotInThisBuild`.
 - **`tinker-pdf-zip` is in every build**: a redaction reads the files that a PDF carries,
   a ZIP among them, and has to say the same of them whatever else a build opens.
 

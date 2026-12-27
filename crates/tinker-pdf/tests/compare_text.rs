@@ -9,6 +9,16 @@
 //! to the page it is on: the characters under a change's quads are the
 //! change's words.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod epub_support;
 #[path = "../../tinker-pdf-cos/tests/removed_support/mod.rs"]
 mod removed_support;
@@ -880,6 +890,7 @@ fn reports_and_annotations() {
 /// Edits to a text a converter sets, with headings and a list: found as they
 /// were made, and after them the number of the item put in, which such a list
 /// draws beside its text and not in it.
+#[cfg(feature = "markdown")]
 #[test]
 fn known_edits_to_a_converted_document_are_found() {
     let convert = |text: &str| {

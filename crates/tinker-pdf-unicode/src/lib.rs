@@ -12,7 +12,7 @@
 //! algorithms are a crate of their own rather than a module of either
 //! (`xtask/src/main.rs`'s sixteenth amendment).
 //!
-//! # The three modules
+//! # The four modules
 //!
 //! - [`uax14`]: UAX #14, the Unicode line breaking algorithm, with
 //!   `css-text-3` §5's tailorings, held to every case of Unicode's own
@@ -29,6 +29,9 @@
 //!   and the general categories they ask about — compiled by `build.rs` into
 //!   runs, the smallest form after gzip, and decoded once a process at first
 //!   use, so nothing under `data/` is opened at run time.
+//! - [`math`]: what mathematics has a character be, MathML's operator dictionary
+//!   and the letters that differ by their style, which the layout crate sets
+//!   formulas by and the facade reads them off a page by.
 //!
 //! # Using it
 //!
@@ -48,5 +51,6 @@
 #![forbid(unsafe_code)]
 
 pub mod grapheme;
+pub mod math;
 pub mod uax14;
 pub mod unicode;

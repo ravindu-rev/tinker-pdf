@@ -10,6 +10,8 @@
 //! and not its text, its pictures are its own binaries, a note link lands on
 //! the note, and what does not translate is named.
 
+#![cfg(feature = "fb2")]
+
 mod cbz_support;
 mod render_support;
 mod written_support;

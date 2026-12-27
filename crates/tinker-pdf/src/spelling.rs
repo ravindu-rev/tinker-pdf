@@ -47,15 +47,15 @@ use std::ops::Range;
 use tinker_pdf_content::{is_word, word_boundaries};
 use tinker_pdf_cos::form::{fields_in, flags, Field, FieldKind, FieldValue, ScriptBudget};
 use tinker_pdf_cos::{decode_text_string, Dict, DocumentEditor, ObjRef, Object, Resolve};
-use tinker_pdf_layout::unicode::{line_break_class, Class};
 use tinker_pdf_shape::unicode::{
     canonical_composite, default_ignorable, hangul_composition, letter_case, mark_category,
     LetterCase,
 };
+use tinker_pdf_unicode::unicode::{line_break_class, Class};
 
 use crate::document_search::AnnotationText;
 use crate::review::{self, Review};
-use crate::{rich_text, Annotation, Document, Page, RichText, MAX_ANNOTATION_BYTES};
+use crate::{rich_words, Annotation, Document, Page, RichText, MAX_ANNOTATION_BYTES};
 
 /// Who knows which words there are.
 ///
@@ -368,7 +368,7 @@ fn in_comments_within(
         };
         for (of, text) in [
             (AnnotationText::Contents, contents.unwrap_or_default()),
-            (AnnotationText::RichText, rich_text::words(&markup, limits)),
+            (AnnotationText::RichText, rich_words::words(&markup, limits)),
         ] {
             let words = misspelled(&text, language.as_deref().or(own.as_deref()), dictionary);
             if !words.is_empty() {

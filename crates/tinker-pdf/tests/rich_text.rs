@@ -1,5 +1,7 @@
 //! Rich text (ISO 32000-1 12.7.3.4), as `docs/features/editing.md` has it under *Rich text*.
 
+#![cfg(feature = "html")]
+
 mod look_support;
 mod render_support;
 mod written_support;

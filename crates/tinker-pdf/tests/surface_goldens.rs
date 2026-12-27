@@ -206,6 +206,7 @@ const SURFACES: &[Surface] = &[
             least_ink: 650,
         },
     },
+    #[cfg(feature = "html")]
     Surface {
         name: "html-page",
         clause: "HTML 15.3.3, 15.3.4, 15.3.6, 15.3.8",
@@ -215,6 +216,7 @@ const SURFACES: &[Surface] = &[
             least_ink: 560,
         },
     },
+    #[cfg(feature = "markdown")]
     Surface {
         name: "markdown-page",
         clause: "CommonMark 0.31.2 4.2, 4.8, 5.2, 5.3, 6.2",
@@ -224,6 +226,7 @@ const SURFACES: &[Surface] = &[
             least_ink: 400,
         },
     },
+    #[cfg(feature = "fb2")]
     Surface {
         name: "fb2-page",
         clause: "FictionBook 2.1 section, title, epigraph, p, emphasis",
@@ -233,6 +236,7 @@ const SURFACES: &[Surface] = &[
             least_ink: 300,
         },
     },
+    #[cfg(feature = "svg")]
     Surface {
         name: "svg-page",
         clause: "SVG 1.1 8.3, 9.2, 9.3, 10.4, 11.3, 11.4, 13.2.2",
@@ -861,6 +865,7 @@ fn html_page() -> Bitmap {
 }
 
 /// [`surface_support::markdown_page`], rendered.
+#[cfg(feature = "markdown")]
 fn markdown_page() -> Bitmap {
     only_page("markdown-page", &surface_support::markdown_page())
 }

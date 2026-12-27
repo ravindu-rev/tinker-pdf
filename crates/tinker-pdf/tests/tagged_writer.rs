@@ -13,6 +13,16 @@
 //! the facade — the dependency runs the other way, and ruling 8 keeps it
 //! there. So the writer's own tests assert bytes and these assert meaning.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use tinker_pdf::{Document, DocumentBuilder, StructKid};
 
 // Every document a test here builds is held to the validate-on-save helper:
@@ -1286,9 +1296,11 @@ fn a_language_tag_has_the_shape_bcp_47_gives_one() {
 // ---- PDF 2.0 structure namespaces (ISO 32000-2 14.7.4, 14.8.6) ------------
 
 use tinker_pdf::{
-    DeveloperExtension, FromHtml, PageBox, PdfUaCoverage, StructureWarning, MATHML_NAMESPACE,
-    PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
+    DeveloperExtension, PdfUaCoverage, StructureWarning, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
+    PDF_2_0_NAMESPACE,
 };
+#[cfg(feature = "html")]
+use tinker_pdf::{FromHtml, PageBox};
 
 /// The one element whose type, as written, is `raw`.
 fn written_as(doc: &Document, raw: &str) -> StructElement {
@@ -1570,6 +1582,7 @@ trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n";
 /// ones that hold a script's place among them, and not what a stylesheet
 /// hides. The document is a 2.0 one that declares the extension; one with no
 /// formula is what it always was.
+#[cfg(feature = "html")]
 #[test]
 fn an_html_formula_is_tagged_as_the_mathml_it_is_written_in() {
     const FRACTION: &str = "<mfrac linethickness=\"0\"><mn>1</mn><mrow><mi>exp</mi>\

@@ -6,14 +6,23 @@
 use std::sync::Arc;
 
 use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, ReadSince};
+#[cfg(feature = "svg")]
 use tinker_pdf_svg::scene::DEFAULT_VIEWPORT;
+#[cfg(feature = "svg")]
 use tinker_pdf_svg::{document, transform};
 
-use crate::cbz::{ArchiveReport, ArchiveWarning};
+use crate::cbz::ArchiveReport;
+#[cfg(feature = "svg")]
+use crate::cbz::ArchiveWarning;
+#[cfg(feature = "svg")]
 use crate::epub::read::PX_TO_PT;
+#[cfg(feature = "svg")]
 use crate::epub::{Limits, SpineDefect};
+#[cfg(feature = "svg")]
 use crate::standalone::{sniff, Standalone};
-use crate::{Document, OpenOptions};
+use crate::Document;
+#[cfg(feature = "svg")]
+use crate::OpenOptions;
 
 /// Vector content to place on a page: a page of an opened document
 /// ([`Artwork::page`]), or an SVG ([`Artwork::svg`]).
@@ -53,6 +62,7 @@ impl Artwork {
     /// `None` for bytes that are no SVG, or one that cannot be read. What of
     /// one is not drawn is in [`Artwork::report`].
     #[must_use]
+    #[cfg(feature = "svg")]
     pub fn svg(bytes: &[u8]) -> Option<Artwork> {
         if sniff(bytes) != Some(Standalone::Svg) {
             return None;
@@ -161,6 +171,7 @@ impl Artwork {
 /// How large an SVG is by itself, in CSS pixels (SVG 2 8.2): the width and the
 /// height its root states as lengths, one it leaves out by the shape of its
 /// view box, and both by the view box's own size.
+#[cfg(feature = "svg")]
 fn natural_size(bytes: &[u8]) -> Option<(f64, f64)> {
     let tree = document::read(bytes, &Limits::DEFAULT.svg).ok()?;
     let root = tree.nodes.get(tree.root)?;

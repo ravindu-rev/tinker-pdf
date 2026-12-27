@@ -17,8 +17,8 @@ use std::ops::Range;
 use tinker_pdf_content::{
     Device, ExtractionOptions, Glyph, GraphicsState, SearchOptions, TextDevice, TextLine,
 };
-use tinker_pdf_layout::unicode::is_combining;
 use tinker_pdf_shape::unicode::{default_ignorable, script, Script};
+use tinker_pdf_unicode::unicode::is_combining;
 
 use super::{Matrix, Pen};
 use crate::text_order::into_logical_order;

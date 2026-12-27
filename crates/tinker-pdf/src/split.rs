@@ -23,8 +23,8 @@ use tinker_pdf_content::SearchOptions;
 use tinker_pdf_cos::dest::{Destination, Resolver};
 use tinker_pdf_cos::outline::OutlineItem;
 use tinker_pdf_cos::{DocumentEditor, WriteMode};
-use tinker_pdf_layout::{grapheme, unicode};
 use tinker_pdf_shape::unicode::{default_ignorable, hangul_decomposition};
+use tinker_pdf_unicode::{grapheme, unicode};
 
 use crate::analysis::drawn_box;
 use crate::write::{self, SaveOptions, Saved};

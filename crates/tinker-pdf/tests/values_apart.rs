@@ -62,12 +62,14 @@ use tinker_pdf::structure_edit::{ElementPlace, ElementRole, RemovedKids};
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
+#[cfg(feature = "html")]
+use tinker_pdf::HtmlBox;
 use tinker_pdf::{
     annotate, clean, field_flags, impose, inspect, outline_text, redact, structure, structure_edit,
     trim, write, AccessibleHtmlOptions, Action, AnnotationKind, ArchivalLevel, ArchivalPart,
     ArchivalProfile, BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, Dict, Document,
     DocumentEditor, ExportOptions, Field, FieldEvent, FieldKind, FileHolder, FileRelationship,
-    FlattenPolicy, HostResources, HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions, LayerBase,
+    FlattenPolicy, HostResources, ImagePolicy, ImageRecoding, InferenceOptions, LayerBase,
     LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name,
     NewAssociatedFile, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object, OpenOptions,
     PageArrangement, PageMode, PageTransition, Rect, RenderOptions, ResourceName, ResourceProvider,
@@ -1985,6 +1987,7 @@ const EDITS: &[Edit] = &[
         let taken = elsewhere.map(|stream| editor.internalise_stream(stream, b"3399FF>".to_vec()));
         told(&taken.collect::<Vec<_>>())
     }),
+    #[cfg(feature = "html")]
     ("put HTML on a page", |_, editor| {
         let laid = HtmlBox::new([20.0, 20.0, 200.0, 120.0]).lay_out("<p>Two <b>words</b></p>", "");
         told(&laid.map(|laid| laid.place(editor, &[0])))

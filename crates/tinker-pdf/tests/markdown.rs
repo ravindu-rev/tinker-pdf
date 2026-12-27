@@ -9,6 +9,8 @@
 //! out **exactly** as the XHTML it translates to, that what is not CommonMark
 //! on the way is named, and that the nesting cap fires.
 
+#![cfg(feature = "markdown")]
+
 mod render_support;
 mod written_support;
 
