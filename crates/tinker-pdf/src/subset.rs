@@ -559,10 +559,11 @@ pub struct Unconverted {
 
 /// Why a Type 1 program stayed one when the save was asked to convert it.
 ///
+/// Whether a font that stays as it is is at fault, or there was only nothing to gain:
+///
 /// ```
 /// use tinker_pdf::subset::UnconvertedReason;
 ///
-/// // Whether the font is at fault, or there was only nothing to gain.
 /// let is_at_fault = |reason: UnconvertedReason| matches!(reason, UnconvertedReason::Refused(_));
 /// assert!(!is_at_fault(UnconvertedReason::NotSmaller));
 /// ```
@@ -720,16 +721,33 @@ pub struct Joined {
 /// [`crate::write::SaveOptions::unify_fonts`] made one with none of them. It is
 /// cut by itself.
 ///
-/// ```
-/// use tinker_pdf::subset::{Apart, ApartReason};
-/// use tinker_pdf::ObjRef;
+/// Two faces that go by one name, in a document that was put together from others, which stay
+/// two fonts:
 ///
-/// let font = Apart {
-///     program: ObjRef::new(9, 0),
-///     base_font: "HarbourSans".to_string(),
-///     reason: ApartReason::NotSmaller,
-/// };
-/// assert_eq!(font.to_string(), "/HarbourSans stays apart: one program would be no smaller");
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::subset::Apart;
+/// use tinker_pdf::write::{save, SaveOptions};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut newer = face.clone();
+/// # newer[355] = 90; // Where its letter begins.
+/// # let part = |face: &[u8]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_embedded_font(b"F", b"TwoColours", face);
+/// #     builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (first, second) = (part(&face)?, part(&newer)?);
+/// let mut editor = first.editor();
+/// editor.import_page(second.cos(), 0, 1).ok_or("it has no page")?;
+/// let options = SaveOptions { unify_fonts: true, ..SaveOptions::default() };
+/// let saved = save(&mut editor, &options);
+/// let report = saved.fonts.report().ok_or("the fonts were not looked at")?;
+/// let lines: Vec<String> = report.apart.iter().map(Apart::to_string).collect();
+/// assert!(lines[0].ends_with("+TwoColours stays apart: one code finds another glyph in each"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Apart {
@@ -746,13 +764,32 @@ pub struct Apart {
 /// Whether two documents had two faces under one name, or there was only nothing to gain:
 ///
 /// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
 /// use tinker_pdf::subset::ApartReason;
+/// use tinker_pdf::write::{save, SaveOptions};
 ///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut newer = face.clone();
+/// # newer[355] = 90; // Where its letter begins.
+/// # let part = |face: &[u8]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_embedded_font(b"F", b"TwoColours", face);
+/// #     builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (first, second) = (part(&face)?, part(&newer)?);
+/// # let mut editor = first.editor();
+/// # editor.import_page(second.cos(), 0, 1).ok_or("it has no page")?;
+/// # let options = SaveOptions { unify_fonts: true, ..SaveOptions::default() };
+/// # let saved = save(&mut editor, &options);
 /// let are_two_faces = |reason: ApartReason| {
 ///     matches!(reason, ApartReason::Refused(_) | ApartReason::DrawsAnotherGlyph)
 /// };
-/// assert!(are_two_faces(ApartReason::DrawsAnotherGlyph));
+/// let report = saved.fonts.report().ok_or("the fonts were not looked at")?;
+/// assert!(report.apart.iter().all(|font| are_two_faces(font.reason)));
 /// assert!(!are_two_faces(ApartReason::NotSmaller));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -3074,18 +3111,26 @@ pub(crate) fn strip_tag(base_font: &[u8]) -> &[u8] {
 /// What [`extend`] wrote: the program it extended, the name every font
 /// naming it is written under now, and the program's size before and after.
 ///
-/// ```
-/// use tinker_pdf::subset::Extension;
-/// use tinker_pdf::ObjRef;
+/// How much a document grows by a letter that its font did not have:
 ///
-/// let done = Extension {
-///     program: ObjRef::new(9, 0),
-///     base_font: "ABCDEF+HarbourSans".to_string(),
-///     before: 12_000,
-///     after: 12_400,
-/// };
-/// let tag = done.base_font.split_once('+').map(|(tag, _)| tag);
-/// assert_eq!((tag, done.after - done.before), (Some("ABCDEF"), 400));
+/// ```
+/// # use std::collections::BTreeSet;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::subset::{extend, Extension};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"TwoColours", &face);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, " "));
+/// # let document = Document::open(builder.finish())?;
+/// # let font = document.fonts()[0].reference.ok_or("it has no object")?;
+/// # let mut editor = document.editor();
+/// # let letters = BTreeSet::from([1]);
+/// let grown = |done: &Extension| done.after - done.before;
+/// let done = extend(&mut editor, font, &face, &letters)?;
+/// assert!((1..100).contains(&grown(&done)), "bytes, for one letter");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Extension {

@@ -369,6 +369,8 @@ pub struct Instanced {
 /// the face. A face that does not vary is its own instance, at no
 /// coordinates.
 ///
+/// One weight of a face as a font of a document:
+///
 /// ```
 /// # use tinker_pdf::{DocumentBuilder, FontInstance};
 /// use tinker_pdf::shaping::at_instance;

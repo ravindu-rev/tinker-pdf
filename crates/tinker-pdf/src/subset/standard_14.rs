@@ -65,6 +65,8 @@ pub struct Standard14Report {
 
 /// One program of a standard font that is gone.
 ///
+/// A line for each font that a document does without now:
+///
 /// ```
 /// use tinker_pdf::subset::DroppedProgram;
 /// use tinker_pdf::ObjRef;

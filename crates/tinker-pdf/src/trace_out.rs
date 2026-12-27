@@ -155,6 +155,8 @@ impl DisplayList {
     /// A list that is not retained ([`DisplayList::is_retained`]) holds no call, so
     /// the page is interpreted for the usage and the layers the list was asked for.
     ///
+    /// A recording draws what its page does, and says so in the same words:
+    ///
     /// ```
     /// # use tinker_pdf::{Document, DocumentBuilder, TraceOptions};
     /// # let mut builder = DocumentBuilder::new();

@@ -158,6 +158,8 @@ impl Bilevel {
     /// bilevel that is no picture: no pixels, a stride shorter than a row, or
     /// rows its data is short of.
     ///
+    /// A page of black and white, a bit for each of its pixels:
+    ///
     /// ```
     /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, Screening};
     /// # let mut builder = DocumentBuilder::new();

@@ -362,6 +362,8 @@ pub enum SvgGlyphRefusal {
 
 /// Why a bitmap glyph's bitmap was not drawn.
 ///
+/// What to tell whoever chose a face with a sign that is not in its colours:
+///
 /// ```
 /// use tinker_pdf::colour_glyphs::{BitmapRefusal, ColourWarning};
 ///

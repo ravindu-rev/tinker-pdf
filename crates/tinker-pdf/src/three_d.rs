@@ -572,6 +572,8 @@ impl NodeName {
     /// own, so it is their texts that are compared (13.6.4.7). A file whose
     /// name is not in the encoding it should be in is told by its bytes.
     ///
+    /// The part of an artwork that a view hides, in the artwork itself:
+    ///
     /// ```
     /// # let u3d =
     /// #     b"U3D\0\x18\0\0\0\0\0\0\0\0\0\x03\0\x04\0\0\0\xD8\0\0\0\xD8\0\0\0\0\0\0\0j\0\0\0\
@@ -600,7 +602,6 @@ impl NodeName {
     /// # .concat();
     /// # let document = tinker_pdf::Document::open(file)?;
     /// # let chest = document.page(0).ok_or("no page")?.artworks().remove(0);
-    /// // The part that a view hides, in the artwork itself.
     /// let scene = chest.scene(&document)?;
     /// let view = chest.initial_view().ok_or("it has none ready")?;
     /// let hidden = view.nodes[0].node.find(&scene.nodes).ok_or("it has no such part")?;

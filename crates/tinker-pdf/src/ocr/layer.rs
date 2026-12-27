@@ -42,6 +42,8 @@ use super::import::{Direction, ImportedPage, LineSetting};
 /// The most distinct characters one layer draws: the CIDs 1 to 65 535 a
 /// two-byte `/Identity-H` code names, CID 0 never drawn.
 ///
+/// What to say of a page that has more kinds of letters than one layer holds:
+///
 /// ```
 /// use tinker_pdf::ocr::{LayerError, MAX_LAYER_CHARACTERS};
 ///

@@ -336,12 +336,13 @@ impl FontMetrics {
     /// [`FontMetricsError::NoSuchFace`] for an index past the faces, and
     /// [`FontMetrics::from_bytes`]'s.
     ///
+    /// A file of one face, asked for its second:
+    ///
     /// ```
     /// use tinker_pdf::{FontMetrics, FontMetricsError};
     ///
     /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
     /// # let face = std::fs::read(path)?;
-    /// // A file of one face, asked for its second.
     /// let second = FontMetrics::from_collection(face.clone(), 1);
     /// assert_eq!(second.err(), Some(FontMetricsError::NoSuchFace { faces: 1 }));
     /// assert!(FontMetrics::from_collection(face, 0).is_ok());

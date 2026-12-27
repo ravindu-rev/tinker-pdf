@@ -475,6 +475,8 @@ impl Page {
     /// recording; a caller that already holds a list calls
     /// [`DisplayList::to_svg`] and interprets nothing.
     ///
+    /// A page as a drawing that stays sharp however near it is looked at:
+    ///
     /// ```
     /// # use tinker_pdf::{Document, DocumentBuilder, SvgOptions};
     /// # let mut builder = DocumentBuilder::new();

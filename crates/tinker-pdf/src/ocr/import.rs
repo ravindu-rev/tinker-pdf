@@ -325,6 +325,8 @@ pub struct ImportedPage {
 /// A file read: its format, its pages in file order, and the warnings the
 /// read raised.
 ///
+/// A file with a word that it does not say the place of:
+///
 /// ```
 /// use tinker_pdf::ocr::{import, Imported};
 ///

@@ -147,6 +147,8 @@ impl Document {
     /// unless a page says otherwise ([`Page::output_intents`]). An entry that
     /// is not a dictionary is skipped; empty when the catalog has none.
     ///
+    /// A document that is made for no press at all:
+    ///
     /// ```
     /// # use tinker_pdf::{Document, DocumentBuilder};
     /// # let mut builder = DocumentBuilder::new();

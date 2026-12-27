@@ -963,11 +963,11 @@ pub struct Applied {
 
 /// What an edit list that has faces at hand did ([`apply_with_faces`]).
 ///
-/// A word that the page's own font has no letters for, and what became of it:
+/// A letter that the page's own font does not have, and what became of it:
 ///
 /// ```
 /// # use tinker_pdf::{Document, DocumentBuilder};
-/// use tinker_pdf::page_objects::{self, Edit, Edited, FaceWarning};
+/// use tinker_pdf::page_objects::{self, Edit, Edited};
 ///
 /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
 /// # let face = std::fs::read(path)?;
@@ -978,11 +978,9 @@ pub struct Applied {
 /// let page = page_objects::read(&editor, 0)?;
 /// let other = Edit::Text { object: 0.into(), text: "ك".to_string() };
 /// let edited: Edited = page_objects::apply_with_faces(&mut editor, &page, &[other], &[])?;
-/// assert!(!edited.applied.written.is_empty(), "it can be read, searched and copied");
-/// # if tinker_pdf::fonts::bundled().is_none() {
-///     let is_drawn = |warning: &FaceWarning| !matches!(warning, FaceWarning::NotDrawn { .. });
-///     assert!(!edited.warnings.iter().all(is_drawn), "no face at hand draws it");
-/// # }
+/// assert_eq!(page_objects::read(&editor, 0)?.paragraphs()[0].text, "ك");
+/// // It can be read, searched and copied, and is drawn by another face, or by none.
+/// assert_eq!((edited.warnings.len(), edited.warnings[0].object()), (1, &0.into()));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
