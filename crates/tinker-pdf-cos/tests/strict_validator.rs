@@ -2601,3 +2601,156 @@ trailer
         },
     );
 }
+
+// ---- how far the walks go -----------------------------------------------------
+
+/// The defects of a hand-built document of `objects`, numbered from one, the
+/// first of them its catalog: each with the object that it names.
+fn defects_of(objects: &[String]) -> Vec<(DefectKind, Option<u32>)> {
+    let bodies: Vec<&str> = objects.iter().map(String::as_str).collect();
+    let trailer = format!("trailer\n<< /Size {} /Root 1 0 R >>\n", bodies.len() + 1);
+    let doc = CosDocument::open(hand_built_of(&bodies, correct_table, &trailer));
+    let doc = doc.expect("it opens");
+    assert_eq!(doc.ladder_level(), LadderLevel::Trust);
+    let defects = tinker_pdf_cos::validate(&doc).into_iter();
+    let defects = defects.map(|defect| (defect.kind, defect.object.map(|object| object.num)));
+    defects.collect()
+}
+
+/// How many are within each other: a few, as many as a walk goes into at once,
+/// one and two more, and more than a thread's stack has room for.
+const DEPTHS: [u32; 5] = [3, 64, 65, 66, 5_000];
+
+/// **The page tree is held to the rules however deep it is**: nothing is found
+/// in a sound one, whose pages are all counted, and what is wrong with the page
+/// below all its nodes, and with the first of them, is.
+#[test]
+fn a_page_tree_is_walked_to_its_leaves_however_deep() {
+    for depth in DEPTHS {
+        let tree = |page: &str, count: i64| {
+            let mut objects = vec!["<< /Type /Catalog /Pages 2 0 R >>".to_string()];
+            for level in 0..depth {
+                let (node, count) = (level + 2, if level == 0 { count } else { 1 });
+                let parent = match level {
+                    0 => String::new(),
+                    _ => format!("/Parent {} 0 R", node - 1),
+                };
+                let kid = node + 1;
+                objects.push(format!(
+                    "<< /Type /Pages {parent} /Kids [{kid} 0 R] /Count {count} >>"
+                ));
+            }
+            let parent = depth + 1;
+            objects.push(format!("<< /Type /Page /Parent {parent} 0 R {page} >>"));
+            defects_of(&objects)
+        };
+        let page = Some(depth + 2);
+        assert_eq!(tree("/MediaBox [0 0 9 9]", 1), [], "{depth}");
+        assert_eq!(tree("", 1), [(DefectKind::MediaBoxAbsent, page)], "{depth}");
+        let wrong = DefectKind::PageCountWrong {
+            declared: 2,
+            actual: 1,
+        };
+        assert_eq!(
+            tree("/MediaBox [0 0 9 9]", 2),
+            [(wrong, Some(2))],
+            "{depth}"
+        );
+    }
+}
+
+/// So is the outline, whose items may each have others below them.
+#[test]
+fn an_outline_is_walked_to_its_last_item_however_deep() {
+    for depth in DEPTHS {
+        let outline = |last: &str| {
+            let mut objects = vec![
+                "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>".to_string(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>".to_string(),
+                "<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>".to_string(),
+            ];
+            for level in 1..depth {
+                let (parent, own) = (level + 3, level + 5);
+                // A closed item, of one below it.
+                objects.push(format!(
+                    "<< /Title (one) /Parent {parent} 0 R /First {own} 0 R /Last {own} 0 R \
+                     /Count -1 >>"
+                ));
+            }
+            objects.push(format!("<< {last} /Parent {} 0 R >>", depth + 3));
+            defects_of(&objects)
+        };
+        assert_eq!(outline("/Title (the last)"), [], "{depth}");
+        let missing = (DefectKind::OutlineTitleMissing, Some(depth + 4));
+        assert_eq!(outline(""), [missing], "{depth}");
+    }
+}
+
+/// A one-page document whose page has `resources`, and `objects` from the fourth
+/// on.
+fn with_resources(resources: &str, objects: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut all = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources << {resources} >> >>"),
+    ];
+    all.extend(objects);
+    all
+}
+
+/// **Forms are gone into however deep they are within each other**, and one that
+/// is met too deep to be gone into there is gone into all the same.
+#[test]
+fn forms_within_forms_are_held_to_the_rules_however_deep() {
+    let form = |entries: &str| {
+        format!("<< /Type /XObject /Subtype /Form {entries} /Length 0 >>\nstream\n\nendstream")
+    };
+    for depth in DEPTHS {
+        let nested = |last: &str| {
+            let outer = (1..depth).map(|level| {
+                let own = level + 4;
+                form(&format!(
+                    "/BBox [0 0 9 9] /Resources << /XObject << /X {own} 0 R >> >>"
+                ))
+            });
+            let objects = outer.chain([form(last)]);
+            defects_of(&with_resources("/XObject << /X 4 0 R >>", objects))
+        };
+        assert_eq!(nested("/BBox [0 0 9 9]"), [], "{depth}");
+        let missing = DefectKind::XObjectMalformed { entry: "/BBox" };
+        assert_eq!(nested(""), [(missing, Some(depth + 3))], "{depth}");
+    }
+}
+
+/// **A function is held to the rules once**, whatever is made of it and however
+/// often: stitching functions (7.10.4) that are each made of the next one twice
+/// are a file of a few kilobytes, and by way of them there are more to the last
+/// than there is time for. One may be made of itself.
+#[test]
+fn a_function_is_held_to_the_rules_once_whatever_is_made_of_it() {
+    let shading = "<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 9 9] \
+                   /Function 5 0 R >>";
+    let made_of = |own: u32| {
+        format!(
+            "<< /FunctionType 3 /Domain [0 1] /Functions [{own} 0 R {own} 0 R] /Bounds [0.5] \
+             /Encode [0 1 0 1] >>"
+        )
+    };
+    let resources = "/Shading << /S 4 0 R >>";
+    for depth in DEPTHS {
+        let stitched = |c1: &str| {
+            let last = format!("<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 {c1} /N 1 >>");
+            let functions = (1..depth).map(|level| made_of(level + 5)).chain([last]);
+            let objects = [shading.to_string()].into_iter().chain(functions);
+            defects_of(&with_resources(resources, objects))
+        };
+        assert_eq!(stitched("[1]"), [], "{depth}");
+        let kind = DefectKind::FunctionMalformed {
+            entry: "/C0 and /C1",
+        };
+        assert_eq!(stitched("[1 1]"), [(kind, Some(4))], "{depth}");
+    }
+    let of_itself = [shading.to_string(), made_of(5)];
+    assert_eq!(defects_of(&with_resources(resources, of_itself)), []);
+}

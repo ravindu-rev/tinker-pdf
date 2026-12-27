@@ -44,6 +44,7 @@ pub mod grammar;
 pub(crate) mod hints;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use crate::doc::{CosDocument, LadderLevel};
 use crate::limits;
@@ -1249,6 +1250,9 @@ struct Validator<'a> {
     room: usize,
     /// Whether there were more of them.
     is_cut: bool,
+    /// The resources of forms and patterns that stood too deep within others to
+    /// be gone into there, each with the object that a defect in them names.
+    waiting: Vec<(Option<ObjRef>, Dict)>,
 }
 
 impl Validator<'_> {
@@ -1264,6 +1268,7 @@ impl Validator<'_> {
             pages: Vec::new(),
             room: most,
             is_cut: false,
+            waiting: Vec::new(),
         }
     }
 
@@ -2381,12 +2386,54 @@ impl SemNames {
     }
 }
 
-/// How deep either tree may go before this stops walking.
-///
-/// The reader has its own caps and warns when it hits them; this one is here
-/// so a hostile file cannot recurse the validator, and it is deliberately
-/// generous — a page tree that deep is already reported by the reader.
+/// How deep within each other the resources of forms and patterns are gone into
+/// at once. What is deeper waits until the walk is back ([`Validator::waiting`]):
+/// a file may have any number of them within each other, and a thread's stack
+/// has room for so many.
 const MAX_WALK_DEPTH: u32 = 64;
+
+/// A node of the page tree whose kids are being gone through.
+struct OpenNode {
+    node: ObjRef,
+    dict: Dict,
+    /// What a page below it takes from it and from what is above it.
+    inherited: Inherited,
+    kids: std::vec::IntoIter<Object>,
+    /// The pages below it that were met.
+    leaves: u64,
+}
+
+/// A chain of the outline's items (12.3.3) that is being gone along.
+struct OpenChain {
+    /// The item that they are below, or the outline's root.
+    parent: ObjRef,
+    first: Option<ObjRef>,
+    /// The one that comes next.
+    next: Option<ObjRef>,
+    last: Option<ObjRef>,
+    /// The one whose own are being gone along.
+    item: Option<(ObjRef, Dict)>,
+    /// How many it exposes so far, with those of the open ones among them.
+    exposed: i64,
+}
+
+impl OpenChain {
+    fn of(parent: ObjRef, first: Option<ObjRef>) -> OpenChain {
+        OpenChain {
+            parent,
+            first,
+            next: first,
+            last: None,
+            item: None,
+            exposed: 0,
+        }
+    }
+
+    /// How many items it exposes, and its two ends.
+    fn found(&self) -> (i64, (Option<ObjRef>, Option<ObjRef>)) {
+        (self.exposed, (self.first, self.last))
+    }
+}
 
 impl Validator<'_> {
     /// The document's own structures, as against the file's layout.
@@ -2402,38 +2449,59 @@ impl Validator<'_> {
         let names = SemNames::new(self.doc);
 
         if let Some(root) = catalog.get_ref(Name::PAGES) {
-            let mut seen = BTreeSet::new();
-            self.page_node(&names, root, None, Inherited::default(), 0, &mut seen);
+            self.page_tree(&names, root);
         }
         if let Some(root) = catalog.get_ref(names.outlines) {
             self.outline_root(&names, root);
         }
     }
 
-    /// One node of the page tree, returning the leaves below it.
+    /// The page tree from `root` down, each node of it once and however deep it
+    /// stands: how many pages are below one is held to its `/Count` once all of
+    /// its kids were gone through.
+    fn page_tree(&mut self, names: &SemNames, root: ObjRef) {
+        let mut seen = BTreeSet::new();
+        let mut open: Vec<OpenNode> = Vec::new();
+        let mut below = self.page_node(names, root, &mut seen, &mut open);
+        while let Some(above) = open.last_mut() {
+            above.leaves += below.take().unwrap_or(0);
+            let node = above.node;
+            match above.kids.next() {
+                Some(Object::Ref(kid)) => {
+                    below = self.page_node(names, kid, &mut seen, &mut open);
+                }
+                Some(_) => self.report(Some(node), None, DefectKind::KidsMalformed),
+                None => below = open.pop().map(|node| self.page_count(&node)),
+            }
+        }
+    }
+
+    /// One node of the page tree, which is below the last of `open`: how many
+    /// pages it is. One that has kids is put on `open` for them to be gone
+    /// through, and says nothing yet.
     fn page_node(
         &mut self,
         names: &SemNames,
         node: ObjRef,
-        parent: Option<ObjRef>,
-        inherited: Inherited,
-        depth: u32,
         seen: &mut BTreeSet<ObjRef>,
-    ) -> u64 {
-        if depth > MAX_WALK_DEPTH {
-            return 0;
-        }
+        open: &mut Vec<OpenNode>,
+    ) -> Option<u64> {
+        const NO_PAGE: Option<u64> = Some(0);
         if !seen.insert(node) {
             self.report(Some(node), None, DefectKind::PageTreeCycle);
-            return 0;
+            return NO_PAGE;
         }
         let Ok(object) = self.doc.get(node) else {
-            return 0;
+            return NO_PAGE;
         };
         let Some(dict) = object.as_dict().cloned() else {
             self.report(Some(node), None, DefectKind::PageNodeUntyped);
-            return 0;
+            return NO_PAGE;
         };
+        let above = open.last();
+        let parent = above.map(|above| above.node);
+        let inherited = above.map(|above| above.inherited.clone());
+        let inherited = inherited.unwrap_or_default();
 
         // 7.7.3.2: every node but the root names the node above it. The reader
         // walks downwards and never asks, so a tree with every `/Parent`
@@ -2463,7 +2531,7 @@ impl Validator<'_> {
             .doc
             .resolve_key(&dict, names.resources)
             .as_dict()
-            .cloned();
+            .map(|resources| Rc::new(resources.clone()));
         let inherited = Inherited {
             media_box: own_box || inherited.media_box,
             resources: own_resources.or(inherited.resources),
@@ -2478,12 +2546,15 @@ impl Validator<'_> {
             self.annotations(names, node, &dict);
             if let Some(resources) = inherited.resources {
                 self.resources(names, Some(node), &resources, 0);
+                while let Some((at, resources)) = self.waiting.pop() {
+                    self.resources(names, at, &resources, 0);
+                }
             }
-            return 1;
+            return Some(1);
         }
         if kind != Some(Name::PAGES) {
             self.report(Some(node), None, DefectKind::PageNodeUntyped);
-            return 0;
+            return NO_PAGE;
         }
 
         // 7.7.3.2: kids are indirect references, which is what lets a tree be
@@ -2493,45 +2564,34 @@ impl Validator<'_> {
         let mut held = None;
         let Some((list, kids)) = array_at(self.doc, &dict, Name::KIDS, &mut held) else {
             self.report(Some(node), None, DefectKind::KidsMalformed);
-            return 0;
+            return NO_PAGE;
         };
         if list.is_some_and(|list| !seen.insert(list)) {
             self.report(Some(node), None, DefectKind::PageTreeCycle);
-            return 0;
+            return NO_PAGE;
         }
-        let mut leaves = 0u64;
-        for kid in kids {
-            match kid.as_objref() {
-                Some(kid) => {
-                    leaves +=
-                        self.page_node(names, kid, Some(node), inherited.clone(), depth + 1, seen);
-                }
-                None => self.report(Some(node), None, DefectKind::KidsMalformed),
-            }
-        }
+        let kids = kids.to_vec();
+        open.push(OpenNode {
+            node,
+            dict,
+            inherited,
+            kids: kids.into_iter(),
+            leaves: 0,
+        });
+        None
+    }
 
-        if let Some(declared) = integer_at(self.doc, &dict, Name::COUNT) {
-            if declared != i64::try_from(leaves).unwrap_or(i64::MAX) {
-                self.report(
-                    Some(node),
-                    None,
-                    DefectKind::PageCountWrong {
-                        declared,
-                        actual: leaves,
-                    },
-                );
-            }
-        } else {
-            self.report(
-                Some(node),
-                None,
-                DefectKind::PageCountWrong {
-                    declared: 0,
-                    actual: leaves,
-                },
-            );
+    /// 7.7.3.2: how many pages are below `node`, all of whose kids were gone
+    /// through, against what it says.
+    fn page_count(&mut self, node: &OpenNode) -> u64 {
+        let declared = integer_at(self.doc, &node.dict, Name::COUNT);
+        let actual = node.leaves;
+        if declared != Some(i64::try_from(actual).unwrap_or(i64::MAX)) {
+            let declared = declared.unwrap_or(0);
+            let kind = DefectKind::PageCountWrong { declared, actual };
+            self.report(Some(node.node), None, kind);
         }
-        leaves
+        actual
     }
 
     /// 7.7.3.3: four numbers, and an area rather than a line. Each of them may be an
@@ -2626,9 +2686,7 @@ impl Validator<'_> {
             return;
         };
 
-        let mut seen = BTreeSet::new();
-        let (visible, ends) =
-            self.outline_chain(names, dict.get_ref(Name::FIRST), root, 0, &mut seen);
+        let (visible, ends) = self.outline_items(names, dict.get_ref(Name::FIRST), root);
 
         // The root states every item the tree exposes, and is the one node
         // that cannot be closed.
@@ -2649,90 +2707,107 @@ impl Validator<'_> {
         }
     }
 
-    /// One sibling chain: how many items it exposes, and its two ends.
-    fn outline_chain(
+    /// The items below the outline's `root`, from `first` on, each of them once
+    /// and however deep it stands: how many the first chain exposes, and its two
+    /// ends. An item's own are gone along before the one after it.
+    fn outline_items(
         &mut self,
         names: &SemNames,
         first: Option<ObjRef>,
-        parent: ObjRef,
-        depth: u32,
-        seen: &mut BTreeSet<ObjRef>,
+        root: ObjRef,
     ) -> (i64, (Option<ObjRef>, Option<ObjRef>)) {
-        if depth > MAX_WALK_DEPTH {
-            return (0, (None, None));
+        let mut seen = BTreeSet::new();
+        let mut above: Vec<OpenChain> = Vec::new();
+        let mut chain = OpenChain::of(root, first);
+        loop {
+            if let Some((item, dict)) = self.outline_item(names, &chain, &mut seen) {
+                let own = OpenChain::of(item, dict.get_ref(Name::FIRST));
+                chain.item = Some((item, dict));
+                above.push(core::mem::replace(&mut chain, own));
+                continue;
+            }
+            let found = chain.found();
+            match above.pop() {
+                Some(outer) => chain = outer,
+                None => return found,
+            }
+            self.outline_below(names, &mut chain, found);
         }
+    }
 
-        let mut exposed = 0i64;
-        let mut previous: Option<ObjRef> = None;
-        let mut cursor = first;
-        let mut last = None;
-        while let Some(item) = cursor {
-            // A `/Next` that names an item already visited, or something that
-            // is not an outline item at all, is a chain a reader walks off the
-            // end of. Reported against the item that named it.
-            if !seen.insert(item) {
-                self.report(previous, None, DefectKind::OutlineNextWrong);
-                break;
-            }
-            let Ok(object) = self.doc.get(item) else {
-                self.report(previous, None, DefectKind::OutlineNextWrong);
-                break;
-            };
-            let Some(dict) = object.as_dict().cloned() else {
-                self.report(previous, None, DefectKind::OutlineNextWrong);
-                break;
-            };
+    /// The next item of `chain`: what it says of itself, but of what is below it.
+    /// `None` at the end of the chain, which may be where a `/Next` leads astray.
+    fn outline_item(
+        &mut self,
+        names: &SemNames,
+        chain: &OpenChain,
+        seen: &mut BTreeSet<ObjRef>,
+    ) -> Option<(ObjRef, Dict)> {
+        let item = chain.next?;
+        // A `/Next` that names an item already visited, or something that
+        // is not an outline item at all, is a chain a reader walks off the
+        // end of. Reported against the item that named it.
+        let object = seen.insert(item).then(|| self.doc.get(item).ok()).flatten();
+        let Some(dict) = object.and_then(|object| object.as_dict().cloned()) else {
+            self.report(chain.last, None, DefectKind::OutlineNextWrong);
+            return None;
+        };
 
-            if !dict.contains_key(names.title) {
-                self.report(Some(item), None, DefectKind::OutlineTitleMissing);
-            }
-            if dict.get_ref(Name::PARENT) != Some(parent) {
-                self.report(Some(item), None, DefectKind::OutlineParentWrong);
-            }
-            // The back half of the chain. Deleting every `/Prev` survives every
-            // round trip this repository had before the validator existed: the
-            // reader walks `/Next` forward, which is enough to build the tree,
-            // and a viewer walking up from a selected entry is the only thing
-            // that ever notices.
-            if dict.get_ref(Name::PREV) != previous {
-                self.report(Some(item), None, DefectKind::OutlinePrevWrong);
-            }
+        if !dict.contains_key(names.title) {
+            self.report(Some(item), None, DefectKind::OutlineTitleMissing);
+        }
+        if dict.get_ref(Name::PARENT) != Some(chain.parent) {
+            self.report(Some(item), None, DefectKind::OutlineParentWrong);
+        }
+        // The back half of the chain. Deleting every `/Prev` survives every
+        // round trip this repository had before the validator existed: the
+        // reader walks `/Next` forward, which is enough to build the tree,
+        // and a viewer walking up from a selected entry is the only thing
+        // that ever notices.
+        if dict.get_ref(Name::PREV) != chain.last {
+            self.report(Some(item), None, DefectKind::OutlinePrevWrong);
+        }
+        Some((item, dict))
+    }
 
-            let children =
-                self.outline_chain(names, dict.get_ref(Name::FIRST), item, depth + 1, seen);
-            let (below, child_ends) = children;
-            if dict.contains_key(Name::FIRST) || dict.contains_key(names.last) {
-                if child_ends != (dict.get_ref(Name::FIRST), dict.get_ref(names.last)) {
-                    self.report(Some(item), None, DefectKind::OutlineEndsWrong);
-                }
-                // Table 152: an open item states how many items it exposes, a
-                // closed one states the negative of that, and either way the
-                // magnitude is the same number.
-                match integer_at(self.doc, &dict, Name::COUNT) {
-                    Some(declared) if declared.abs() == below => {
-                        if declared > 0 {
-                            exposed += below;
-                        }
+    /// What the item of `chain` whose own were gone along says of them: they
+    /// expose `below` items, and `ends` are the two ends of their chain. The
+    /// chain goes on with the item after it.
+    fn outline_below(
+        &mut self,
+        names: &SemNames,
+        chain: &mut OpenChain,
+        (below, ends): (i64, (Option<ObjRef>, Option<ObjRef>)),
+    ) {
+        let Some((item, dict)) = chain.item.take() else {
+            return;
+        };
+        if dict.contains_key(Name::FIRST) || dict.contains_key(names.last) {
+            if ends != (dict.get_ref(Name::FIRST), dict.get_ref(names.last)) {
+                self.report(Some(item), None, DefectKind::OutlineEndsWrong);
+            }
+            // Table 152: an open item states how many items it exposes, a
+            // closed one states the negative of that, and either way the
+            // magnitude is the same number.
+            match integer_at(self.doc, &dict, Name::COUNT) {
+                Some(declared) if declared.abs() == below => {
+                    if declared > 0 {
+                        chain.exposed += below;
                     }
-                    declared => self.report(
-                        Some(item),
-                        None,
-                        DefectKind::OutlineCountWrong {
-                            declared: declared.unwrap_or(0),
-                            actual: below,
-                        },
-                    ),
                 }
+                declared => self.report(
+                    Some(item),
+                    None,
+                    DefectKind::OutlineCountWrong {
+                        declared: declared.unwrap_or(0),
+                        actual: below,
+                    },
+                ),
             }
-            exposed += 1;
-
-            let following = dict.get_ref(names.next);
-            previous = Some(item);
-            last = Some(item);
-            cursor = following;
         }
-
-        (exposed, (first, last))
+        chain.exposed += 1;
+        chain.last = Some(item);
+        chain.next = dict.get_ref(names.next);
     }
 }
 
@@ -2748,7 +2823,7 @@ fn numbers_in(doc: &CosDocument, value: &Object) -> Option<usize> {
 #[derive(Clone, Default)]
 struct Inherited {
     media_box: bool,
-    resources: Option<Dict>,
+    resources: Option<Rc<Dict>>,
 }
 
 /// 11.3.5's separable and non-separable blend modes, and nothing else.
@@ -2780,6 +2855,7 @@ impl Validator<'_> {
     /// dictionary nothing reads is a dictionary nothing checks.
     fn resources(&mut self, names: &SemNames, at: Option<ObjRef>, res: &Dict, depth: u32) {
         if depth > MAX_WALK_DEPTH {
+            self.waiting.push((at, res.clone()));
             return;
         }
         for category in [
@@ -2815,7 +2891,7 @@ impl Validator<'_> {
                 } else if category == names.ext_g_state {
                     self.ext_gstate(names, at, &item, depth);
                 } else if category == names.shading {
-                    self.shading(names, at, &item, depth);
+                    self.shading(names, at, &item);
                 } else {
                     self.pattern(names, at, &resolved, &item, depth);
                 }
@@ -2909,7 +2985,7 @@ impl Validator<'_> {
     }
 
     /// 8.7.4.5: a shading dictionary, by its own type.
-    fn shading(&mut self, names: &SemNames, at: Option<ObjRef>, dict: &Dict, depth: u32) {
+    fn shading(&mut self, names: &SemNames, at: Option<ObjRef>, dict: &Dict) {
         let Some(kind) = integer_at(self.doc, dict, names.shading_type) else {
             self.report(
                 at,
@@ -2946,25 +3022,17 @@ impl Validator<'_> {
         }
 
         if matches!(kind, 1..=3) {
-            let function = self.doc.resolve_key(dict, names.function);
+            let stated = dict.get(names.function).unwrap_or(&Object::Null);
+            let function = self.doc.resolve(stated);
             match function.as_ref() {
-                Object::Dict(_) | Object::Stream(_) => {
-                    let function = function.as_dict().cloned().unwrap_or_default();
-                    self.function(names, at, &function, depth + 1);
-                }
+                Object::Dict(_) | Object::Stream(_) => self.functions(names, at, stated),
                 Object::Array(entries) => {
-                    for entry in entries.clone() {
-                        let resolved = self.doc.resolve(&entry);
-                        match resolved.as_dict() {
-                            Some(function) => {
-                                let function = function.clone();
-                                self.function(names, at, &function, depth + 1);
-                            }
-                            None => self.report(
-                                at,
-                                None,
-                                DefectKind::ShadingMalformed { entry: "/Function" },
-                            ),
+                    for entry in entries {
+                        if self.doc.resolve(entry).as_dict().is_some() {
+                            self.functions(names, at, entry);
+                        } else {
+                            let entry = "/Function";
+                            self.report(at, None, DefectKind::ShadingMalformed { entry });
                         }
                     }
                 }
@@ -2977,11 +3045,27 @@ impl Validator<'_> {
         }
     }
 
-    /// 7.10: a function, by its own type.
-    fn function(&mut self, names: &SemNames, at: Option<ObjRef>, dict: &Dict, depth: u32) {
-        if depth > MAX_WALK_DEPTH {
-            return;
+    /// The function `stated` and all that it is made of (7.10.4), however deep
+    /// within each other. One that is an object is held to the rules once, for
+    /// whatever names it first: a few of them that are each made of the next
+    /// twice are more than there is time for, and one may be made of itself.
+    fn functions(&mut self, names: &SemNames, at: Option<ObjRef>, stated: &Object) {
+        let mut waiting = vec![stated.clone()];
+        while let Some(stated) = waiting.pop() {
+            let own = self.doc.object_named(&stated);
+            if own.is_some_and(|own| !self.visited.insert(own)) {
+                continue;
+            }
+            let function = self.doc.resolve(&stated);
+            if let Some(function) = function.as_dict() {
+                let made_of = self.function(names, at, function);
+                waiting.extend(made_of.into_iter().rev());
+            }
         }
+    }
+
+    /// 7.10: a function, by its own type, and the functions that it is made of.
+    fn function(&mut self, names: &SemNames, at: Option<ObjRef>, dict: &Dict) -> Vec<Object> {
         let doc = self.doc;
         let numbers = |value: &Object| numbers_in(doc, value);
 
@@ -3001,7 +3085,7 @@ impl Validator<'_> {
                     entry: "/FunctionType",
                 },
             );
-            return;
+            return Vec::new();
         };
 
         match kind {
@@ -3057,7 +3141,7 @@ impl Validator<'_> {
                             entry: "/Functions",
                         },
                     );
-                    return;
+                    return Vec::new();
                 };
                 let k = sub.len();
                 if numbers(&self.doc.resolve_key(dict, names.bounds)) != Some(k.saturating_sub(1)) {
@@ -3066,13 +3150,7 @@ impl Validator<'_> {
                 if numbers(&self.doc.resolve_key(dict, names.encode)) != Some(k * 2) {
                     self.report(at, None, DefectKind::FunctionMalformed { entry: "/Encode" });
                 }
-                for entry in sub {
-                    let resolved = self.doc.resolve(&entry);
-                    if let Some(function) = resolved.as_dict() {
-                        let function = function.clone();
-                        self.function(names, at, &function, depth + 1);
-                    }
-                }
+                return sub;
             }
             // 7.10.5: a PostScript calculator, whose range is not optional.
             4 => {
@@ -3088,6 +3166,7 @@ impl Validator<'_> {
                 },
             ),
         }
+        Vec::new()
     }
 
     /// 8.7.3: a tiling pattern's cell and spacing, or a shading pattern.
@@ -3150,7 +3229,7 @@ impl Validator<'_> {
                 match shading.as_dict() {
                     Some(shading) => {
                         let shading = shading.clone();
-                        self.shading(names, at, &shading, depth + 1);
+                        self.shading(names, at, &shading);
                     }
                     None => {
                         self.report(at, None, DefectKind::PatternMalformed { entry: "/Shading" })

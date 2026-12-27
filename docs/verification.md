@@ -944,6 +944,11 @@ what it is *not* allowed to read:
   byte that is not its object — is still decoded, through the reader's own
   table, so damage in a stream's data is reported whatever state the tables are
   in.
+- not as deep as is convenient. It goes through every node of the page tree,
+  every item of the outline, and every form, pattern and function that the
+  resources of a page lead to, each once and however deep within others it
+  stands, so a verdict that found nothing left nothing out
+  (`a_page_tree_is_walked_to_its_leaves_however_deep` and the tests beside it).
 
 Rules are split into two tiers, and the split is a claim about *whose* defect
 it is. **Structure** is what a writer owns whatever document it was handed;
