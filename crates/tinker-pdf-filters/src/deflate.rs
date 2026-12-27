@@ -509,6 +509,32 @@ impl Bits {
     }
 }
 
+/// A stream as far as it is written: its whole bytes, and the bits after them.
+#[derive(Clone, Default)]
+pub(crate) struct Sink {
+    pub(crate) out: Vec<u8>,
+    pub(crate) bits: Bits,
+}
+
+impl Sink {
+    pub(crate) fn put(&mut self, value: u32, count: u32) {
+        self.bits.put(&mut self.out, value, count);
+    }
+
+    pub(crate) fn code(&mut self, code: Code) {
+        self.bits.code(&mut self.out, code);
+    }
+
+    pub(crate) fn align(&mut self) {
+        self.bits.align(&mut self.out);
+    }
+
+    /// The bits written.
+    pub(crate) fn len(&self) -> u64 {
+        self.out.len() as u64 * 8 + u64::from(self.bits.count)
+    }
+}
+
 /// The block being gathered: its symbols, their counts and the input it
 /// covers.
 struct Block {

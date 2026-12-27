@@ -517,24 +517,6 @@ fn dictionary_words_are_found_transformed() {
     }
 }
 
-/// **Logarithms are exact at the powers of two** and near everywhere else.
-#[test]
-fn logarithms_are_near() {
-    let log = Log::table();
-    for bit in 0..32 {
-        assert_eq!(log.of(1 << bit), u64::from(bit as u32) * BIT);
-    }
-    for count in (1..60_000u32).chain((60_000..1 << 22).step_by(997)) {
-        let exact = f64::from(count).log2() * BIT as f64;
-        let error = exact - log.of(count) as f64;
-        // A thousandth part of the count is not read past its eleventh bit.
-        assert!(
-            (-1.0..100.0).contains(&error),
-            "log2 of {count} is {error} off"
-        );
-    }
-}
-
 /// The alphabet of all 256 bytes.
 fn bytes() -> Alphabet {
     let every: Vec<u16> = (0..256).collect();

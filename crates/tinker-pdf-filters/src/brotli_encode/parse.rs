@@ -9,8 +9,9 @@ use crate::brotli::{
     TRANSFORMS,
 };
 use crate::deflate::common;
+use crate::prices::{Log, BIT};
 
-use super::plan::{sum, Log, Plan, BIT, LITERAL_CONTEXTS};
+use super::plan::{sum, Plan, LITERAL_CONTEXTS};
 use super::{command_symbol, implied, length_code, Command, Copied, Distances, Params, Ring};
 
 /// A chain entry that names no position. No offset reaches it.

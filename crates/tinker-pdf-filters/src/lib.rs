@@ -75,6 +75,7 @@ mod netpbm;
 mod packbits;
 mod png;
 mod predictors;
+mod prices;
 mod qm;
 mod raster;
 mod runlength;

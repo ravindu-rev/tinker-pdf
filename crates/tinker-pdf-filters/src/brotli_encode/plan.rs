@@ -1,12 +1,11 @@
 //! The prefix codes a meta-block is written in, and the writing of them:
 //! §9.2's header, block by block and context by context, chosen on prices.
 
-use std::sync::LazyLock;
-
 use crate::brotli::{alphabet_bits, ContextMode, BLOCK_COUNTS, CODE_LENGTH_ORDER};
-use crate::deflate::{canonical, code_lengths, Code};
+use crate::deflate::{canonical, code_lengths, Code, Sink};
+use crate::prices::{Log, BIT};
 
-use super::{Command, Copied, Distances, Sink};
+use super::{Command, Copied, Distances};
 
 /// The insert-and-copy alphabet's symbols (§5).
 const COMMANDS: usize = 704;
@@ -23,57 +22,7 @@ const PIECE: usize = 512;
 
 // ---- prices -----------------------------------------------------------------
 
-/// One bit, in the fixed point prices are counted in.
-pub(super) const BIT: u64 = 1 << 16;
-/// The bits of a count, below its first, that a logarithm reads.
-const LOG_BITS: u32 = 10;
-
-/// `log2(1 + i / 2^LOG_BITS)` for each `i`, a binary digit at a time: a
-/// number in [1, 2) squared is in [1, 4), and the next digit of its logarithm
-/// is whether it reached 2.
-static LOG2: LazyLock<[u32; 1 << LOG_BITS]> = LazyLock::new(|| {
-    core::array::from_fn(|i| {
-        let mut x = ((1u64 << LOG_BITS) + i as u64) << (30 - LOG_BITS);
-        let mut digits = 0;
-        for _ in 0..BIT.trailing_zeros() {
-            x = (x * x) >> 30;
-            digits <<= 1;
-            if x >= 1 << 31 {
-                x >>= 1;
-                digits |= 1;
-            }
-        }
-        digits
-    })
-});
-
-/// Base-two logarithms in [`BIT`]ths.
-#[derive(Clone, Copy)]
-pub(super) struct Log(&'static [u32; 1 << LOG_BITS]);
-
 impl Log {
-    pub(super) fn table() -> Log {
-        Log(&LOG2)
-    }
-
-    /// `log2(count)`, a count of none taken for one.
-    pub(super) fn of(self, count: u32) -> u64 {
-        let top = count.max(1).ilog2();
-        let mantissa = (u64::from(count) << LOG_BITS) >> top;
-        let fraction = self.0[mantissa as usize & ((1 << LOG_BITS) - 1)];
-        u64::from(top) * BIT + u64::from(fraction)
-    }
-
-    /// What `counts` symbols cost at their entropy.
-    pub(super) fn entropy(self, counts: &[u32]) -> u64 {
-        let whole = self.of(counts.iter().sum());
-        counts
-            .iter()
-            .filter(|&&count| count > 0)
-            .map(|&count| u64::from(count) * (whole - self.of(count)))
-            .sum()
-    }
-
     /// What symbols written `counts` times cost under a prefix code of their
     /// own: the code, sent as §3.4 or §3.5 send it, and every symbol in it.
     /// Each count comes after how many symbols that are never written, of the

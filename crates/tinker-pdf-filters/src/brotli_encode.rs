@@ -17,7 +17,7 @@
 //!
 //! **Prices are integers.** Every choice above is made on a cost in bits, and
 //! a cost is a logarithm of a count. The logarithms come from a table worked
-//! out by squaring integers (`plan::Log`), so a stream's bytes are a function
+//! out by squaring integers (`prices.rs`'s), so a stream's bytes are a function
 //! of its input and level on every target (ruling 4).
 //!
 //! Correctness is checked against this crate's own decoder, as the deflate
@@ -28,7 +28,8 @@
 use std::ops::Range;
 
 use crate::brotli::{short_code, COPY_LENGTHS, INSERT_AND_COPY, INSERT_LENGTHS};
-use crate::deflate::{Bits, Code};
+use crate::deflate::Sink;
+use crate::prices::{Log, BIT};
 
 mod parse;
 mod plan;
@@ -36,7 +37,7 @@ mod plan;
 mod tests;
 
 use parse::{Chains, Parser, Prices};
-use plan::{Log, Plan, BIT};
+use plan::Plan;
 
 /// The most input bytes a meta-block covers. Its prefix codes are its own, so
 /// this is how far a code may be stretched over input it does not suit, and
@@ -174,32 +175,6 @@ fn window_bits(len: usize) -> u32 {
         .filter(|&bits| bits != 17)
         .find(|&bits| len <= (1 << bits) - 16)
         .unwrap_or(MAX_WINDOW_BITS)
-}
-
-/// A stream as far as it is written: its whole bytes, and the bits after them.
-#[derive(Default)]
-struct Sink {
-    out: Vec<u8>,
-    bits: Bits,
-}
-
-impl Sink {
-    fn put(&mut self, value: u32, count: u32) {
-        self.bits.put(&mut self.out, value, count);
-    }
-
-    fn code(&mut self, code: Code) {
-        self.bits.code(&mut self.out, code);
-    }
-
-    fn align(&mut self) {
-        self.bits.align(&mut self.out);
-    }
-
-    /// The bits written.
-    fn len(&self) -> u64 {
-        self.out.len() as u64 * 8 + u64::from(self.bits.count)
-    }
 }
 
 struct Encoder<'a> {
