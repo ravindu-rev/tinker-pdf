@@ -339,4 +339,3 @@ tinker_pdf_css
 tinker_pdf_layout
 tinker_pdf_pool
 tinker_pdf_shape::bidi
-tinker_pdf_svg

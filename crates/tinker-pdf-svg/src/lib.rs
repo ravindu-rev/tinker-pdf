@@ -248,6 +248,19 @@ pub trait MeasureText {
 /// Every field is a ceiling on something an SVG can nest or repeat without
 /// bound. They are hardening limits rather than conformance limits: a document
 /// past one of them is [`Refusal`], not a smaller picture.
+///
+/// ```
+/// use tinker_pdf_svg::{read, Limits, Refusal};
+///
+/// let drawing = br#"<svg xmlns="http://www.w3.org/2000/svg">
+///     <g><rect width="9" height="9"/></g>
+/// </svg>"#;
+/// assert!(read(drawing, None, &Limits::DEFAULT).is_ok());
+/// // The rectangle is an element within two others.
+/// let mut limits = Limits::DEFAULT;
+/// limits.max_depth = 2;
+/// assert_eq!(read(drawing, None, &limits).err(), Some(Refusal::TooDeep));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Limits {
@@ -299,6 +312,15 @@ impl Default for Limits {
 ///
 /// Distinct from [`Warning`], which is a picture that reached the caller with
 /// something missing. A `Refusal` means there is no picture.
+///
+/// ```
+/// use tinker_pdf_svg::{read, Limits, Refusal};
+///
+/// let why = |bytes: &[u8]| read(bytes, None, &Limits::DEFAULT).err();
+/// assert_eq!(why(b"<svg"), Some(Refusal::Unreadable));
+/// assert_eq!(why(b"<page/>"), Some(Refusal::NotAnSvg));
+/// assert_eq!(why(br#"<svg xmlns="http://www.w3.org/2000/svg"/>"#), None);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Refusal {
@@ -356,6 +378,19 @@ pub enum Refusal {
 ///
 /// Remedy: none is needed where the picture looks as it should. Otherwise draw
 /// it with what `docs/features/epub.md` lists as read.
+/// ```
+/// use tinker_pdf_svg::{read, Limits, Warning};
+///
+/// let drawing = br##"<svg xmlns="http://www.w3.org/2000/svg">
+///     <filter id="blur"/>
+///     <rect width="9" height="9" filter="url(#blur)"/>
+/// </svg>"##;
+/// let scene = read(drawing, None, &Limits::DEFAULT)?;
+/// assert_eq!(scene.warnings, [Warning::FilterUnsupported]);
+/// // The rectangle is drawn without it.
+/// assert_eq!(scene.nodes.len(), 1);
+/// # Ok::<(), tinker_pdf_svg::Refusal>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Warning {
