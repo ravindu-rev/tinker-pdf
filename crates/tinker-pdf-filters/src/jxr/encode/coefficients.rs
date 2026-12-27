@@ -1,9 +1,9 @@
 //! D.4 to D.9: the transform of an image plane, its quantizers, and the tile
 //! packets its coefficients are coded in (T.832 8.7).
 //!
-//! Each function here writes what one of the decoder's reads, and they stand in
-//! its order: `DECODE_BLOCK( )` is [`Tile::block`], `DECODE_RUN( )` is [`run`], and so
-//! on, by the same code tables, scans and models ([`crate::jxr::adaptive`]).
+//! Each function here writes what one of the decoder's reads: `DECODE_BLOCK( )`
+//! is [`block`], `DECODE_RUN( )` is [`run`], and so on, by the same code tables,
+//! scans and models ([`crate::jxr::adaptive`]).
 //! What a decoder adds up is taken apart: a prediction is subtracted, and a
 //! coefficient's magnitude is parted into the high bits that a variable-length
 //! code says and the low ones that follow as they are.

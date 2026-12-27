@@ -240,9 +240,9 @@ pub(super) fn group_price(log: Log, alphabets: Alphabets, counts: &[u32]) -> u64
 /// About what symbols sent `counts` times cost in a code of their own: the
 /// code, sent as §3.7.2.1 sends it, and every symbol in it.
 ///
-/// Worked from the counts' entropy, a code word being a bit at least, rather
-/// than from the code [`Prefix`] makes, which costs a sort. The two differ by
-/// little, and nothing but choices are made on this.
+/// The lengths of the words are [`Words`]', which are the code's own where the
+/// symbols are few and near them where they are many. Nothing but choices are
+/// made on this.
 pub(super) fn code_price(log: Log, counts: &[u32]) -> u64 {
     let (mut total, mut used, mut last) = (0u32, 0u32, 0usize);
     for (symbol, &count) in counts.iter().enumerate() {

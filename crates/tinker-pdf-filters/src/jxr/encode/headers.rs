@@ -68,10 +68,9 @@ pub(super) fn of(
         red_blue_not_swapped: false,
         premultiplied_alpha: false,
         // A.7.29 would have this set in the coded image of an alpha plane that
-        // stands apart. Table 18 then has a second plane header and a second
-        // plane follow, in an image Table A.6 gives one component; no field but
-        // this one says so, and the platform's own files leave it clear
-        // (`tests/jxr/bgra32.jxr`).
+        // stands apart. By Table 18 a second plane header and a second plane
+        // then follow, in an image that Table A.6 gives one component, and the
+        // platform's own files leave it clear (`tests/jxr/bgra32.jxr`).
         alpha_image_plane: false,
         output_clr_fmt,
         output_bitdepth: if source.bits_per_component == 16 {

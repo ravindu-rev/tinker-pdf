@@ -1,5 +1,5 @@
 //! PNG encoding (ISO/IEC 15948 clauses 5, 9 and 11) — the writer half of
-//! [`super`], and the only image encoder in this crate.
+//! [`super`].
 //!
 //! # Why it is here and not in the tool that wanted it
 //!
