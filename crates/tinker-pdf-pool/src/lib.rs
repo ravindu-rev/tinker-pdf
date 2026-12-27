@@ -46,6 +46,17 @@ pub const MAX_THREADS: usize = 256;
 ///
 /// A plain `Copy` value, so a leaf takes it in a parameter struct with nothing
 /// of the facade in it.
+///
+/// ```
+/// use tinker_pdf_pool::Parallelism;
+///
+/// // The threads that eight pages are drawn on: as many as are asked for, and one to a page.
+/// assert_eq!(Parallelism::Threads(4).workers(8), 4);
+/// assert_eq!(Parallelism::Threads(16).workers(8), 8);
+/// // One page is drawn on the caller's own, and so are all of them unless more is asked for.
+/// assert_eq!(Parallelism::Threads(4).workers(1), 0);
+/// assert_eq!(Parallelism::default().workers(8), 0);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Parallelism {
     /// Everything on the caller's thread, in order.
