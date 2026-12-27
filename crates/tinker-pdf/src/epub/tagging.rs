@@ -1041,10 +1041,12 @@ pub(crate) fn figure_orders(dom: &Dom, pages: &[LayoutPage], gone: (usize, u64))
     if pictures.is_empty() {
         return Figures::default();
     }
+    // One of white space alone says nothing of where a picture is: there is one on either
+    // side of it that comes to as many characters.
     let mut runs: Vec<&TextRun> = pages
         .iter()
         .flat_map(|page| page.runs.iter())
-        .filter(|run| !run.generated && run.anchor.is_some())
+        .filter(|run| !run.generated && run.anchor.is_some() && solid(&run.text) > 0)
         .collect();
     crate::sort::by_key(&mut runs, |run| run.order);
 
@@ -1329,7 +1331,8 @@ mod tests {
                 None => element < picture,
             }
         };
-        let last = runs.iter().filter(precedes).map(|run| run.order).max();
+        let runs = runs.iter().filter(|run| solid(&run.text) > 0);
+        let last = runs.filter(precedes).map(|run| run.order).max();
         last.unwrap_or(0) as u64 * 2 + 1
     }
 

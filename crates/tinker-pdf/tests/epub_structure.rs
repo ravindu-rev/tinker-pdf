@@ -741,6 +741,30 @@ fn every_img_alt_is_a_figure_alt() {
     ));
 }
 
+/// **A picture reads between the elements that it is written between**, whatever white space
+/// there is about them: that after it is no more of the text before it than what is after
+/// that.
+#[test]
+fn a_picture_among_elements_reads_where_it_is_written() {
+    let body = concat!(
+        r#"<p><b>one</b> <img src="red.png" alt="red"/> <b>two</b> <b>three</b> "#,
+        r#"<i>four</i> <img src="red.png" alt="again"/> <i>five</i></p>"#,
+    );
+    let red = [("red.png", "image/png", picture([200, 0, 0]))];
+    let bytes = book_of("en", &chapter(r#"lang="en""#, body), &red);
+    let doc = converted(
+        "a picture among elements",
+        Document::open_with(bytes, &OpenOptions::at_page(400.0, 600.0)).expect("a book"),
+    );
+    let tree = doc.structure().expect("a tree");
+    let elements = tree.elements().into_iter();
+    let read: Vec<String> = elements
+        .filter(|element| matches!(element.raw_type.as_str(), "b" | "i" | "Figure"))
+        .map(|element| element.raw_type.clone())
+        .collect();
+    assert_eq!(read, ["b", "Figure", "b", "b", "i", "Figure", "i"]);
+}
+
 /// **Every language declaration is a `/Lang`** (14.9.2), compared text by
 /// text against what the source says each piece of text is in.
 ///
