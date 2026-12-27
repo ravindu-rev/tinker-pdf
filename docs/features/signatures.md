@@ -242,29 +242,39 @@ the covered spans and hands the digest to a `Signer` that returns finished CMS
 bytes. It can certify the document at any of 12.8.2.2's three levels and lock
 fields per 12.8.2.4; a certifying save writes the catalog's `/Perms /DocMDP`
 (12.8.4). The writer and the reader share one `digest_spans`, so what is
-signed and what is checked cannot drift. A save that is refused, because the
-signer declines or its answer has no room in the reservation among the rest, leaves
-the editor as it was, so the same signature can be asked for again
-(`a_signature_that_was_refused_can_be_asked_for_again`). What the request says in words — its
+signed and what is checked cannot drift. What the request says in words — its
 reason, place, name and contact, the date, and the names of the fields it locks
 — is written as text strings (7.9.2.2), and in an encrypted document sealed as
 every other string there is: 7.6.2 leaves a signature's `/Contents` in the
 clear, and nothing else of its dictionary.
 
-**A document timestamp.** `DocumentEditor::save_timestamped` adds ISO
-32000-2 12.8.5's `/Type /DocTimeStamp` with `/SubFilter /ETSI.RFC3161`, through
-the same reservation, layout and patching as a signature, so it covers every
-byte but its own `/Contents` — every signature already in the file included,
-which is what one is for. The engine performs no I/O and cannot ask an
-authority anything, so a `Timestamper` the host implements does: it is handed
-the digest of the covered bytes and returns the RFC 3161 token, which goes
-into `/Contents` as it is. The dictionary carries none of a signer's claims —
-no `/M`, `/Name` or `/Reason`; the time is the authority's. A timestamp is
-never drawn (`SignError::VisibleTimestamp`). Reading one, the verdict's four
-answers describe the token — the imprint against the covered bytes, the
-authority's signature over its `TSTInfo`, its chain at `genTime` — and the
-token's own `TimestampVerdict`, with its time and its certificate's fitness,
-rides in `timestamps`; `Verdict::is_trusted` requires that one too.
+**A signing is a save**, and leaves the editor as every other save does: the
+field it writes, its look, the flags of the form and the entry of `/Perms` are
+in the file alone. A plain save after it is the one it would have been before it
+(`a_signing_leaves_the_editor_as_it_was`), and no journal has an entry of it
+(`the_journal_is_inspected_and_snapshots_keep_it`). So a signature that was
+refused, because the signer declines or its answer has no room in the
+reservation, can be asked for again
+(`a_signature_that_was_refused_can_be_asked_for_again`), and one editor that is
+asked for two makes two files, each signed once. A second signature over the
+first is made by an editor of the file that was signed. A field that the
+document has a signature in is refused (`SignError::FieldAlreadySigned`).
+
+**A document timestamp.** `DocumentEditor::save_timestamped` adds ISO 32000-2
+12.8.5's `/Type /DocTimeStamp` with `/SubFilter /ETSI.RFC3161`, through the
+same reservation, layout and patching as a signature, so it covers every byte
+but its own `/Contents` — every signature already in the file included, which
+is what one is for. It leaves the editor as a signing does, so a signature is
+stamped by an editor of the file that has it. The engine performs no I/O and
+cannot ask an authority anything, so a `Timestamper` the host implements does:
+it is handed the digest of the covered bytes and returns the RFC 3161 token,
+which goes into `/Contents` as it is. The dictionary carries none of a signer's
+claims — no `/M`, `/Name` or `/Reason`; the time is the authority's. A
+timestamp is never drawn (`SignError::VisibleTimestamp`). Reading one, the
+verdict's four answers describe the token — the imprint against the covered
+bytes, the authority's signature over its `TSTInfo`, its chain at `genTime` —
+and the token's own `TimestampVerdict`, with its time and its certificate's
+fitness, rides in `timestamps`; `Verdict::is_trusted` requires that one too.
 
 **Long-term validation material.** `DocumentEditor::add_validation_data`
 writes ISO 32000-2 12.8.4.3's document security store from bytes the host
@@ -405,6 +415,9 @@ request.name = Some("Ada Lovelace".into());
 request.reason = Some("I approve this document".into());
 request.signed_at = Some(date); // supplied, never read from a clock
 let signed = document.editor().save_signed(&options, &request)?;
+
+// Another over that one, by an editor of the file that has it.
+let witnessed = Document::open(signed)?.editor().save_signed(&options, &witness)?;
 ```
 
 Clearing one is an edit, saved behind what was signed:

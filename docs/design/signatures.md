@@ -407,7 +407,9 @@ types in `crates/tinker-pdf-cos/src/sign.rs`. The `Signer` trait is two calls,
 the reservation is `SignError::ReserveTooSmall` rather than a truncation. Adding the field and
 setting `/SigFlags` happen in one update, and `DocumentEditor::acroform` reads the catalog
 through the editor's own overlay, so a second edit to the form in one save never starts from
-the file's original catalog and discards the first.
+the file's original catalog and discards the first. They are written in a twin of the editor,
+which shares its edits and is dropped with the file made, so the editor itself is as every
+other save leaves it, whatever became of the signing.
 
 **The request is a parameter, not a `WriteOptions` field.** A `&dyn Signer` needs a lifetime,
 and giving `WriteOptions` one would change the type in every existing caller and in

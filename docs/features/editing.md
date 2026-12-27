@@ -2807,7 +2807,9 @@ operation there is).
 
 *A save leaves it.* The editor's saves write the document as it stands and are no operation,
 so whatever was saved on the way, undoing goes back to where the journal begins
-(`the_journal_is_inspected_and_snapshots_keep_it`). `write::save` runs passes that change
+(`the_journal_is_inspected_and_snapshots_keep_it`). The ones that sign or stamp the document
+are among them: the field they write is in the file alone
+([signatures](signatures.md)). `write::save` runs passes that change
 the document it saves, and is an entry where they do. `write::snapshot` writes the same
 bytes and takes back what its passes did, for saving in the middle of a session: an editor
 that goes on after one still has its fonts whole (`a_snapshot_leaves_the_editor_as_it_was`).

@@ -977,16 +977,6 @@ fn on_the_document() -> Vec<Row> {
             data.certificates = vec![vec![0x30, 0]];
             editor.add_validation_data(&data)
         }),
-        row("save_signed", |editor, _| {
-            let request = SigningRequest::new(unseen("signed"), &Seal);
-            let saved = editor.save_signed(&update(), &request);
-            saved.is_ok()
-        }),
-        row("save_timestamped", |editor, _| {
-            let request = TimestampRequest::new(unseen("stamped"), &Seal);
-            let saved = editor.save_timestamped(&update(), &request);
-            saved.is_ok()
-        }),
     ]
 }
 
@@ -1911,8 +1901,9 @@ fn a_journal_holds_no_more_than_it_may() {
 
 /// What takes the editor to change it and is no operation: the journal's own doors, among them
 /// the restoring of a checkpoint, which is an entry only where the journal has not the state
-/// it is of; what one pass leaves for the next; and what is only asked.
-const NO_OPERATION: [&str; 19] = [
+/// it is of; what one pass leaves for the next; what is only asked; and the saves that sign,
+/// whose field is in the file alone.
+const NO_OPERATION: [&str; 21] = [
     "begin_attempt",
     "begin_operation",
     "count_work",
@@ -1927,6 +1918,8 @@ const NO_OPERATION: [&str; 19] = [
     "page_of_annotation",
     "redo",
     "restore",
+    "save_signed",
+    "save_timestamped",
     "set_rich_texts",
     "set_stand_ins",
     "take_note",
@@ -2118,8 +2111,8 @@ fn an_entry_names_what_its_operation_touched() {
     }
 }
 
-/// The doors a document is saved by that change nothing of it.
-fn snapshots(editor: &DocumentEditor) -> Vec<Vec<u8>> {
+/// The doors a document is saved by that change nothing of it, signed or not.
+fn snapshots(editor: &mut DocumentEditor) -> Vec<Vec<u8>> {
     let rewrite = WriteOptions::default;
     let encryption = Encryption {
         user_password: "open".to_owned(),
@@ -2147,6 +2140,12 @@ fn snapshots(editor: &DocumentEditor) -> Vec<Vec<u8>> {
     ];
     let mut saved: Vec<Vec<u8>> = options.iter().map(|options| editor.save(options)).collect();
     saved.push(editor.save_update(&update()));
+    let signing = SigningRequest::new(unseen("signed"), &Seal);
+    let signed = editor.save_signed(&update(), &signing);
+    saved.push(signed.expect("it is signed"));
+    let stamping = TimestampRequest::new(unseen("stamped"), &Seal);
+    let stamped = editor.save_timestamped(&update(), &stamping);
+    saved.push(stamped.expect("it is stamped"));
     saved
 }
 
@@ -2173,10 +2172,10 @@ fn the_journal_is_inspected_and_snapshots_keep_it() {
         let journal = editor.journal().expect("one is kept");
         let names: Vec<&str> = journal.done.iter().map(|entry| &*entry.name).collect();
         assert_eq!(names, steps[..=at]);
-        for save in snapshots(&editor) {
+        for save in snapshots(&mut editor) {
             assert!(!save.is_empty());
-            assert_eq!(editor.journal().as_ref(), Some(&journal), "a save left it");
         }
+        assert_eq!(editor.journal(), Some(journal), "the saves left it");
     }
     let listed = editor.journal().expect("one is kept");
     for (entry, states) in listed.done.iter().zip(contents.windows(2)) {
@@ -2186,7 +2185,7 @@ fn the_journal_is_inspected_and_snapshots_keep_it() {
     // What is undone is listed as it would be done again, saved or not.
     for left in (0..steps.len()).rev() {
         assert_eq!(editor.undo().as_deref(), Some(steps[left]));
-        snapshots(&editor);
+        snapshots(&mut editor);
         let journal = editor.journal().expect("one is kept");
         assert_eq!(journal.done, listed.done[..left]);
         assert_eq!(journal.undone, listed.done[left..]);

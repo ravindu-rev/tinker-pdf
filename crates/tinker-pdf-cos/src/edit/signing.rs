@@ -23,6 +23,10 @@ impl DocumentEditor {
     /// as you have it". Everything the original file already contained is
     /// inside it, because an incremental save leaves the original bytes alone.
     ///
+    /// It is a save, and leaves this editor as it was, signed or refused: the
+    /// field, the signature and what the catalog says of them are in the file
+    /// alone, and no entry of a journal.
+    ///
     /// ```
     /// # use std::sync::Arc;
     /// # use tinker_pdf_cos::{
@@ -52,6 +56,44 @@ impl DocumentEditor {
     /// assert!(signed.starts_with(&original));
     /// let field = DocumentEditor::new(Arc::new(CosDocument::open(signed)?)).fields().remove(0);
     /// assert_eq!((field.name.as_str(), field.kind), ("approval", FieldKind::Signature));
+    /// assert!(editor.fields().is_empty() && !editor.is_dirty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// What comes out is made of the editor as it stands each time, so asked
+    /// twice, one editor makes two files that are signed once. A second
+    /// signature over the first is made by an editor of the file that was
+    /// signed:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DigestAlgorithm, DocumentBuilder, DocumentEditor, SignRefused, Signer,
+    /// #     SigningRequest, SigningTarget, WriteMode, WriteOptions,
+    /// # };
+    /// # struct Card;
+    /// # impl Signer for Card {
+    /// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+    /// #         DigestAlgorithm::Sha256
+    /// #     }
+    /// #     fn sign(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+    /// #         Ok(digest.to_vec())
+    /// #     }
+    /// # }
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let lease = builder.finish();
+    /// # let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// let signed_by = |who: &str, file: Vec<u8>| -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    ///     let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(file)?));
+    ///     let target = SigningTarget::NewInvisibleField { name: who.to_string() };
+    ///     Ok(editor.save_signed(&update, &SigningRequest::new(target, &Card))?)
+    /// };
+    /// let by_one = signed_by("tenant", lease)?;
+    /// let by_both = signed_by("landlord", by_one.clone())?;
+    /// assert!(by_both.starts_with(&by_one));
+    /// let fields = DocumentEditor::new(Arc::new(CosDocument::open(by_both)?)).fields();
+    /// assert_eq!(fields.len(), 2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -65,8 +107,8 @@ impl DocumentEditor {
     /// a placeholder.
     ///
     /// # Errors
-    /// [`SignError`], including the host's own refusal carried verbatim, and
-    /// then nothing is changed: the same can be asked for again. A CMS
+    /// [`SignError`], including the host's own refusal carried verbatim: the
+    /// same can be asked for again, since nothing is changed by it. A CMS
     /// blob larger than [`SigningRequest::reserve`] is refused rather than
     /// truncated: the reservation cannot grow once the cross-reference table
     /// has recorded every offset around it, and a truncated signature is a
@@ -76,9 +118,16 @@ impl DocumentEditor {
         options: &WriteOptions,
         request: &SigningRequest<'_>,
     ) -> Result<Vec<u8>, SignError> {
-        let _entry = self.enter("save_signed");
-        // The field is written before the host is asked, and goes again where it says no.
-        self.transaction(|editor| editor.sign(options, request))
+        self.to_be_signed().sign(options, request)
+    }
+
+    /// An editor of the same edits, for a signing to write its field and its signature in on
+    /// their way to the file: this one stays as it is.
+    fn to_be_signed(&self) -> DocumentEditor {
+        DocumentEditor {
+            sheds_loose: self.sheds_loose,
+            ..self.twin()
+        }
     }
 
     fn sign(
@@ -142,6 +191,9 @@ impl DocumentEditor {
     /// in the file, which is what a document timestamp is for: it says those
     /// bytes, signatures and all, existed by the authority's time.
     ///
+    /// It leaves this editor as it was, as a signing does. A signature is
+    /// stamped by an editor of the file that was signed.
+    ///
     /// ```
     /// # use std::sync::Arc;
     /// # use tinker_pdf_cos::{
@@ -169,6 +221,7 @@ impl DocumentEditor {
     /// let stamped = DocumentEditor::new(Arc::new(CosDocument::open(stamped)?));
     /// let kind = stamped.object_at("/Root/AcroForm/Fields/0/V/Type")?;
     /// assert_eq!(kind, Object::Name(stamped.intern(b"DocTimeStamp")));
+    /// assert!(!editor.is_dirty(), "the timestamp is in the file alone");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -180,8 +233,7 @@ impl DocumentEditor {
         options: &WriteOptions,
         request: &TimestampRequest<'_>,
     ) -> Result<Vec<u8>, SignError> {
-        let _entry = self.enter("save_timestamped");
-        self.transaction(|editor| editor.timestamp(options, request))
+        self.to_be_signed().timestamp(options, request)
     }
 
     fn timestamp(
@@ -804,45 +856,57 @@ mod tests {
         }
     }
 
-    /// The field is written before the host is asked. Where it says no, or its answer has no
-    /// room, the editor is as it was, so that the next that is asked for is the one that would
-    /// have been: no field is signed already that nothing signed, and none is there twice.
-    #[test]
-    fn a_signature_that_was_refused_can_be_asked_for_again() {
-        let rect = Rect {
-            x0: 20.0,
-            y0: 20.0,
-            x1: 120.0,
-            y1: 60.0,
+    const SEAL: Rect = Rect {
+        x0: 20.0,
+        y0: 20.0,
+        x1: 120.0,
+        y1: 60.0,
+    };
+
+    /// A page with a place for a signature.
+    fn form() -> DocumentEditor {
+        let mut builder = DocumentBuilder::with_version(2, 0);
+        builder.add_page(200.0, 100.0, |_| {});
+        let doc = authored("a page", builder.finish());
+        let mut editor = DocumentEditor::new(Arc::new(doc));
+        let field = NewFieldKind::Signature {
+            page: 0,
+            rect: SEAL,
         };
-        let form = || {
-            let mut builder = DocumentBuilder::with_version(2, 0);
-            builder.add_page(200.0, 100.0, |_| {});
-            let doc = authored("a page", builder.finish());
-            let mut editor = DocumentEditor::new(Arc::new(doc));
-            let field = NewFieldKind::Signature { page: 0, rect };
-            editor
-                .add_field(&NewField::new("Tenant", field))
-                .expect("a field");
-            editor
-        };
-        let options = WriteOptions {
+        let added = editor.add_field(&NewField::new("Tenant", field));
+        added.expect("a field");
+        editor
+    }
+
+    fn update() -> WriteOptions {
+        WriteOptions {
             mode: WriteMode::Incremental,
             ..WriteOptions::default()
-        };
+        }
+    }
+
+    /// The field that is there, a new one that is not seen, and one that is.
+    fn targets() -> [SigningTarget; 3] {
         let name = || "Witness".to_owned();
-        let targets = [
+        [
             SigningTarget::Field("Tenant".to_owned()),
             SigningTarget::NewInvisibleField { name: name() },
             SigningTarget::NewVisibleField {
                 name: name(),
                 page: 0,
-                rect,
+                rect: SEAL,
                 appearance: SignatureAppearance::new(),
             },
-        ];
-        let label = "a page that is signed";
-        for target in targets {
+        ]
+    }
+
+    /// Where the host says no, or its answer has no room, the next that is asked for is the one
+    /// that would have been: no field is signed already that nothing signed, and none is there
+    /// twice.
+    #[test]
+    fn a_signature_that_was_refused_can_be_asked_for_again() {
+        let (options, label) = (update(), "a page that is signed");
+        for target in targets() {
             let open = Locked(Cell::new(false));
             let request = SigningRequest::new(target.clone(), &open);
             let at_once = form().save_signed(&options, &request).expect("it signs");
@@ -874,5 +938,44 @@ mod tests {
         assert!(editor.save_timestamped(&options, &request).is_err());
         let stamped = editor.save_timestamped(&options, &request);
         authored(label, stamped.expect("it is stamped"));
+    }
+
+    /// Holds `sign` to leave the editor it is given as it was: a plain save after it is the one
+    /// that it would have been before it, what was worked out of the editor's state is of the
+    /// state it is in, and signing again makes the same file. What the document sheds as it is
+    /// saved is in no signed file either.
+    #[track_caller]
+    fn leaves_it(sign: impl Fn(&mut DocumentEditor) -> Result<Vec<u8>, SignError>) {
+        const LOOSE: &[u8] = b"nothing leads here";
+        let mut editor = form();
+        let own = editor.allocate();
+        let loose = PdfString::literal(LOOSE.to_vec());
+        editor.put(own, Object::String(loose));
+        editor.shed_loose();
+        let saves = |editor: &DocumentEditor| {
+            let options = [update(), WriteOptions::default()];
+            options.map(|options| editor.save(&options))
+        };
+        let (was, state) = (saves(&editor), editor.revision());
+
+        let signed = sign(&mut editor).expect("it signs");
+        assert!(!signed.windows(LOOSE.len()).any(|part| part == LOOSE));
+        assert!(saves(&editor) == was, "it saves something else");
+        assert_eq!(editor.revision(), state);
+        assert!(sign(&mut editor) == Ok(signed), "it signs another");
+    }
+
+    /// **A signing is a save**: what it writes of the form and of the catalog is in the file
+    /// alone.
+    #[test]
+    fn a_signing_leaves_the_editor_as_it_was() {
+        let open = Locked(Cell::new(false));
+        for target in targets() {
+            let mut request = SigningRequest::new(target, &open);
+            request.certification = Some(crate::Certification::FormFillAndSigning);
+            leaves_it(|editor| editor.save_signed(&update(), &request));
+        }
+        let request = TimestampRequest::new(SigningTarget::Field("Tenant".to_owned()), &open);
+        leaves_it(|editor| editor.save_timestamped(&update(), &request));
     }
 }
