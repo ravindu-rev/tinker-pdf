@@ -1647,8 +1647,9 @@ fn apply_reading(
         elsewhere.reads_again(editor, &mut shares, (reference, &written));
     }
     if options.leave.asks_for_words() && removes_words && words.is_any_missing() {
-        let mut said = elsewhere
-            .unwrap_or_else(|| Elsewhere::read(editor, &mut shares, &mut files::Reading::new()));
+        let mut files = files::Reading::of(editor);
+        let mut said =
+            elsewhere.unwrap_or_else(|| Elsewhere::read(editor, &mut shares, &mut files));
         let went = (reference, &words);
         said.scrub(editor, went, &options.leave, &mut report);
         elsewhere = Some(said);

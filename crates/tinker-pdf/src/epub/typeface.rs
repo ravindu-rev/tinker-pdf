@@ -1225,7 +1225,7 @@ fn load_one<R: Resources + ?Sized>(
         // §4.3's `format()` is a hint and these bytes are the answer, so the
         // signature decides here as it decides everywhere else in this file.
         if let Some(packing) = woff::packaging(&program) {
-            match woff::decode(&program, MAX_UNPACKED_FACE) {
+            match woff::decode(&program, limits.max_unpacked_face) {
                 Ok(sfnt) => program = sfnt,
                 Err(why) => {
                     defects.push((

@@ -371,6 +371,13 @@ pub struct Limits {
     /// Compound-against-element tests across the book. See
     /// [`limits::MAX_SELECTOR_MATCHES`].
     pub max_matches: usize,
+    /// Shadows of one list. See [`limits::MAX_CSS_SHADOWS`].
+    pub max_shadows: usize,
+    /// Settings of one list of font features or of a face's axes. See
+    /// [`limits::MAX_CSS_FEATURE_SETTINGS`].
+    pub max_feature_settings: usize,
+    /// Stops of one gradient. See [`limits::MAX_CSS_GRADIENT_STOPS`].
+    pub max_gradient_stops: usize,
 }
 
 impl Limits {
@@ -384,6 +391,9 @@ impl Limits {
         max_import_depth: limits::MAX_CSS_IMPORT_DEPTH,
         max_elements: limits::MAX_DOM_NODES,
         max_matches: limits::MAX_SELECTOR_MATCHES,
+        max_shadows: limits::MAX_CSS_SHADOWS,
+        max_feature_settings: limits::MAX_CSS_FEATURE_SETTINGS,
+        max_gradient_stops: limits::MAX_CSS_GRADIENT_STOPS,
     };
 }
 
@@ -418,6 +428,11 @@ impl Budget {
             declarations: 0,
             matches: 0,
         }
+    }
+
+    /// The ceilings it is under.
+    pub(crate) fn limits(&self) -> &Limits {
+        &self.limits
     }
 
     /// Charges tokens, all at once — a tokenizer knows its whole answer.

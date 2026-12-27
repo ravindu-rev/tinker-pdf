@@ -246,7 +246,9 @@ pub enum PngError {
     MissingImageData,
     /// [`MAX_PNG_SAMPLES`] would be spent. Refused before any buffer exists.
     ///
-    /// Remedy: write the picture smaller. No option moves the bound.
+    /// Remedy: write the picture smaller, or, for the picture of a document
+    /// that is no PDF, raise `images.max_png_samples`, of
+    /// `OpenOptions::limits`.
     TooManySamples { samples: u64, max: u64 },
     /// The raster would be larger than the caller's own [`Limits::max_output`].
     /// Separate from [`PngError::TooManySamples`] because one number is this

@@ -44,9 +44,10 @@ impl Claims {
         let packet = catalog.get_ref(view.intern(b"Metadata"));
         let packet = packet.and_then(|packet| view.stream_decoded(packet).ok());
         let packet = packet.as_deref();
+        let limits = &crate::limits::of(view.document()).xml;
         Claims {
-            pdfa: packet.and_then(pdfa::claimed),
-            pdfua: packet.and_then(pdfua::claimed),
+            pdfa: packet.and_then(|packet| pdfa::claimed(packet, limits)),
+            pdfua: packet.and_then(|packet| pdfua::claimed(packet, limits)),
             pdfx: pdfx::claim_of(view),
         }
     }

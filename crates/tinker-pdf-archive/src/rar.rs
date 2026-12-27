@@ -136,7 +136,9 @@ pub enum Error {
     FirstHeaderCorrupt,
     /// Past [`Limits::max_entries`].
     ///
-    /// Remedy: raise `Limits::max_entries`, or pack fewer files.
+    /// Remedy: raise `Limits::max_entries`, for a document
+    /// `archives.max_rar_entries`, of `OpenOptions::limits`, or pack fewer
+    /// files.
     TooManyEntries,
 }
 

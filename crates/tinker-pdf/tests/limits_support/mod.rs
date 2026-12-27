@@ -113,6 +113,11 @@ pub fn caps() -> Vec<Cap> {
     colours(&mut caps);
     content(&mut caps);
     drawing(&mut caps);
+    picture_files(&mut caps);
+    archives(&mut caps);
+    markup(&mut caps);
+    formats(&mut caps);
+    drawings(&mut caps);
     caps
 }
 
@@ -409,5 +414,267 @@ fn drawing(caps: &mut Vec<Cap>) {
     );
     caps!(caps, "tinker-pdf-raster/src/halftone.rs", halftone;
         MAX_SPOT_PIXELS => AnotherWay, "a larger cell is drawn by the engine's own screen";
+    );
+}
+
+/// `tinker-pdf-filters`: the pictures that a document of another format holds, or is.
+fn picture_files(caps: &mut Vec<Cap>) {
+    use tinker_pdf_filters as filters;
+    caps!(caps, "tinker-pdf-filters/src/png.rs", filters;
+        MAX_PNG_SAMPLES => images.max_png_samples up to 1 << 28,
+            "two bytes each at sixteen bits, half a gigabyte";
+    );
+    caps!(caps, "tinker-pdf-filters/src/tiff.rs", filters;
+        MAX_TIFF_SAMPLES => images.max_tiff_samples up to 1 << 28,
+            "two bytes each at sixteen bits, half a gigabyte";
+    );
+    caps!(caps, "tinker-pdf-filters/src/bmp.rs", filters;
+        MAX_BMP_SAMPLES => images.max_bmp_samples up to 1 << 28, "a byte each";
+    );
+    caps!(caps, "tinker-pdf-filters/src/gif.rs", filters;
+        MAX_GIF_SAMPLES => images.max_gif_samples up to 1 << 28, "a byte each";
+    );
+    caps!(caps, "tinker-pdf-filters/src/webp.rs", filters;
+        MAX_WEBP_SAMPLES => images.max_webp_samples up to 1 << 28, "a byte each";
+    );
+    caps!(caps, "tinker-pdf-filters/src/animation.rs", filters;
+        MAX_ANIMATION_SAMPLES => images.max_animation_samples up to 1 << 33,
+            "work, a frame at a time: some seconds of it";
+    );
+    caps!(caps, "tinker-pdf-filters/src/netpbm.rs", filters;
+        MAX_NETPBM_SAMPLES => NoDocument, "a caller decodes one, and no document holds any";
+    );
+}
+
+/// `tinker-pdf-zip` and `tinker-pdf-archive`: the archives that comics, books and fixed
+/// documents are.
+fn archives(caps: &mut Vec<Cap>) {
+    use tinker_pdf_archive::{
+        cfb::limits as cfb, rar::limits as rar, sevenz::limits as sevenz, tar::limits as tar,
+    };
+    use tinker_pdf_zip::limits as zip;
+    caps!(caps, "tinker-pdf-zip/src/limits.rs", zip;
+        MAX_ZIP_ENTRIES => zip.max_entries up to 1 << 17,
+            "a hundred bytes and its name each";
+        MAX_ZIP_ENTRY_BYTES => zip.max_entry_bytes up to 1 << 30, "the bytes themselves";
+        MAX_ZIP_INFLATED => zip.max_inflated_total up to 2 << 30,
+            "ten seconds of inflating, and no more than an entry of it held at once";
+        MAX_ZIP_NAME_LEN => zip.max_name_len up to 65_535,
+            "as long as the format has room for";
+    );
+    caps!(caps, "tinker-pdf-archive/src/rar/limits.rs", rar;
+        MAX_RAR_ENTRIES => archives.max_rar_entries up to 1 << 17,
+            "a hundred bytes and its name each";
+        MAX_RAR_HEADER_BYTES => archives.max_rar_header_bytes up to 2 << 20,
+            "as long as the format has room for";
+        MAX_RAR_NAME_LEN => archives.max_rar_name_len up to 65_535, "as long as a ZIP archive's";
+    );
+    caps!(caps, "tinker-pdf-archive/src/sevenz/limits.rs", sevenz;
+        MAX_7Z_ENTRIES => archives.max_7z_entries up to 1 << 17,
+            "a hundred bytes and its name each";
+        MAX_7Z_FOLDERS => archives.max_7z_folders up to 1 << 17, "no more than the entries";
+        MAX_7Z_CODERS => archives.max_7z_coders up to 32, "as many as the format lets a folder have";
+        MAX_7Z_UNPACKED => archives.max_7z_unpacked up to 1 << 30, "the bytes themselves";
+        MAX_7Z_NAME_LEN => archives.max_7z_name_len up to 65_535, "as long as a ZIP archive's";
+        MAX_LZMA_UNPACKED => AnotherWay,
+            "a caller's own number stands before it: `MAX_7Z_UNPACKED`";
+    );
+    caps!(caps, "tinker-pdf-archive/src/tar/limits.rs", tar;
+        MAX_TAR_ENTRIES => archives.max_tar_entries up to 1 << 17,
+            "a hundred bytes and its name each";
+        MAX_TAR_NAME_LEN => archives.max_tar_name_len up to 65_535, "as long as a ZIP archive's";
+    );
+    caps!(caps, "tinker-pdf-archive/src/cfb/limits.rs", cfb;
+        MAX_CFB_ENTRIES => NoDocument, "no format that is opened is a compound file";
+    );
+}
+
+/// `tinker-pdf-xml`, `tinker-pdf-css` and `tinker-pdf-layout`: markup, its style and its lines.
+fn markup(caps: &mut Vec<Cap>) {
+    use tinker_pdf_css::limits as css;
+    use tinker_pdf_layout::limits as layout;
+    use tinker_pdf_xml::limits as xml;
+    caps!(caps, "tinker-pdf-xml/src/limits.rs", xml;
+        MAX_XML_DEPTH => xml.max_depth up to 256,
+            "what walks the elements calls itself, on a stack of 512 KiB";
+        MAX_XML_ATTRIBUTES => xml.max_attributes up to 1 << 12,
+            "a name is held against each that is there";
+        MAX_XML_NAME_LEN => xml.max_name_len up to 1 << 16, "the bytes themselves";
+        MAX_XML_TOKENS => xml.max_tokens up to 1 << 23,
+            "a hundred bytes for each element that is kept, half a gigabyte";
+        MAX_HTML_ACTIVE_FORMATTING => xml.max_html_active_formatting up to 1 << 13,
+            "a start tag of the kind is held against each";
+        MAX_HTML_CLONE_BYTES => xml.max_html_clone_bytes up to 1 << 30, "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf-css/src/limits.rs", css;
+        MAX_CSS_BYTES => css.max_bytes up to 128 << 20, "as long as an entry that it is in";
+        MAX_CSS_TOKENS => css.max_tokens up to 16_000_000,
+            "some tens of bytes each, half a gigabyte";
+        MAX_CSS_RULES => css.max_rules up to 1 << 18,
+            "some hundred bytes each, and their matches are counted beside them";
+        MAX_CSS_DECLARATIONS => css.max_declarations up to 1 << 20,
+            "some hundred bytes each, 128 MiB";
+        MAX_CSS_SELECTOR_PARTS => css.max_selector_parts up to 64,
+            "what matches a selector calls itself for each part, on a stack of 512 KiB";
+        MAX_CSS_IMPORT_DEPTH => css.max_import_depth up to 8,
+            "a sheet is read inside the one that imports it, on a stack of 512 KiB";
+        MAX_DOM_NODES => css.max_elements up to 1 << 20,
+            "a style of some hundred bytes each";
+        MAX_SELECTOR_MATCHES => css.max_matches up to 1 << 28, "some seconds of matching";
+        MAX_CSS_SHADOWS => css.max_shadows up to 256, "each is painted, and is copied with a style";
+        MAX_CSS_FEATURE_SETTINGS => css.max_feature_settings up to 256,
+            "each is looked for in a font, and is copied with a style";
+        MAX_CSS_GRADIENT_STOPS => css.max_gradient_stops up to 256, "each is copied with a style";
+    );
+    caps!(caps, "tinker-pdf-layout/src/limits.rs", layout;
+        MAX_BOX_DEPTH => layout.max_depth up to 256,
+            "a box is laid out inside another, on a stack of 512 KiB";
+        MAX_BOX_TREE_NODES => layout.max_boxes up to 1 << 22,
+            "some hundred bytes each, a gigabyte with their lines";
+        MAX_LINE_BREAK_WORK => layout.max_break_work up to 1 << 28, "some seconds of characters";
+        MAX_LAYOUT_PAGES => layout.max_pages up to 1 << 20,
+            "each is written and drawn by itself";
+        MAX_LAYOUT_WORK => layout.max_layout_work up to 1 << 30, "some seconds of steps";
+        MAX_EMBEDDING_DEPTH => layout.max_embedding_depth up to 125,
+            "the bidirectional algorithm's own, past which it ignores a level";
+        MAX_HYPHENATED_WORD => Compiled, "a word's letters are looked up in an array of so many";
+        MAX_MATH_ASSEMBLY_GLYPHS => layout.max_math_assembly_glyphs up to 1 << 14,
+            "a glyph each, and all of them are boxes";
+    );
+    // In a module that nobody but the crate can name.
+    caps.push(Cap {
+        name: "MAX_LETTERS",
+        file: "tinker-pdf-layout/src/hyphenate/compile.rs",
+        value: 254,
+        decided: Decided::No(
+            Fixed::NoDocument,
+            "a dictionary is the engine's or the caller's",
+        ),
+    });
+}
+
+/// `tinker-pdf`: the documents that are no PDF, as they are made one.
+fn formats(caps: &mut Vec<Cap>) {
+    use tinker_pdf::epub::{self, nav};
+    use tinker_pdf::{self as facade, cbz, markdown, standalone, xps};
+    use tinker_pdf_font::container;
+    caps!(caps, "tinker-pdf/src/cbz.rs", cbz;
+        MAX_CBZ_PAGES => formats.max_cbz_pages up to 1 << 16,
+            "the pages that a book of them has are held at once";
+        MAX_SYNTHESISED_PDF => formats.max_synthesised_pdf up to 1 << 30, "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf/src/cbz/comic_info.rs", cbz;
+        MAX_COMIC_INFO_BYTES => formats.max_comic_info_bytes up to 16 << 20,
+            "the bytes themselves, and their elements";
+    );
+    caps!(caps, "tinker-pdf/src/xps.rs", xps;
+        MAX_XPS_PARTS => formats.max_xps_parts up to 1 << 17, "no more than the entries";
+        MAX_XPS_PAGES => formats.max_xps_pages up to 1 << 16,
+            "the pages that a document has are held at once";
+        MAX_XPS_ELEMENTS => formats.max_xps_elements up to 1 << 24,
+            "some tens of bytes of content each, half a gigabyte";
+        MAX_XPS_SEGMENTS => formats.max_xps_segments up to 1 << 26,
+            "some ten bytes of content each, a gigabyte";
+        MAX_XPS_GLYPHS => formats.max_xps_glyphs up to 1 << 25,
+            "some twenty bytes of content each, a gigabyte";
+        MAX_XPS_RESOURCE_DEPTH => formats.max_xps_resource_depth up to 16,
+            "a dictionary is read inside the one that names it, on a stack of 512 KiB";
+        MAX_XPS_COLOUR_CHANNELS => Compiled, "a colour's components are an array of so many";
+        MAX_XPS_VISUAL_DEPTH => formats.max_xps_visual_depth up to 8,
+            "a brush is drawn inside another, on a stack of 512 KiB";
+    );
+    caps!(caps, "tinker-pdf/src/epub.rs", epub;
+        MAX_OCF_PATH_LEN => formats.max_ocf_path_len up to 65_535,
+            "OCF has no path longer than that";
+        MAX_EPUB_MANIFEST_ITEMS => formats.max_epub_manifest_items up to 1 << 16,
+            "some hundred bytes each";
+        MAX_EPUB_SPINE_ITEMS => formats.max_epub_spine_items up to 1 << 16,
+            "each is a document that is laid out";
+        MAX_EPUB_FALLBACK_DEPTH => formats.max_epub_fallback_depth up to 64,
+            "an item is looked for among all of them at each";
+        MAX_PAGE_SIDE => Reading, "a page of PDF is no longer or wider";
+    );
+    caps!(caps, "tinker-pdf/src/epub/nav.rs", nav;
+        MAX_NAV_DEPTH => formats.max_nav_depth up to 8,
+            "what reads and writes the levels calls itself, on a stack of 512 KiB";
+        MAX_NAV_SIBLINGS => formats.max_nav_siblings up to 1 << 16, "some hundred bytes each";
+    );
+    caps!(caps, "tinker-pdf/src/gunzip.rs", facade;
+        MAX_GZIP_NESTING => formats.max_gzip_nesting up to 16,
+            "a walk of all that is in each, whose bytes are counted together";
+        MAX_GUNZIPPED_BYTES => formats.max_gunzipped_bytes up to 1 << 30, "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf/src/standalone.rs", standalone;
+        MAX_PROLOG_BYTES => formats.max_prolog_bytes up to 64 << 20,
+            "a tenth of a second of reading, for a file that is nothing";
+    );
+    caps!(caps, "tinker-pdf/src/plain_text.rs", facade;
+        MAX_TEXT_CHARACTERS => formats.max_text_characters up to 64_000_000,
+            "each is laid out and written, a gigabyte while that is done";
+    );
+    caps!(caps, "tinker-pdf/src/markdown.rs", markdown;
+        MAX_MARKDOWN_NESTING => formats.max_markdown_nesting up to 100,
+            "what writes the blocks calls itself, on a stack of 512 KiB";
+        MAX_MARKDOWN_REFERENCE_BYTES => formats.max_markdown_reference_bytes up to 16 << 20,
+            "the bytes themselves, which are markup to be read";
+    );
+    caps!(caps, "tinker-pdf/src/mail/message.rs", facade;
+        MAX_MAIL_NESTING => formats.max_mail_nesting up to 32,
+            "a part is read inside another, on a stack of 512 KiB";
+        MAX_MAIL_PARTS => formats.max_mail_parts up to 1 << 14,
+            "a block of a page, or an attached file, each";
+    );
+    caps!(caps, "tinker-pdf-font/src/container.rs", container;
+        MAX_UNPACKED_FACE => formats.max_unpacked_face up to 256 << 20, "the bytes themselves";
+    );
+}
+
+/// Those of a drawing that is SVG, whose caps are the fields of its own type and have no
+/// constant beside it.
+fn drawings(caps: &mut Vec<Cap>) {
+    use tinker_pdf_svg::Limits;
+    let own = Limits::DEFAULT;
+    let mut cap = |name, value: usize, field, most, why| {
+        caps.push(Cap {
+            name,
+            file: "tinker-pdf-svg/src/lib.rs",
+            value: value as u128,
+            decided: Decided::To(field, most, why),
+        });
+    };
+    cap(
+        "Limits::max_depth",
+        own.max_depth,
+        field!(svg.max_depth),
+        64,
+        "an element is drawn inside another, on a stack of 512 KiB",
+    );
+    cap(
+        "Limits::max_nodes",
+        own.max_nodes,
+        field!(svg.max_nodes),
+        1 << 20,
+        "some hundred bytes each, 256 MiB",
+    );
+    cap(
+        "Limits::max_segments",
+        own.max_segments,
+        field!(svg.max_segments),
+        1 << 24,
+        "some fifty bytes each, half a gigabyte",
+    );
+    cap(
+        "Limits::max_uses",
+        own.max_uses,
+        field!(svg.max_uses),
+        1 << 16,
+        "what each makes is counted among the nodes",
+    );
+    cap(
+        "Limits::max_warnings",
+        own.max_warnings,
+        field!(svg.max_warnings),
+        1 << 16,
+        "a warning is held against each that there is",
     );
 }

@@ -19,8 +19,65 @@ use tinker_pdf_content::{
 use tinker_pdf_cos::limits::Held;
 pub use tinker_pdf_cos::limits::{ModelLimits, ObjectLimits, ScriptLimits};
 use tinker_pdf_cos::CosDocument;
-use tinker_pdf_filters::Jbig2Limits;
+use tinker_pdf_filters::{
+    Jbig2Limits, Limits as FilterLimits, MAX_ANIMATION_SAMPLES, MAX_BMP_SAMPLES, MAX_GIF_SAMPLES,
+    MAX_PNG_SAMPLES, MAX_TIFF_SAMPLES, MAX_WEBP_SAMPLES,
+};
+use tinker_pdf_font::container::MAX_UNPACKED_FACE;
 use tinker_pdf_render::{RenderLimits, MAX_DISPLAY_LIST_BYTES};
+
+#[cfg(feature = "comics")]
+use crate::cbz::{RarLimits, SevenZipLimits, TarLimits};
+use crate::cbz::{ZipLimits, MAX_CBZ_PAGES, MAX_SYNTHESISED_PDF};
+use crate::epub::{
+    MAX_EPUB_FALLBACK_DEPTH, MAX_EPUB_MANIFEST_ITEMS, MAX_EPUB_SPINE_ITEMS, MAX_OCF_PATH_LEN,
+};
+use crate::gunzip::{MAX_GUNZIPPED_BYTES, MAX_GZIP_NESTING};
+use crate::mail::{MAX_MAIL_NESTING, MAX_MAIL_PARTS};
+use crate::markdown::{MAX_MARKDOWN_NESTING, MAX_MARKDOWN_REFERENCE_BYTES};
+use crate::plain_text::MAX_TEXT_CHARACTERS;
+use crate::standalone::MAX_PROLOG_BYTES;
+use crate::{BoxLayoutLimits, CssLimits, SvgLimits, XmlLimits};
+
+/// The caps of the readers that a build may be made without ([`crate::BuildFeature`]), by
+/// number. A limit has its name and its default in every build, so that what sets one is the
+/// same code in each; where the reader is in the build, the number is held to be its own.
+macro_rules! caps_of_parts {
+    ($($feature:tt { $($name:ident = $cap:expr, $own:path;)+ })+) => {$($(
+        const $name: usize = $cap;
+        #[cfg(feature = $feature)]
+        const _: () = assert!($name == $own);
+    )+)+};
+}
+
+caps_of_parts! {
+    "comics" {
+        COMIC_INFO_BYTES = 64 << 10, crate::cbz::MAX_COMIC_INFO_BYTES;
+        RAR_ENTRIES = 16_384, crate::cbz::rar_limits::MAX_RAR_ENTRIES;
+        RAR_HEADER_BYTES = 65_536, crate::cbz::rar_limits::MAX_RAR_HEADER_BYTES;
+        RAR_NAME_LEN = 1_024, crate::cbz::rar_limits::MAX_RAR_NAME_LEN;
+        SEVEN_ZIP_ENTRIES = 16_384, crate::cbz::sevenz_limits::MAX_7Z_ENTRIES;
+        SEVEN_ZIP_FOLDERS = 4_096, crate::cbz::sevenz_limits::MAX_7Z_FOLDERS;
+        SEVEN_ZIP_CODERS = 32, crate::cbz::sevenz_limits::MAX_7Z_CODERS;
+        SEVEN_ZIP_UNPACKED = 1 << 30, crate::cbz::sevenz_limits::MAX_7Z_UNPACKED;
+        SEVEN_ZIP_NAME_LEN = 1_024, crate::cbz::sevenz_limits::MAX_7Z_NAME_LEN;
+        TAR_ENTRIES = 16_384, crate::cbz::tar_limits::MAX_TAR_ENTRIES;
+        TAR_NAME_LEN = 1_024, crate::cbz::tar_limits::MAX_TAR_NAME_LEN;
+    }
+    "epub" {
+        NAV_DEPTH = 8, crate::epub::nav::MAX_NAV_DEPTH;
+        NAV_SIBLINGS = 4_096, crate::epub::nav::MAX_NAV_SIBLINGS;
+    }
+    "xps" {
+        XPS_PARTS = 8_192, crate::xps::MAX_XPS_PARTS;
+        XPS_PAGES = 4_096, crate::xps::MAX_XPS_PAGES;
+        XPS_ELEMENTS = 1 << 20, crate::xps::MAX_XPS_ELEMENTS;
+        XPS_SEGMENTS = 1 << 23, crate::xps::MAX_XPS_SEGMENTS;
+        XPS_GLYPHS = 1 << 21, crate::xps::MAX_XPS_GLYPHS;
+        XPS_RESOURCE_DEPTH = 16, crate::xps::MAX_XPS_RESOURCE_DEPTH;
+        XPS_VISUAL_DEPTH = 8, crate::xps::MAX_XPS_VISUAL_DEPTH;
+    }
+}
 
 /// What a document is held to while it is opened, read, drawn and searched
 /// ([`crate::OpenOptions::limits`]): the most of each thing that its bytes may ask the engine
@@ -84,6 +141,20 @@ pub struct DocumentLimits {
     pub content: ContentLimits,
     /// Its pages, as they are drawn.
     pub drawing: DrawingLimits,
+    /// One that is no PDF, as it is made one.
+    pub formats: FormatLimits,
+    /// The ZIP archive that a comic, a book or a fixed document is.
+    pub zip: ZipLimits,
+    /// A comic that is an archive of another format.
+    pub archives: ArchiveLimits,
+    /// Each part of it that is XML or HTML.
+    pub xml: XmlLimits,
+    /// The style sheets of a book, all together.
+    pub css: CssLimits,
+    /// What is laid out in lines and boxes, all together.
+    pub layout: BoxLayoutLimits,
+    /// Each of its pictures that is SVG.
+    pub svg: SvgLimits,
 }
 
 /// What the pictures of a document are held to while they are decoded
@@ -101,6 +172,18 @@ pub struct DocumentLimits {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageLimits {
+    /// Samples of one PNG picture that a document of another format has, or is.
+    pub max_png_samples: u64,
+    /// Samples of one TIFF picture.
+    pub max_tiff_samples: u64,
+    /// Samples of one BMP picture.
+    pub max_bmp_samples: u64,
+    /// Samples of one GIF picture.
+    pub max_gif_samples: u64,
+    /// Samples of one WebP picture.
+    pub max_webp_samples: u64,
+    /// Samples of all the frames of one animation.
+    pub max_animation_samples: u64,
     /// Symbols that one dictionary of a JBIG2 image takes in, and makes.
     pub max_jbig2_symbols: u32,
     /// Pixels that the symbols of one such dictionary decode to.
@@ -118,6 +201,12 @@ pub struct ImageLimits {
 impl ImageLimits {
     /// The engine's own caps.
     pub const DEFAULT: ImageLimits = ImageLimits {
+        max_png_samples: MAX_PNG_SAMPLES,
+        max_tiff_samples: MAX_TIFF_SAMPLES,
+        max_bmp_samples: MAX_BMP_SAMPLES,
+        max_gif_samples: MAX_GIF_SAMPLES,
+        max_webp_samples: MAX_WEBP_SAMPLES,
+        max_animation_samples: MAX_ANIMATION_SAMPLES,
         max_jbig2_symbols: Jbig2Limits::DEFAULT.max_symbols,
         max_jbig2_symbol_pixels: Jbig2Limits::DEFAULT.max_symbol_pixels,
         max_jbig2_symbol_page_multiple: Jbig2Limits::DEFAULT.max_symbol_page_multiple,
@@ -125,6 +214,38 @@ impl ImageLimits {
         max_jbig2_table_lines: Jbig2Limits::DEFAULT.max_table_lines,
         max_jbig2_work_multiple: Jbig2Limits::DEFAULT.max_work_multiple,
     };
+
+    /// Those of a PNG picture that is decoded into `bytes`, as its decoder takes them.
+    pub(crate) fn png(&self, bytes: usize) -> FilterLimits {
+        self.decoded(bytes, self.max_png_samples)
+    }
+
+    /// Those of a TIFF picture.
+    #[cfg(any(feature = "images", feature = "xps"))]
+    pub(crate) fn tiff(&self, bytes: usize) -> FilterLimits {
+        self.decoded(bytes, self.max_tiff_samples)
+    }
+
+    /// Those of a BMP picture.
+    #[cfg(feature = "images")]
+    pub(crate) fn bmp(&self, bytes: usize) -> FilterLimits {
+        self.decoded(bytes, self.max_bmp_samples)
+    }
+
+    /// Those of a GIF picture.
+    pub(crate) fn gif(&self, bytes: usize) -> FilterLimits {
+        self.decoded(bytes, self.max_gif_samples)
+    }
+
+    /// Those of a WebP picture.
+    pub(crate) fn webp(&self, bytes: usize) -> FilterLimits {
+        self.decoded(bytes, self.max_webp_samples)
+    }
+
+    fn decoded(&self, bytes: usize, samples: u64) -> FilterLimits {
+        let limits = FilterLimits::new(bytes).with_samples(samples);
+        limits.with_animation_samples(self.max_animation_samples)
+    }
 
     /// Those of a JBIG2 image, as its decoder takes them.
     pub(crate) fn jbig2(&self) -> Jbig2Limits {
@@ -358,6 +479,206 @@ impl Default for DrawingLimits {
     }
 }
 
+/// What a document that is no PDF is held to while it is made one, beside its archive, its
+/// markup and its layout ([`DocumentLimits::formats`]).
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentLimits, FormatLimits, OpenOptions};
+///
+/// let formats = FormatLimits { max_text_characters: 10, ..FormatLimits::DEFAULT };
+/// let limits = DocumentLimits { formats, ..DocumentLimits::default() };
+/// let options = OpenOptions::default().with_limits(limits);
+/// assert!(Document::open_text(b"ten or less".to_vec(), &options).is_err());
+/// assert!(Document::open_text(b"ten of it".to_vec(), &options).is_ok());
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormatLimits {
+    /// Bytes of the PDF that it is made.
+    pub max_synthesised_pdf: usize,
+    /// Bytes that are taken out of gzip files, all together.
+    pub max_gunzipped_bytes: usize,
+    /// Gzip files within one another.
+    pub max_gzip_nesting: usize,
+    /// Bytes before the root element of markup, where what it is of is not known otherwise.
+    pub max_prolog_bytes: usize,
+    /// Pages of a comic.
+    pub max_cbz_pages: usize,
+    /// Bytes of what a comic says of itself, its `ComicInfo.xml`.
+    pub max_comic_info_bytes: usize,
+    /// Parts of an XPS package.
+    pub max_xps_parts: usize,
+    /// Pages of one.
+    pub max_xps_pages: usize,
+    /// Elements that its pages draw, all together.
+    pub max_xps_elements: usize,
+    /// Segments of the paths that they draw.
+    pub max_xps_segments: usize,
+    /// Glyphs that they place.
+    pub max_xps_glyphs: usize,
+    /// Resources of one that lead to one another.
+    pub max_xps_resource_depth: usize,
+    /// Brushes of one that are drawings, within one another.
+    pub max_xps_visual_depth: usize,
+    /// Bytes of one path within a book's container.
+    pub max_ocf_path_len: usize,
+    /// Items of a book's manifest.
+    pub max_epub_manifest_items: usize,
+    /// Items of its spine.
+    pub max_epub_spine_items: usize,
+    /// Items that stand in for one another, one after another.
+    pub max_epub_fallback_depth: usize,
+    /// Levels of its table of contents.
+    pub max_nav_depth: usize,
+    /// Entries of one level of that.
+    pub max_nav_siblings: usize,
+    /// Bytes of one of its fonts once that is out of its container.
+    pub max_unpacked_face: usize,
+    /// Characters of a plain text, or of a mail.
+    pub max_text_characters: usize,
+    /// Blocks of a Markdown document within one another.
+    pub max_markdown_nesting: usize,
+    /// Bytes that the references of one are written out as, or as many as it has itself.
+    pub max_markdown_reference_bytes: usize,
+    /// Parts of a mail.
+    pub max_mail_parts: usize,
+    /// Parts of one within one another.
+    pub max_mail_nesting: usize,
+}
+
+impl FormatLimits {
+    /// The engine's own caps.
+    pub const DEFAULT: FormatLimits = FormatLimits {
+        max_synthesised_pdf: MAX_SYNTHESISED_PDF,
+        max_gunzipped_bytes: MAX_GUNZIPPED_BYTES,
+        max_gzip_nesting: MAX_GZIP_NESTING,
+        max_prolog_bytes: MAX_PROLOG_BYTES,
+        max_cbz_pages: MAX_CBZ_PAGES,
+        max_comic_info_bytes: COMIC_INFO_BYTES,
+        max_xps_parts: XPS_PARTS,
+        max_xps_pages: XPS_PAGES,
+        max_xps_elements: XPS_ELEMENTS,
+        max_xps_segments: XPS_SEGMENTS,
+        max_xps_glyphs: XPS_GLYPHS,
+        max_xps_resource_depth: XPS_RESOURCE_DEPTH,
+        max_xps_visual_depth: XPS_VISUAL_DEPTH,
+        max_ocf_path_len: MAX_OCF_PATH_LEN,
+        max_epub_manifest_items: MAX_EPUB_MANIFEST_ITEMS,
+        max_epub_spine_items: MAX_EPUB_SPINE_ITEMS,
+        max_epub_fallback_depth: MAX_EPUB_FALLBACK_DEPTH,
+        max_nav_depth: NAV_DEPTH,
+        max_nav_siblings: NAV_SIBLINGS,
+        max_unpacked_face: MAX_UNPACKED_FACE,
+        max_text_characters: MAX_TEXT_CHARACTERS,
+        max_markdown_nesting: MAX_MARKDOWN_NESTING,
+        max_markdown_reference_bytes: MAX_MARKDOWN_REFERENCE_BYTES,
+        max_mail_parts: MAX_MAIL_PARTS,
+        max_mail_nesting: MAX_MAIL_NESTING,
+    };
+}
+
+impl Default for FormatLimits {
+    fn default() -> FormatLimits {
+        FormatLimits::DEFAULT
+    }
+}
+
+/// What a comic is held to that is a RAR, a 7z or a tar archive
+/// ([`DocumentLimits::archives`]). One that is a ZIP has [`DocumentLimits::zip`].
+///
+/// ```
+/// use tinker_pdf::{ArchiveLimits, DocumentLimits};
+///
+/// let archives = ArchiveLimits { max_7z_unpacked: 64 << 20, ..ArchiveLimits::DEFAULT };
+/// let limits = DocumentLimits { archives, ..DocumentLimits::default() };
+/// assert!(limits.archives.max_7z_unpacked < ArchiveLimits::default().max_7z_unpacked);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArchiveLimits {
+    /// Entries of a RAR archive.
+    pub max_rar_entries: usize,
+    /// Bytes of the header of one.
+    pub max_rar_header_bytes: usize,
+    /// Bytes of its name.
+    pub max_rar_name_len: usize,
+    /// Entries of a 7z archive.
+    pub max_7z_entries: usize,
+    /// Folders of one, each of entries that are packed together.
+    pub max_7z_folders: usize,
+    /// Coders that one folder goes through.
+    pub max_7z_coders: usize,
+    /// Bytes that one folder unpacks to.
+    pub max_7z_unpacked: usize,
+    /// Bytes of the name of one entry.
+    pub max_7z_name_len: usize,
+    /// Entries of a tar archive.
+    pub max_tar_entries: usize,
+    /// Bytes of the name of one.
+    pub max_tar_name_len: usize,
+}
+
+impl ArchiveLimits {
+    /// The engine's own caps.
+    pub const DEFAULT: ArchiveLimits = ArchiveLimits {
+        max_rar_entries: RAR_ENTRIES,
+        max_rar_header_bytes: RAR_HEADER_BYTES,
+        max_rar_name_len: RAR_NAME_LEN,
+        max_7z_entries: SEVEN_ZIP_ENTRIES,
+        max_7z_folders: SEVEN_ZIP_FOLDERS,
+        max_7z_coders: SEVEN_ZIP_CODERS,
+        max_7z_unpacked: SEVEN_ZIP_UNPACKED,
+        max_7z_name_len: SEVEN_ZIP_NAME_LEN,
+        max_tar_entries: TAR_ENTRIES,
+        max_tar_name_len: TAR_NAME_LEN,
+    };
+
+    /// Those of a RAR archive.
+    #[cfg(feature = "comics")]
+    fn rar(&self) -> RarLimits {
+        RarLimits {
+            max_entries: self.max_rar_entries,
+            max_header_bytes: self.max_rar_header_bytes,
+            max_name_len: self.max_rar_name_len,
+        }
+    }
+
+    /// Those of a 7z archive.
+    #[cfg(feature = "comics")]
+    fn seven_zip(&self) -> SevenZipLimits {
+        SevenZipLimits {
+            max_entries: self.max_7z_entries,
+            max_folders: self.max_7z_folders,
+            max_coders: self.max_7z_coders,
+            max_unpacked: self.max_7z_unpacked,
+            max_name_len: self.max_7z_name_len,
+        }
+    }
+
+    /// Those of a tar archive.
+    #[cfg(feature = "comics")]
+    fn tar(&self) -> TarLimits {
+        TarLimits {
+            max_entries: self.max_tar_entries,
+            max_name_len: self.max_tar_name_len,
+        }
+    }
+}
+
+impl Default for ArchiveLimits {
+    fn default() -> ArchiveLimits {
+        ArchiveLimits::DEFAULT
+    }
+}
+
+/// Those of an SVG picture, at most.
+const fn of_svg() -> SvgLimits {
+    let mut limits = SvgLimits::DEFAULT;
+    limits.max_nodes = 1 << 20;
+    limits.max_segments = 1 << 24;
+    limits.max_uses = 1 << 16;
+    limits.max_warnings = 1 << 16;
+    limits
+}
+
 /// Hands the macro `$use` every limit there is, by its group and its name.
 macro_rules! every_limit {
     ($use:ident) => {
@@ -379,6 +700,8 @@ macro_rules! every_limit {
                 max_script_vars, max_calc_fields, max_script_functions,
             }
             images {
+                max_png_samples, max_tiff_samples, max_bmp_samples, max_gif_samples,
+                max_webp_samples, max_animation_samples,
                 max_jbig2_symbols, max_jbig2_symbol_pixels, max_jbig2_symbol_page_multiple,
                 max_jbig2_text_instances, max_jbig2_table_lines, max_jbig2_work_multiple,
             }
@@ -396,6 +719,35 @@ macro_rules! every_limit {
                 max_page_pixels, max_plate_bytes, max_display_list_bytes, max_pattern_depth,
                 max_mesh_vertices, max_mesh_patches, max_mesh_triangles, max_mesh_work,
             }
+            formats {
+                max_synthesised_pdf, max_gunzipped_bytes, max_gzip_nesting, max_prolog_bytes,
+                max_cbz_pages, max_comic_info_bytes, max_xps_parts, max_xps_pages,
+                max_xps_elements, max_xps_segments, max_xps_glyphs, max_xps_resource_depth,
+                max_xps_visual_depth, max_ocf_path_len, max_epub_manifest_items,
+                max_epub_spine_items, max_epub_fallback_depth, max_nav_depth, max_nav_siblings,
+                max_unpacked_face, max_text_characters, max_markdown_nesting,
+                max_markdown_reference_bytes, max_mail_parts, max_mail_nesting,
+            }
+            zip { max_entries, max_entry_bytes, max_inflated_total, max_name_len }
+            archives {
+                max_rar_entries, max_rar_header_bytes, max_rar_name_len, max_7z_entries,
+                max_7z_folders, max_7z_coders, max_7z_unpacked, max_7z_name_len,
+                max_tar_entries, max_tar_name_len,
+            }
+            xml {
+                max_depth, max_attributes, max_name_len, max_tokens,
+                max_html_active_formatting, max_html_clone_bytes,
+            }
+            css {
+                max_bytes, max_tokens, max_rules, max_declarations, max_selector_parts,
+                max_import_depth, max_elements, max_matches, max_shadows, max_feature_settings,
+                max_gradient_stops,
+            }
+            layout {
+                max_depth, max_boxes, max_break_work, max_layout_work, max_pages,
+                max_embedding_depth, max_math_assembly_glyphs,
+            }
+            svg { max_depth, max_nodes, max_segments, max_uses, max_warnings }
         }
     };
 }
@@ -410,6 +762,13 @@ impl DocumentLimits {
         colours: ColourLimits::DEFAULT,
         content: ContentLimits::DEFAULT,
         drawing: DrawingLimits::DEFAULT,
+        formats: FormatLimits::DEFAULT,
+        zip: ZipLimits::DEFAULT,
+        archives: ArchiveLimits::DEFAULT,
+        xml: XmlLimits::DEFAULT,
+        css: CssLimits::DEFAULT,
+        layout: BoxLayoutLimits::DEFAULT,
+        svg: SvgLimits::DEFAULT,
     };
 
     /// The most that each may be.
@@ -465,6 +824,12 @@ impl DocumentLimits {
                 max_script_functions: 1 << 12,
             },
             images: ImageLimits {
+                max_png_samples: 1 << 28,
+                max_tiff_samples: 1 << 28,
+                max_bmp_samples: 1 << 28,
+                max_gif_samples: 1 << 28,
+                max_webp_samples: 1 << 28,
+                max_animation_samples: 1 << 33,
                 max_jbig2_symbols: 1 << 20,
                 max_jbig2_symbol_pixels: 1 << 30,
                 max_jbig2_symbol_page_multiple: 64,
@@ -504,6 +869,82 @@ impl DocumentLimits {
                 max_mesh_triangles: 1 << 22,
                 max_mesh_work: 1 << 30,
             },
+            formats: FormatLimits {
+                max_synthesised_pdf: 1 << 30,
+                max_gunzipped_bytes: 1 << 30,
+                max_gzip_nesting: 16,
+                max_prolog_bytes: 64 << 20,
+                max_cbz_pages: 1 << 16,
+                max_comic_info_bytes: 16 << 20,
+                max_xps_parts: 1 << 17,
+                max_xps_pages: 1 << 16,
+                max_xps_elements: 1 << 24,
+                max_xps_segments: 1 << 26,
+                max_xps_glyphs: 1 << 25,
+                max_xps_resource_depth: 16,
+                max_xps_visual_depth: 8,
+                max_ocf_path_len: 65_535,
+                max_epub_manifest_items: 1 << 16,
+                max_epub_spine_items: 1 << 16,
+                max_epub_fallback_depth: 64,
+                max_nav_depth: 8,
+                max_nav_siblings: 1 << 16,
+                max_unpacked_face: 256 << 20,
+                max_text_characters: 64_000_000,
+                max_markdown_nesting: 100,
+                max_markdown_reference_bytes: 16 << 20,
+                max_mail_parts: 1 << 14,
+                max_mail_nesting: 32,
+            },
+            zip: ZipLimits {
+                max_entries: 1 << 17,
+                max_entry_bytes: 1 << 30,
+                max_inflated_total: 2 << 30,
+                max_name_len: 65_535,
+            },
+            archives: ArchiveLimits {
+                max_rar_entries: 1 << 17,
+                max_rar_header_bytes: 2 << 20,
+                max_rar_name_len: 65_535,
+                max_7z_entries: 1 << 17,
+                max_7z_folders: 1 << 17,
+                max_7z_coders: 32,
+                max_7z_unpacked: 1 << 30,
+                max_7z_name_len: 65_535,
+                max_tar_entries: 1 << 17,
+                max_tar_name_len: 65_535,
+            },
+            xml: XmlLimits {
+                max_depth: 256,
+                max_attributes: 1 << 12,
+                max_name_len: 1 << 16,
+                max_tokens: 1 << 23,
+                max_html_active_formatting: 1 << 13,
+                max_html_clone_bytes: 1 << 30,
+            },
+            css: CssLimits {
+                max_bytes: 128 << 20,
+                max_tokens: 16_000_000,
+                max_rules: 1 << 18,
+                max_declarations: 1 << 20,
+                max_selector_parts: 64,
+                max_import_depth: 8,
+                max_elements: 1 << 20,
+                max_matches: 1 << 28,
+                max_shadows: 256,
+                max_feature_settings: 256,
+                max_gradient_stops: 256,
+            },
+            layout: BoxLayoutLimits {
+                max_depth: 256,
+                max_boxes: 1 << 22,
+                max_break_work: 1 << 28,
+                max_layout_work: 1 << 30,
+                max_pages: 1 << 20,
+                max_embedding_depth: 125,
+                max_math_assembly_glyphs: 1 << 14,
+            },
+            svg: of_svg(),
         }
     }
 
@@ -549,6 +990,79 @@ impl DocumentLimits {
         limits.model.max_link_areas = self.model.max_link_areas;
         limits.content.max_object_bytes = self.content.max_object_bytes;
         limits
+    }
+
+    /// Those of a comic.
+    pub(crate) fn comics(&self) -> crate::cbz::Limits {
+        crate::cbz::Limits {
+            max_pages: self.formats.max_cbz_pages,
+            max_synthesised: self.formats.max_synthesised_pdf,
+            #[cfg(feature = "comics")]
+            max_info_bytes: self.formats.max_comic_info_bytes,
+            zip: self.zip,
+            #[cfg(feature = "comics")]
+            rar: self.archives.rar(),
+            #[cfg(feature = "comics")]
+            sevenz: self.archives.seven_zip(),
+            #[cfg(feature = "comics")]
+            tar: self.archives.tar(),
+            #[cfg(feature = "comics")]
+            xml: self.xml,
+            images: self.images,
+        }
+    }
+
+    /// Those of a fixed document.
+    #[cfg(feature = "xps")]
+    pub(crate) fn fixed_documents(&self) -> crate::xps::Limits {
+        crate::xps::Limits {
+            max_parts: self.formats.max_xps_parts,
+            max_pages: self.formats.max_xps_pages,
+            max_elements: self.formats.max_xps_elements,
+            max_segments: self.formats.max_xps_segments,
+            max_glyphs: self.formats.max_xps_glyphs,
+            max_resource_depth: self.formats.max_xps_resource_depth,
+            max_visual_depth: self.formats.max_xps_visual_depth,
+            max_synthesised: self.formats.max_synthesised_pdf,
+            xml: self.xml,
+            zip_name_len: self.zip.max_name_len,
+            images: self.images,
+            colours: self.colours,
+        }
+    }
+
+    /// Those of a text of so many characters, which its lines are the work of: where a caller
+    /// lets no less be broken into lines than the engine does, a text is held to
+    /// [`FormatLimits::max_text_characters`] alone.
+    pub(crate) fn texts(&self, characters: usize) -> crate::epub::Limits {
+        let mut limits = self.books();
+        let most = &mut limits.layout.max_break_work;
+        if *most >= BoxLayoutLimits::DEFAULT.max_break_work {
+            *most = characters.max(*most);
+        }
+        limits
+    }
+
+    /// Those of a book, and of whatever else is laid out as one.
+    pub(crate) fn books(&self) -> crate::epub::Limits {
+        crate::epub::Limits {
+            max_path_len: self.formats.max_ocf_path_len,
+            max_manifest_items: self.formats.max_epub_manifest_items,
+            max_spine_items: self.formats.max_epub_spine_items,
+            max_fallback_depth: self.formats.max_epub_fallback_depth,
+            #[cfg(feature = "epub")]
+            max_nav_depth: self.formats.max_nav_depth,
+            #[cfg(feature = "epub")]
+            max_nav_siblings: self.formats.max_nav_siblings,
+            max_unpacked_face: self.formats.max_unpacked_face,
+            max_entry_bytes: self.zip.max_entry_bytes,
+            max_synthesised: self.formats.max_synthesised_pdf,
+            xml: self.xml,
+            css: self.css,
+            layout: self.layout,
+            svg: self.svg,
+            images: self.images,
+        }
     }
 
     /// The same as a document carries it, and as an editor of the document reads it by.

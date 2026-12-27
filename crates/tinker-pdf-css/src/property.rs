@@ -43,6 +43,7 @@
 
 use crate::parser::ComponentValue;
 use crate::tokenizer::Token;
+use crate::Limits;
 
 // ---- values -----------------------------------------------------------------
 
@@ -2716,6 +2717,15 @@ pub const UNSUPPORTED_PROPERTIES: &[&str] = &[
 
 /// Turns one declaration into decision 5's three-way split.
 pub fn parse_declaration(name: &str, values: &[ComponentValue]) -> Parsed {
+    parse_declaration_within(name, values, &Limits::DEFAULT)
+}
+
+/// [`parse_declaration`], its lists held to `limits` in place of this crate's own caps.
+pub(crate) fn parse_declaration_within(
+    name: &str,
+    values: &[ComponentValue],
+    limits: &Limits,
+) -> Parsed {
     // The one prefixed name that is a property's: the Compatibility Standard
     // makes it an alias, and for `text` it is what most sheets say.
     let name = match name {
@@ -2752,7 +2762,7 @@ pub fn parse_declaration(name: &str, values: &[ComponentValue]) -> Parsed {
             }
         }
     }
-    match implemented(name, values, &significant) {
+    match implemented(name, values, &significant, limits) {
         Some(Implemented::Known(properties)) => return Parsed::Known(properties),
         Some(Implemented::BadValue) => {
             return Parsed::Unsupported {
@@ -3769,14 +3779,15 @@ fn implemented(
     name: &str,
     values: &[ComponentValue],
     significant: &[&ComponentValue],
+    limits: &Limits,
 ) -> Option<Implemented> {
     let one = significant.first().copied();
     let single = significant.len() == 1;
     Some(match name {
         "color" => colour_property(one, single, Property::Color),
         "background-color" => colour_property(one, single, Property::BackgroundColor),
-        "background" => background_shorthand(significant),
-        "background-image" => background_image(significant),
+        "background" => background_shorthand(significant, limits),
+        "background-image" => background_image(significant, limits),
         "background-repeat" => match background_repeat(significant) {
             Some(repeat) => Implemented::Known(vec![Property::BackgroundRepeat(repeat)]),
             None => Implemented::Malformed,
@@ -4152,11 +4163,11 @@ fn implemented(
             _ => Implemented::Malformed,
         },
         "outline" => outline_shorthand(significant),
-        "box-shadow" => match shadows(values, true) {
+        "box-shadow" => match shadows(values, true, limits) {
             Ok(list) => Implemented::Known(vec![Property::BoxShadow(list)]),
             Err(outcome) => outcome,
         },
-        "text-shadow" => match shadows(values, false) {
+        "text-shadow" => match shadows(values, false, limits) {
             Ok(list) => Implemented::Known(vec![Property::TextShadow(list)]),
             Err(outcome) => outcome,
         },
@@ -4199,7 +4210,7 @@ fn implemented(
                 _ => return None,
             }))
         }),
-        "font-feature-settings" => font_feature_settings(values, significant),
+        "font-feature-settings" => font_feature_settings(values, significant, limits),
         // `distribute` computes to `inter-character`; see [`TextJustify`].
         "text-justify" => keyword(one, single, |word| {
             Some(Property::TextJustify(match word {
@@ -4210,7 +4221,7 @@ fn implemented(
                 _ => return None,
             }))
         }),
-        "font-variation-settings" => font_variation_settings(values, significant),
+        "font-variation-settings" => font_variation_settings(values, significant, limits),
         "font-optical-sizing" => keyword(one, single, |word| {
             Some(Property::FontOpticalSizing(match word {
                 "auto" => FontOpticalSizing::Auto,
@@ -4854,6 +4865,7 @@ fn color_scheme(significant: &[&ComponentValue]) -> Implemented {
 fn font_feature_settings(
     values: &[ComponentValue],
     significant: &[&ComponentValue],
+    limits: &Limits,
 ) -> Implemented {
     if let [one] = significant {
         if one
@@ -4893,7 +4905,7 @@ fn font_feature_settings(
         };
         out.push(FeatureSetting { tag, value });
     }
-    if indexed || out.len() > crate::limits::MAX_CSS_FEATURE_SETTINGS {
+    if indexed || out.len() > limits.max_feature_settings {
         return Implemented::BadValue;
     }
     Implemented::Known(vec![Property::FontFeatureSettings(out)])
@@ -4914,6 +4926,7 @@ fn font_feature_settings(
 fn font_variation_settings(
     values: &[ComponentValue],
     significant: &[&ComponentValue],
+    limits: &Limits,
 ) -> Implemented {
     if let [one] = significant {
         if one
@@ -4943,7 +4956,7 @@ fn font_variation_settings(
         }
         out.retain(|setting| setting.tag != tag);
         out.push(VariationSetting { tag, value: *value });
-        past_cap = out.len() > crate::limits::MAX_CSS_FEATURE_SETTINGS;
+        past_cap = out.len() > limits.max_feature_settings;
     }
     if past_cap {
         return Implemented::BadValue;
@@ -4957,12 +4970,13 @@ fn font_variation_settings(
 /// the cap, which leaves the descriptor at what it was.
 pub(crate) fn variation_settings_descriptor(
     values: &[ComponentValue],
+    limits: &Limits,
 ) -> Option<Vec<VariationSetting>> {
     let significant: Vec<&ComponentValue> = values.iter().filter(|v| !v.is_whitespace()).collect();
     if significant.is_empty() {
         return None;
     }
-    match font_variation_settings(values, &significant) {
+    match font_variation_settings(values, &significant, limits) {
         Implemented::Known(mut properties) => match properties.pop() {
             Some(Property::FontVariationSettings(settings)) => Some(settings),
             _ => None,
@@ -5054,7 +5068,11 @@ fn border_radius_shorthand(significant: &[&ComponentValue]) -> Implemented {
 /// honest answer. A zero blur is a hard shadow and is drawn. So is a list
 /// longer than [`crate::limits::MAX_CSS_SHADOWS`], which bounds how many
 /// times a page draws its text.
-fn shadows(values: &[ComponentValue], boxed: bool) -> Result<Vec<SpecifiedShadow>, Implemented> {
+fn shadows(
+    values: &[ComponentValue],
+    boxed: bool,
+    limits: &Limits,
+) -> Result<Vec<SpecifiedShadow>, Implemented> {
     let significant: Vec<&ComponentValue> = values.iter().filter(|v| !v.is_whitespace()).collect();
     if let [ComponentValue::Token(Token::Ident(word))] = significant[..] {
         if word.eq_ignore_ascii_case("none") {
@@ -5127,7 +5145,7 @@ fn shadows(values: &[ComponentValue], boxed: bool) -> Result<Vec<SpecifiedShadow
             inset,
         });
     }
-    if blurred || out.len() > crate::limits::MAX_CSS_SHADOWS {
+    if blurred || out.len() > limits.max_shadows {
         return Err(Implemented::BadValue);
     }
     Ok(out)
@@ -5351,7 +5369,7 @@ fn unimplemented_image(value: &ComponentValue) -> bool {
 /// More than one layer is §2's comma-separated list, which is valid CSS and
 /// this build's gap — refused by value, so a book that layers two textures is
 /// counted rather than given the first.
-fn background_image(significant: &[&ComponentValue]) -> Implemented {
+fn background_image(significant: &[&ComponentValue], limits: &Limits) -> Implemented {
     if significant.iter().any(|value| is_comma(value)) {
         return Implemented::BadValue;
     }
@@ -5369,7 +5387,7 @@ fn background_image(significant: &[&ComponentValue]) -> Implemented {
             ImageRef { href, base: None },
         )))]);
     }
-    match gradient(one) {
+    match gradient(one, limits) {
         Some(Ok(found)) => Implemented::Known(vec![Property::BackgroundImage(Some(
             Image::Gradient(Box::new(found)),
         ))]),
@@ -5389,7 +5407,7 @@ fn background_image(significant: &[&ComponentValue]) -> Implemented {
 /// stop list past [`crate::limits::MAX_CSS_GRADIENT_STOPS`], or a unit this
 /// build does not resolve. The `repeating-` forms and `conic-gradient()` are
 /// [`unimplemented_image`]'s.
-fn gradient(value: &ComponentValue) -> Option<Result<Gradient<Len>, Implemented>> {
+fn gradient(value: &ComponentValue, limits: &Limits) -> Option<Result<Gradient<Len>, Implemented>> {
     let ComponentValue::Function { name, arguments } = value else {
         return None;
     };
@@ -5400,12 +5418,13 @@ fn gradient(value: &ComponentValue) -> Option<Result<Gradient<Len>, Implemented>
     } else {
         return None;
     };
-    Some(gradient_arguments(linear, arguments))
+    Some(gradient_arguments(linear, arguments, limits))
 }
 
 fn gradient_arguments(
     linear: bool,
     arguments: &[ComponentValue],
+    limits: &Limits,
 ) -> Result<Gradient<Len>, Implemented> {
     let mut parts: Vec<Vec<&ComponentValue>> = vec![Vec::new()];
     for value in arguments {
@@ -5437,7 +5456,7 @@ fn gradient_arguments(
     };
     Ok(Gradient {
         shape,
-        stops: color_stops(stops)?,
+        stops: color_stops(stops, limits)?,
     })
 }
 
@@ -5595,7 +5614,10 @@ fn radial_configuration(
 
 /// §3.5's `<color-stop-list>`: each stop a colour and up to two positions,
 /// on either side of it (`css-images-4`'s `&&`), and at least two stops.
-fn color_stops(parts: &[Vec<&ComponentValue>]) -> Result<Vec<ColorStop<Len>>, Implemented> {
+fn color_stops(
+    parts: &[Vec<&ComponentValue>],
+    limits: &Limits,
+) -> Result<Vec<ColorStop<Len>>, Implemented> {
     let mut stops: Vec<ColorStop<Len>> = Vec::new();
     let mut hinted = false;
     let mut previous_was_hint = false;
@@ -5659,7 +5681,7 @@ fn color_stops(parts: &[Vec<&ComponentValue>]) -> Result<Vec<ColorStop<Len>>, Im
     if stops.len() < 2 {
         return Err(Implemented::Malformed);
     }
-    if hinted || stops.len() > crate::limits::MAX_CSS_GRADIENT_STOPS {
+    if hinted || stops.len() > limits.max_gradient_stops {
         return Err(Implemented::BadValue);
     }
     Ok(stops)
@@ -5924,7 +5946,7 @@ const POSITION_INITIAL: SpecifiedBackgroundPosition = SpecifiedBackgroundPositio
 /// `background-clip`, which the two `<box>`es set, are unimplemented too, and
 /// a box keyword is refused the same way. A second layer is a comma, refused
 /// as `background-image` refuses it.
-fn background_shorthand(significant: &[&ComponentValue]) -> Implemented {
+fn background_shorthand(significant: &[&ComponentValue], limits: &Limits) -> Implemented {
     if significant.is_empty() {
         return Implemented::Malformed;
     }
@@ -5954,7 +5976,7 @@ fn background_shorthand(significant: &[&ComponentValue]) -> Implemented {
                 at += 1;
                 continue;
             }
-            match gradient(value) {
+            match gradient(value, limits) {
                 Some(Ok(found)) => {
                     image = Some(Some(Image::Gradient(Box::new(found))));
                     at += 1;

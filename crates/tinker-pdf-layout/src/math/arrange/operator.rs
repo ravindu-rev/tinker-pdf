@@ -225,7 +225,14 @@ impl Engine<'_> {
                 let boxes = |glyph| self.glyph(glyph, style);
                 Some(Grown {
                     glyph,
-                    shaped: shape(&construction, (glyph, own), axis, target, &boxes),
+                    shaped: shape(
+                        &construction,
+                        (glyph, own),
+                        axis,
+                        target,
+                        self.host.max_assembly_glyphs(),
+                        &boxes,
+                    ),
                     scale: 1.0,
                 })
             }
@@ -253,9 +260,10 @@ impl Engine<'_> {
     ) -> Option<Grown> {
         let larger = target / along(own, axis);
         let boxes = |glyph| self.glyph(glyph, style);
-        let built = self
-            .pieces(glyph, axis, style)
-            .and_then(|assembly| build(&assembly, axis, target, &boxes));
+        let built = self.pieces(glyph, axis, style).and_then(|assembly| {
+            let most = self.host.max_assembly_glyphs();
+            build(&assembly, axis, target, most, &boxes)
+        });
         if built.is_none() && axis == StretchAxis::Inline {
             return None;
         }

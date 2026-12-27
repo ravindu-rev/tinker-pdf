@@ -219,7 +219,8 @@ pub enum HostRefusal {
     /// The host answered with more than
     /// [`tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`].
     ///
-    /// Remedy: have the host answer with a smaller file.
+    /// Remedy: raise `zip.max_entry_bytes`, of `OpenOptions::limits`, or have
+    /// the host answer with a smaller file.
     TooLarge {
         /// How many bytes it answered with.
         bytes: usize,
@@ -227,7 +228,8 @@ pub enum HostRefusal {
     /// The bytes would have taken all the document holds of its host past
     /// [`tinker_pdf_zip::limits::MAX_ZIP_INFLATED`].
     ///
-    /// Remedy: name fewer or smaller files in the document.
+    /// Remedy: raise `zip.max_inflated_total`, of `OpenOptions::limits`, or
+    /// name fewer or smaller files in the document.
     BudgetSpent {
         /// How many bytes it answered with.
         bytes: usize,
@@ -236,7 +238,8 @@ pub enum HostRefusal {
     /// [`tinker_pdf_zip::limits::MAX_ZIP_ENTRIES`] names already, so this one
     /// was not asked for.
     ///
-    /// Remedy: name fewer files in the document.
+    /// Remedy: raise `zip.max_entries`, of `OpenOptions::limits`, or name fewer
+    /// files in the document.
     TooMany,
 }
 
@@ -351,6 +354,12 @@ impl HostResources {
             place: Place::at(address)?,
             ..HostResources::new(provider)
         })
+    }
+
+    /// The same, its answers held to `limits` as the entries of a container are.
+    pub(crate) fn within(mut self, limits: ContainerLimits) -> HostResources {
+        self.limits = limits;
+        self
     }
 
     /// What came of the names asked for so far.

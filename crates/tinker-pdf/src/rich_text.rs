@@ -38,6 +38,7 @@ use tinker_pdf_css::property::{
     TextAlign, TextDecoration, VerticalAlign,
 };
 use tinker_pdf_layout::flow::{SUB_DROP, SUPER_RISE};
+use tinker_pdf_xml::Limits as XmlLimits;
 
 use crate::epub::read::{NoResources, Reading, PX_TO_PT};
 use crate::epub::xhtml::{self, Child, Dom, MarkupDefect};
@@ -731,12 +732,12 @@ const BLOCKS: [&str; 13] = [
 /// The text of a rich text: the character data of its XHTML (Table 170), each end of a
 /// block element or a line break a line's end; text that does not parse as
 /// XML, as it stands.
-pub(crate) fn plain_text(markup: &str) -> String {
+pub(crate) fn plain_text(markup: &str, limits: &XmlLimits) -> String {
     let Ok(source) = tinker_pdf_xml::Source::new(markup.as_bytes()) else {
         return markup.to_string();
     };
     let mut out = String::new();
-    for event in source.reader(&tinker_pdf_xml::Limits::DEFAULT) {
+    for event in source.reader(limits) {
         match event {
             Ok(tinker_pdf_xml::Event::Text(text) | tinker_pdf_xml::Event::Cdata(text)) => {
                 out.push_str(&text);
@@ -754,11 +755,10 @@ pub(crate) fn plain_text(markup: &str) -> String {
 /// The words that a rich text says: its characters, with a line feed where a paragraph or a line
 /// ends, and nothing of what is in a `<style>`. One that is not well-formed is read as HTML, as
 /// [`RichTextTree`] reads it.
-pub(crate) fn words(markup: &str) -> String {
+pub(crate) fn words(markup: &str, limits: &XmlLimits) -> String {
     const NO_WORDS: [&str; 4] = ["head", "script", "style", "title"];
-    let limits = Limits::DEFAULT;
     let markup = markup_of(markup).as_bytes();
-    let read = xhtml::read_markup_or_html(markup, &limits.xml).taken_as_xhtml();
+    let read = xhtml::read_markup_or_html(markup, limits).taken_as_xhtml();
     let mut out = String::new();
     // Each element that is open, and which of what is in it is next.
     let mut open: Vec<(usize, usize)> = read.root.map(|root| (root, 0)).into_iter().collect();
@@ -801,6 +801,16 @@ fn keyword_of(family: &FontFamily) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The text of `markup`, read under the engine's own limits.
+    fn plain_text(markup: &str) -> String {
+        super::plain_text(markup, &XmlLimits::DEFAULT)
+    }
+
+    /// The words of `markup`, read under the engine's own limits.
+    fn words(markup: &str) -> String {
+        super::words(markup, &XmlLimits::DEFAULT)
+    }
 
     /// A rich text's text is its character data, a block or a line break a line's
     /// end, references resolved; text that is not XML is read as it stands.

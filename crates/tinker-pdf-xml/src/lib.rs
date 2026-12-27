@@ -180,9 +180,10 @@ pub const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 ///
 /// Separate fields rather than one number because they bound different things
 /// and one of them is a **total**: [`Limits::max_tokens`] is spent across a
-/// whole part and never refunded, and the other three bound one element, one
-/// name or one nesting. Reading a per-item cap as the total is the mistake
-/// `MAX_SCRIPT_TOTAL` and `MAX_TILE_WORK` each exist to name.
+/// whole part and never refunded, and the three before it bound one element, one
+/// name or one nesting. The two of HTML are totals of the tree that is built.
+/// Reading a per-item cap as the total is the mistake `MAX_SCRIPT_TOTAL` and
+/// `MAX_TILE_WORK` each exist to name.
 ///
 /// ```
 /// use tinker_pdf_xml::{Error, Limits, Source};
@@ -208,6 +209,12 @@ pub struct Limits {
     /// Events one part may produce. **The total.** See
     /// [`limits::MAX_XML_TOKENS`].
     pub max_tokens: usize,
+    /// Entries in the list of active formatting elements of an HTML document. See
+    /// [`limits::MAX_HTML_ACTIVE_FORMATTING`].
+    pub max_html_active_formatting: usize,
+    /// Bytes that an HTML document has copied again, in all. See
+    /// [`limits::MAX_HTML_CLONE_BYTES`].
+    pub max_html_clone_bytes: usize,
 }
 
 impl Limits {
@@ -217,6 +224,8 @@ impl Limits {
         max_attributes: limits::MAX_XML_ATTRIBUTES,
         max_name_len: limits::MAX_XML_NAME_LEN,
         max_tokens: limits::MAX_XML_TOKENS,
+        max_html_active_formatting: limits::MAX_HTML_ACTIVE_FORMATTING,
+        max_html_clone_bytes: limits::MAX_HTML_CLONE_BYTES,
     };
 }
 
@@ -615,31 +624,39 @@ pub enum Error {
     NoRootElement,
     /// [`Limits::max_depth`]. Per part, and not the total.
     ///
-    /// Remedy: write the text with fewer elements inside each other. No option
-    /// of a document's open moves the bound.
+    /// Remedy: write the text with fewer elements inside each other.
+    /// `xml.max_depth`, of `OpenOptions::limits`, goes no higher than it is by
+    /// itself.
     DepthCap,
     /// [`Limits::max_attributes`]. Per element, and not the total.
     ///
-    /// Remedy: write fewer attributes on one element.
+    /// Remedy: write fewer attributes on one element, or, for the markup of a
+    /// document, raise `xml.max_attributes`, of `OpenOptions::limits`.
     AttributeCap,
     /// [`Limits::max_name_len`]. Per name, and not the total.
     ///
-    /// Remedy: write shorter names.
+    /// Remedy: write shorter names, or, for the markup of a document, raise
+    /// `xml.max_name_len`, of `OpenOptions::limits`.
     NameCap,
     /// [`Limits::max_tokens`]. **The total**, which a per-item cap is not.
     ///
-    /// Remedy: split the document. A text of so many parts may be made to
-    /// exhaust its reader.
+    /// Remedy: split the document, or, for the markup of one that is known,
+    /// raise `xml.max_tokens`, of `OpenOptions::limits`. A text of so many
+    /// parts may be made to exhaust its reader.
     TokenCap,
     /// [`limits::MAX_HTML_ACTIVE_FORMATTING`]: HTML's list of active
     /// formatting elements, which only [`html`]'s tree builder keeps.
     ///
-    /// Remedy: close each element of formatting that is opened, such as `<b>`.
+    /// Remedy: close each element of formatting that is opened, such as `<b>`,
+    /// or, for the markup of a document, raise
+    /// `xml.max_html_active_formatting`, of `OpenOptions::limits`.
     FormattingCap,
     /// [`limits::MAX_HTML_CLONE_BYTES`]: the attribute bytes [`html`]'s tree
     /// builder copies onto clones of formatting elements. A total, per parse.
     ///
-    /// Remedy: close each element of formatting that is opened, such as `<b>`.
+    /// Remedy: close each element of formatting that is opened, such as `<b>`,
+    /// or, for the markup of a document, raise `xml.max_html_clone_bytes`, of
+    /// `OpenOptions::limits`.
     CloneCap,
 }
 

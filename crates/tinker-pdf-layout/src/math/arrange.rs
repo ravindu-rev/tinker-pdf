@@ -56,6 +56,8 @@ pub(crate) trait Host {
     fn warn(&mut self, warning: Warning);
     /// How deep a tree may nest.
     fn max_depth(&self) -> usize;
+    /// How many glyphs a stretched operator may be put together of.
+    fn max_assembly_glyphs(&self) -> usize;
 }
 
 /// A box the flow laid out for a formula.

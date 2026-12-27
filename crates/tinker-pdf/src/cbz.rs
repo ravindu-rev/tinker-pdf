@@ -246,7 +246,7 @@ use tinker_pdf_filters::{ImageOrientation, ImageResolution};
 use tinker_pdf_zip::Ranges;
 use tinker_pdf_zip::{Archive, ArchiveError};
 
-use crate::BuildFeature;
+use crate::{BuildFeature, ImageLimits};
 
 #[cfg(feature = "comics")]
 pub use tinker_pdf_archive::tar::{
@@ -436,6 +436,11 @@ pub struct Limits {
     /// the parse.
     #[cfg(feature = "comics")]
     pub xml: tinker_pdf_xml::Limits,
+    /// Bytes of that `ComicInfo.xml`. See [`MAX_COMIC_INFO_BYTES`].
+    #[cfg(feature = "comics")]
+    pub max_info_bytes: usize,
+    /// What a picture is decoded under, by its format.
+    pub images: ImageLimits,
 }
 
 impl Limits {
@@ -452,6 +457,9 @@ impl Limits {
         rar: RarLimits::DEFAULT,
         #[cfg(feature = "comics")]
         xml: tinker_pdf_xml::Limits::DEFAULT,
+        #[cfg(feature = "comics")]
+        max_info_bytes: MAX_COMIC_INFO_BYTES,
+        images: ImageLimits::DEFAULT,
     };
 }
 
@@ -582,7 +590,9 @@ pub enum ArchiveRefusal {
     /// [`crate::xps::MAX_XPS_PARTS`], [`crate::xps::MAX_XPS_PAGES`], or one of
     /// the archive reader's own.
     ///
-    /// Remedy: split the document: it has more than the engine makes one of.
+    /// Remedy: raise the limit that it passes, of `OpenOptions::limits`: of
+    /// `formats` for its pages, its parts and the document that it is made, and
+    /// of `zip` or `archives` for its archive. Or split the document.
     TooLarge,
     /// An OPC package that claims to be an XPS and whose own structure will not
     /// read.
@@ -1149,7 +1159,9 @@ pub enum ArchiveWarning {
     /// where the canvas that the frames are put on is past it. The pages before
     /// the bound are all there, so the document is one that stops short.
     ///
-    /// Remedy: split the animation, or make its frames smaller.
+    /// Remedy: raise `formats.max_cbz_pages`, `formats.max_synthesised_pdf` or
+    /// `images.max_animation_samples`, of `OpenOptions::limits`, or split the
+    /// animation, or make its frames smaller.
     FramesLeftOut {
         /// How many frames are on no page.
         frames: usize,
@@ -1208,7 +1220,8 @@ pub enum ArchiveWarning {
     /// it does of a document that has not come: [`crate::CosDocument::answers_as_buffered`]
     /// says so of it.
     ///
-    /// Remedy: open the container a page at a time, as it is, or split it.
+    /// Remedy: raise `formats.max_synthesised_pdf`, of `OpenOptions::limits`,
+    /// or open the container a page at a time, as it is, or split it.
     PagesApart(ArchiveTotal),
     /// What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
     /// document.
@@ -1416,7 +1429,9 @@ pub enum ArchiveWarning {
     /// [`ArchiveWarning::StylesheetUnresolved`] is the sheet that was not
     /// there; this one was, and the page looks as finished without it.
     ///
-    /// Remedy: split the style sheet, or take out the rules that are not used.
+    /// Remedy: raise the limit of `css` that it passes, of
+    /// `OpenOptions::limits`, or split the style sheet, or take out the rules
+    /// that are not used.
     StylesheetRefused {
         /// The content document whose sheets they are.
         item: String,
@@ -3297,7 +3312,7 @@ fn read_comic_info(archive: &mut Reader<'_>, listing: &[Listing], limits: &Limit
         Ok(data) => data,
         Err(_) => return (None, Some(ComicInfoDefect::EntryRefused)),
     };
-    match comic_info::parse(&data, &limits.xml) {
+    match comic_info::parse_within(&data, &limits.xml, limits.max_info_bytes) {
         Ok(info) => (Some(info), None),
         Err(defect) => (None, Some(defect)),
     }
@@ -3396,7 +3411,7 @@ fn later_frames(
     limits: &Limits,
     page: &mut dyn FnMut(Option<RasterImageData>) -> Result<(), Refused>,
 ) -> usize {
-    let ceiling = FilterLimits::new(limits.zip.max_entry_bytes);
+    let bytes_most = limits.zip.max_entry_bytes;
     let count = match format {
         ImageFormat::Gif => gif_frame_count(bytes),
         ImageFormat::WebP => webp_frame_count(bytes),
@@ -3406,10 +3421,12 @@ fn later_frames(
     let taken = match format {
         _ if left == 0 => 0,
         ImageFormat::Gif => {
+            let ceiling = limits.images.gif(bytes_most);
             let frames = gif_later_images(bytes, &ceiling);
             frames.map_while(|frame| page(frame).ok()).count()
         }
         _ => {
+            let ceiling = limits.images.webp(bytes_most);
             let frames = webp_later_images(bytes, &ceiling);
             frames.map_while(|frame| page(frame).ok()).count()
         }
@@ -3468,7 +3485,8 @@ fn plan_image<'a>(
             // *caller's* number, which is what `ExceedsOutputLimit` carries,
             // so a host that lowered it can tell its decision from the
             // decoder's own `MAX_PNG_SAMPLES`.
-            let Ok(png) = png_image(&data, &FilterLimits::new(limits.zip.max_entry_bytes)) else {
+            let ceiling = limits.images.png(limits.zip.max_entry_bytes);
+            let Ok(png) = png_image(&data, &ceiling) else {
                 return Some(placeholder(PageDefect::Undecodable));
             };
             if png.width() == 0 || png.height() == 0 {
@@ -3537,15 +3555,15 @@ fn plan_image<'a>(
         // ceiling the PNG and TIFF decoded routes take, and says why.
         ImageFormat::Bmp => Some(raster_plan(
             name,
-            bmp_image(&data, &FilterLimits::new(limits.zip.max_entry_bytes)).ok(),
+            bmp_image(&data, &limits.images.bmp(limits.zip.max_entry_bytes)).ok(),
         )),
         ImageFormat::Gif => Some(raster_plan(
             name,
-            gif_image(&data, &FilterLimits::new(limits.zip.max_entry_bytes)).ok(),
+            gif_image(&data, &limits.images.gif(limits.zip.max_entry_bytes)).ok(),
         )),
         ImageFormat::WebP => Some(raster_plan(
             name,
-            webp_image(&data, &FilterLimits::new(limits.zip.max_entry_bytes)).ok(),
+            webp_image(&data, &limits.images.webp(limits.zip.max_entry_bytes)).ok(),
         )),
         // Recognised, named, and refused at the page level rather than the
         // archive's: an archive of a hundred JPEGs and one AVIF keeps its
@@ -3597,7 +3615,7 @@ fn tiff_plans<'a, E>(
 /// past this ceiling still opens.
 #[cfg(feature = "images")]
 fn tiff_page<'a>(name: &str, data: &[u8], directory: usize, limits: &Limits) -> Plan<'a> {
-    let ceiling = FilterLimits::new(limits.zip.max_entry_bytes);
+    let ceiling = limits.images.tiff(limits.zip.max_entry_bytes);
     let tiff = match tiff_image_directory(data, directory, &ceiling) {
         Ok(tiff) if tiff.width() > 0 && tiff.height() > 0 => tiff,
         _ => return placeholder_plan(name, PageDefect::Undecodable),

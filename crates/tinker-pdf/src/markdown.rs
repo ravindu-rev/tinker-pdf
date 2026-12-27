@@ -87,6 +87,7 @@
 mod formula;
 
 use crate::standalone::TranslationDefect;
+use crate::DocumentLimits;
 use formula::Formula;
 
 /// The deepest a Markdown document's container blocks — block quotes, lists
@@ -363,6 +364,8 @@ struct Parser {
     refmap: RefMap,
     /// Open containers, the document included, for [`MAX_MARKDOWN_NESTING`].
     too_deep: usize,
+    /// As deep as they nest, [`MAX_MARKDOWN_NESTING`] where nobody set it.
+    deepest: usize,
 }
 
 fn is_space_or_tab(c: Option<u8>) -> bool {
@@ -370,7 +373,7 @@ fn is_space_or_tab(c: Option<u8>) -> bool {
 }
 
 impl Parser {
-    fn new() -> Parser {
+    fn new(deepest: usize) -> Parser {
         Parser {
             tree: Tree::new(Block::new(BlockKind::Document, 1)),
             tip: 0,
@@ -389,6 +392,7 @@ impl Parser {
             last_matched: 0,
             refmap: RefMap::default(),
             too_deep: 0,
+            deepest,
         }
     }
 
@@ -826,7 +830,7 @@ impl Parser {
         let first = self.peek(self.next_nonspace);
         let container_is_paragraph =
             matches!(self.tree.nodes[container].kind.kind, BlockKind::Paragraph);
-        let deep = self.depth(container) >= MAX_MARKDOWN_NESTING;
+        let deep = self.depth(container) >= self.deepest;
 
         // Block quote.
         if !self.indented && first == Some(b'>') {
@@ -936,7 +940,7 @@ impl Parser {
         if !self.indented || container_is_list {
             if let Some(data) = self.list_marker(container_is_paragraph) {
                 // The depth a list item reaches is the list's and the item's.
-                if self.depth(container) + 2 > MAX_MARKDOWN_NESTING {
+                if self.depth(container) + 2 > self.deepest {
                     self.too_deep += 1;
                     defects.note(TranslationDefect::NestingTooDeep);
                     return Start::None;
@@ -1552,9 +1556,9 @@ struct InlineParser<'a> {
     /// Bytes of destination and title references may still copy, for the
     /// whole document.
     budget: &'a mut usize,
-    /// Where a `math` element is a formula and not two tags, the bytes the
-    /// document's that turn out to be none may still cost ([`Formula::read`]).
-    formulas: Option<&'a mut usize>,
+    /// Where a `math` element is a formula and not two tags, what the document's
+    /// are read within.
+    formulas: Option<&'a mut formula::Within>,
     defects: &'a mut Defects,
     memo: Memo,
 }
@@ -1597,7 +1601,7 @@ impl<'a> InlineParser<'a> {
         subject: &'a str,
         refmap: &'a RefMap,
         budget: &'a mut usize,
-        formulas: Option<&'a mut usize>,
+        formulas: Option<&'a mut formula::Within>,
         defects: &'a mut Defects,
     ) -> Self {
         InlineParser {
@@ -2197,7 +2201,7 @@ impl<'a> InlineParser<'a> {
 
     /// The formula at the cursor and its end, where formulas are kept.
     fn formula(&mut self) -> Option<(Formula, usize)> {
-        let vain = self.formulas.as_deref_mut()?;
+        let within = self.formulas.as_deref_mut()?;
         let name = self.subject.as_bytes().get(self.pos + 1..self.pos + 5)?;
         if !name.eq_ignore_ascii_case(b"math") {
             return None;
@@ -2208,7 +2212,7 @@ impl<'a> InlineParser<'a> {
         let at = all.binary_search_by_key(&self.pos, |element| element.start);
         let element = all.get(at.ok()?)?.clone();
         let source = subject.get(element.clone())?;
-        Some((Formula::read(source, vain)?, element.end))
+        Some((Formula::read(source, within)?, element.end))
     }
 
     /// §6.6's HTML tag at the cursor, memoising the searches that can fail
@@ -2256,7 +2260,7 @@ impl<'a> InlineParser<'a> {
 
 /// An HTML block's formulas, and the source before, between and after them as
 /// the raw HTML it is.
-fn html_block(literal: &str, vain: &mut usize) -> Tree<Inline> {
+fn html_block(literal: &str, within: &mut formula::Within) -> Tree<Inline> {
     let mut pieces = Vec::new();
     let mut from = 0;
     let raw = |range: std::ops::Range<usize>| literal.get(range).unwrap_or("").to_owned();
@@ -2265,7 +2269,7 @@ fn html_block(literal: &str, vain: &mut usize) -> Tree<Inline> {
         let source = literal
             .get(element.clone())
             .filter(|_| element.start >= from);
-        if let Some(formula) = source.and_then(|source| Formula::read(source, vain)) {
+        if let Some(formula) = source.and_then(|source| Formula::read(source, within)) {
             pieces.push(Inline::Html(raw(from..element.start)));
             pieces.push(Inline::Formula(Box::new(formula)));
             from = element.end;
@@ -3082,8 +3086,8 @@ impl Renderer<'_> {
 
 /// Phases 1 and 2 over a whole document, whose raw HTML is `raw`: a `math`
 /// element in it is a formula where the rest is set as text.
-fn parse(text: &str, raw: RawHtml, defects: &mut Defects) -> Parser {
-    let mut parser = Parser::new();
+fn parse(text: &str, raw: RawHtml, limits: &DocumentLimits, defects: &mut Defects) -> Parser {
+    let mut parser = Parser::new(limits.formats.max_markdown_nesting);
     // Line endings are LF, CR or CRLF (§2.1), and a final one ends the last
     // line rather than starting another.
     let mut lines: Vec<&str> = Vec::new();
@@ -3139,17 +3143,20 @@ fn parse(text: &str, raw: RawHtml, defects: &mut Defects) -> Parser {
             child = parser.tree.nodes[c].next;
         }
     }
-    let mut budget = text.len().max(MAX_MARKDOWN_REFERENCE_BYTES);
+    let mut budget = text.len().max(limits.formats.max_markdown_reference_bytes);
     // The same floor, and four elements deep a document is misread whole.
-    let mut vain = budget.saturating_mul(4);
+    let mut within = formula::Within {
+        vain: budget.saturating_mul(4),
+        limits: limits.xml,
+    };
     for at in leaves {
         let block = &mut parser.tree.nodes[at].kind;
         let content = std::mem::take(&mut block.content);
         let inlines = if let BlockKind::Html { literal, .. } = &block.kind {
-            html_block(literal, &mut vain)
+            html_block(literal, &mut within)
         } else {
             let subject = content.trim_matches(is_ascii_ws);
-            let formulas = (raw == RawHtml::Text).then_some(&mut vain);
+            let formulas = (raw == RawHtml::Text).then_some(&mut within);
             InlineParser::new(subject, &parser.refmap, &mut budget, formulas, defects).parse()
         };
         parser.tree.nodes[at].kind.inlines = Some(inlines);
@@ -3165,7 +3172,7 @@ fn parse(text: &str, raw: RawHtml, defects: &mut Defects) -> Parser {
 #[must_use]
 pub fn to_html(text: &str) -> String {
     let mut defects = Defects::default();
-    let parser = parse(text, RawHtml::Pass, &mut defects);
+    let parser = parse(text, RawHtml::Pass, &DocumentLimits::DEFAULT, &mut defects);
     let mut renderer = Renderer {
         out: String::new(),
         raw: RawHtml::Pass,
@@ -3185,8 +3192,16 @@ pub fn to_html(text: &str) -> String {
 /// one, so the document has the `/Title` its own first line names.
 #[must_use]
 pub fn to_xhtml(text: &str) -> (String, Vec<(TranslationDefect, usize)>) {
+    to_xhtml_within(text, &DocumentLimits::DEFAULT)
+}
+
+/// [`to_xhtml`] of a document that is held to `limits`.
+pub(crate) fn to_xhtml_within(
+    text: &str,
+    limits: &DocumentLimits,
+) -> (String, Vec<(TranslationDefect, usize)>) {
     let mut defects = Defects::default();
-    let parser = parse(text, RawHtml::Text, &mut defects);
+    let parser = parse(text, RawHtml::Text, limits, &mut defects);
     let mut renderer = Renderer {
         out: String::new(),
         raw: RawHtml::Text,

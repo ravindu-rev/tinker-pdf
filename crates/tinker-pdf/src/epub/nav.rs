@@ -102,6 +102,7 @@
 use tinker_pdf_xml::{Doctype, Event, Limits as XmlLimits, Source};
 
 use super::xhtml::{Child, Dom};
+use super::Limits;
 
 /// The NCX namespace (`ncx` 2005-1, §1.3).
 pub const NCX_NAMESPACE: &str = "http://www.daisy.org/z3986/2005/ncx/";
@@ -148,6 +149,11 @@ pub struct NavEntry {
 /// outline over an attribute.
 #[must_use]
 pub fn from_navigation_document(dom: &Dom) -> Vec<NavEntry> {
+    of_navigation_document(dom, &Limits::DEFAULT)
+}
+
+/// [`from_navigation_document`] of a book that is held to `limits`.
+pub(super) fn of_navigation_document(dom: &Dom, limits: &Limits) -> Vec<NavEntry> {
     let toc = dom
         .nodes
         .iter()
@@ -171,7 +177,7 @@ pub fn from_navigation_document(dom: &Dom) -> Vec<NavEntry> {
             .position(|node| node.is_html() && node.name == "ol"),
     };
     match list {
-        Some(list) => entries(dom, list, 0),
+        Some(list) => entries(dom, list, 0, limits),
         None => Vec::new(),
     }
 }
@@ -182,8 +188,8 @@ fn descendant_list(dom: &Dom, at: usize) -> Option<usize> {
 }
 
 /// One `<ol>`'s `<li>` children, as entries.
-fn entries(dom: &Dom, list: usize, depth: usize) -> Vec<NavEntry> {
-    if depth >= MAX_NAV_DEPTH {
+fn entries(dom: &Dom, list: usize, depth: usize, limits: &Limits) -> Vec<NavEntry> {
+    if depth >= limits.max_nav_depth {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -191,7 +197,7 @@ fn entries(dom: &Dom, list: usize, depth: usize) -> Vec<NavEntry> {
         let Child::Element(item) = child else {
             continue;
         };
-        if dom.nodes[*item].name != "li" || out.len() >= MAX_NAV_SIBLINGS {
+        if dom.nodes[*item].name != "li" || out.len() >= limits.max_nav_siblings {
             continue;
         }
         let mut entry = NavEntry {
@@ -210,7 +216,7 @@ fn entries(dom: &Dom, list: usize, depth: usize) -> Vec<NavEntry> {
                     entry.title = text_of(dom, *node);
                     entry.href = dom.nodes[*node].attr("href").map(str::to_owned);
                 }
-                "ol" => entry.children = entries(dom, *node, depth + 1),
+                "ol" => entry.children = entries(dom, *node, depth + 1, limits),
                 _ => {}
             }
         }
@@ -257,13 +263,22 @@ fn innermost<'s>(stack: &'s mut [NavEntry], open: &[bool]) -> Option<&'s mut Nav
 /// it would be building a document model to read four element names out of.
 #[must_use]
 pub fn from_ncx(bytes: &[u8], limits: &XmlLimits) -> Vec<NavEntry> {
+    let limits = Limits {
+        xml: *limits,
+        ..Limits::DEFAULT
+    };
+    of_ncx(bytes, &limits)
+}
+
+/// [`from_ncx`] of a book that is held to `limits`.
+pub(super) fn of_ncx(bytes: &[u8], limits: &Limits) -> Vec<NavEntry> {
     let Ok(source) = Source::new(bytes) else {
         return Vec::new();
     };
     // An NCX carries the DTD-era doctype of `ncx-2005-1.dtd` — every one in
     // this corpus does — so the mode is the same relaxed one a content
     // document is read under and for the same reason.
-    let reader = source.reader_with(limits, Doctype::SkipExternalId);
+    let reader = source.reader_with(&limits.xml, Doctype::SkipExternalId);
 
     // Which of the `navPoint`s that are open are entries: one is passed over
     // where it is deeper than an outline is read, and what is in it is of none.
@@ -284,7 +299,7 @@ pub fn from_ncx(bytes: &[u8], limits: &XmlLimits) -> Vec<NavEntry> {
             Event::Start(element) => match element.local() {
                 "navMap" => in_map = true,
                 "navPoint" => {
-                    let is_entry = in_map && stack.len() < MAX_NAV_DEPTH;
+                    let is_entry = in_map && stack.len() < limits.max_nav_depth;
                     if is_entry {
                         stack.push(NavEntry {
                             title: String::new(),
@@ -342,12 +357,12 @@ pub fn from_ncx(bytes: &[u8], limits: &XmlLimits) -> Vec<NavEntry> {
                     let done = if is_entry { stack.pop() } else { None };
                     if let Some(done) = done {
                         match stack.last_mut() {
-                            Some(parent) if parent.children.len() < MAX_NAV_SIBLINGS => {
+                            Some(parent) if parent.children.len() < limits.max_nav_siblings => {
                                 parent.children.push(done);
                             }
                             Some(_) => {}
                             None => {
-                                if roots.len() < MAX_NAV_SIBLINGS {
+                                if roots.len() < limits.max_nav_siblings {
                                     roots.push(done);
                                 }
                             }

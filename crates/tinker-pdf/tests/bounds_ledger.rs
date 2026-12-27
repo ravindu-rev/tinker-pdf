@@ -7267,29 +7267,48 @@ fn the_derivation_is_the_design_docs_arithmetic() {
 // what an open refuses, so a cap that is added without deciding this fails.
 // ---------------------------------------------------------------------------
 
-/// Every public cap of the object layer, of pictures, colours, content and drawing is in
-/// the table under its own file.
+/// Every public cap of the object layer, of pictures, colours, content and drawing, and of
+/// the formats that are made a document, is in the table under its own file. What has no
+/// constant is a field of its crate's own type, and is none of these.
 #[test]
 fn every_cap_says_whether_a_caller_may_set_it() {
-    let mut said: Vec<(String, String)> = caps()
-        .iter()
+    let caps = caps();
+    let named = caps.iter().filter(|cap| cap.name.starts_with("MAX_"));
+    let mut said: Vec<(String, String)> = named
         .map(|cap| (cap.file.to_owned(), cap.name.to_owned()))
         .collect();
-    said.sort();
     let mut there = declared();
     let decided = [
         "tinker-pdf-cos/src/limits.rs",
-        "tinker-pdf-filters/src/jbig2.rs",
+        "tinker-pdf-filters/",
+        "tinker-pdf-zip/",
+        "tinker-pdf-archive/",
+        "tinker-pdf-xml/",
+        "tinker-pdf-css/",
+        "tinker-pdf-layout/",
+        "tinker-pdf-font/src/container.rs",
+        "tinker-pdf/src/cbz",
+        "tinker-pdf/src/xps.rs",
+        "tinker-pdf/src/epub.rs",
+        "tinker-pdf/src/epub/nav.rs",
+        "tinker-pdf/src/gunzip.rs",
+        "tinker-pdf/src/standalone.rs",
+        "tinker-pdf/src/plain_text.rs",
+        "tinker-pdf/src/markdown.rs",
+        "tinker-pdf/src/mail/",
         "tinker-pdf-color/",
         "tinker-pdf-content/",
         "tinker-pdf-raster/",
         "tinker-pdf-render/",
     ];
     there.retain(|(file, _)| decided.iter().any(|of| file.starts_with(of)));
-    assert_eq!(
-        said, there,
-        "a cap that nobody decided of, or one that is gone"
+    let undecided: Vec<_> = there.iter().filter(|cap| !said.contains(cap)).collect();
+    assert!(
+        undecided.is_empty(),
+        "caps that nobody decided of: {undecided:?}"
     );
+    said.retain(|cap| !there.contains(cap));
+    assert!(said.is_empty(), "caps that are gone: {said:?}");
 }
 
 /// Each limit is the default of one field and no field is without a cap: what

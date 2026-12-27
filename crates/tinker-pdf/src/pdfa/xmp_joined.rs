@@ -22,6 +22,7 @@
 use std::collections::BTreeMap;
 
 use tinker_pdf_cos::ArchivalPart;
+use tinker_pdf_xml::Limits;
 
 use super::is_the_claims;
 use super::xmp::{matches, same, Pairing, Properties, PAIRINGS};
@@ -37,11 +38,17 @@ const NAMED_A_BYTE: usize = 16;
 const NAMED_IN_ANY: usize = 1 << 20;
 
 /// The packet of a document that has `own`, written under a profile of `part` whose claim, with
-/// what `/Info` says, is `claim`. `None` where `own` cannot be read to its end, or takes more room
-/// for its namespaces than [`NAMED_A_BYTE`] has, so that what it says cannot be kept.
-pub(crate) fn joined(own: &[u8], claim: &[u8], part: ArchivalPart) -> Option<Vec<u8>> {
-    let own = XmpPacket::with_markup(own);
-    let claim = XmpPacket::with_markup(claim);
+/// what `/Info` says, is `claim`. `None` where `own` cannot be read to its end within `limits`,
+/// or takes more room for its namespaces than [`NAMED_A_BYTE`] has, so that what it says cannot
+/// be kept.
+pub(crate) fn joined(
+    own: &[u8],
+    limits: &Limits,
+    claim: &[u8],
+    part: ArchivalPart,
+) -> Option<Vec<u8>> {
+    let own = XmpPacket::with_markup(own, limits);
+    let claim = XmpPacket::with_markup(claim, &Limits::DEFAULT);
     let (theirs, ours) = (Properties::of(&own.0)?, Properties::of(&claim.0)?);
     let stays = |pairing: &Pairing| match (members(&theirs, pairing), members(&ours, pairing)) {
         (Some(theirs), Some([ours])) => {
@@ -368,6 +375,11 @@ impl Copying<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is joined of `own`, read under the engine's own limits.
+    fn joined(own: &[u8], claim: &[u8], part: ArchivalPart) -> Option<Vec<u8>> {
+        super::joined(own, &Limits::DEFAULT, claim, part)
+    }
 
     /// What the writer makes for a document of a title.
     const CLAIM: &str = r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>

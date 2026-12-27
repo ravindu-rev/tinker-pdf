@@ -108,7 +108,7 @@ impl Element {
 
 impl Markup {
     /// The markup of `text`, no character of which is one that XML does not have.
-    pub(super) fn of(text: &str) -> Markup {
+    pub(super) fn of(text: &str, limits: &Limits) -> Markup {
         let mut out = Markup::default();
         let source = match Source::new(text.as_bytes()) {
             Ok(source) => source,
@@ -119,8 +119,7 @@ impl Markup {
         };
         // A mark that is there twice is a character of the text the second time.
         let before = text.len() - source.text().len();
-        let limits = Limits::DEFAULT;
-        let mut reader = source.reader(&limits);
+        let mut reader = source.reader(limits);
         let mut names = Names::default();
         let mut open: Vec<Element> = Vec::new();
         loop {
@@ -254,13 +253,15 @@ impl Names {
 }
 
 /// Goes through `text` as far as the start tag that ends at each of `ends`, in their order,
-/// and calls `at` there with what the prefixes stand for in the element that it begins.
+/// and calls `at` there with what the prefixes stand for in the element that it begins. They
+/// are of markup that was read before, within limits that are none past their ceilings.
 pub(super) fn at_each(text: &str, ends: &[usize], mut at: impl FnMut(usize, &Reader<'_>)) {
     let Ok(source) = Source::new(text.as_bytes()) else {
         return;
     };
     let before = text.len() - source.text().len();
-    let mut reader = source.reader(&Limits::DEFAULT);
+    let limits = crate::DocumentLimits::ceilings().xml;
+    let mut reader = source.reader(&limits);
     let mut ends = ends.iter().copied().peekable();
     while ends.peek().is_some() {
         let Some(Ok(event)) = reader.next() else {

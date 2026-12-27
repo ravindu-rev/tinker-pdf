@@ -43,7 +43,7 @@ use tinker_pdf_xml::{Doctype, Event, Source};
 
 use super::markup::{self, Budget, Node, Trouble};
 use super::opc::{Package, PartName};
-use super::{dialect_of, Limits, XpsElementDefect, MAX_XPS_RESOURCE_DEPTH};
+use super::{dialect_of, Limits, XpsElementDefect};
 
 /// Every remote dictionary the fixed pages of one document named.
 ///
@@ -129,7 +129,7 @@ impl Remotes {
         if chain.iter().any(|seen| seen == name) {
             return Ok(Err(XpsElementDefect::BrushCyclic));
         }
-        if chain.len() >= MAX_XPS_RESOURCE_DEPTH {
+        if chain.len() >= limits.max_resource_depth {
             return Ok(Err(XpsElementDefect::BrushTooDeep));
         }
         if !package.has(name) {

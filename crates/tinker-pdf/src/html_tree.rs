@@ -257,12 +257,17 @@ impl HtmlTree {
     /// ([`crate::HtmlReport::warnings`]).
     #[must_use]
     pub fn read(markup: impl AsRef<[u8]>) -> HtmlTree {
+        HtmlTree::read_within(markup.as_ref(), &Limits::DEFAULT.xml)
+    }
+
+    /// [`HtmlTree::read`], held to `limits` in place of the engine's own caps.
+    pub(crate) fn read_within(markup: &[u8], limits: &XmlLimits) -> HtmlTree {
         let Dom {
             nodes,
             root,
             defects,
             warnings,
-        } = xhtml::read_markup_or_html(markup.as_ref(), &Limits::DEFAULT.xml);
+        } = xhtml::read_markup_or_html(markup, limits);
         // The elements where the reader has them, and the texts after them.
         let mut slots: Vec<Slot> = Vec::with_capacity(nodes.len());
         let mut texts: Vec<Slot> = Vec::new();

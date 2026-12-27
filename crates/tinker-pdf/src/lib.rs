@@ -305,8 +305,8 @@ pub use layout_text::{
 /// What a document is held to while it is open ([`OpenOptions::limits`]): every cap a host may
 /// set for one document, in the groups it is set in, and why one was refused.
 pub use limits::{
-    ColourLimits, ContentLimits, DocumentLimits, DrawingLimits, ImageLimits, LimitRefusal,
-    ModelLimits, ObjectLimits, ScriptLimits,
+    ArchiveLimits, ColourLimits, ContentLimits, DocumentLimits, DrawingLimits, FormatLimits,
+    ImageLimits, LimitRefusal, ModelLimits, ObjectLimits, ScriptLimits,
 };
 /// Links a page's text writes — URLs and e-mail addresses — behind
 /// [`Page::detected_links`], and [`create_links`], which writes them as link
@@ -3766,11 +3766,12 @@ impl OpenOptions {
         let Some(provider) = &self.resources else {
             return (None, None);
         };
-        let here = || HostResources::new(Arc::clone(provider));
+        let limits = self.limits.zip;
+        let here = || HostResources::new(Arc::clone(provider)).within(limits);
         match &self.address {
             None => (Some(here()), None),
             Some(address) => match HostResources::at(Arc::clone(provider), address) {
-                Some(host) => (Some(host), None),
+                Some(host) => (Some(host.within(limits)), None),
                 None => (Some(here()), Some(epub::BookOptionDefect::Address)),
             },
         }
@@ -3914,7 +3915,7 @@ fn open_container(
     if let Some(feature) = gates::left_out_by(what) {
         return Err(Refused::LeftOut(feature));
     }
-    let comic = cbz::Limits::DEFAULT;
+    let comic = options.limits.comics();
     #[cfg(feature = "comics")]
     if what != Container::Zip {
         // **One routing table, and this is the delegation that keeps it one.**
@@ -3943,7 +3944,7 @@ fn open_zip(
         return Err(Refused::LeftOut(feature));
     }
     #[cfg(feature = "xps")]
-    let archive = match xps::routed(archive, &xps::Limits::DEFAULT)? {
+    let archive = match xps::routed(archive, &options.limits.fixed_documents())? {
         Routed::Document(pdf, report) => return Ok((pdf, report)),
         Routed::Another(archive) => archive,
     };
@@ -3955,7 +3956,7 @@ fn open_zip(
     let typography = options.typography;
     #[cfg(feature = "epub")]
     let archive = {
-        let (limits, (host, _)) = (epub::Limits::DEFAULT, options.host());
+        let (limits, (host, _)) = (options.limits.books(), options.host());
         match epub::routed(archive, &limits, &layout, typography, host)? {
             Routed::Document(pdf, mut report) => {
                 for defect in unusable {
@@ -3985,8 +3986,14 @@ fn open_zip(
         if let Ok(inner) = cbz::read_entry(&mut archive, only) {
             if standalone::sniff(&inner) == Some(Standalone::Fb2) {
                 let (host, _) = options.host();
-                let (pdf, mut report) =
-                    standalone::synthesise(Standalone::Fb2, &inner, &layout, typography, host)?;
+                let (pdf, mut report) = standalone::synthesise(
+                    Standalone::Fb2,
+                    &inner,
+                    &layout,
+                    typography,
+                    &options.limits,
+                    host,
+                )?;
                 for warning in archive.warnings() {
                     report.warn(ArchiveWarning::Zip(*warning));
                 }
@@ -3998,7 +4005,7 @@ fn open_zip(
         }
     }
     #[cfg(feature = "comics")]
-    return cbz::all_pages(archive, &cbz::Limits::DEFAULT);
+    return cbz::all_pages(archive, &options.limits.comics());
     // One with a picture in it is a comic, which was left out before.
     #[cfg(not(feature = "comics"))]
     Err(ArchiveRefusal::NoImages.into())
@@ -4136,7 +4143,8 @@ impl Document {
     ) -> Result<Document, OpenError> {
         options.check_limits()?;
         let mut met = Vec::new();
-        let opened = Document::open_bytes(bytes.into(), options, &mut Unwrapping::new(), &mut met);
+        let mut wrappings = Unwrapping::under(&options.limits);
+        let opened = Document::open_bytes(bytes.into(), options, &mut wrappings, &mut met);
         let refusal = match opened {
             Err(
                 refusal @ (OpenError::NotAPdf
@@ -4209,7 +4217,8 @@ impl Document {
             Ok(inner) => Document::parsed(inner, options),
             // No object in all of them, so whatever they are they are no PDF:
             // now what they begin with may say, however little it is.
-            Err(_) => match standalone::sniff_last(&bytes) {
+            Err(_) => match standalone::sniff_last(&bytes, options.limits.formats.max_prolog_bytes)
+            {
                 Some(kind) => Document::open_one_file(kind, &bytes, options),
                 None => Err(OpenError::NotAPdf),
             },
@@ -4246,7 +4255,8 @@ impl Document {
         let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
         let (host, unplaced) = options.host();
         unusable.extend(unplaced);
-        let made = standalone::synthesise(kind, bytes, &layout, options.typography, host);
+        let (typography, limits) = (options.typography, &options.limits);
+        let made = standalone::synthesise(kind, bytes, &layout, typography, limits, host);
         let (pdf, mut report) = made.map_err(OpenError::UnsupportedArchive)?;
         // A bare image's page is its own pixels and never the caller's
         // box, so a bad box is only news for a document laid out into one.
@@ -4379,7 +4389,7 @@ impl Document {
     ) -> Result<Document, OpenError> {
         options.check_limits()?;
         let bytes: Arc<[u8]> = bytes.into();
-        let (bytes, gzip_layers) = Unwrapping::new()
+        let (bytes, gzip_layers) = Unwrapping::under(&options.limits)
             .innermost(bytes)
             .map_err(OpenError::Gzip)?;
         if bytes.is_empty() {
@@ -4388,7 +4398,8 @@ impl Document {
         let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
         let (host, unplaced) = options.host();
         unusable.extend(unplaced);
-        let (pdf, mut report) = standalone::markdown(&bytes, &layout, options.typography, host)
+        let (typography, limits) = (options.typography, &options.limits);
+        let (pdf, mut report) = standalone::markdown(&bytes, &layout, typography, limits, host)
             .map_err(OpenError::UnsupportedArchive)?;
         for defect in unusable {
             report.warn(ArchiveWarning::UnusableOption(defect));
@@ -4495,16 +4506,17 @@ impl Document {
             &[u8],
             &epub::BookLayout,
             Typography,
+            &DocumentLimits,
         ) -> Result<standalone::Made, ArchiveRefusal>,
     ) -> Result<Document, OpenError> {
         options.check_limits()?;
-        let unwrapped = Unwrapping::new().innermost(bytes);
+        let unwrapped = Unwrapping::under(&options.limits).innermost(bytes);
         let (bytes, gzip_layers) = unwrapped.map_err(OpenError::Gzip)?;
         if bytes.is_empty() {
             return Err(OpenError::Empty);
         }
         let (layout, unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
-        let translated = translate(&bytes, &layout, options.typography);
+        let translated = translate(&bytes, &layout, options.typography, &options.limits);
         let (pdf, mut report) = translated.map_err(OpenError::UnsupportedArchive)?;
         for defect in unusable {
             report.warn(ArchiveWarning::UnusableOption(defect));
@@ -6073,7 +6085,8 @@ impl Document {
     /// [`XmpPacket::defects`]: crate::xmp::XmpPacket::defects
     #[must_use]
     pub fn xmp(&self) -> Option<xmp::XmpPacket> {
-        Some(xmp::XmpPacket::read(&self.xmp_metadata()?))
+        let limits = &limits::of(self.inner.cover()).xml;
+        Some(xmp::XmpPacket::read_within(&self.xmp_metadata()?, limits))
     }
 
     /// How the document asks to be shown and printed (12.2, Table 147).

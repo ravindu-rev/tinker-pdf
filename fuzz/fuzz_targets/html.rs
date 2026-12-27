@@ -27,7 +27,7 @@
 //!   lane found one element holding a hundred thousand.
 //! - **The tree is no bigger than its input and the clone cap.** The bytes
 //!   of every attribute in the tree are at most the input's length plus
-//!   `MAX_HTML_CLONE_BYTES`, since a clone of a formatting element and a
+//!   `max_html_clone_bytes`, since a clone of a formatting element and a
 //!   `<selectedcontent>`'s copy of an option are the only nodes that copy what
 //!   the input said once.
 //! - **Parsing is deterministic.**
@@ -35,9 +35,10 @@
 //!   EPUB tree built from any HTML document is no deeper than `max_depth`,
 //!   and its parents precede their children, which the cascade requires.
 //!
-//! The control byte picks the four [`Limits`], two bits each, so every cap is
-//! crossable inside one iteration; the body's length picks a fragment context
-//! for a second parse.
+//! The control byte picks the [`Limits`], two bits for each of four and with
+//! the attributes' the two of the tree builder's own, so every cap is crossable
+//! inside one iteration; the body's length picks a fragment context for a
+//! second parse.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -86,7 +87,7 @@ fn check_tree(document: &Document, limits: &Limits, extra: usize, input: usize) 
     // A decoded byte may be three UTF-8 bytes (windows-1252's upper half),
     // and a fragment's context element is one the input did not write.
     assert!(
-        attribute_bytes <= input * 3 + MAX_HTML_CLONE_BYTES,
+        attribute_bytes <= input * 3 + limits.max_html_clone_bytes,
         "{attribute_bytes} bytes of attributes from {input} bytes of input"
     );
     let mut seen = vec![false; nodes.len()];
@@ -116,6 +117,8 @@ fuzz_target!(|data: &[u8]| {
         max_attributes: [0, 2, 16, 256][usize::from((knobs >> 2) & 3)],
         max_name_len: [1, 8, 64, 1024][usize::from((knobs >> 4) & 3)],
         max_tokens: [16, 256, 4096, 65_536][usize::from((knobs >> 6) & 3)],
+        max_html_active_formatting: [1, 8, 64, 1024][usize::from((knobs >> 2) & 3)],
+        max_html_clone_bytes: [0, 64, 4096, MAX_HTML_CLONE_BYTES][usize::from((knobs >> 2) & 3)],
     };
 
     let document = html::parse_bytes(body, &limits);

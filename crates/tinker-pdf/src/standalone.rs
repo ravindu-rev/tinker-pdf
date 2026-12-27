@@ -141,6 +141,7 @@ use crate::epub::read::{Resources, Unavailable};
 use crate::epub::{self, BookLayout, Loose};
 use crate::host_resources::HostResources;
 use crate::typography::Typography;
+use crate::DocumentLimits;
 
 /// The PDF that a document was made into, and the report of what that took.
 pub(crate) type Made = (Vec<u8>, ArchiveReport);
@@ -249,7 +250,8 @@ pub enum TranslationDefect {
     /// [`crate::markdown::MAX_MARKDOWN_REFERENCE_BYTES`] — or the document's
     /// own length, if larger — out of their definitions.
     ///
-    /// Remedy: write the links in place, or shorter ones.
+    /// Remedy: raise `formats.max_markdown_reference_bytes`, of
+    /// `OpenOptions::limits`, or write the links in place, or shorter ones.
     ReferenceBudgetSpent,
     /// An FB2 element FictionBook 2.1's schema does not define, or one in
     /// another namespace, read as its content: its text reaches the page and
@@ -313,7 +315,8 @@ pub enum TranslationDefect {
     PartsNotFound,
     /// Parts of a mail past [`crate::MAX_MAIL_PARTS`], left out.
     ///
-    /// Remedy: save the parts that are left by themselves.
+    /// Remedy: raise `formats.max_mail_parts`, of `OpenOptions::limits`, or
+    /// save the parts that are left by themselves.
     PartsLeftOut,
 }
 
@@ -369,7 +372,7 @@ const HTML_ROOTS: [&str; 15] = [
 /// found no object in the file.
 #[must_use]
 pub fn sniff(bytes: &[u8]) -> Option<Standalone> {
-    sniff_first(bytes).or_else(|| sniff_last(bytes))
+    sniff_first(bytes).or_else(|| sniff_last(bytes, MAX_PROLOG_BYTES))
 }
 
 /// What [`sniff`] says of bytes the PDF parser has not seen.
@@ -388,15 +391,15 @@ pub(crate) fn sniff_first(bytes: &[u8]) -> Option<Standalone> {
 
 /// What [`sniff`] says of bytes that hold no PDF, which the parser has found out:
 /// that they are a BMP, or a markup document whose prolog runs past
-/// [`SNIFF_WINDOW`].
-pub(crate) fn sniff_last(bytes: &[u8]) -> Option<Standalone> {
+/// [`SNIFF_WINDOW`] and is of `most` bytes at the most.
+pub(crate) fn sniff_last(bytes: &[u8], most: usize) -> Option<Standalone> {
     if has_pdf_header(bytes) {
         return None;
     }
     if is_bmp(bytes) {
         return Some(Standalone::Image(ImageFormat::Bmp));
     }
-    let head = first(bytes, MAX_PROLOG_BYTES);
+    let head = first(bytes, most);
     markup(head, head.len() < bytes.len()).kind
 }
 
@@ -628,15 +631,15 @@ pub(crate) fn synthesise(
     bytes: &[u8],
     layout: &BookLayout,
     typography: Typography,
+    limits: &DocumentLimits,
     host: Option<HostResources>,
 ) -> Result<Made, ArchiveRefusal> {
-    let limits = epub::Limits::DEFAULT;
     match kind {
         // The comic path's own body, with no archive around its one entry. Its
         // one refusal that is not a bound, `NoImages`, is for bytes
         // `image_format` does not recognise, and the sniff said it did.
         #[cfg(feature = "images")]
-        Standalone::Image(_) => crate::cbz::pages_from_picture(bytes, &crate::cbz::Limits::DEFAULT),
+        Standalone::Image(_) => crate::cbz::pages_from_picture(bytes, &limits.comics()),
         // What this build was made without is refused by whoever sniffed it.
         #[cfg(not(feature = "images"))]
         Standalone::Image(_) => Err(ArchiveRefusal::NotAZip),
@@ -645,9 +648,9 @@ pub(crate) fn synthesise(
             Vec::new(),
             None,
             host,
-            Page::plain(layout, typography),
+            Page::plain(layout, typography, limits),
         ),
-        Standalone::Fb2 => fb2(bytes, layout, typography, host),
+        Standalone::Fb2 => fb2(bytes, layout, typography, limits, host),
         Standalone::Html => laid_out(
             vec![(
                 String::new(),
@@ -656,7 +659,7 @@ pub(crate) fn synthesise(
             Vec::new(),
             None,
             host,
-            Page::plain(layout, typography),
+            Page::plain(layout, typography, limits),
         ),
     }
 }
@@ -671,11 +674,11 @@ pub(crate) fn markdown(
     bytes: &[u8],
     layout: &BookLayout,
     typography: Typography,
+    limits: &DocumentLimits,
     host: Option<HostResources>,
 ) -> Result<Made, ArchiveRefusal> {
-    let limits = epub::Limits::DEFAULT;
     let (text, malformed) = lossy_utf8(bytes);
-    let (xhtml, defects) = crate::markdown::to_xhtml(&text);
+    let (xhtml, defects) = crate::markdown::to_xhtml_within(&text, limits);
     let not_utf_8 = (malformed > 0).then_some((TranslationDefect::NotUtf8, malformed));
     let before = translated(not_utf_8.into_iter().chain(defects));
     let dom = epub::read::markup(xhtml.as_bytes(), &limits.xml);
@@ -684,7 +687,7 @@ pub(crate) fn markdown(
         before,
         None,
         host,
-        Page::plain(layout, typography),
+        Page::plain(layout, typography, limits),
     )
 }
 
@@ -699,8 +702,9 @@ pub(crate) fn text(
     bytes: &[u8],
     layout: &BookLayout,
     typography: Typography,
+    limits: &DocumentLimits,
 ) -> Result<Made, ArchiveRefusal> {
-    let set = crate::plain_text::set(bytes, layout)?;
+    let set = crate::plain_text::set(bytes, layout, limits)?;
     laid_out(
         vec![(String::new(), Loose::Markup(set.tree))],
         translated(set.defects),
@@ -712,7 +716,7 @@ pub(crate) fn text(
             // Nothing in a text is wrong that it could be a page about: a layout ends
             // where there is too much of one.
             refuses: true,
-            ..Page::plain(layout, typography)
+            ..Page::plain(layout, typography, limits)
         },
     )
 }
@@ -726,8 +730,9 @@ pub(crate) fn mail(
     bytes: &[u8],
     layout: &BookLayout,
     typography: Typography,
+    limits: &DocumentLimits,
 ) -> Result<Made, ArchiveRefusal> {
-    let made = crate::mail::made(bytes, layout)?;
+    let made = crate::mail::made(bytes, layout, limits)?;
     let chapters = made.chapters.into_iter();
     laid_out(
         chapters
@@ -742,7 +747,7 @@ pub(crate) fn mail(
             author: made.author.as_deref(),
             limits: made.limits,
             files: made.files,
-            ..Page::plain(layout, typography)
+            ..Page::plain(layout, typography, limits)
         },
     )
 }
@@ -767,9 +772,9 @@ fn fb2(
     bytes: &[u8],
     layout: &BookLayout,
     typography: Typography,
+    limits: &DocumentLimits,
     host: Option<HostResources>,
 ) -> Result<Made, ArchiveRefusal> {
-    let limits = epub::Limits::DEFAULT;
     let mut before = Vec::new();
     let translated = match crate::fb2::translate(bytes, &limits.xml) {
         Ok((translated, stopped)) => {
@@ -797,7 +802,7 @@ fn fb2(
             before,
             None,
             host,
-            Page::plain(layout, typography),
+            Page::plain(layout, typography, limits),
         );
     };
     before.extend(self::translated(translated.defects.iter().copied()));
@@ -810,8 +815,7 @@ fn fb2(
         Page {
             sheet: crate::fb2::STYLESHEET,
             author: translated.author.as_deref(),
-            limits,
-            ..Page::plain(layout, typography)
+            ..Page::plain(layout, typography, limits)
         },
     )
 }
@@ -853,14 +857,14 @@ struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
-    fn plain(layout: &'a BookLayout, typography: Typography) -> Page<'a> {
+    fn plain(layout: &'a BookLayout, typography: Typography, limits: &DocumentLimits) -> Page<'a> {
         Page {
             layout,
             typography,
             sheet: "",
             title: None,
             author: None,
-            limits: epub::Limits::DEFAULT,
+            limits: limits.books(),
             refuses: false,
             files: Vec::new(),
         }
@@ -1318,7 +1322,8 @@ mod tests {
         ] {
             let bytes = behind(prolog, SNIFF_WINDOW, "<svg/>");
             assert_eq!(sniff_first(&bytes), None, "{prolog}");
-            assert_eq!(sniff_last(&bytes), Some(Standalone::Svg), "{prolog}");
+            let told = sniff_last(&bytes, MAX_PROLOG_BYTES);
+            assert_eq!(told, Some(Standalone::Svg), "{prolog}");
             assert!(may_be_told_last(first(&bytes, SNIFF_WINDOW), true));
         }
         // Each construct cut at each of its bytes by the window's end.
@@ -1336,7 +1341,8 @@ mod tests {
                 let bytes = behind("", SNIFF_WINDOW - cut, &whole);
                 let head = first(&bytes, SNIFF_WINDOW);
                 let told = sniff_first(&bytes);
-                assert_eq!(told.or_else(|| sniff_last(&bytes)), Some(Standalone::Svg));
+                let last = told.or_else(|| sniff_last(&bytes, MAX_PROLOG_BYTES));
+                assert_eq!(last, Some(Standalone::Svg));
                 assert!(
                     told.is_some() || may_be_told_last(head, true),
                     "{whole} cut at {cut} is not asked about again"

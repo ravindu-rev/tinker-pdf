@@ -1027,7 +1027,7 @@ impl<'a> ColourFace<'a> {
             [1.0, 0.0, 0.0, -1.0, 0.0, 0.0],
             bbox,
             &prefix,
-            MAX_BITMAP_BYTES,
+            Limits::new(MAX_BITMAP_BYTES),
             data_image,
         );
         let unwritten = drawn.refused + drawn.images_unresolved;

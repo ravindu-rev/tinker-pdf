@@ -892,6 +892,14 @@ pub struct Limits {
     /// it to an entry takes the cap it was measured against. See
     /// [`opc::Package::open`].
     pub zip_name_len: usize,
+    /// Resources that lead to one another. See [`MAX_XPS_RESOURCE_DEPTH`].
+    pub max_resource_depth: usize,
+    /// Brushes that are drawings, within one another. See [`MAX_XPS_VISUAL_DEPTH`].
+    pub max_visual_depth: usize,
+    /// What a picture is decoded under, by its format.
+    pub images: crate::ImageLimits,
+    /// What a colour profile is read under.
+    pub colours: crate::ColourLimits,
 }
 
 impl Limits {
@@ -905,6 +913,10 @@ impl Limits {
         max_synthesised: MAX_SYNTHESISED_PDF,
         xml: XmlLimits::DEFAULT,
         zip_name_len: zip_limits::MAX_ZIP_NAME_LEN,
+        max_resource_depth: MAX_XPS_RESOURCE_DEPTH,
+        max_visual_depth: MAX_XPS_VISUAL_DEPTH,
+        images: crate::ImageLimits::DEFAULT,
+        colours: crate::ColourLimits::DEFAULT,
     };
 }
 
@@ -1152,6 +1164,11 @@ pub enum XpsElementDefect {
     /// reason: a `{StaticResource}` chain longer than
     /// [`MAX_XPS_RESOURCE_DEPTH`], and a `VisualBrush` nest deeper than
     /// [`MAX_XPS_VISUAL_DEPTH`].
+    ///
+    /// Remedy: write the brushes with fewer drawings and dictionaries inside
+    /// each other. `formats.max_xps_visual_depth` and
+    /// `formats.max_xps_resource_depth`, of `OpenOptions::limits`, go no higher
+    /// than they are by themselves.
     BrushTooDeep,
     /// A `ContextColor` (15.2.5) whose ICC profile part is missing, is not a
     /// profile, or names a data colour space ICC.1 does not.
@@ -1991,7 +2008,7 @@ fn draw(
                             remotes: &remotes,
                             profiles: &profiles,
                             page: (width, height),
-                            xml: &limits.xml,
+                            limits,
                         },
                         &mut budget,
                     ),

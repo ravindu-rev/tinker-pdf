@@ -240,6 +240,7 @@ fuzz_target!(|data: &[u8]| {
         max_import_depth: 8,
         max_elements,
         max_matches,
+        ..Limits::DEFAULT
     };
 
     let context = MediaContext::screen(432.0, 648.0);

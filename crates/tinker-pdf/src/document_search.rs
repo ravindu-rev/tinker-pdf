@@ -1732,16 +1732,17 @@ impl Said<'_> {
 
     /// The text of `/RC`.
     fn rich_text(&mut self, annotation: &Dict) -> Option<Arc<str>> {
+        let limits = &crate::limits::of(self.doc).xml;
         let Some(stream) = rich_stream(self.doc, annotation) else {
             let markup = self.copies.text(self.doc, annotation, b"RC")?;
-            return Some(plain_text(&markup).into());
+            return Some(plain_text(&markup, limits).into());
         };
         if let Some(says) = self.streams.get(&stream) {
             return Some(Arc::clone(says));
         }
         let markup = self.doc.stream_decoded(stream).unwrap_or_default();
         self.copies.charge(markup.len()).then_some(())?;
-        let says: Arc<str> = plain_text(&decode_text_string(&markup)).into();
+        let says: Arc<str> = plain_text(&decode_text_string(&markup), limits).into();
         self.streams.insert(stream, Arc::clone(&says));
         Some(says)
     }

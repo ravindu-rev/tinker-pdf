@@ -60,7 +60,7 @@ use tinker_pdf_cos::{
     DeviceSpace, DocumentBuilder, ExtGState, FormXObject, Glyph, MaskKind, PlacedGlyph, Shading,
     ShadingPattern, StateMask, TilingPattern, TilingType, TransparencyGroup,
 };
-use tinker_pdf_xml::{Doctype, Event, Limits as XmlLimits, Source};
+use tinker_pdf_xml::{Doctype, Event, Source};
 
 use super::brush::{
     self, Brush, BrushError, ContextColour, ImageTile, Mask, Paint, Placement, TileMode, Units,
@@ -74,18 +74,8 @@ use super::markup::{self, Budget, Node, Trouble};
 use super::opc::PartName;
 use super::profiles::Profiles;
 use super::resources::Remotes;
-use super::{XpsElementDefect, UNITS_TO_POINTS};
+use super::{Limits, XpsElementDefect, UNITS_TO_POINTS};
 use crate::cbz::PLACEHOLDER_GREY;
-
-/// How deep a chain of `{StaticResource}` aliases may run.
-///
-/// Declared in [`super::MAX_XPS_RESOURCE_DEPTH`], which carries the ledger.
-use super::MAX_XPS_RESOURCE_DEPTH;
-
-/// How deep a `VisualBrush` may nest inside another.
-///
-/// Declared in [`super::MAX_XPS_VISUAL_DEPTH`], which carries the ledger.
-use super::MAX_XPS_VISUAL_DEPTH;
 
 /// One fixed page, painted.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -146,7 +136,7 @@ impl Painter {
         budget: &mut Budget,
     ) -> Result<Drawn, Trouble> {
         let source = Source::new(bytes).map_err(|_| Trouble::Markup)?;
-        let mut reader = source.reader_with(around.xml, Doctype::Refuse);
+        let mut reader = source.reader_with(&around.limits.xml, Doctype::Refuse);
 
         // The root has already been checked by the spine — it is a `FixedPage`
         // in one of the two dialects, or this part would never have become a
@@ -211,8 +201,8 @@ pub struct Surroundings<'a> {
     /// page height. Everything else in this module works in markup units on
     /// purpose, so the numbers in a content stream are the numbers in the file.
     pub page: (f64, f64),
-    /// What the markup reader may spend on one part.
-    pub xml: &'a XmlLimits,
+    /// What the package is held to, and what the markup reader may spend on one part.
+    pub limits: &'a Limits,
 }
 
 /// One open element that has content of its own.
@@ -1619,7 +1609,7 @@ impl State<'_> {
                 return Err(Refused::Brush(XpsElementDefect::BrushCyclic));
             }
         }
-        if self.visuals.len() >= MAX_XPS_VISUAL_DEPTH {
+        if self.visuals.len() >= self.around.limits.max_visual_depth {
             return Err(Refused::Brush(XpsElementDefect::BrushTooDeep));
         }
         // Pushed whether or not the brush was keyed, so the depth is the
@@ -2300,7 +2290,7 @@ impl State<'_> {
         let mut seen: Vec<String> = Vec::new();
         let mut wanted = key.to_string();
         let mut visible = self.dictionaries.len();
-        for _ in 0..=MAX_XPS_RESOURCE_DEPTH {
+        for _ in 0..=self.around.limits.max_resource_depth {
             if seen.contains(&wanted) {
                 return Err(XpsElementDefect::BrushCyclic);
             }

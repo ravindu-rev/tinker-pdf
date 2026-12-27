@@ -746,6 +746,7 @@ fuzz_target!(|data: &[u8]| {
         max_break_work,
         max_layout_work,
         max_pages,
+        ..Limits::DEFAULT
     };
 
     let mut bytes = Bytes {

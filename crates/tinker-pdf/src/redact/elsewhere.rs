@@ -462,7 +462,8 @@ impl Elsewhere {
             self.index.met.remove(&named.num);
             self.index.meets(named, At::a(kind));
         }
-        self.index.goes_on(editor, shares, &mut Reading::new());
+        let mut files = Reading::of(editor);
+        self.index.goes_on(editor, shares, &mut files);
     }
 
     /// Takes in every word that is said. False where a file says more.

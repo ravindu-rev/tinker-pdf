@@ -334,6 +334,7 @@ fn in_comments_within(
     mut budget: usize,
 ) -> Spelling {
     let own = document_language(doc);
+    let limits = &crate::limits::of(doc.document()).xml;
     let mut spelling = Spelling {
         texts,
         unread: review.unread,
@@ -367,7 +368,7 @@ fn in_comments_within(
         };
         for (of, text) in [
             (AnnotationText::Contents, contents.unwrap_or_default()),
-            (AnnotationText::RichText, rich_text::words(&markup)),
+            (AnnotationText::RichText, rich_text::words(&markup, limits)),
         ] {
             let words = misspelled(&text, language.as_deref().or(own.as_deref()), dictionary);
             if !words.is_empty() {

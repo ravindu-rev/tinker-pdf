@@ -1029,6 +1029,7 @@ pub fn html(c: &mut Choices) -> HtmlDocument {
         max_attributes: *c.pick(&[256, 2, 16, 0]),
         max_name_len: *c.pick(&[1024, 4, 64, 1]),
         max_tokens: *c.pick(&[1 << 20, 64, 512, 16]),
+        ..tinker_pdf_xml::Limits::DEFAULT
     };
     let doctype = c.below(3) as u8;
     let tree = tree(c);

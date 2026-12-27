@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::cbz::ArchiveTotal;
+use crate::xps;
 use crate::Typography;
 use tinker_pdf_zip::write::{EntryOptions, Writer};
 

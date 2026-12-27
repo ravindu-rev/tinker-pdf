@@ -208,7 +208,7 @@ pub fn register(
 /// space's visible box, which a group's form takes as its `/BBox` and a spread
 /// gradient reaches across. Every resource the scene registers is named from
 /// `prefix`, so two scenes written into one document name nothing alike, and
-/// an `<image>` resolves through `resolve`, at most `entry_limit` bytes. The
+/// an `<image>` resolves through `resolve`, decoded within `entry_limit`. The
 /// scene's text is set in the standard faces, which is what a scene with no
 /// faces of its own has; a caller whose format forbids text has the scene
 /// drop it ([`tinker_pdf_svg::Context::restricted`]).
@@ -218,7 +218,7 @@ pub(crate) fn scene_operators(
     base: [f64; 6],
     extent: [f64; 4],
     prefix: &[u8],
-    entry_limit: usize,
+    entry_limit: FilterLimits,
     mut resolve: impl FnMut(&str) -> Option<Vec<u8>>,
 ) -> (Vec<u8>, Drawn) {
     let fonts = Fonts::new(super::typeface::FaceSet::EMPTY);
@@ -260,7 +260,7 @@ pub struct Placement {
     /// posture: a raster bigger than the biggest file the container may hold
     /// is not a picture, and a host that lowered the ceiling can tell its own
     /// decision from `MAX_PNG_SAMPLES`.
-    pub entry_limit: usize,
+    pub entry_limit: FilterLimits,
 }
 
 impl Placement {
@@ -350,7 +350,7 @@ struct Writer<'b, 'f, 'm> {
     fonts: &'b Fonts<'f>,
     metrics: &'b BookMetrics<'m>,
     resolve: &'b mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    entry_limit: usize,
+    entry_limit: FilterLimits,
     /// What every resource name this writer hands out begins with.
     prefix: Vec<u8>,
     /// The next resource number this page hands out.
@@ -817,7 +817,7 @@ impl Writer<'_, '_, '_> {
             return known.clone();
         }
         let name = self.name("I");
-        let embedded = embed(self.builder, name, href, self.entry_limit, self.resolve);
+        let embedded = embed(self.builder, name, href, &self.entry_limit, self.resolve);
         self.images.insert(href.to_owned(), embedded.clone());
         embedded
     }
@@ -1509,7 +1509,7 @@ fn embed(
     builder: &mut DocumentBuilder,
     resource: Vec<u8>,
     href: &str,
-    limit: usize,
+    limit: &FilterLimits,
     resolve: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
 ) -> Option<Embedded> {
     let bytes = resolve(href)?;
@@ -1528,7 +1528,7 @@ fn embed_samples(
     builder: &mut DocumentBuilder,
     name: &[u8],
     bytes: &[u8],
-    limit: usize,
+    limit: &FilterLimits,
 ) -> Option<(f64, f64)> {
     // The same two routes `cbz.rs` takes, and for its reasons: a JPEG is
     // placed verbatim because re-encoding is generational loss the caller
@@ -1543,7 +1543,7 @@ fn embed_samples(
     // raster bigger than the biggest file the container may hold is not a
     // picture, and the number is the *host's* rather than the decoder's so a
     // host that lowered it can tell its decision from `MAX_PNG_SAMPLES`.
-    let png = tinker_pdf_cos::png_image(bytes, &FilterLimits::new(limit)).ok()?;
+    let png = tinker_pdf_cos::png_image(bytes, limit).ok()?;
     let image = png.image();
     let shape = image_shape(&image)?;
     builder.add_image(name, &image).then_some(shape)

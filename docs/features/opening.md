@@ -751,7 +751,10 @@ Each is a field named after its constant, in groups:
 - `images`, its pictures as they are decoded, and `colours`, its ICC profiles and
   the functions that its colours go through;
 - `content`, what a page's operators may have, and `drawing`, the pixels of a
-  page and what painting it may take.
+  page and what painting it may take;
+- `formats`, a document that is no PDF as it is made one, `zip` and `archives`,
+  the archive that it is, and `xml`, `css`, `layout` and `svg`, its markup, its
+  style, its lines and its drawings.
 
 `DocumentLimits::default()` has the engine's own caps, at which nothing is
 different, and `DocumentLimits::ceilings()` the most that each may be: a limit

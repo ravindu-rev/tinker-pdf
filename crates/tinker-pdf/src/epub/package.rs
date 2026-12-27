@@ -278,7 +278,7 @@ use std::collections::BTreeMap;
 
 use tinker_pdf_xml::{Doctype, Event, Source};
 
-use super::{Limits, MAX_EPUB_FALLBACK_DEPTH};
+use super::Limits;
 use crate::cbz::ArchiveRefusal;
 
 // ---- The names the package document fixes -----------------------------------
@@ -793,6 +793,9 @@ pub struct Package {
     right_to_left: bool,
     rendition_layout: RenditionLayout,
     defects: Vec<PackageDefect>,
+    /// How many items stand in for one another, one after another
+    /// ([`Limits::max_fallback_depth`]).
+    longest_chain: usize,
 }
 
 impl Package {
@@ -1007,7 +1010,7 @@ impl Package {
             };
             // It took one link fewer than there are items to come this far, and
             // this one is the next.
-            if chain.len() > MAX_EPUB_FALLBACK_DEPTH {
+            if chain.len() > self.longest_chain {
                 return (chain, FallbackDefect::TooDeep);
             }
             chain.push(found);
@@ -1058,6 +1061,10 @@ pub enum FallbackDefect {
     /// The chain revisits an item it has already been through.
     Cyclic,
     /// The chain is longer than [`MAX_EPUB_FALLBACK_DEPTH`].
+    ///
+    /// Remedy: raise `formats.max_epub_fallback_depth`, of
+    /// `OpenOptions::limits`, or have the item name what can be shown in fewer
+    /// steps.
     TooDeep,
 }
 
@@ -1367,6 +1374,7 @@ pub fn parse(bytes: &[u8], path: &str, limits: &Limits) -> Result<Package, Archi
         right_to_left,
         rendition_layout,
         defects,
+        longest_chain: limits.max_fallback_depth,
     })
 }
 

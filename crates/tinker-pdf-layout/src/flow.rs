@@ -89,7 +89,6 @@ use crate::floats::{Ceilings, FloatContext, Placed};
 use crate::fragment::Reached;
 use crate::grapheme;
 use crate::hyphenate::{self, Dictionary};
-use crate::limits::MAX_EMBEDDING_DEPTH;
 use crate::math::{self, Formula, MathElement, MathNode};
 use crate::metrics::{
     FirstStrong, FontRequest, LineRun, Metrics, Neighbour, Offer, Shaper, ShapingContext, Share,
@@ -1186,7 +1185,7 @@ struct Builder<'a, M: Metrics> {
     /// The explicit bidi levels the inline boxes being gathered open, outermost
     /// first: what each [`Piece`] — and so each [`TextRun`] — carries for the
     /// painter's UAX #9. Bounded by UAX #9's own depth, past which X1 ignores
-    /// an embedding anyway ([`MAX_EMBEDDING_DEPTH`]).
+    /// an embedding anyway ([`Limits::max_embedding_depth`]).
     embeddings: EmbeddingStack,
     /// How many aligned subtrees the inline boxes met so far have begun ([`Subtree`]).
     subtrees: usize,
@@ -1839,7 +1838,7 @@ impl<'n> Flattened<'n> {
 /// and the same stack as the pieces carry it.
 ///
 /// **Shared, not copied.** Every piece, and every run cut from it, carries
-/// the whole stack, up to [`MAX_EMBEDDING_DEPTH`] levels of twelve bytes —
+/// the whole stack, up to [`Limits::max_embedding_depth`] levels of twelve bytes —
 /// and a copy each was a kilobyte and a half on every line of a paragraph
 /// inside 125 nested isolating spans: a 400 KB paragraph of one-word lines
 /// peaked at 855 MB against 259 MB without the spans (review of lane 8C).
@@ -3774,7 +3773,7 @@ impl<M: Metrics> Builder<'_, M> {
         let embedding = (!style.is_block_level())
             .then(|| embedding_of(style, anchor))
             .flatten()
-            .filter(|_| self.embeddings.len() < MAX_EMBEDDING_DEPTH);
+            .filter(|_| self.embeddings.len() < self.limits.max_embedding_depth);
         if let Some(embedding) = embedding {
             self.embeddings.push(embedding);
         }
@@ -8347,6 +8346,10 @@ impl<M: Metrics> math::Host for Builder<'_, M> {
 
     fn max_depth(&self) -> usize {
         self.limits.max_depth
+    }
+
+    fn max_assembly_glyphs(&self) -> usize {
+        self.limits.max_math_assembly_glyphs
     }
 }
 

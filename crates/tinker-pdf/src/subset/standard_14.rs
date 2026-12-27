@@ -341,15 +341,15 @@ fn claims_conformance(view: &CosDocument, work: Option<&Arc<Work>>) -> bool {
         return true;
     }
     let packet = crate::stats::xmp(view, work).unwrap_or_default();
-    if crate::pdfa::is_claimed(&packet) || crate::pdfua::is_claimed(&packet) {
+    let limits = &crate::limits::of(view).xml;
+    if crate::pdfa::is_claimed(&packet, limits) || crate::pdfua::is_claimed(&packet, limits) {
         return true;
     }
     let packet = crate::pdfa::readable(&packet);
     let Ok(source) = Source::new(&packet) else {
         return false;
     };
-    let limits = tinker_pdf_xml::Limits::default();
-    let mut events = source.reader(&limits).map_while(Result::ok);
+    let mut events = source.reader(limits).map_while(Result::ok);
     events.any(|event| match event {
         Event::Start(element) => {
             let attributes = element.attributes().iter();

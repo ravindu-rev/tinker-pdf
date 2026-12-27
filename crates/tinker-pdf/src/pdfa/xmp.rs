@@ -36,7 +36,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use tinker_pdf_cos::{decode_text_string, pages, parse_date, CosDocument, Date, Dict, ObjRef};
 use tinker_pdf_xml::limits::MAX_XML_NAME_LEN;
-use tinker_pdf_xml::{Event, Source};
+use tinker_pdf_xml::{Event, Limits, Source};
 
 use super::xmp_extension::Extensions;
 use super::xmp_schemas::Written;
@@ -175,12 +175,13 @@ pub(super) fn rules(
     // 6.7.5 / 6.6.2.1 / 6.7.2.1, in every part and before the packet is
     // read for properties: the header is an instruction ahead of the first
     // element, and a packet whose body does not parse still has one.
-    packet_header(&packet, None, out);
+    let limits = &crate::limits::of(&document.inner).xml;
+    packet_header(&packet, limits, None, out);
     each_page_packet(&document.inner, judging, |page, packet| {
-        packet_header(packet, Some(page.reference), out);
+        packet_header(packet, limits, Some(page.reference), out);
     });
 
-    let stated = XmpPacket::read(&packet);
+    let stated = XmpPacket::read_within(&packet, limits);
     let Some(properties) = Properties::of(&stated) else {
         out.push(Raw::file(
             clauses::METADATA,
@@ -712,13 +713,14 @@ fn predefined_schema_membership(
     judging: &Judging<'_>,
     out: &mut Vec<Raw>,
 ) {
-    let main = super::xmp_extension::read(catalog);
+    let limits = &crate::limits::of(&document.inner).xml;
+    let main = super::xmp_extension::read(catalog, limits);
     if judge_packet(stated, None, &main, &main, part, out) {
         judging.miss(UnreachedPart::Packet, None, None);
     }
     each_page_packet(&document.inner, judging, |page, packet| {
-        let current = super::xmp_extension::read(packet);
-        let packet = XmpPacket::read(packet);
+        let current = super::xmp_extension::read(packet, limits);
+        let packet = XmpPacket::read_within(packet, limits);
         if judge_packet(&packet, Some(page.reference), &current, &main, part, out) {
             judging.miss(UnreachedPart::Packet, Some(page.index), None);
         }
@@ -736,13 +738,12 @@ fn predefined_schema_membership(
 /// one string, so they are split here — by name, never by a substring
 /// search, which would read an `id` containing the letters `bytes` as the
 /// attribute.
-fn packet_header(packet: &[u8], object: Option<ObjRef>, out: &mut Vec<Raw>) {
+fn packet_header(packet: &[u8], limits: &Limits, object: Option<ObjRef>, out: &mut Vec<Raw>) {
     let packet = super::readable(packet);
     let Ok(source) = Source::new(&packet) else {
         return;
     };
-    let limits = tinker_pdf_xml::Limits::default();
-    for event in source.reader(&limits) {
+    for event in source.reader(limits) {
         match event {
             Ok(Event::Instruction {
                 target: "xpacket",
@@ -1431,7 +1432,7 @@ mod tests {
     /// catalog packet's extension schemas.
     fn members(body: &str, part: Part, main: &Extensions) -> Vec<String> {
         let packet = packet(body);
-        let current = super::super::xmp_extension::read(packet.as_bytes());
+        let current = super::super::xmp_extension::read(packet.as_bytes(), &Limits::DEFAULT);
         let mut out = Vec::new();
         let packet = XmpPacket::read(packet.as_bytes());
         judge_packet(&packet, None, &current, main, part, &mut out);
@@ -1462,7 +1463,7 @@ mod tests {
              </rdf:li></rdf:Seq></pdfaSchema:property></rdf:li></rdf:Bag>\
              </pdfaExtension:schemas></rdf:Description>"
         );
-        super::super::xmp_extension::read(packet(&body).as_bytes())
+        super::super::xmp_extension::read(packet(&body).as_bytes(), &Limits::DEFAULT)
     }
 
     /// The **main package** term, which parts 2 and 3 have and part 1 does

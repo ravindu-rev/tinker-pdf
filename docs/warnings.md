@@ -165,7 +165,7 @@ Why a container this build recognises could not be opened as a document.
 | `MultiDisk` | Spanned or multi-disk. The fragment that happens to be here is not the archive. | Put the parts together with the program that split them, and open the whole archive. |
 | `Zip64OutOfBounds` | A Zip64 field declares a size or offset the archive cannot contain. | Get the file again from where it came: this copy is damaged. |
 | `NoImages` | A valid archive holding not one image entry. | Look at what is in the archive: it has no picture that could be a page. |
-| `TooLarge` | A bound was spent: `MAX_CBZ_PAGES`, `MAX_SYNTHESISED_PDF`, `crate::xps::MAX_XPS_PARTS`, `crate::xps::MAX_XPS_PAGES`, or one of the archive reader's own. | Split the document: it has more than the engine makes one of. |
+| `TooLarge` | A bound was spent: `MAX_CBZ_PAGES`, `MAX_SYNTHESISED_PDF`, `crate::xps::MAX_XPS_PARTS`, `crate::xps::MAX_XPS_PAGES`, or one of the archive reader's own. | Raise the limit that it passes, of `OpenOptions::limits`: of `formats` for its pages, its parts and the document that it is made, and of `zip` or `archives` for its archive. Or split the document. |
 | `UnreadablePackage` | An OPC package that claims to be an XPS and whose own structure will not read. | Get the file again from where it came, or have the program that made it write it again. |
 | `Interleaved` | An interleaved package whose pieces (OPC 7.2.4's `…/[0].piece` items) do not assemble into a part: a piece number missing or repeated, no `.last` piece or one that is not the highest, a number with a leading zero, or a part stored both whole and in pieces. | Have the program that made the package write its parts whole. |
 | `InvalidPartName` | A package holding an item that is not a part name (OPC 6.2.2.2) and is not the content-types item. | Have the program that made the package name its parts as OPC does. |
@@ -192,12 +192,12 @@ What synthesising a document from an archive tolerated (ruling 10).
 | `Rar` | What the **RAR** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32. | What [`cbz::RarWarning`](#cbzrarwarning) says |
 | `PlaceholderPage` | An entry that is an image became a placeholder page. **The page count and every page number after it are unchanged**, which is the whole reason the entry was not dropped. | What [`PageDefect`](#pagedefect) says |
 | `DegradedImage` | The image reached the page and something about it was degraded: a raster short by whole rows, a dropped ancillary chunk, a file that stopped before its end marker. | Get the picture again from where it came, or write it again. |
-| `FramesLeftOut` | An animated GIF or WebP that was opened by itself, of which each frame is a page, has more frames than there are pages. A bound came first: on the pages of a document (`MAX_CBZ_PAGES`), on its size (`MAX_SYNTHESISED_PDF`), on the samples of an animation's frames together (`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`), or on those of one picture, where the canvas that the frames are put on is past it. The pages before the bound are all there, so the document is one that stops short. | Split the animation, or make its frames smaller. |
+| `FramesLeftOut` | An animated GIF or WebP that was opened by itself, of which each frame is a page, has more frames than there are pages. A bound came first: on the pages of a document (`MAX_CBZ_PAGES`), on its size (`MAX_SYNTHESISED_PDF`), on the samples of an animation's frames together (`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`), or on those of one picture, where the canvas that the frames are put on is past it. The pages before the bound are all there, so the document is one that stops short. | Raise `formats.max_cbz_pages`, `formats.max_synthesised_pdf` or `images.max_animation_samples`, of `OpenOptions::limits`, or split the animation, or make its frames smaller. |
 | `ComicInfo` | A `ComicInfo.xml` is present and did not become the document's `/Info`. | What [`ComicInfoDefect`](#comicinfodefect) says |
 | `XpsPage` | A synthesised **fixed page** is a placeholder rather than the picture the package holds. | What [`XpsPageDefect`](#xpspagedefect) says |
 | `XpsElement` | One **element** of a fixed page is not the picture its markup describes. | What [`XpsElementDefect`](#xpselementdefect) says |
 | `Ocf` | What OCF 3.3 §4.3.2 tolerated about a book's container. | What [`epub::ocf::OcfWarning`](#epubocfocfwarning) says |
-| `PagesApart` | The pages of a container that is read by ranges (`crate::Document::open_streaming`) are not in one document, for they pass a total together that one may not: this one, for which the same bytes are refused as `ArchiveRefusal::TooLarge` where they are opened whole. | Open the container a page at a time, as it is, or split it. |
+| `PagesApart` | The pages of a container that is read by ranges (`crate::Document::open_streaming`) are not in one document, for they pass a total together that one may not: this one, for which the same bytes are refused as `ArchiveRefusal::TooLarge` where they are opened whole. | Raise `formats.max_synthesised_pdf`, of `OpenOptions::limits`, or open the container a page at a time, as it is, or split it. |
 | `Package` | What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document. | What [`epub::package::PackageDefect`](#epubpackagepackagedefect) says |
 | `EncryptedResource` | A file of a book's container is encrypted, and this build has no key to it (OCF, EPUB 3.3 §4.2.6.3.2). | Read the book with a program that has its key. The engine has none. |
 | `UnwritableTextRun` | A shaped text run could not be written into a page's content stream, so the words it carried are on no page. | Use another font for that text. |
@@ -211,7 +211,7 @@ What synthesising a document from an archive tolerated (ruling 10).
 | `ImageNotDrawn` | An `<img>` in an XHTML content document that **did not become a box on the page**, or an `<object>` that did not and that has nothing in it to be shown instead, with the number of them in that document that failed the same way. | What [`cbz::ImageDefect`](#cbzimagedefect) says |
 | `BackgroundImageNotDrawn` | A `background-image` (`css-backgrounds-3` §2.2) that did not reach the page: its `url()` named nothing the container holds, or bytes that are no picture this build reads. | What [`cbz::ImageDefect`](#cbzimagedefect) says |
 | `StylesheetUnresolved` | A `<link rel="stylesheet">`, or an `@import` of one of the document's sheets, that produced no sheet, so the document was set **without rules its author wrote**. | Put the style sheet at the path that is named, or hand in what serves it with `OpenOptions::with_resources`. |
-| `StylesheetRefused` | A stylesheet of the document, linked or a `<style>` element's, past one of the style reader's bounds: longer than one sheet may be, or one that spends what is left of the rules, declarations or tokens a document may have. None of its rules apply. | Split the style sheet, or take out the rules that are not used. |
+| `StylesheetRefused` | A stylesheet of the document, linked or a `<style>` element's, past one of the style reader's bounds: longer than one sheet may be, or one that spends what is left of the rules, declarations or tokens a document may have. None of its rules apply. | Raise the limit of `css` that it passes, of `OpenOptions::limits`, or split the style sheet, or take out the rules that are not used. |
 | `HostResourceRefused` | A resource the document named outside itself was not taken from the host that answers for them (`crate::OpenOptions::resources`): its bytes were past a bound, or it was one name more than a document may ask for. | What [`HostRefusal`](#hostrefusal) says |
 | `Translation` | What translating a Markdown or FB2 document into the reader's tree had to do, with how many times. | What [`standalone::TranslationDefect`](#standalonetranslationdefect) says |
 | `UnimplementedProperty` | A CSS property this build does not implement, and **how many elements it reached**. | None is needed where the page looks as it should. Otherwise style it with the properties that `docs/features/epub.md` lists. |
@@ -289,7 +289,7 @@ What laying a page out could not honour, said out loud.
 | `ContentOverflowedPage` | Content that did not fit the width and was drawn outside the page box. | Give the content a width that the page has, or let it wrap. |
 | `OutOfFlowInFormula` | An element inside a formula that floats or is positioned absolutely, laid out in its place in the formula. | As above |
 | `NotationNotDrawn` | A formula's `menclose`, or one of MathML 3's elementary mathematics elements, set as a row of what it holds: its characters are drawn, and the lines it would draw round them are not. MathML Core has neither. Counted per element. | Write the formula with the elements of MathML Core. |
-| `OperatorPartsCapped` | An operator of a formula drawn shorter than what it stands beside, since what builds it at that size is more than `limits::MAX_MATH_ASSEMBLY_GLYPHS` glyphs. Counted per operator. | None in the engine, which builds no longer operator. |
+| `OperatorPartsCapped` | An operator of a formula drawn shorter than what it stands beside, since what builds it at that size is more than `limits::MAX_MATH_ASSEMBLY_GLYPHS` glyphs. Counted per operator. | Raise `layout.max_math_assembly_glyphs`, of `OpenOptions::limits`, for the formula of a document. Another has no longer operator than the engine builds by itself. |
 | `TableRowTallerThanPage` | A table row that holds something higher than a page. Nothing says this: that is on each page that has some of it (`Page::cuts`). | Make the row shorter than a page, or allow a break inside it. |
 | `RowspanPastTheRowGroup` | A table cell whose `rowspan` reaches past the last row of its row group, clamped to it. CSS 2.2 §17.5: *"the cell is clamped so that it does not extend beyond the last row"*. | Give the cell a `rowspan` that ends with its group. |
 | `FlexLineTallerThanPage` | The same of a flex line, which nothing says either. | Make the line shorter than a page. |
@@ -372,7 +372,7 @@ Why a `ComicInfo.xml` that is present did not become metadata.
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
-| `TooLarge` | Past `MAX_COMIC_INFO_BYTES`, so the parse was never attempted. | Write a shorter `ComicInfo.xml`. |
+| `TooLarge` | Past `MAX_COMIC_INFO_BYTES`, so the parse was never attempted. | Raise `formats.max_comic_info_bytes`, of `OpenOptions::limits`, or write a shorter `ComicInfo.xml`. |
 | `EntryRefused` | The container would not hand the entry's bytes over: encrypted, a checksum failure, a compression method not read here, a tar entry that is not a file. | Pack `ComicInfo.xml` again, with deflate and without a password. |
 | `Unreadable` | Markup that is not well formed, an encoding that will not decode, a document type declaration, or one of `tinker-pdf-xml`'s four caps. | Write `ComicInfo.xml` as XML that is well formed, in UTF-8. |
 | `NotComicInfo` | Well-formed markup whose root element is not `ComicInfo`. | Write the file with `ComicInfo` as its first element, or leave it out. |
@@ -685,8 +685,8 @@ Why a gzip file did not open as the document it wraps.
 | Variant | What it means | Remedy |
 | --- | --- | --- |
 | `Unreadable` | It does not read: its header or its data is damaged or cut off, or what inflated is not what its checksum and its size say (RFC 1952 2.3). | What [`GzipError`](#gziperror) says |
-| `TooDeep` | It is wrapped in more gzip files than `MAX_GZIP_NESTING`. | Unpack the file once or twice yourself, and open what is in it. |
-| `TooLarge` | What it wraps is past `MAX_GUNZIPPED_BYTES`. | Unpack the file yourself, and open it from a source (`Document::open_streaming`). |
+| `TooDeep` | It is wrapped in more gzip files than `MAX_GZIP_NESTING`. | Raise `formats.max_gzip_nesting`, of `OpenOptions::limits`, or unpack the file once or twice yourself, and open what is in it. |
+| `TooLarge` | What it wraps is past `MAX_GUNZIPPED_BYTES`. | Raise `formats.max_gunzipped_bytes`, of `OpenOptions::limits`, or unpack the file yourself, and open it from a source (`Document::open_streaming`). |
 
 ### `HandlerFault`
 
@@ -716,9 +716,9 @@ Why a resource a document named was not taken from its host.
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
-| `TooLarge` | The host answered with more than `tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`. | Have the host answer with a smaller file. |
-| `BudgetSpent` | The bytes would have taken all the document holds of its host past `tinker_pdf_zip::limits::MAX_ZIP_INFLATED`. | Name fewer or smaller files in the document. |
-| `TooMany` | The document had asked for `tinker_pdf_zip::limits::MAX_ZIP_ENTRIES` names already, so this one was not asked for. | Name fewer files in the document. |
+| `TooLarge` | The host answered with more than `tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`. | Raise `zip.max_entry_bytes`, of `OpenOptions::limits`, or have the host answer with a smaller file. |
+| `BudgetSpent` | The bytes would have taken all the document holds of its host past `tinker_pdf_zip::limits::MAX_ZIP_INFLATED`. | Raise `zip.max_inflated_total`, of `OpenOptions::limits`, or name fewer or smaller files in the document. |
+| `TooMany` | The document had asked for `tinker_pdf_zip::limits::MAX_ZIP_ENTRIES` names already, so this one was not asked for. | Raise `zip.max_entries`, of `OpenOptions::limits`, or name fewer files in the document. |
 
 ### `HtmlBoxError`
 
@@ -1125,7 +1125,7 @@ Why an image was refused outright.
 | `PaletteLength` | A PLTE whose length was not a multiple of three. | As above |
 | `PaletteTooLarge` | A PLTE with more entries than the bit depth can index (11.2.3: the entry count "shall not exceed the range that can be represented in the image bit depth"). A 1-bit indexed image may name two colours. | As above |
 | `MissingImageData` | Not one IDAT chunk. There is no image, as distinct from a damaged one. | As above |
-| `TooManySamples` | `MAX_PNG_SAMPLES` would be spent. Refused before any buffer exists. | Write the picture smaller. No option moves the bound. |
+| `TooManySamples` | `MAX_PNG_SAMPLES` would be spent. Refused before any buffer exists. | Write the picture smaller, or, for the picture of a document that is no PDF, raise `images.max_png_samples`, of `OpenOptions::limits`. |
 | `ExceedsOutputLimit` | The raster would be larger than the caller's own `Limits::max_output`. Separate from `PngError::TooManySamples` because one number is this crate's and the other is the caller's, and a caller that lowered its own wants to see its own back. | Raise the limit of the call, or write the picture smaller. |
 
 ### `PngReadError`
@@ -1503,10 +1503,10 @@ Why a document produced no scene at all.
 | --- | --- | --- |
 | `Unreadable` | The bytes are not well-formed XML, or the parser refused them — which includes `<!DOCTYPE` with an internal subset, refused by name. | Write the drawing as XML that is well formed, without a document type of its own. |
 | `NotAnSvg` | The root element is not an `<svg>`. | Give a drawing whose first element is `<svg>`, in the namespace of SVG. |
-| `TooDeep` | Past `Limits::max_depth`. | Write the drawing with fewer groups inside each other. |
-| `TooManyNodes` | Past `Limits::max_nodes`. | Simplify the drawing, or split it. |
-| `TooManySegments` | Past `Limits::max_segments`. | Simplify the drawing's paths, or split it. |
-| `TooManyUses` | Past `Limits::max_uses`, or a `<use>` — or a `<marker>` — that reaches itself. | Write what is used over again fewer times, and nothing that uses itself. |
+| `TooDeep` | Past `Limits::max_depth`. | Write the drawing with fewer groups inside each other. `svg.max_depth`, of `OpenOptions::limits`, goes no higher than it is by itself. |
+| `TooManyNodes` | Past `Limits::max_nodes`. | Simplify the drawing, or split it, or, for one that a document has or is, raise `svg.max_nodes`, of `OpenOptions::limits`. |
+| `TooManySegments` | Past `Limits::max_segments`. | Simplify the drawing's paths, or split it, or, for one that a document has or is, raise `svg.max_segments`, of `OpenOptions::limits`. |
+| `TooManyUses` | Past `Limits::max_uses`, or a `<use>` — or a `<marker>` — that reaches itself. | Write what is used over again fewer times, and nothing that uses itself. For a drawing that a document has or is, raise `svg.max_uses`, of `OpenOptions::limits`. |
 | `TooMuchStyle` | Selector matching crossed `tinker-pdf-css`'s own budget. | Write fewer style rules, or simpler ones. |
 | `IdUnresolved` | `read_element` was asked for an `id` no element of the document has: there is no picture to read, as distinct from an element that drew nothing. | Name an element that the drawing has. |
 
@@ -1951,12 +1951,12 @@ Why the input was refused, one variant per reason.
 | `TextBeforeRoot` | Character data before the root element, which the prolog has no room for. | As above |
 | `ContentAfterRoot` | Anything but whitespace, a comment or a processing instruction after the root element's end tag — a second root, most often. | As above |
 | `NoRootElement` | The input held a prolog and no element. | Get a whole copy of the file: there is no element in it. |
-| `DepthCap` | `Limits::max_depth`. Per part, and not the total. | Write the text with fewer elements inside each other. No option of a document's open moves the bound. |
-| `AttributeCap` | `Limits::max_attributes`. Per element, and not the total. | Write fewer attributes on one element. |
-| `NameCap` | `Limits::max_name_len`. Per name, and not the total. | Write shorter names. |
-| `TokenCap` | `Limits::max_tokens`. **The total**, which a per-item cap is not. | Split the document. A text of so many parts may be made to exhaust its reader. |
-| `FormattingCap` | `limits::MAX_HTML_ACTIVE_FORMATTING`: HTML's list of active formatting elements, which only `html`'s tree builder keeps. | Close each element of formatting that is opened, such as `<b>`. |
-| `CloneCap` | `limits::MAX_HTML_CLONE_BYTES`: the attribute bytes `html`'s tree builder copies onto clones of formatting elements. A total, per parse. | Close each element of formatting that is opened, such as `<b>`. |
+| `DepthCap` | `Limits::max_depth`. Per part, and not the total. | Write the text with fewer elements inside each other. `xml.max_depth`, of `OpenOptions::limits`, goes no higher than it is by itself. |
+| `AttributeCap` | `Limits::max_attributes`. Per element, and not the total. | Write fewer attributes on one element, or, for the markup of a document, raise `xml.max_attributes`, of `OpenOptions::limits`. |
+| `NameCap` | `Limits::max_name_len`. Per name, and not the total. | Write shorter names, or, for the markup of a document, raise `xml.max_name_len`, of `OpenOptions::limits`. |
+| `TokenCap` | `Limits::max_tokens`. **The total**, which a per-item cap is not. | Split the document, or, for the markup of one that is known, raise `xml.max_tokens`, of `OpenOptions::limits`. A text of so many parts may be made to exhaust its reader. |
+| `FormattingCap` | `limits::MAX_HTML_ACTIVE_FORMATTING`: HTML's list of active formatting elements, which only `html`'s tree builder keeps. | Close each element of formatting that is opened, such as `<b>`, or, for the markup of a document, raise `xml.max_html_active_formatting`, of `OpenOptions::limits`. |
+| `CloneCap` | `limits::MAX_HTML_CLONE_BYTES`: the attribute bytes `html`'s tree builder copies onto clones of formatting elements. A total, per parse. | Close each element of formatting that is opened, such as `<b>`, or, for the markup of a document, raise `xml.max_html_clone_bytes`, of `OpenOptions::limits`. |
 
 ### `XmlWarning`
 
@@ -1988,7 +1988,7 @@ Why one element of a fixed page is not the picture the markup describes.
 | `OpacityUnreadable` | An `Opacity` that is not a number in `[0, 1]`. **Refused.** | As above |
 | `BrushUnresolved` | A `{StaticResource}` naming a key no dictionary in scope holds. **Painted grey.** | Put the brush in a dictionary that the page can see, under the key that is named. |
 | `BrushCyclic` | A brush that reaches itself. **Painted grey**, and refused rather than recursed. | As above |
-| `BrushTooDeep` | A brush nested past its depth cap. **Painted grey.** Not the same as a cycle and never reported as one. | As above |
+| `BrushTooDeep` | A brush nested past its depth cap. **Painted grey.** Not the same as a cycle and never reported as one. | Write the brushes with fewer drawings and dictionaries inside each other. `formats.max_xps_visual_depth` and `formats.max_xps_resource_depth`, of `OpenOptions::limits`, go no higher than they are by themselves. |
 | `ColourProfileUnresolved` | A `ContextColor` (15.2.5) whose ICC profile part is missing, is not a profile, or names a data colour space ICC.1 does not. | Put the colour profile into the package at the path that is named. |
 | `ColourProfileChannels` | A `ContextColor` whose `nCLR` profile cannot be placed as a `/DeviceN` space: more than `profiles::MAX_XPS_DEVICE_N_CHANNELS` channels — ECMA-388 15.2.5 names `2CLR` through `8CLR` — or no transform this build can evaluate. | State the colour in a space of eight channels at the most, or in sRGB. |
 | `BrushUnreadable` | A colour or a gradient that is not 15's syntax. **Painted grey.** | As above |
@@ -2264,7 +2264,7 @@ Why an archive could not be opened at all.
 | `MultiVolume` | One volume of a multi-volume set. | Unpack the whole set, and pack the files into one archive. |
 | `Encrypted` | An encrypted archive: the headers themselves are enciphered, so there is nothing to walk. | Unpack the archive with the program that has its password, and pack the files without one. |
 | `FirstHeaderCorrupt` | The first header does not checksum, so there is no chain to follow. | Get the archive again from where it came: this copy is damaged. |
-| `TooManyEntries` | Past `Limits::max_entries`. | Raise `Limits::max_entries`, or pack fewer files. |
+| `TooManyEntries` | Past `Limits::max_entries`. | Raise `Limits::max_entries`, for a document `archives.max_rar_entries`, of `OpenOptions::limits`, or pack fewer files. |
 
 ### `cbz::RarWarning`
 
@@ -2294,7 +2294,7 @@ Why one entry's bytes were not handed over.
 | `CrcMismatch` | The folder decompressed and this entry's CRC-32 does not match what the archive recorded. | Get the archive again from where it came: this copy is damaged. |
 | `Truncated` | The folder decompressed to fewer bytes than the substream table says this entry occupies. | Get the archive again from where it came: this copy is damaged. |
 | `UnsupportedCoder` | The archive's coder is one this build does not implement, discovered at read rather than at open because another folder was readable. | Pack the files again with LZMA2, which 7-Zip does by itself, or as ZIP. |
-| `TooLarge` | The folder's output is past `Limits::max_unpacked`. | Raise `Limits::max_unpacked`, where the archive comes from somebody who is trusted. |
+| `TooLarge` | The folder's output is past `Limits::max_unpacked`. | Raise `Limits::max_unpacked`, for a document `archives.max_7z_unpacked`, of `OpenOptions::limits`, where the archive comes from somebody who is trusted. |
 
 ### `cbz::SevenZipError`
 
@@ -2309,7 +2309,7 @@ Why an archive could not be opened at all.
 | `HeaderOutOfRange` | The header is past `Limits::max_unpacked`, or points outside the file. | Raise `Limits::max_unpacked` where the archive is large and trusted. Otherwise get it again: this copy is damaged. |
 | `BadHeader` | The header decompressed but is not the grammar — a property id out of place, a count that does not match, a `NUMBER` that runs off the end. | As above |
 | `HeaderCrcMismatch` | The header's own CRC-32 does not match. | As above |
-| `TooManyEntries` | Past `Limits::max_entries`, `Limits::max_folders` or `Limits::max_coders`. | Raise the limit that it passes, or pack fewer files. |
+| `TooManyEntries` | Past `Limits::max_entries`, `Limits::max_folders` or `Limits::max_coders`. | Raise the limit that it passes, for a document one of `archives`, of `OpenOptions::limits`, or pack fewer files. |
 | `UnsupportedCoder` | A coder this build does not implement, by its 7z method id. | Pack the files again with LZMA2, which 7-Zip does by itself, or as ZIP. |
 | `Encrypted` | AES-256 (`06F10701`). A named non-goal, shared with `tinker-pdf-zip`. | Unpack the archive with the program that has its password, and pack the files without one. |
 | `NotAChain` | A folder whose coder graph is not a tree this build can walk: a coder with more than one output, an in-stream fed twice or by nothing, a bind pair naming a stream that does not exist, a cycle, or a coder this build reads declaring stream counts that are not its own (BCJ2 has four inputs, every other coder one). | Pack the files again with LZMA2, which 7-Zip does by itself, or as ZIP. |
@@ -2345,7 +2345,7 @@ Why an archive could not be opened at all.
 | Variant | What it means | Remedy |
 | --- | --- | --- |
 | `NotATar` | The first header carries no `ustar` magic, or the file is shorter than one header block. | Look at what the file is: it is no tar archive, or one of the oldest kind, which does not say that it is one. |
-| `TooManyEntries` | Past `Limits::max_entries`. | Raise `Limits::max_entries`, or pack fewer files. |
+| `TooManyEntries` | Past `Limits::max_entries`. | Raise `Limits::max_entries`, for a document `archives.max_tar_entries`, of `OpenOptions::limits`, or pack fewer files. |
 
 ### `cbz::TarWarning`
 
@@ -2381,8 +2381,8 @@ Why one entry was refused.
 | `OversizedStream` | The stream had more to give than the entry's declared uncompressed size. The declaration is what bounded the decode, so the excess is evidence the declaration was a lie rather than a size to allocate for. | As above |
 | `SizeMismatch` | What came out is not the length that was declared. | As above |
 | `ChecksumMismatch` | The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that is ever made of bytes that are passed through untouched. | As above |
-| `EntryTooLarge` | The entry's declared size is at or past `Limits::max_entry_bytes`, so it was refused before anything was inflated. Per-entry, and not the archive's total. | Raise `Limits::max_entry_bytes`, where the archive comes from somebody who is trusted. |
-| `ArchiveBudgetSpent` | `Limits::max_inflated_total` is spent. The archive's total, which a per-entry cap is not. | Raise `Limits::max_inflated_total`, where the archive comes from somebody who is trusted. |
+| `EntryTooLarge` | The entry's declared size is at or past `Limits::max_entry_bytes`, so it was refused before anything was inflated. Per-entry, and not the archive's total. | Raise `Limits::max_entry_bytes`, for a document `zip.max_entry_bytes`, of `OpenOptions::limits`, where the archive comes from somebody who is trusted. |
+| `ArchiveBudgetSpent` | `Limits::max_inflated_total` is spent. The archive's total, which a per-entry cap is not. | Raise `Limits::max_inflated_total`, for a document `zip.max_inflated_total`, of `OpenOptions::limits`, where the archive comes from somebody who is trusted. |
 
 ### `cbz::ZipError`
 
@@ -2394,7 +2394,7 @@ Why a whole archive was refused.
 | `Damaged` | ZIP structure is present and nothing could be recovered from it. | Get the archive again from where it came. |
 | `MultiDisk` | Spanned or multi-disk. A disk number other than zero refuses the archive rather than reading the fragment that happens to be here. | Put the parts together with the program that split them, and give the whole archive. |
 | `Zip64OutOfBounds` | A Zip64 locator or record declares a size or offset the archive cannot contain, or one this platform's `usize` cannot hold. | Get the archive again from where it came: this copy is damaged. |
-| `TooManyEntries` | More entries than `Limits::max_entries`. The archive is refused rather than truncated to the cap: a truncated entry list is a document with pages missing from the end and nothing saying so. | Raise `Limits::max_entries`, or pack fewer files. |
+| `TooManyEntries` | More entries than `Limits::max_entries`. The archive is refused rather than truncated to the cap: a truncated entry list is a document with pages missing from the end and nothing saying so. | Raise `Limits::max_entries`, for a document `zip.max_entries`, of `OpenOptions::limits`, or pack fewer files. |
 
 ### `cbz::ZipWarning`
 
@@ -2568,8 +2568,8 @@ Why a page is the neutral placeholder rather than the chapter it stands for: wha
 | `Encrypted` | The content document is encrypted, and this build has no key to it (`ocf::Ocf::is_encrypted`). The pages of a book that are not encrypted are drawn all the same: OCF encrypts each file by itself (§4.2.6.3.2). | Read the book with a program that has its key. The engine has none. |
 | `SvgUnreadable` | An SVG content document (§6.2) that would not read at all. | What [`SvgReadRefusal`](#svgreadrefusal) says |
 | `Fallback` | §3.5.1's fallback chain does not reach an EPUB content document. | What [`epub::package::FallbackDefect`](#epubpackagefallbackdefect) says |
-| `NotStyled` | The cascade refused the document: one of `tinker-pdf-css`'s caps fired. | Write fewer style rules, or split the chapter. |
-| `NotFragmented` | Layout or fragmentation refused the document: one of `tinker-pdf-layout`'s caps fired, or the page box has no usable area. | Split the chapter, or give the page a size that has room. |
+| `NotStyled` | The cascade refused the document: one of `tinker-pdf-css`'s caps fired. | Raise the limit of `css` that it passes, of `OpenOptions::limits`, or write fewer style rules, or split the chapter. |
+| `NotFragmented` | Layout or fragmentation refused the document: one of `tinker-pdf-layout`'s caps fired, or the page box has no usable area. | Raise the limit of `layout` that it passes, of `OpenOptions::limits`, or split the chapter, or give the page a size that has room. |
 
 ### `epub::obfuscation::KeyDefect`
 
@@ -2643,12 +2643,12 @@ Why a §3.5.1 fallback chain did not reach an EPUB content document.
 
 **Remedy.** Have the book's `manifest` give the chapter a `fallback` that is XHTML or SVG.
 
-| Variant | What it means |
-| --- | --- |
-| `NoFallback` | The item is not a content document and names no `fallback`. |
-| `Unresolved` | A `fallback` names an `id` the manifest does not hold. |
-| `Cyclic` | The chain revisits an item it has already been through. |
-| `TooDeep` | The chain is longer than `MAX_EPUB_FALLBACK_DEPTH`. |
+| Variant | What it means | Remedy |
+| --- | --- | --- |
+| `NoFallback` | The item is not a content document and names no `fallback`. | As above |
+| `Unresolved` | A `fallback` names an `id` the manifest does not hold. | As above |
+| `Cyclic` | The chain revisits an item it has already been through. | As above |
+| `TooDeep` | The chain is longer than `MAX_EPUB_FALLBACK_DEPTH`. | Raise `formats.max_epub_fallback_depth`, of `OpenOptions::limits`, or have the item name what can be shown in fewer steps. |
 
 ### `epub::package::PackageDefect`
 
@@ -2714,7 +2714,7 @@ Why a WOFF did not become a font.
 | `TableChecksum` | A table's `origChecksum` disagrees with the table that came out (WOFF 1.0 §5). | As above |
 | `Unpackable` | A table would not decompress, or decompressed to the wrong length. | As above |
 | `UnknownTransform` | The transform on a table is one this build has no reverse for (WOFF 2.0 §4.1: "If a decoder encounters a table entry that specifies an unknown transformation version number the entire font MUST be rejected"). | Use the font as TrueType or OpenType, or compressed by WOFF 2.0 as it was published. |
-| `ExceedsOutputLimit` | The reconstructed font would be larger than the caller allowed. | Use another font, or a smaller part of this one: it unpacks to more than one font may be. |
+| `ExceedsOutputLimit` | The reconstructed font would be larger than the caller allowed. | Use another font, or a smaller part of this one: it unpacks to more than one font may be. For the font of a book, raise `formats.max_unpacked_face`, of `OpenOptions::limits`. |
 
 ### `epub::xhtml::MarkupDefect`
 
@@ -2722,7 +2722,7 @@ What could not be read about a content document.
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
-| `Truncated` | The reader stopped before the end of the document: a well-formedness error, a cap, or an encoding this build does not decode. | Write the chapter as XHTML that is well formed. What is past the place is on no page. |
+| `Truncated` | The reader stopped before the end of the document: a well-formedness error, a cap, or an encoding this build does not decode. | Write the chapter as XHTML that is well formed. What is past the place is on no page. Where a cap stopped the reader, raise the limit of `xml` that it is, of `OpenOptions::limits`. |
 | `Empty` | The document has no element at all. | Write the chapter again: there is nothing in it. |
 | `NotXml` | The XML reader refused the document and HTML's own parser (WHATWG §13.2), which reads every input to its end, read it instead: a loose HTML file, or HTML handed to `DocumentBuilder::from_html`. Refused for its syntax — it is not well-formed — or, beside `MarkupDefect::EncodingNotDecoded`, for an encoding XML's reader does not decode. Never said of an EPUB chapter, which is XHTML by its media type. | None is needed where the page looks as it should: a browser reads the file so too. |
 | `Undecodable` | Bytes the decoder in front of HTML's parser could not map — malformed UTF-8 or UTF-16 after its byte order mark, or a byte the single-byte table a `<meta>` or an XML declaration named leaves unmapped, as windows-1253 leaves 0xAA — each read as U+FFFD. Never windows-1252, HTML's default, whose table maps all 256 bytes. | Save the file as UTF-8, or name the encoding that it is in. |
@@ -3468,7 +3468,7 @@ What translating a document written in another language into the EPUB reader's t
 | `NotUtf8` | Markdown bytes that are not UTF-8, each malformed sequence read as U+FFFD. | Save the file as UTF-8. |
 | `RawHtmlAsText` | Raw HTML in Markdown, set as the text it is rather than passed through: a tag that is not well-formed XML would stop the reader and lose the rest of the document. Counted per tag, or per block, or per piece of one that a formula divides; a `math` element is a formula and no raw HTML. | Write it in Markdown, or open the file as HTML. |
 | `NestingTooDeep` | A Markdown block quote or list item that would have opened past `crate::markdown::MAX_MARKDOWN_NESTING`, read as text instead; or an emphasis, strong emphasis or link that would have nested its element past the 202 elements that cap bounds a document to, set without the element and with its text, or a formula that would have, set as its source, so that the XML reader is never stopped by depth and nothing after the nest is lost. Of a mail, a part that has parts or is a message past `crate::MAX_MAIL_NESTING`, attached as the file it is. | Write the text with fewer quotes and lists inside each other. |
-| `ReferenceBudgetSpent` | A Markdown reference link read as the text it is written as, because the document's references had already copied `crate::markdown::MAX_MARKDOWN_REFERENCE_BYTES` — or the document's own length, if larger — out of their definitions. | Write the links in place, or shorter ones. |
+| `ReferenceBudgetSpent` | A Markdown reference link read as the text it is written as, because the document's references had already copied `crate::markdown::MAX_MARKDOWN_REFERENCE_BYTES` — or the document's own length, if larger — out of their definitions. | Raise `formats.max_markdown_reference_bytes`, of `OpenOptions::limits`, or write the links in place, or shorter ones. |
 | `UnknownElement` | An FB2 element FictionBook 2.1's schema does not define, or one in another namespace, read as its content: its text reaches the page and its structure does not. | None is needed for the text: it is there. Write the element that the schema has for it. |
 | `BinaryUnreadable` | An FB2 `<binary>` whose base64 would not decode, so the picture that names it is not drawn. | Write the picture into the book again. |
 | `UnmappedByte` | Bytes of an FB2, or of a mail's text, that the single-byte encoding it names leaves unmapped, each read as U+FFFD — the Encoding Standard's own *replacement* error mode. Counted per byte. | Save the file as UTF-8, or name the encoding that it is in. |
@@ -3479,7 +3479,7 @@ What translating a document written in another language into the EPUB reader's t
 | `TransferCodingDamaged` | What of a mail's base64 or quoted-printable is neither: a character that is not in the alphabet, which is passed over, and an escape that is none, which stands as it is written. | Get the mail again from where it came. |
 | `CharsetNotDecoded` | Texts of a mail in an encoding that is not read here, or that has no such name: each read as UTF-8 where it is that, and else as windows-1252. | Open that part by itself, saved as UTF-8. |
 | `PartsNotFound` | Parts of a mail that are said to have parts and have none that a boundary tells: each read by the boundary that its lines show, or else as a text. | Get the mail again from where it came, or save its parts by themselves. |
-| `PartsLeftOut` | Parts of a mail past `crate::MAX_MAIL_PARTS`, left out. | Save the parts that are left by themselves. |
+| `PartsLeftOut` | Parts of a mail past `crate::MAX_MAIL_PARTS`, left out. | Raise `formats.max_mail_parts`, of `OpenOptions::limits`, or save the parts that are left by themselves. |
 
 ## `structure`
 

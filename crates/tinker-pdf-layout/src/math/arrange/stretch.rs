@@ -2,7 +2,6 @@
 //! ([`Construction`]).
 
 use super::Size;
-use crate::limits::MAX_MATH_ASSEMBLY_GLYPHS;
 use crate::metrics::{Assembly, AssemblyPart, Construction, MathGlyph, StretchAxis};
 use crate::MathPart;
 
@@ -83,6 +82,7 @@ pub(super) fn shape(
     (glyph, own): (MathGlyph, Size),
     axis: StretchAxis,
     target: f64,
+    most: usize,
     boxes: &dyn Fn(MathGlyph) -> Size,
 ) -> Shaped {
     if along(own, axis) >= target {
@@ -96,7 +96,7 @@ pub(super) fn shape(
     construction
         .assembly
         .as_ref()
-        .and_then(|assembly| build(assembly, axis, target, boxes))
+        .and_then(|assembly| build(assembly, axis, target, most, boxes))
         .or_else(|| sizes.last().map(size))
         .unwrap_or_else(|| Shaped::own(own))
 }
@@ -119,8 +119,8 @@ pub(super) fn display_size(
 
 /// 5.3.1's assembly for the stretch size `target`: each extender repeated as
 /// often as reaches it with the least overlap the joints may have, and then
-/// every joint overlapped alike by as much as still does. `None` for one that
-/// repeating its extenders does not make larger.
+/// every joint overlapped alike by as much as still does, of `most` glyphs at the
+/// most. `None` for one that repeating its extenders does not make larger.
 ///
 /// The overlap is bounded by the connectors that meet, which an assembly's
 /// outer ends are not among, and one shorter than the least overlap overlaps by
@@ -129,6 +129,7 @@ pub(super) fn build(
     assembly: &Assembly,
     axis: StretchAxis,
     target: f64,
+    most: usize,
     boxes: &dyn Fn(MathGlyph) -> Size,
 ) -> Option<Shaped> {
     let measure = |extender: bool| {
@@ -141,7 +142,7 @@ pub(super) fn build(
     };
     let (extenders, extender_size) = measure(true);
     let (others, other_size) = measure(false);
-    if extenders == 0 || others > MAX_MATH_ASSEMBLY_GLYPHS {
+    if extenders == 0 || others > most {
         return None;
     }
     // The shortest connector that meets another, each extender drawn so often.
@@ -180,7 +181,7 @@ pub(super) fn build(
             (short / adds).ceil().max(2.0)
         }
     };
-    let most = (MAX_MATH_ASSEMBLY_GLYPHS - others) / extenders;
+    let most = (most - others) / extenders;
     let capped = needed > most as f64;
     let times = if capped { most } else { needed as usize };
 
@@ -241,6 +242,7 @@ pub(super) fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::MAX_MATH_ASSEMBLY_GLYPHS;
 
     /// What grows, and what it grows into.
     const OWN: MathGlyph = MathGlyph::Char('(');
@@ -319,6 +321,7 @@ mod tests {
                 (OWN, own()),
                 StretchAxis::Block,
                 target,
+                MAX_MATH_ASSEMBLY_GLYPHS,
                 &boxes,
             )
         };
@@ -343,7 +346,14 @@ mod tests {
         // for 14 they overlap by their connectors' 4 and are 16 tall.
         assert_eq!(ids(&grown(18.0)), [1, 3]);
         assert_eq!(grown(18.0).size.ascent, 18.0);
-        let short = build(&fence(), StretchAxis::Block, 14.0, &boxes).expect("built");
+        let short = build(
+            &fence(),
+            StretchAxis::Block,
+            14.0,
+            MAX_MATH_ASSEMBLY_GLYPHS,
+            &boxes,
+        )
+        .expect("built");
         assert_eq!((ids(&short), short.size.ascent), (vec![1, 3], 16.0));
     }
 
@@ -351,7 +361,14 @@ mod tests {
     /// the whole's.
     #[test]
     fn an_arrow_is_built_along_the_line() {
-        let built = build(&fence(), StretchAxis::Inline, 30.0, &boxes).expect("built");
+        let built = build(
+            &fence(),
+            StretchAxis::Inline,
+            30.0,
+            MAX_MATH_ASSEMBLY_GLYPHS,
+            &boxes,
+        )
+        .expect("built");
         assert_eq!(built.size.width, 30.0);
         assert_eq!((built.size.ascent, built.size.descent), (7.5, 2.5));
         let xs: Vec<f64> = built.parts.iter().map(|part| part.x).collect();
@@ -374,7 +391,16 @@ mod tests {
             min_overlap: 1.0,
             italic: 0.0,
         };
-        let built = |target| build(&arrow, StretchAxis::Inline, target, &boxes).expect("built");
+        let built = |target| {
+            build(
+                &arrow,
+                StretchAxis::Inline,
+                target,
+                MAX_MATH_ASSEMBLY_GLYPHS,
+                &boxes,
+            )
+            .expect("built")
+        };
         assert_eq!(
             (ids(&built(16.0)), built(16.0).size.width),
             (vec![2, 1], 16.0)
@@ -399,13 +425,30 @@ mod tests {
         let mut idle = fence();
         idle.parts[1].measure = 1.0;
         for bad in [none, idle] {
-            assert_eq!(build(&bad, StretchAxis::Block, 500.0, &boxes), None);
+            assert_eq!(
+                build(
+                    &bad,
+                    StretchAxis::Block,
+                    500.0,
+                    MAX_MATH_ASSEMBLY_GLYPHS,
+                    &boxes
+                ),
+                None
+            );
             let mut construction = Construction {
                 sizes: vec![(glyph(9), 16.0)],
                 assembly: Some(bad),
             };
-            let grown =
-                |of: &Construction| shape(of, (OWN, own()), StretchAxis::Block, 500.0, &boxes);
+            let grown = |of: &Construction| {
+                shape(
+                    of,
+                    (OWN, own()),
+                    StretchAxis::Block,
+                    500.0,
+                    MAX_MATH_ASSEMBLY_GLYPHS,
+                    &boxes,
+                )
+            };
             assert_eq!(ids(&grown(&construction)), [9]);
             construction.sizes.clear();
             assert_eq!(grown(&construction), Shaped::own(own()));
@@ -413,14 +456,28 @@ mod tests {
         // One that is all extender is one of them at the least.
         let mut bar = fence();
         bar.parts.retain(|part| part.extender);
-        let built = build(&bar, StretchAxis::Block, 0.5, &boxes).expect("built");
+        let built = build(
+            &bar,
+            StretchAxis::Block,
+            0.5,
+            MAX_MATH_ASSEMBLY_GLYPHS,
+            &boxes,
+        )
+        .expect("built");
         assert_eq!((ids(&built), built.size.ascent), (vec![2], 8.0));
     }
 
     #[test]
     fn an_assembly_stops_at_the_cap_on_its_glyphs() {
         for target in [1e12, f64::INFINITY] {
-            let far = build(&fence(), StretchAxis::Block, target, &boxes).expect("built");
+            let far = build(
+                &fence(),
+                StretchAxis::Block,
+                target,
+                MAX_MATH_ASSEMBLY_GLYPHS,
+                &boxes,
+            )
+            .expect("built");
             assert!(far.capped);
             assert_eq!(far.parts.len(), MAX_MATH_ASSEMBLY_GLYPHS);
             // At the least overlap, which is as far as it goes.
@@ -431,7 +488,16 @@ mod tests {
         let mut crowded = fence();
         let head = crowded.parts[2];
         crowded.parts.resize(MAX_MATH_ASSEMBLY_GLYPHS + 2, head);
-        assert_eq!(build(&crowded, StretchAxis::Block, 30.0, &boxes), None);
+        assert_eq!(
+            build(
+                &crowded,
+                StretchAxis::Block,
+                30.0,
+                MAX_MATH_ASSEMBLY_GLYPHS,
+                &boxes
+            ),
+            None
+        );
     }
 
     /// The first size tall enough, else the largest that is not the glyph's

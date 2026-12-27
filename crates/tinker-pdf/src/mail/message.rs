@@ -13,6 +13,7 @@ use tinker_pdf_cos::Date;
 use super::coding::{self, characters, hexadecimal, Defects};
 use crate::cbz::{image_format, ImageFormat};
 use crate::standalone::TranslationDefect;
+use crate::DocumentLimits;
 
 /// How deep the parts of a mail are followed: a message in a message is a level, and so
 /// are the parts of a part that has some.
@@ -193,10 +194,14 @@ pub(super) struct File {
 }
 
 /// Reads an Internet Message; `None` where the bytes begin with no field of one.
-pub(super) fn read(bytes: &[u8]) -> Option<Message> {
+pub(super) fn read(bytes: &[u8], limits: &DocumentLimits) -> Option<Message> {
     let bytes = after_envelope(bytes);
     field(line(bytes).0)?;
-    let mut reader = Reader::default();
+    let mut reader = Reader {
+        most: limits.formats.max_mail_parts,
+        deepest: limits.formats.max_mail_nesting,
+        ..Reader::default()
+    };
     let mail = reader.message(bytes, "", 0);
     Some(Message {
         mail,
@@ -734,6 +739,10 @@ struct Reader {
     defects: Defects,
     /// How many parts have been met.
     parts: usize,
+    /// As many of them as are read, [`MAX_MAIL_PARTS`] where nobody set it.
+    most: usize,
+    /// As deep as they nest, [`MAX_MAIL_NESTING`] likewise.
+    deepest: usize,
 }
 
 impl Reader {
@@ -821,7 +830,7 @@ impl Reader {
         let subtype = kind.mime.strip_prefix("multipart/");
         let mut is_read = is_body || !kind.is_attached;
         let has_parts = subtype.is_some() || is_a_message(&kind.mime);
-        if is_read && has_parts && depth >= MAX_MAIL_NESTING {
+        if is_read && has_parts && depth >= self.deepest {
             self.defects.add(TranslationDefect::NestingTooDeep, 1);
             is_read = false;
         }
@@ -922,7 +931,7 @@ impl Reader {
         };
         let mut shown: Vec<Vec<Shown>> = Vec::new();
         for (body, nth) in bodies.into_iter().zip(1..) {
-            if self.parts >= MAX_MAIL_PARTS {
+            if self.parts >= self.most {
                 self.defects.add(TranslationDefect::PartsLeftOut, 1);
                 continue;
             }

@@ -396,6 +396,7 @@ use crate::cbz::{
 #[cfg(feature = "epub")]
 use crate::host_resources::HostResources;
 use crate::typography::Typography;
+use crate::ImageLimits;
 use ocf::resolve_reference;
 #[cfg(feature = "epub")]
 use package::{FallbackDefect, Package, RenditionLayout};
@@ -620,6 +621,22 @@ pub struct Limits {
     /// says what each of its five numbers bounds, and a copy of that reasoning
     /// in a second struct is a copy that goes out of date.
     pub svg: SvgLimits,
+    /// Items that stand in for one another, one after another. See
+    /// [`MAX_EPUB_FALLBACK_DEPTH`].
+    pub max_fallback_depth: usize,
+    /// Levels of the table of contents. See [`nav::MAX_NAV_DEPTH`].
+    #[cfg(feature = "epub")]
+    pub max_nav_depth: usize,
+    /// Entries of one level of it. See [`nav::MAX_NAV_SIBLINGS`].
+    #[cfg(feature = "epub")]
+    pub max_nav_siblings: usize,
+    /// Bytes of one font once it is out of its WOFF container.
+    pub max_unpacked_face: usize,
+    /// Bytes that one picture is decoded into: those of one entry of a container. See
+    /// `tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`.
+    pub max_entry_bytes: usize,
+    /// What a picture is decoded under besides, by its format.
+    pub images: ImageLimits,
 }
 
 impl Limits {
@@ -633,6 +650,14 @@ impl Limits {
         css: CssLimits::DEFAULT,
         layout: LayoutLimits::DEFAULT,
         svg: SvgLimits::DEFAULT,
+        max_fallback_depth: MAX_EPUB_FALLBACK_DEPTH,
+        #[cfg(feature = "epub")]
+        max_nav_depth: nav::MAX_NAV_DEPTH,
+        #[cfg(feature = "epub")]
+        max_nav_siblings: nav::MAX_NAV_SIBLINGS,
+        max_unpacked_face: tinker_pdf_font::container::MAX_UNPACKED_FACE,
+        max_entry_bytes: zip_limits::MAX_ZIP_ENTRY_BYTES,
+        images: ImageLimits::DEFAULT,
     };
 }
 
@@ -940,12 +965,15 @@ pub enum SpineDefect {
     /// "the chapter did not lay out" would have merged the two things a bound
     /// exists to tell apart.
     ///
-    /// Remedy: write fewer style rules, or split the chapter.
+    /// Remedy: raise the limit of `css` that it passes, of
+    /// `OpenOptions::limits`, or write fewer style rules, or split the chapter.
     NotStyled,
     /// Layout or fragmentation refused the document: one of
     /// `tinker-pdf-layout`'s caps fired, or the page box has no usable area.
     ///
-    /// Remedy: split the chapter, or give the page a size that has room.
+    /// Remedy: raise the limit of `layout` that it passes, of
+    /// `OpenOptions::limits`, or split the chapter, or give the page a size
+    /// that has room.
     NotFragmented,
 }
 
@@ -1185,7 +1213,21 @@ impl Chapter {
 /// would be silently discarded by two thirds of this corpus. A percentage on
 /// the root resolves against the **initial** value, and the initial value is
 /// the user's; [`tinker_pdf_css::cascade::cascade_from`] is where it goes.
+///
+/// It is the engine's own and none of a book's, so where a caller lets the sheets of a book
+/// have less than the engine's own caps do, it is read by those and charged to nobody.
 fn ua_sheet(media: &MediaContext, limits: &CssLimits, budget: &mut CssBudget) -> Vec<Stylesheet> {
+    let own = CssLimits::DEFAULT;
+    let is_less = limits.max_bytes < own.max_bytes
+        || limits.max_tokens < own.max_tokens
+        || limits.max_rules < own.max_rules
+        || limits.max_declarations < own.max_declarations
+        || limits.max_selector_parts < own.max_selector_parts;
+    let mut apart = CssBudget::new(&own);
+    let (limits, budget) = match is_less {
+        true => (&own, &mut apart),
+        false => (limits, budget),
+    };
     match css_parse(
         read::UA_STYLESHEET.as_bytes(),
         None,
@@ -1196,10 +1238,9 @@ fn ua_sheet(media: &MediaContext, limits: &CssLimits, budget: &mut CssBudget) ->
     ) {
         Ok(sheet) => vec![sheet],
         // Unreachable for the committed file, which
-        // `the_committed_sheet_is_what_a_book_is_set_with` parses on every run;
-        // reachable only if a caller lowered `Limits::css` below what four
-        // kilobytes of CSS costs, and a book with no user-agent sheet is a book
-        // with no block structure rather than a refusal.
+        // `the_committed_sheet_is_what_a_book_is_set_with` parses on every run,
+        // and a book with no user-agent sheet is a book with no block structure
+        // rather than a refusal.
         Err(_) => Vec::new(),
     }
 }
@@ -3058,7 +3099,7 @@ impl Written {
             let (page_width, page_height) = chapter.frame.page;
             let placement = svg::Placement {
                 page: (page_width, page_height),
-                entry_limit: zip_limits::MAX_ZIP_ENTRY_BYTES,
+                entry_limit: self.limits.images.png(self.limits.max_entry_bytes),
             };
             let source = chapter.path.clone().unwrap_or_default();
             let metrics = BookMetrics::with(fonts.faces());
@@ -3765,7 +3806,7 @@ fn svg_image<R: read::Resources + ?Sized>(
     if own.as_ref().is_some_and(is_drawn) {
         return own;
     }
-    for nth in 0..MAX_EPUB_FALLBACK_DEPTH {
+    for nth in 0..limits.max_fallback_depth {
         let Some(path) = resources.fallback(source, href, nth, limits) else {
             break;
         };
@@ -3897,16 +3938,18 @@ impl Backgrounds {
         part: usize,
     ) -> Result<FileKey, ImageDefect> {
         let own = match resources.fetch(base, href, limits) {
-            Ok((path, bytes)) => self.file(builder, &path, orientation, part, || Some(bytes)),
+            Ok((path, bytes)) => {
+                self.file(builder, &path, orientation, (part, limits), || Some(bytes))
+            }
             Err(_) => Err(ImageDefect::Unresolved),
         };
         own.or_else(|defect| {
-            for nth in 0..MAX_EPUB_FALLBACK_DEPTH {
+            for nth in 0..limits.max_fallback_depth {
                 let Some(path) = resources.fallback(base, href, nth, limits) else {
                     break;
                 };
                 let bytes = || resources.read_fallback(&path).ok();
-                let read = self.file(builder, &path, orientation, part, bytes);
+                let read = self.file(builder, &path, orientation, (part, limits), bytes);
                 if read.is_ok() {
                     return read;
                 }
@@ -3922,14 +3965,14 @@ impl Backgrounds {
         builder: &mut DocumentBuilder,
         path: &str,
         orientation: Orienting,
-        part: usize,
+        (part, limits): (usize, &Limits),
         bytes: impl FnOnce() -> Option<Vec<u8>>,
     ) -> Result<FileKey, ImageDefect> {
         let key = (sha256(path.as_bytes()), as_stored(orientation));
         let next = self.files.len();
         let file = self.files.entry(key).or_insert_with(|| {
             let bytes = bytes().ok_or(ImageDefect::Unresolved)?;
-            let picture = read::picture_data(bytes, orientation)?;
+            let picture = read::picture_data(bytes, orientation, limits)?;
             let name = format!("Bg{next}").into_bytes();
             // The writer refusing the bytes after they read is
             // `register_pictures`' one case of the same, and named the same way.
@@ -4074,7 +4117,7 @@ fn navigation(
         if let Some(index) = book.index_of(&path) {
             if let Ok(bytes) = book.read(index).map(<[u8]>::to_vec) {
                 if let Ok(dom) = xhtml::read(&bytes, &limits.xml) {
-                    let entries = nav::from_navigation_document(&dom);
+                    let entries = nav::of_navigation_document(&dom, limits);
                     if !entries.is_empty() {
                         return (entries, Some(path));
                     }
@@ -4095,7 +4138,7 @@ fn navigation(
     let Ok(bytes) = book.read(index).map(<[u8]>::to_vec) else {
         return (Vec::new(), None);
     };
-    (nav::from_ncx(&bytes, &limits.xml), Some(path))
+    (nav::of_ncx(&bytes, limits), Some(path))
 }
 
 /// One navigation entry, with its target resolved.

@@ -44,8 +44,9 @@ use crate::epub::read::{Resources, Unavailable};
 use crate::epub::xhtml::Dom;
 use crate::epub::{BookLayout, Limits};
 use crate::html_tree::{HtmlNode, HtmlTree};
-use crate::plain_text::{self, Typed, MAX_TEXT_CHARACTERS};
+use crate::plain_text::{self, Typed};
 use crate::standalone::TranslationDefect;
+use crate::{DocumentLimits, XmlLimits};
 
 use message::{File, Mail, Shown, Text};
 
@@ -158,10 +159,17 @@ fn picture(at: usize) -> String {
 /// # Errors
 /// [`ArchiveRefusal::NotAMail`] for bytes that do not begin with a field, and
 /// [`ArchiveRefusal::TooLarge`] for more than [`MAX_TEXT_CHARACTERS`] of text.
-pub(crate) fn made(bytes: &[u8], layout: &BookLayout) -> Result<Made, ArchiveRefusal> {
-    let message = message::read(bytes).ok_or(ArchiveRefusal::NotAMail)?;
+pub(crate) fn made(
+    bytes: &[u8],
+    layout: &BookLayout,
+    held: &DocumentLimits,
+) -> Result<Made, ArchiveRefusal> {
+    let message = message::read(bytes, held).ok_or(ArchiveRefusal::NotAMail)?;
     let mail = message.mail;
-    let mut seen = Seen::default();
+    let mut seen = Seen {
+        limits: held.xml,
+        ..Seen::default()
+    };
     let ids = message.files.iter().filter_map(|file| file.id.as_ref());
     seen.look(&mail, &crate::sort::set(ids.map(|id| format!("cid:{id}"))));
 
@@ -189,6 +197,7 @@ pub(crate) fn made(bytes: &[u8], layout: &BookLayout) -> Result<Made, ArchiveRef
         files: &files,
         done: Vec::new(),
         characters: 0,
+        most: held.formats.max_text_characters,
         dropped: 0,
         has_boxes: false,
     };
@@ -197,8 +206,7 @@ pub(crate) fn made(bytes: &[u8], layout: &BookLayout) -> Result<Made, ArchiveRef
     if pages.dropped > 0 {
         defects.push((TranslationDefect::ControlDropped, pages.dropped));
     }
-    let mut limits = Limits::DEFAULT;
-    limits.layout.max_break_work = limits.layout.max_break_work.max(pages.characters);
+    let limits = held.texts(pages.characters);
     let (mut rule, mut faces) = (String::new(), "monospace".to_owned());
     if pages.has_boxes {
         let (name, face) = plain_text::boxes();
@@ -284,6 +292,8 @@ struct Seen {
     asked: BTreeSet<String>,
     /// The files that are shown as pictures without its asking for them.
     pictures: BTreeSet<usize>,
+    /// What each document of markup is read under.
+    limits: XmlLimits,
 }
 
 impl Seen {
@@ -292,7 +302,7 @@ impl Seen {
         for shown in &mail.shown {
             match shown {
                 Shown::Markup(markup) => {
-                    let tree = HtmlTree::read(markup);
+                    let tree = HtmlTree::read_within(markup, &self.limits);
                     if !ids.is_empty() {
                         self.ask(&tree, ids);
                     }
@@ -352,6 +362,8 @@ struct Pages<'m> {
     done: Vec<(String, Dom)>,
     /// How many characters all its texts have.
     characters: usize,
+    /// As many as they may.
+    most: usize,
     /// How many control characters of them nothing was done for.
     dropped: usize,
     has_boxes: bool,
@@ -497,7 +509,7 @@ impl<'m> Pages<'m> {
         let mut typed = Vec::with_capacity(text.stretches.len());
         for (depth, lines) in &text.stretches {
             let bars = (*depth).min(MOST_BARS);
-            let lines = Typed::of(lines)?;
+            let lines = Typed::of(lines, self.most)?;
             self.spend(lines.characters())?;
             self.dropped += lines.dropped();
             self.has_boxes |= lines.has_boxes();
@@ -545,7 +557,7 @@ impl<'m> Pages<'m> {
     /// Adds to how many characters there are of texts.
     fn spend(&mut self, characters: usize) -> Result<(), ArchiveRefusal> {
         self.characters += characters;
-        match self.characters > MAX_TEXT_CHARACTERS {
+        match self.characters > self.most {
             true => Err(ArchiveRefusal::TooLarge),
             false => Ok(()),
         }

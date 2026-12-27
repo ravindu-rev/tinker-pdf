@@ -590,7 +590,7 @@ impl Parse<'_> {
                     self.report.discarded_rules += 1;
                     return Ok(());
                 };
-                match crate::supports::evaluate(&prelude, self.limits.max_selector_parts) {
+                match crate::supports::evaluate_within(&prelude, self.limits) {
                     Some(true) => {
                         self.descend(block, href, rules, imports_still_allowed, budget)?;
                     }
@@ -660,7 +660,7 @@ impl Parse<'_> {
         budget: &mut Budget,
     ) -> Result<(), Refusal> {
         budget.spend_rule()?;
-        match crate::font_face::parse_rule(block, href) {
+        match crate::font_face::parse_rule_within(block, href, self.limits) {
             Some(face) => self.font_faces.push(face),
             // §4.1: no `font-family` or no `src` makes the rule invalid, and an
             // invalid rule is a discarded one. Counted rather than silent,
@@ -1105,7 +1105,7 @@ fn declarations_from(
         let mut rest: Vec<ComponentValue> = values.cloned().collect();
         let important = strip_important(&mut rest);
         let name = name.to_ascii_lowercase();
-        match property::parse_declaration(&name, &rest) {
+        match property::parse_declaration_within(&name, &rest, budget.limits()) {
             property::Parsed::Invalid => {
                 // A declaration whose *value* will not parse at all is
                 // discarded by §5.4.4 exactly as a syntactically malformed one

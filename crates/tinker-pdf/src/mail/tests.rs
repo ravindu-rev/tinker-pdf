@@ -4,15 +4,21 @@
 use tinker_pdf_cos::Date;
 
 use super::coding::{self, characters, Defects};
-use super::message::{date, read, File, Mail, Message, Shown, Text};
+use super::message::{self, date, File, Mail, Message, Shown, Text};
 use crate::standalone::TranslationDefect::{
     self, CharsetNotDecoded, EncodingGuessed, MalformedText, NestingTooDeep, PartsLeftOut,
     PartsNotFound, TransferCodingDamaged, TransferCodingUnknown, UnmappedByte,
 };
+use crate::DocumentLimits;
 
 /// A message whose lines end as a server has them end.
 fn lines(text: &str) -> Vec<u8> {
     text.replace('\n', "\r\n").into_bytes()
+}
+
+/// `bytes`, read under the engine's own limits.
+fn read(bytes: &[u8]) -> Option<Message> {
+    message::read(bytes, &DocumentLimits::DEFAULT)
 }
 
 #[track_caller]

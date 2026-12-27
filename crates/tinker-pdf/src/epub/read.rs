@@ -53,14 +53,13 @@ use tinker_pdf_css::{
     Budget as CssBudget, ImportResolver, Limits as CssLimits, Refusal as CssRefusal,
     Warning as CssWarning,
 };
-use tinker_pdf_filters::{picture_shown, ImageOrientation, Limits as FilterLimits};
+use tinker_pdf_filters::{picture_shown, ImageOrientation};
 use tinker_pdf_layout::{BoxNode, CellSpan, Content, Intrinsic};
-use tinker_pdf_zip::limits as zip_limits;
 
 #[cfg(feature = "epub")]
 use super::ocf::{resolve_reference, Ocf};
 use super::xhtml::{Child, Dom, Node};
-use super::{Limits, MAX_EPUB_FALLBACK_DEPTH};
+use super::Limits;
 use crate::cbz::{image_format, ImageDefect, ImageFormat};
 #[cfg(feature = "epub")]
 use crate::{host_resources::is_outside, standalone::carried};
@@ -1205,7 +1204,7 @@ impl<K: Borrow<str> + Eq + Hash> PictureFiles<K> {
         let (own, file) = match fetched {
             Ok((path, bytes)) => {
                 let path = Arc::<str>::from(path);
-                let file = self.file(&path, orientation, || Some(bytes));
+                let file = self.file(&path, orientation, limits, || Some(bytes));
                 (Ok(path), file)
             }
             Err(defect) => (Err(defect), Err(defect)),
@@ -1213,13 +1212,13 @@ impl<K: Borrow<str> + Eq + Hash> PictureFiles<K> {
         if file.is_ok() {
             return (Some(own), file);
         }
-        for nth in 0..MAX_EPUB_FALLBACK_DEPTH {
+        for nth in 0..limits.max_fallback_depth {
             let Some(path) = book.fallback(base, href, nth, limits) else {
                 break;
             };
             let path = Arc::<str>::from(path);
             let bytes = || book.read_fallback(&path).ok();
-            let file = self.file(&path, orientation, bytes);
+            let file = self.file(&path, orientation, limits, bytes);
             if file.is_ok() {
                 return (Some(Ok(path)), file);
             }
@@ -1233,13 +1232,14 @@ impl<K: Borrow<str> + Eq + Hash> PictureFiles<K> {
         &mut self,
         path: &Arc<str>,
         orientation: Orienting,
+        limits: &Limits,
         bytes: impl FnOnce() -> Option<Vec<u8>>,
     ) -> Result<PictureShared, ImageDefect> {
         let upright = orientation == Orienting::FromImage;
         let file = self.by_path.entry((Arc::clone(path), upright));
         let file = file.or_insert_with(|| {
             let bytes = bytes().ok_or(ImageDefect::Unresolved)?;
-            let read = picture_data(bytes, orientation)?;
+            let read = picture_data(bytes, orientation, limits)?;
             Ok(PictureShared {
                 path: Arc::clone(path),
                 intrinsic: read.intrinsic,
@@ -1294,12 +1294,16 @@ pub(crate) struct PictureRead {
 ///
 /// # Errors
 /// The [`ImageDefect`] that says why the bytes are no picture this build draws.
-pub(crate) fn picture_data(bytes: Vec<u8>, asked: Orienting) -> Result<PictureRead, ImageDefect> {
+pub(crate) fn picture_data(
+    bytes: Vec<u8>,
+    asked: Orienting,
+    limits: &Limits,
+) -> Result<PictureRead, ImageDefect> {
     let orientation = match asked {
         Orienting::FromImage => picture_shown(&bytes).orientation.unwrap_or_default(),
         Orienting::None => ImageOrientation::TopLeft,
     };
-    let (stored, data) = picture_samples(bytes)?;
+    let (stored, data) = picture_samples(bytes, limits)?;
     Ok(PictureRead {
         intrinsic: orientation.shown(stored),
         orientation,
@@ -1308,7 +1312,11 @@ pub(crate) fn picture_data(bytes: Vec<u8>, asked: Orienting) -> Result<PictureRe
 }
 
 /// A picture's size as its samples are stored, and the samples.
-fn picture_samples(bytes: Vec<u8>) -> Result<((f64, f64), PictureData), ImageDefect> {
+fn picture_samples(
+    bytes: Vec<u8>,
+    limits: &Limits,
+) -> Result<((f64, f64), PictureData), ImageDefect> {
+    let (images, most) = (&limits.images, limits.max_entry_bytes);
     // Classification by magic and never by extension, `cbz::image_format`'s
     // own rule: a `.jpg` that is a PNG is routine, and an extension is a claim
     // where the first bytes of a file are a fact.
@@ -1332,8 +1340,7 @@ fn picture_samples(bytes: Vec<u8>) -> Result<((f64, f64), PictureData), ImageDef
             // hold is not a picture, and the number is the *host's* rather than
             // the decoder's so a host that lowered it can tell its decision
             // from `MAX_PNG_SAMPLES`.
-            let png = png_image(&bytes, &FilterLimits::new(zip_limits::MAX_ZIP_ENTRY_BYTES))
-                .map_err(|_| ImageDefect::Undecodable)?;
+            let png = png_image(&bytes, &images.png(most)).map_err(|_| ImageDefect::Undecodable)?;
             if png.width() == 0 || png.height() == 0 {
                 return Err(ImageDefect::Undecodable);
             }
@@ -1345,8 +1352,7 @@ fn picture_samples(bytes: Vec<u8>) -> Result<((f64, f64), PictureData), ImageDef
         // A core media type (§3.2) with no pass-through: decoded under the
         // same ceiling, and its first image is the picture.
         ImageFormat::Gif => {
-            let gif = gif_image(&bytes, &FilterLimits::new(zip_limits::MAX_ZIP_ENTRY_BYTES))
-                .map_err(|_| ImageDefect::Undecodable)?;
+            let gif = gif_image(&bytes, &images.gif(most)).map_err(|_| ImageDefect::Undecodable)?;
             Ok((
                 (f64::from(gif.width()), f64::from(gif.height())),
                 PictureData::Raster(Box::new(gif)),
@@ -1354,8 +1360,8 @@ fn picture_samples(bytes: Vec<u8>) -> Result<((f64, f64), PictureData), ImageDef
         }
         // The fourth core media type, the same way, lossless or lossy.
         ImageFormat::WebP => {
-            let webp = webp_image(&bytes, &FilterLimits::new(zip_limits::MAX_ZIP_ENTRY_BYTES))
-                .map_err(|_| ImageDefect::Undecodable)?;
+            let webp =
+                webp_image(&bytes, &images.webp(most)).map_err(|_| ImageDefect::Undecodable)?;
             Ok((
                 (f64::from(webp.width()), f64::from(webp.height())),
                 PictureData::Raster(Box::new(webp)),

@@ -150,7 +150,7 @@ impl Profiles {
             if self.placed.contains_key(&name) {
                 continue;
             }
-            let placed = self.place_one(package, &name, builder);
+            let placed = self.place_one(package, &name, builder, limits);
             self.placed.insert(name, placed);
         }
         Ok(())
@@ -203,7 +203,9 @@ impl Profiles {
         package: &mut Package<'_>,
         name: &PartName,
         builder: &mut DocumentBuilder,
+        limits: &Limits,
     ) -> Result<Placed, XpsElementDefect> {
+        let read = |bytes: &[u8]| icc::Profile::parse_within(bytes, &limits.colours.icc()).ok();
         if !package.has(name) {
             return Err(XpsElementDefect::ColourProfileUnresolved);
         }
@@ -222,15 +224,14 @@ impl Profiles {
         if !matches!(channels, 1 | 3 | 4) {
             let resource = format!("CS{}", self.next).into_bytes();
             self.next += 1;
-            return device_n(bytes, channels, &resource, builder).map(|transform| Placed {
+            return device_n(read(bytes), channels, &resource, builder).map(|transform| Placed {
                 resource,
                 channels,
                 transform: Some(transform),
             });
         }
         let profile = bytes.to_vec();
-        let transform = icc::Profile::parse(bytes)
-            .ok()
+        let transform = read(bytes)
             .and_then(|profile| {
                 icc::Transform::compile(&profile, icc::Intent::RelativeColorimetric)
             })
@@ -268,7 +269,7 @@ impl Profiles {
 /// and [`XpsElementDefect::ColourProfileUnresolved`] where the writer refused
 /// the space.
 fn device_n(
-    bytes: &[u8],
+    profile: Option<icc::Profile>,
     channels: u8,
     resource: &[u8],
     builder: &mut DocumentBuilder,
@@ -276,8 +277,7 @@ fn device_n(
     if !(2..=MAX_XPS_DEVICE_N_CHANNELS).contains(&channels) {
         return Err(XpsElementDefect::ColourProfileChannels);
     }
-    let transform = icc::Profile::parse(bytes)
-        .ok()
+    let transform = profile
         .and_then(|profile| icc::Transform::compile(&profile, icc::Intent::RelativeColorimetric))
         .filter(|transform| transform.inputs() == usize::from(channels))
         .ok_or(XpsElementDefect::ColourProfileChannels)?;

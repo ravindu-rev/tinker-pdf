@@ -3,13 +3,24 @@
 use tinker_pdf::{Document, OpenOptions, WarningKind};
 
 use crate::limits_support::limit;
+use crate::written_support::synthesised;
 
+mod archives;
+mod books;
+#[path = "../epub_support/mod.rs"]
+mod books_support;
 mod drawing;
 pub mod files;
+mod loose;
+#[path = "../mathml_support/mod.rs"]
+mod mathematics;
 mod objects;
+#[path = "../xps_support/mod.rs"]
+mod packages;
 #[allow(dead_code, reason = "the profiles of other suites are among them")]
 #[path = "../icc_support/transforms.rs"]
 mod profiles;
+mod set;
 
 /// What is read of a file that is opened by some options, and whether the limit stopped it,
 /// which is told by the error or the warning that the limit has, or by what is missing where
@@ -61,21 +72,31 @@ impl Case {
         limit(self.limit).0.value == self.passes
     }
 
-    /// Opens the file at both values, and holds what each says to what it is to say.
-    pub fn check(&self) {
+    /// Opens the file at both values, and says of each that does not what it is to do.
+    pub fn failures(&self) -> Vec<String> {
         let (_, field, _) = limit(self.limit);
         let file = (self.file)();
+        let mut failures = Vec::new();
         for (value, stops) in [(self.stops, true), (self.passes, false)] {
             let options = OpenOptions::default().with_limits(field.at(value));
-            let stopped = (self.read)(&file, &options);
-            assert_eq!(stopped, stops, "{} at {value}", self.limit);
+            if (self.read)(&file, &options) != stops {
+                let does = if stops { "lets it through" } else { "stops it" };
+                failures.push(format!("{} at {value} {does}", self.limit));
+            }
         }
+        failures
     }
 }
 
 /// `file`, opened.
 pub fn opened(file: &[u8], options: &OpenOptions) -> Document {
     Document::open_with(file, options).expect("it opens")
+}
+
+/// `file`, opened as the document that it is made, which is whole whatever a limit has left
+/// out of it.
+pub fn made(file: &[u8], options: &OpenOptions) -> Document {
+    synthesised("a document under a limit", opened(file, options))
 }
 
 /// Whether the document says `kind`.
@@ -87,6 +108,10 @@ pub fn warned(doc: &Document, kind: WarningKind) -> bool {
 pub fn all() -> Vec<Case> {
     let mut cases = objects::cases();
     cases.extend(drawing::cases());
+    cases.extend(loose::cases());
+    cases.extend(archives::cases());
+    cases.extend(books::cases());
+    cases.extend(set::cases());
     cases
 }
 
@@ -142,4 +167,27 @@ pub const TOO_LARGE: &[(&str, &str)] = &[
     ("content.max_object_bytes", "64 MiB of objects"),
     ("drawing.max_display_list_bytes", "64 MiB of calls"),
     ("drawing.max_mesh_work", "67 million pixels"),
+    ("images.max_bmp_samples", "a picture of 67 million samples"),
+    ("images.max_gif_samples", "a picture of 67 million samples"),
+    ("images.max_webp_samples", "a picture of 67 million samples"),
+    ("images.max_animation_samples", "a billion samples, decoded"),
+    (
+        "formats.max_synthesised_pdf",
+        "half a gigabyte of a document",
+    ),
+    ("formats.max_gunzipped_bytes", "half a gigabyte, inflated"),
+    ("formats.max_xps_elements", "a million elements"),
+    ("formats.max_xps_segments", "eight million segments"),
+    ("formats.max_xps_glyphs", "two million glyphs"),
+    ("formats.max_unpacked_face", "16 MiB of a font"),
+    ("formats.max_text_characters", "sixteen million characters"),
+    ("zip.max_entry_bytes", "128 MiB of an entry"),
+    ("zip.max_inflated_total", "a gigabyte, inflated"),
+    ("xml.max_html_clone_bytes", "64 MiB of copies"),
+    ("css.max_tokens", "four million tokens"),
+    ("layout.max_boxes", "two million boxes"),
+    ("layout.max_break_work", "four million characters"),
+    ("layout.max_layout_work", "sixteen million steps"),
+    ("layout.max_pages", "65 thousand pages"),
+    ("svg.max_segments", "a million segments"),
 ];

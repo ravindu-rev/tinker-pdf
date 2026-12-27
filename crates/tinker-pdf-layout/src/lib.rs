@@ -1168,6 +1168,12 @@ pub struct Limits {
     pub max_layout_work: usize,
     /// Pages. See [`limits::MAX_LAYOUT_PAGES`].
     pub max_pages: usize,
+    /// Levels of bidirectional embedding that one paragraph's inline boxes open. See
+    /// [`limits::MAX_EMBEDDING_DEPTH`].
+    pub max_embedding_depth: usize,
+    /// Glyphs that one stretched operator of a formula is put together of. See
+    /// [`limits::MAX_MATH_ASSEMBLY_GLYPHS`].
+    pub max_math_assembly_glyphs: usize,
 }
 
 impl Limits {
@@ -1178,6 +1184,8 @@ impl Limits {
         max_break_work: limits::MAX_LINE_BREAK_WORK,
         max_layout_work: limits::MAX_LAYOUT_WORK,
         max_pages: limits::MAX_LAYOUT_PAGES,
+        max_embedding_depth: limits::MAX_EMBEDDING_DEPTH,
+        max_math_assembly_glyphs: limits::MAX_MATH_ASSEMBLY_GLYPHS,
     };
 }
 
@@ -1460,7 +1468,9 @@ pub enum Warning {
     /// since what builds it at that size is more than
     /// [`limits::MAX_MATH_ASSEMBLY_GLYPHS`] glyphs. Counted per operator.
     ///
-    /// Remedy: none in the engine, which builds no longer operator.
+    /// Remedy: raise `layout.max_math_assembly_glyphs`, of
+    /// `OpenOptions::limits`, for the formula of a document. Another has no
+    /// longer operator than the engine builds by itself.
     OperatorPartsCapped,
     /// A table row that holds something higher than a page. Nothing says this: that is on
     /// each page that has some of it ([`Page::cuts`]).

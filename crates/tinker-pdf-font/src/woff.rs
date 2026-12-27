@@ -138,7 +138,8 @@ pub enum WoffError {
     /// The reconstructed font would be larger than the caller allowed.
     ///
     /// Remedy: use another font, or a smaller part of this one: it unpacks to
-    /// more than one font may be.
+    /// more than one font may be. For the font of a book, raise
+    /// `formats.max_unpacked_face`, of `OpenOptions::limits`.
     ExceedsOutputLimit { limit: usize },
 }
 

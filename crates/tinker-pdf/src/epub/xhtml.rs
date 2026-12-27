@@ -584,7 +584,8 @@ pub enum MarkupDefect {
     /// paragraph should lose that paragraph and not the chapter.
     ///
     /// Remedy: write the chapter as XHTML that is well formed. What is past the
-    /// place is on no page.
+    /// place is on no page. Where a cap stopped the reader, raise the limit of
+    /// `xml` that it is, of `OpenOptions::limits`.
     Truncated,
     /// The document has no element at all.
     ///

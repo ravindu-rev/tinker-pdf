@@ -237,10 +237,11 @@ never looks into. The sink that every parse is handed carries the parse's. A
 document that is opened over another has that one's: one reopened with an
 update, an earlier revision, and a document attached to it that is searched. A
 leaf crate knows no document, and is handed its part as the plain parameters it
-takes (ruling 8): `Jbig2Limits`, `IccLimits`. The interpreter and the renderer
-ask what they resolve names in, `FontSource::limits` and `GlyphSource::limits`,
-once as a run or a render begins; both have the crate's own caps for a source
-that is of no document.
+takes (ruling 8): `Jbig2Limits`, `IccLimits`, the `Limits` of an archive, of
+XML, of a style sheet, of a layout and of a drawing. The interpreter and the
+renderer ask what they resolve names in, `FontSource::limits` and
+`GlyphSource::limits`, once as a run or a render begins; both have the crate's
+own caps for a source that is of no document.
 
 **An editor is held to no less than the caps.** What an editor is not shown it
 leaves as it is, and that is a text left under a redaction, or a glyph taken out
@@ -251,6 +252,12 @@ What is run or drawn for an editor stays at what the caller set, its scripts
 first of all, and so does what an editor only tells of, since nothing is written
 for it. What is saved is held to whatever its opener sets, and an update that is
 read over the document (`write::append`) to what the document is.
+
+**What is the engine's own is none of a document's.** The style sheet that every
+book begins with is read by the engine's caps and charged to nobody where a
+book's sheets are held to less, so that a book of no sheet is set as it is at
+the defaults. A text and a mail are held to `formats.max_text_characters`, and
+to `layout.max_break_work` where that is less than its cap.
 
 **Which limit stops a document** is said as the cap says it, by its error or its
 warning. `document_limits.rs` has a document for each limit that a lower value

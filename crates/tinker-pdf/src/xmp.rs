@@ -138,6 +138,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
+use tinker_pdf_xml::Limits;
+
 use encoding::{Characters, Encoding};
 use markup::{Markup, Stop};
 use read::{Graph, Place, Stand};
@@ -636,18 +638,23 @@ impl XmpPacket {
     /// [`Document::xmp`]: crate::Document::xmp
     #[must_use]
     pub fn read(packet: &[u8]) -> XmpPacket {
-        XmpPacket::with_markup(packet).0
+        XmpPacket::read_within(packet, &Limits::DEFAULT)
     }
 
-    /// [`XmpPacket::read`], and the markup it was read from, for what is made of more than
-    /// the properties.
-    pub(crate) fn with_markup(packet: &[u8]) -> (XmpPacket, Markup) {
+    /// [`XmpPacket::read`] of the packet of a document that is held to `limits`.
+    pub(crate) fn read_within(packet: &[u8], limits: &Limits) -> XmpPacket {
+        XmpPacket::with_markup(packet, limits).0
+    }
+
+    /// The same, and the markup it was read from, for what is made of more than the
+    /// properties.
+    pub(crate) fn with_markup(packet: &[u8], limits: &Limits) -> (XmpPacket, Markup) {
         let Characters {
             text,
             encoding,
             bad,
         } = Characters::of(packet);
-        let mut markup = Markup::of(&text);
+        let mut markup = Markup::of(&text, limits);
         let mut graph = Graph::of(&markup, &text);
         if let Some(at) = bad {
             graph.tell(XmpDefectKind::BadCharacters, String::new(), at);

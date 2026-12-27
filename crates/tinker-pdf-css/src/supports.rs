@@ -39,29 +39,39 @@ use crate::parser::{BlockKind, ComponentValue};
 use crate::property::{self, Parsed};
 use crate::selector;
 use crate::tokenizer::Token;
+use crate::Limits;
 
 /// Whether an `@supports` rule with this prelude applies: `None` for a
 /// prelude outside §6.1's grammar, which invalidates the rule.
 #[must_use]
 pub fn evaluate(prelude: &[ComponentValue], max_selector_parts: usize) -> Option<bool> {
+    let limits = Limits {
+        max_selector_parts,
+        ..Limits::DEFAULT
+    };
+    evaluate_within(prelude, &limits)
+}
+
+/// [`evaluate`], where what is supported is what `limits` let through.
+pub(crate) fn evaluate_within(prelude: &[ComponentValue], limits: &Limits) -> Option<bool> {
     let significant: Vec<&ComponentValue> = prelude
         .iter()
         .filter(|value| !value.is_whitespace())
         .collect();
-    condition(&significant, max_selector_parts)
+    condition(&significant, limits)
 }
 
 /// `<supports-condition>`: `not` one operand, or operands joined by one of
 /// `and` and `or` throughout.
-fn condition(values: &[&ComponentValue], parts: usize) -> Option<bool> {
+fn condition(values: &[&ComponentValue], limits: &Limits) -> Option<bool> {
     let (first, rest) = values.split_first()?;
     if keyword(first) == Some("not") {
         return match rest {
-            [operand] => in_parens(operand, parts).map(|value| !value),
+            [operand] => in_parens(operand, limits).map(|value| !value),
             _ => None,
         };
     }
-    let mut value = in_parens(first, parts)?;
+    let mut value = in_parens(first, limits)?;
     let mut joiner: Option<&str> = None;
     for pair in rest.chunks(2) {
         let [word, operand] = pair else {
@@ -72,7 +82,7 @@ fn condition(values: &[&ComponentValue], parts: usize) -> Option<bool> {
             return None;
         }
         joiner = Some(word);
-        let next = in_parens(operand, parts)?;
+        let next = in_parens(operand, limits)?;
         value = if word == "and" {
             value && next
         } else {
@@ -83,7 +93,7 @@ fn condition(values: &[&ComponentValue], parts: usize) -> Option<bool> {
 }
 
 /// `<supports-in-parens>`.
-fn in_parens(value: &ComponentValue, parts: usize) -> Option<bool> {
+fn in_parens(value: &ComponentValue, limits: &Limits) -> Option<bool> {
     match value {
         ComponentValue::Block {
             kind: BlockKind::Paren,
@@ -93,16 +103,17 @@ fn in_parens(value: &ComponentValue, parts: usize) -> Option<bool> {
                 .iter()
                 .filter(|value| !value.is_whitespace())
                 .collect();
-            if let Some(supported) = declaration(values) {
+            if let Some(supported) = declaration(values, limits) {
                 return Some(supported);
             }
             // A nested condition, or `<general-enclosed>` — which is false
             // rather than invalid, so an unknown test does not take its
             // neighbours' rules with it.
-            Some(condition(&inner, parts).unwrap_or(false))
+            Some(condition(&inner, limits).unwrap_or(false))
         }
         ComponentValue::Function { name, arguments } => {
             if name.eq_ignore_ascii_case("selector") {
+                let parts = limits.max_selector_parts;
                 return Some(selector_supported(arguments, parts));
             }
             Some(false)
@@ -113,7 +124,7 @@ fn in_parens(value: &ComponentValue, parts: usize) -> Option<bool> {
 
 /// `<supports-decl>`'s inside: `name : value`, or `None` where it is not
 /// shaped like a declaration at all.
-fn declaration(values: &[ComponentValue]) -> Option<bool> {
+fn declaration(values: &[ComponentValue], limits: &Limits) -> Option<bool> {
     let mut rest = values.iter().skip_while(|value| value.is_whitespace());
     let ComponentValue::Token(Token::Ident(name)) = rest.next()? else {
         return None;
@@ -128,7 +139,7 @@ fn declaration(values: &[ComponentValue]) -> Option<bool> {
         return Some(false);
     }
     Some(matches!(
-        property::parse_declaration(&name.to_ascii_lowercase(), &value),
+        property::parse_declaration_within(&name.to_ascii_lowercase(), &value, limits),
         Parsed::Known(_) | Parsed::Defaulted { .. } | Parsed::Content(_)
     ))
 }

@@ -85,27 +85,33 @@ pub(super) fn elements(text: &str) -> Vec<Range<usize>> {
     found
 }
 
+/// What the formulas of a document are read within.
+pub(super) struct Within {
+    /// The bytes its sources that turn out to be none may still cost: a `math`
+    /// round another, and round that one a third, would each be read as far as
+    /// the fault that is in all of them.
+    pub vain: usize,
+    /// What the markup of each is held to.
+    pub limits: Limits,
+}
+
 impl Formula {
     /// The formula `source` is, if HTML reads one `math` element there.
-    ///
-    /// `vain` is the bytes the document's sources that turn out to be none may
-    /// still cost: a `math` round another, and round that one a third, would
-    /// each be read as far as the fault that is in all of them.
-    pub fn read(source: &str, vain: &mut usize) -> Option<Formula> {
-        if source.len() > *vain {
+    pub fn read(source: &str, within: &mut Within) -> Option<Formula> {
+        if source.len() > within.vain {
             return None;
         }
         let mut written = 0;
-        let formula = Self::parse(source, &mut written);
+        let formula = Self::parse(source, &within.limits, &mut written);
         if formula.is_none() {
-            *vain = vain.saturating_sub(written.max(source.len()));
+            within.vain = within.vain.saturating_sub(written.max(source.len()));
         }
         formula
     }
 
     /// The formula, and in `written` how long its markup came to, with what of
     /// it XML has no way to write.
-    fn parse(source: &str, written: &mut usize) -> Option<Formula> {
+    fn parse(source: &str, limits: &Limits, written: &mut usize) -> Option<Formula> {
         /// What is left to write: a node in an element of a namespace, or an
         /// end tag.
         enum Step {
@@ -113,7 +119,7 @@ impl Formula {
             End(usize),
         }
 
-        let tree = parse_fragment(source, (Namespace::Html, "div"), &Limits::DEFAULT);
+        let tree = parse_fragment(source, (Namespace::Html, "div"), limits);
         let [root] = tree.node(tree.root())?.children.as_slice() else {
             return None;
         };
@@ -122,6 +128,7 @@ impl Formula {
         if tree.stopped().is_some() || !is_math {
             return None;
         }
+        let most = limits.max_attributes;
         let mut formula = Formula {
             source: source.to_owned(),
             markup: String::new(),
@@ -153,7 +160,7 @@ impl Formula {
                     }
                 }
                 NodeData::Element(element) => {
-                    dropped += start_tag(&mut formula.markup, element, around)?;
+                    dropped += start_tag(&mut formula.markup, element, around, most)?;
                     depth += 1;
                     formula.depth = formula.depth.max(depth);
                     steps.push(Step::End(at));
@@ -170,10 +177,11 @@ impl Formula {
 
 /// Writes the start tag of an element that stands in one of namespace `around`,
 /// with the declarations it needs: the bytes of the attributes left out, which
-/// XML has no way to write. `None` where the element is such a one.
-fn start_tag(out: &mut String, element: &Element, around: Namespace) -> Option<usize> {
+/// XML has no way to write. `None` where the element is such a one, or has more
+/// than the `most` attributes that one may.
+fn start_tag(out: &mut String, element: &Element, around: Namespace, most: usize) -> Option<usize> {
     // The declarations are attributes to XML's cap on them.
-    if !is_name(&element.name) || element.attributes.len() + 2 > Limits::DEFAULT.max_attributes {
+    if !is_name(&element.name) || element.attributes.len() + 2 > most {
         return None;
     }
     let mut dropped = 0;
@@ -221,9 +229,17 @@ mod tests {
         elements(text).into_iter().map(|at| &text[at]).collect()
     }
 
+    /// What a document whose vain sources may cost `vain` is read within.
+    fn within(vain: usize) -> Within {
+        Within {
+            vain,
+            limits: Limits::DEFAULT,
+        }
+    }
+
     /// `source` as XML, read with all the budget there is.
     fn markup(source: &str) -> Option<String> {
-        Formula::read(source, &mut usize::MAX.clone()).map(|formula| formula.markup)
+        Formula::read(source, &mut within(usize::MAX)).map(|formula| formula.markup)
     }
 
     /// The tags of `math` elements pair as brackets do, in any case and with
@@ -298,7 +314,7 @@ mod tests {
         let source = "<math><semantics><mrow> <mi>x</mi> <mo>=</mo> <mtext>a b</mtext></mrow>\
                       <annotation encoding='application/x-tex'>x=\\text{a b}</annotation>\
                       </semantics></math>";
-        let formula = Formula::read(source, &mut usize::MAX.clone()).expect("a formula");
+        let formula = Formula::read(source, &mut within(usize::MAX)).expect("a formula");
         assert_eq!(formula.text, "x=a b");
         assert_eq!(formula.depth, 4);
         assert_eq!(formula.source, source);
@@ -313,9 +329,10 @@ mod tests {
             "<math><mi</math>",
             "<math><m:mi>x</m:mi></math>",
         ] {
-            let mut vain = 1000;
-            assert!(Formula::read(source, &mut vain).is_none(), "{source}");
-            assert!(vain <= 1000 - source.len(), "{source}: {vain}");
+            let mut within = within(1000);
+            assert!(Formula::read(source, &mut within).is_none(), "{source}");
+            let left = within.vain;
+            assert!(left <= 1000 - source.len(), "{source}: {left}");
         }
         // Each `<p>` opens the `<b>` again, its attribute with it.
         let copied = format!(
@@ -323,10 +340,11 @@ mod tests {
             "t".repeat(4_000),
             "<p>x".repeat(1_000)
         );
-        let mut vain = 1 << 20;
-        assert!(Formula::read(&copied, &mut vain).is_none());
-        assert!(vain < (1 << 20) - MARKUP * copied.len(), "{vain} left");
+        let mut much = within(1 << 20);
+        assert!(Formula::read(&copied, &mut much).is_none());
+        let left = much.vain;
+        assert!(left < (1 << 20) - MARKUP * copied.len(), "{left} left");
         // With the budget spent, what is one is not read either.
-        assert!(Formula::read("<math><mi>x</mi></math>", &mut 5).is_none());
+        assert!(Formula::read("<math><mi>x</mi></math>", &mut within(5)).is_none());
     }
 }

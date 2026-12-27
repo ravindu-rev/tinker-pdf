@@ -338,20 +338,25 @@ pub enum Refusal {
     /// Past [`Limits::max_depth`].
     ///
     /// Remedy: write the drawing with fewer groups inside each other.
+    /// `svg.max_depth`, of `OpenOptions::limits`, goes no higher than it is by
+    /// itself.
     TooDeep,
     /// Past [`Limits::max_nodes`].
     ///
-    /// Remedy: simplify the drawing, or split it.
+    /// Remedy: simplify the drawing, or split it, or, for one that a document
+    /// has or is, raise `svg.max_nodes`, of `OpenOptions::limits`.
     TooManyNodes,
     /// Past [`Limits::max_segments`].
     ///
-    /// Remedy: simplify the drawing's paths, or split it.
+    /// Remedy: simplify the drawing's paths, or split it, or, for one that a
+    /// document has or is, raise `svg.max_segments`, of `OpenOptions::limits`.
     TooManySegments,
     /// Past [`Limits::max_uses`], or a `<use>` — or a `<marker>` — that
     /// reaches itself.
     ///
     /// Remedy: write what is used over again fewer times, and nothing that uses
-    /// itself.
+    /// itself. For a drawing that a document has or is, raise `svg.max_uses`,
+    /// of `OpenOptions::limits`.
     TooManyUses,
     /// Selector matching crossed `tinker-pdf-css`'s own budget.
     ///

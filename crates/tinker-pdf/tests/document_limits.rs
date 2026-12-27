@@ -5,6 +5,8 @@
 //! `bounds_ledger.rs` holds the limits to the caps and to their ceilings;
 //! `docs/design/resource-exhaustion.md`, "Limits a caller sets", is the design.
 
+#![cfg(feature = "full")]
+
 mod limit_cases;
 mod limits_support;
 mod written_support;
@@ -13,26 +15,24 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use limit_cases::files::{one_page, stream};
-use limit_cases::{all, TOO_LARGE};
+use limit_cases::{all, Case, TOO_LARGE};
 use limits_support::limits;
 use tinker_pdf::redact::{self, Redaction};
 use tinker_pdf::write::{append, AppendOptions};
 use tinker_pdf::{
-    page_objects, AuthLevel, Document, DocumentEditor, DocumentLimits, OpenOptions, Rect,
+    page_objects, AuthLevel, Document, DocumentEditor, DocumentLimits, DocumentSearchOptions,
+    MathOptions, OpenOptions, Rect, RenderOptions, ScriptPolicy, TableSource, Trigger,
     WriteOptions,
 };
 use written_support::rewritten;
 
 /// Runs the cases of one group of limits.
 fn check(group: &str) {
-    let mut checked = 0;
-    for case in all() {
-        if case.limit.split('.').next() == Some(group) {
-            case.check();
-            checked += 1;
-        }
-    }
-    assert!(checked > 0, "no case of {group}");
+    let of_it = |case: &Case| case.limit.split('.').next() == Some(group);
+    let cases: Vec<Case> = all().into_iter().filter(of_it).collect();
+    assert!(!cases.is_empty(), "no case of {group}");
+    let failures: Vec<String> = cases.iter().flat_map(Case::failures).collect();
+    assert_eq!(failures, Vec::<String>::new());
 }
 
 #[test]
@@ -68,6 +68,33 @@ fn the_content_of_a_page_is_held_to_its_limits() {
 #[test]
 fn the_drawing_of_a_page_is_held_to_its_limits() {
     check("drawing");
+}
+
+#[test]
+fn a_document_that_is_no_pdf_is_held_to_its_limits() {
+    check("formats");
+}
+
+#[test]
+fn an_archive_is_held_to_its_limits() {
+    check("zip");
+    check("archives");
+}
+
+#[test]
+fn markup_and_its_style_are_held_to_their_limits() {
+    check("xml");
+    check("css");
+}
+
+#[test]
+fn a_layout_is_held_to_its_limits() {
+    check("layout");
+}
+
+#[test]
+fn an_svg_drawing_is_held_to_its_limits() {
+    check("svg");
 }
 
 /// Every limit has a document that a lower value stops; and one that may be more than it is
@@ -201,5 +228,76 @@ fn a_password_opens_what_an_editor_reads() {
     for editor in [before, doc.editor()] {
         assert_eq!(editor.document().auth_level(), AuthLevel::User);
         assert!(objects(&editor) > 0, "its content is deciphered");
+    }
+}
+
+// ---- limits of nothing --------------------------------------------------------------------------
+
+/// Reads all there is of a document, and of its first pages.
+fn read_all(file: &[u8], limits: DocumentLimits) {
+    let options = OpenOptions::default().with_limits(limits);
+    let Ok(doc) = Document::open_with(file, &options) else {
+        return;
+    };
+    let _ = (doc.metadata(), doc.outline(), doc.attachments());
+    let _ = (doc.structure(), doc.form_fields(), doc.warnings());
+    let _ = (doc.page_labels(), doc.output_intents(), doc.signatures());
+    let small = RenderOptions {
+        scale: 0.1,
+        ..RenderOptions::default()
+    };
+    for index in 0..doc.page_count().min(2) {
+        let Some(page) = doc.page(index) else {
+            continue;
+        };
+        let _ = (page.text(), page.links(), page.annotations());
+        let tables = [TableSource::Stated, TableSource::Inferred].map(|from| page.tables(from));
+        let _ = (tables, page.math(&MathOptions::default()), page.viewports());
+        let _ = page.render(&small);
+    }
+    let wanted = DocumentSearchOptions::default();
+    let _ = doc.search("a", &wanted).take(3).count();
+    let mut editor = doc.editor();
+    let _ = page_objects::read(&editor, 0);
+    let _ = editor.recalculate_under(ScriptPolicy::default().allow(Trigger::Document));
+    let _ = editor.save(&WriteOptions::default());
+}
+
+/// A limit of nothing is an answer and never a panic (ruling 1), and so is one of one: each
+/// limit by itself, and all of them at once.
+#[test]
+fn a_limit_of_nothing_is_an_answer() {
+    let committed = |name: &str| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/");
+        std::fs::read(format!("{path}{name}")).unwrap_or_else(|why| panic!("{name}: {why}"))
+    };
+    let pdf = ["annotations.pdf", "form-fields.pdf", "outline-3level.pdf"].map(committed);
+    let others = [
+        "book.epub",
+        "comic.cbz",
+        "drawing.svg",
+        "page.html",
+        "pages.xps",
+        "picture.png",
+        "story.fb2",
+    ];
+    let others = others.map(|name| committed(&format!("formats/{name}")));
+    for value in [0, 1] {
+        let mut all = DocumentLimits::default();
+        for (_, field, _) in limits() {
+            (field.set)(&mut all, value);
+            let group = field.name.split('.').next().expect("a limit has a group");
+            let is_of_a_pdf = !matches!(
+                group,
+                "formats" | "zip" | "archives" | "xml" | "css" | "layout" | "svg"
+            );
+            let files: &[Vec<u8>] = if is_of_a_pdf { &pdf } else { &others };
+            for file in files {
+                read_all(file, field.at(value));
+            }
+        }
+        for file in pdf.iter().chain(&others) {
+            read_all(file, all);
+        }
     }
 }

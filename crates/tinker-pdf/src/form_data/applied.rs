@@ -28,7 +28,7 @@ use super::{
 };
 use crate::field_flags as flags;
 use crate::host_resources::HostResources;
-use crate::rich_text;
+use crate::{rich_text, XmlLimits};
 
 /// As what a field takes a value.
 pub(crate) type ReadAs = for<'v> fn(&DocumentEditor, &Field, &'v FieldValue) -> Cow<'v, FieldValue>;
@@ -1197,7 +1197,7 @@ impl<'e, 'f, 'h> Import<'e, 'f, 'h> {
         // What a rich text says is the value where there is none beside it.
         let mut words = None;
         if let (None, Some(rich)) = (said.value, said.rich_text) {
-            let said = rich_text::words(rich);
+            let said = rich_text::words(rich, &XmlLimits::DEFAULT);
             let said = said.strip_suffix('\n').unwrap_or(&said);
             words = Some(FieldValue::Text(said.to_owned()));
         }

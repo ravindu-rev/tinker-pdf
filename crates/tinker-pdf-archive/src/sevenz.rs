@@ -168,7 +168,8 @@ pub enum Error {
     /// Past [`Limits::max_entries`], [`Limits::max_folders`] or
     /// [`Limits::max_coders`].
     ///
-    /// Remedy: raise the limit that it passes, or pack fewer files.
+    /// Remedy: raise the limit that it passes, for a document one of
+    /// `archives`, of `OpenOptions::limits`, or pack fewer files.
     TooManyEntries,
     /// A coder this build does not implement, by its 7z method id.
     ///
@@ -304,8 +305,9 @@ pub enum EntryError {
     UnsupportedCoder,
     /// The folder's output is past [`Limits::max_unpacked`].
     ///
-    /// Remedy: raise `Limits::max_unpacked`, where the archive comes from
-    /// somebody who is trusted.
+    /// Remedy: raise `Limits::max_unpacked`, for a document
+    /// `archives.max_7z_unpacked`, of `OpenOptions::limits`, where the archive
+    /// comes from somebody who is trusted.
     TooLarge,
 }
 

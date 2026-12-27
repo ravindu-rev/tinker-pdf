@@ -93,7 +93,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use tinker_pdf_xml::{Event, Name, Source};
+use tinker_pdf_xml::{Event, Limits, Name, Source};
 
 use crate::judged::{Judging, Unreached};
 use crate::pdfa::{Clause, ConformanceFinding, FindingKind, Machinery, RuleGroup};
@@ -949,7 +949,10 @@ fn claim_of(
     out: &mut Vec<UaRaw>,
 ) -> Option<UaPart> {
     let packet = crate::stats::xmp(&document.inner, work);
-    let identification = packet.as_deref().map(identification).unwrap_or_default();
+    let limits = &crate::limits::of(&document.inner).xml;
+    let identification = packet.as_deref();
+    let identification = identification.map(|packet| self::identification(packet, limits));
+    let identification = identification.unwrap_or_default();
 
     // ISO 14289-1 7.1 and ISO 14289-2 8.11.1: the catalog's packet names
     // the document. Read in the same pass as the claim, because it is the
@@ -1019,13 +1022,14 @@ fn claim_of(
 /// The part of ISO 14289 a document claims in its XMP packet, whether or not
 /// it holds to it: `None` for one that claims none, or a part there is not.
 pub(crate) fn claimed_part(document: &tinker_pdf_cos::CosDocument) -> Option<UaPart> {
-    claimed(&crate::stats::xmp(document, None)?)
+    let packet = crate::stats::xmp(document, None)?;
+    claimed(&packet, &crate::limits::of(document).xml)
 }
 
 /// The part an XMP packet claims its document conforms to, which is not judged:
 /// for a merge, which holds the claims of two documents against each other.
-pub(crate) fn claimed(packet: &[u8]) -> Option<UaPart> {
-    let part = identification(packet).part?;
+pub(crate) fn claimed(packet: &[u8], limits: &Limits) -> Option<UaPart> {
+    let part = identification(packet, limits).part?;
     UaPart::from_number(part.trim().parse().ok()?)
 }
 
@@ -1041,19 +1045,18 @@ fn is_uaid(name: &Name<'_>) -> bool {
 }
 
 /// Whether an XMP packet says that its document conforms to a part of PDF/UA.
-pub(crate) fn is_claimed(packet: &[u8]) -> bool {
-    identification(packet).part.is_some()
+pub(crate) fn is_claimed(packet: &[u8], limits: &Limits) -> bool {
+    identification(packet, limits).part.is_some()
 }
 
 /// The identification properties, in either RDF spelling.
-fn identification(packet: &[u8]) -> Identification {
+fn identification(packet: &[u8], limits: &Limits) -> Identification {
     const PROPERTIES: &[&str] = &["part", "rev", "amd", "corr"];
     let mut found = Identification::default();
     let packet = crate::pdfa::readable(packet);
     let Ok(source) = Source::new(&packet) else {
         return found;
     };
-    let limits = tinker_pdf_xml::Limits::default();
 
     let note_prefix = |name: &Name<'_>, found: &mut Identification| {
         let local = name.local();
@@ -1067,7 +1070,7 @@ fn identification(packet: &[u8]) -> Identification {
     };
 
     let mut collecting: Option<&'static str> = None;
-    for event in source.reader(&limits) {
+    for event in source.reader(limits) {
         let Ok(event) = event else {
             break;
         };
@@ -1145,22 +1148,24 @@ mod tests {
             r#"<rdf:Description rdf:about="" xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/" pdfuaid:part="1"/>"#,
         );
         assert_eq!(
-            identification(attribute.as_bytes()).part.as_deref(),
+            identification(attribute.as_bytes(), &Limits::DEFAULT)
+                .part
+                .as_deref(),
             Some("1")
         );
 
         let element = packet(
             r#"<rdf:Description rdf:about="" xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/"><pdfuaid:part>2</pdfuaid:part><pdfuaid:rev>2024</pdfuaid:rev></rdf:Description>"#,
         );
-        let read = identification(element.as_bytes());
+        let read = identification(element.as_bytes(), &Limits::DEFAULT);
         assert_eq!(read.part.as_deref(), Some("2"));
         assert_eq!(read.revision.as_deref(), Some("2024"));
 
         let pdfa = packet(
             r#"<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" pdfaid:part="2" pdfaid:conformance="B"/>"#,
         );
-        assert_eq!(identification(pdfa.as_bytes()).part, None);
-        assert_eq!(identification(b"").part, None);
+        assert_eq!(identification(pdfa.as_bytes(), &Limits::DEFAULT).part, None);
+        assert_eq!(identification(b"", &Limits::DEFAULT).part, None);
     }
 
     /// The namespace bound to another prefix is still the claim, and is a
@@ -1170,7 +1175,7 @@ mod tests {
         let other = packet(
             r#"<rdf:Description rdf:about="" xmlns:ua="http://www.aiim.org/pdfua/ns/id/" ua:part="1"/>"#,
         );
-        let read = identification(other.as_bytes());
+        let read = identification(other.as_bytes(), &Limits::DEFAULT);
         assert_eq!(read.part.as_deref(), Some("1"));
         assert_eq!(
             read.misprefixed,

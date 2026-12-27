@@ -330,6 +330,7 @@ fuzz_target!(|data: &[u8]| {
             2 => 64,
             _ => 4096,
         },
+        ..Limits::DEFAULT
     };
 
     // The declared-encoding constructor, before `Source::new` can turn the

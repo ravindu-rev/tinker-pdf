@@ -165,7 +165,9 @@ pub enum Error {
     NotATar,
     /// Past [`Limits::max_entries`].
     ///
-    /// Remedy: raise `Limits::max_entries`, or pack fewer files.
+    /// Remedy: raise `Limits::max_entries`, for a document
+    /// `archives.max_tar_entries`, of `OpenOptions::limits`, or pack fewer
+    /// files.
     TooManyEntries,
 }
 

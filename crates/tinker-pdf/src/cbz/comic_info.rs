@@ -135,7 +135,8 @@ const COMIC_INFO_PATH: &str = "comicinfo.xml";
 pub enum ComicInfoDefect {
     /// Past [`MAX_COMIC_INFO_BYTES`], so the parse was never attempted.
     ///
-    /// Remedy: write a shorter `ComicInfo.xml`.
+    /// Remedy: raise `formats.max_comic_info_bytes`, of `OpenOptions::limits`,
+    /// or write a shorter `ComicInfo.xml`.
     TooLarge,
     /// The container would not hand the entry's bytes over: encrypted, a
     /// checksum failure, a compression method not read here, a tar entry that
@@ -309,7 +310,16 @@ pub fn is_comic_info(name: &str) -> bool {
 /// an error the caller must act on: the document is every page the archive
 /// holds either way, and this decides only whether it carries a title.
 pub fn parse(bytes: &[u8], limits: &XmlLimits) -> Result<ComicInfo, ComicInfoDefect> {
-    if bytes.len() > MAX_COMIC_INFO_BYTES {
+    parse_within(bytes, limits, MAX_COMIC_INFO_BYTES)
+}
+
+/// [`parse`] of one that has `most` bytes at the most.
+pub(super) fn parse_within(
+    bytes: &[u8],
+    limits: &XmlLimits,
+    most: usize,
+) -> Result<ComicInfo, ComicInfoDefect> {
+    if bytes.len() > most {
         return Err(ComicInfoDefect::TooLarge);
     }
     let source = Source::new(bytes).map_err(|_| ComicInfoDefect::Unreadable)?;

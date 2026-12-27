@@ -166,7 +166,9 @@ fn save_within(
         }
         let claim = editor.archival_packet(profile);
         let own = metadata(editor);
-        let packet = match own.map(|own| pdfa::xmp_joined::joined(&own, &claim, profile.part)) {
+        let limits = &crate::limits::of(editor.document()).xml;
+        let joined = |own: Vec<u8>| pdfa::xmp_joined::joined(&own, limits, &claim, profile.part);
+        let packet = match own.map(joined) {
             None => claim,
             Some(Some(both)) => both,
             Some(None) => {

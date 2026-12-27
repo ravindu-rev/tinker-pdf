@@ -158,7 +158,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use tinker_pdf_cos::ObjRef;
-use tinker_pdf_xml::{Event, Source};
+use tinker_pdf_xml::{Event, Limits, Source};
 
 use crate::judged::{Judging, Unreached};
 use crate::stats::Work;
@@ -2475,7 +2475,8 @@ pub(crate) fn judge(
 /// The part of ISO 19005 a document claims in its XMP packet, whether or not
 /// it holds to it: `None` for one that claims none, or a part there is not.
 pub(crate) fn claimed_part(document: &tinker_pdf_cos::CosDocument) -> Option<Part> {
-    let claimed = claimed(&crate::stats::xmp(document, None)?)?;
+    let packet = crate::stats::xmp(document, None)?;
+    let claimed = claimed(&packet, &crate::limits::of(document).xml)?;
     Some(claimed.part)
 }
 
@@ -2490,7 +2491,8 @@ fn flavour_of(
         return None;
     };
 
-    let Some((part_text, level_text, revision_text)) = pdfaid(&packet) else {
+    let limits = &crate::limits::of(&document.inner).xml;
+    let Some((part_text, level_text, revision_text)) = pdfaid(&packet, limits) else {
         findings.push(Raw::file(
             clauses::FLAVOUR_ID,
             if packet.is_empty() {
@@ -2563,8 +2565,8 @@ fn flavour_of(
 
 /// What an XMP packet claims its document to be, which is not judged: for a
 /// merge, which holds the claims of two documents against each other.
-pub(crate) fn claimed(packet: &[u8]) -> Option<Flavour> {
-    let (part, level, _) = pdfaid(packet)?;
+pub(crate) fn claimed(packet: &[u8], limits: &Limits) -> Option<Flavour> {
+    let (part, level, _) = pdfaid(packet, limits)?;
     let part = Part::from_number(part.trim().parse().ok()?)?;
     let level = level.and_then(|level| Level::from_letter(&level));
     Some(Flavour {
@@ -2688,18 +2690,17 @@ fn from_utf32(packet: &[u8], big_endian: bool) -> Vec<u8> {
 }
 
 /// Whether an XMP packet says that its document conforms to a part of PDF/A.
-pub(crate) fn is_claimed(packet: &[u8]) -> bool {
-    pdfaid(packet).is_some()
+pub(crate) fn is_claimed(packet: &[u8], limits: &Limits) -> bool {
+    pdfaid(packet, limits).is_some()
 }
 
-fn pdfaid(packet: &[u8]) -> Option<(String, Option<String>, Option<String>)> {
+fn pdfaid(packet: &[u8], limits: &Limits) -> Option<(String, Option<String>, Option<String>)> {
     let packet = readable(packet);
     let source = Source::new(&packet).ok()?;
     // An XMP packet carries no doctype and has no business carrying one, so
     // the strict mode is right here — unlike an XHTML content document, which
     // is why `Doctype::SkipExternalId` exists elsewhere in this crate.
-    let limits = tinker_pdf_xml::Limits::default();
-    let reader = source.reader(&limits);
+    let reader = source.reader(limits);
 
     let (mut part, mut level, mut revision) = (None, None, None);
     // Which element's text is being collected, if any.
@@ -2762,7 +2763,7 @@ mod tests {
     use super::*;
 
     fn read(packet: &str) -> Option<(String, Option<String>)> {
-        pdfaid(packet.as_bytes()).map(|(part, level, _)| (part, level))
+        pdfaid(packet.as_bytes(), &Limits::DEFAULT).map(|(part, level, _)| (part, level))
     }
 
     #[test]
@@ -2795,7 +2796,7 @@ mod tests {
     fn markup_that_will_not_parse_yields_nothing_rather_than_half_an_answer() {
         assert_eq!(read("<x:xmpmeta><unclosed>"), None);
         assert_eq!(read(""), None);
-        assert_eq!(pdfaid(&[0xFF, 0xFE, 0x00]), None);
+        assert_eq!(pdfaid(&[0xFF, 0xFE, 0x00], &Limits::DEFAULT), None);
     }
 
     /// The level table, which was wrong when it was first written: it said

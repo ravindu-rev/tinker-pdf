@@ -38,6 +38,7 @@
 use crate::parser::{BlockKind, ComponentValue};
 use crate::property::{variation_settings_descriptor, FontStyle, VariationSetting};
 use crate::tokenizer::Token;
+use crate::Limits;
 
 /// A `format()` hint on one `src` entry, §4.3's own keyword list.
 ///
@@ -242,6 +243,15 @@ impl FontFace {
 /// declaration block and is what a browser does inside `@font-face` too.
 #[must_use]
 pub fn parse_rule(block: &[ComponentValue], base: Option<&str>) -> Option<FontFace> {
+    parse_rule_within(block, base, &Limits::DEFAULT)
+}
+
+/// [`parse_rule`], its lists held to `limits` in place of this crate's own caps.
+pub(crate) fn parse_rule_within(
+    block: &[ComponentValue],
+    base: Option<&str>,
+    limits: &Limits,
+) -> Option<FontFace> {
     let mut family: Option<String> = None;
     let mut sources: Option<Vec<FontSource>> = None;
     let mut weight = (400u16, 400u16);
@@ -277,7 +287,7 @@ pub fn parse_rule(block: &[ComponentValue], base: Option<&str>) -> Option<FontFa
             "font-weight" => weight = descriptor_weight(&rest).unwrap_or(weight),
             "font-style" => style = descriptor_style(&rest).unwrap_or(style),
             "font-variation-settings" => {
-                if let Some(settings) = variation_settings_descriptor(&rest) {
+                if let Some(settings) = variation_settings_descriptor(&rest, limits) {
                     variations = settings;
                 }
             }

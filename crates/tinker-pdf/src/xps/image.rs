@@ -377,7 +377,7 @@ impl Images {
                 }
             }
             Kind::Png => {
-                let png = png_image(bytes, &FilterLimits::new(limits.max_synthesised))
+                let png = png_image(bytes, &limits.images.png(limits.max_synthesised))
                     .map_err(|_| XpsElementDefect::ImageUnreadable)?;
                 self.routes.insert(name.clone(), png.route());
                 let data = png.image();
@@ -402,7 +402,7 @@ impl Images {
             // single-strip file of any of them is placed rather than decoded
             // ([`tinker_pdf_cos::tiff_image`]).
             Kind::Tiff => {
-                let tiff = tiff_image(bytes, &FilterLimits::new(limits.max_synthesised))
+                let tiff = tiff_image(bytes, &limits.images.tiff(limits.max_synthesised))
                     .map_err(|_| XpsElementDefect::ImageUnreadable)?;
                 let data = tiff.image();
                 let (w, h) = (tiff.width(), tiff.height());

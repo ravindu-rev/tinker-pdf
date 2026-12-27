@@ -61,6 +61,7 @@ use crate::epub::read::{Resources, Unavailable};
 use crate::epub::xhtml::{Dom, XHTML_NAMESPACE};
 use crate::epub::{BookLayout, Limits, PAGE_MARGIN};
 use crate::standalone::{lossy_utf8, TranslationDefect};
+use crate::DocumentLimits;
 
 /// The most characters of one text that are set, the end of each line one of them
 /// and a tab as many as it is wide; and of one mail, all its texts together and what
@@ -159,10 +160,14 @@ pub(crate) fn boxes() -> (&'static str, Vec<u8>) {
 ///
 /// # Errors
 /// [`ArchiveRefusal::TooLarge`] past [`MAX_TEXT_CHARACTERS`].
-pub(crate) fn set(bytes: &[u8], layout: &BookLayout) -> Result<Set, ArchiveRefusal> {
+pub(crate) fn set(
+    bytes: &[u8],
+    layout: &BookLayout,
+    limits: &DocumentLimits,
+) -> Result<Set, ArchiveRefusal> {
     let (text, defect) = decoded(bytes);
     let mut defects = Vec::from_iter(defect);
-    let typed = Typed::of(&text)?;
+    let typed = Typed::of(&text, limits.formats.max_text_characters)?;
     if typed.dropped > 0 {
         defects.push((TranslationDefect::ControlDropped, typed.dropped));
     }
@@ -196,8 +201,7 @@ pub(crate) fn set(bytes: &[u8], layout: &BookLayout) -> Result<Set, ArchiveRefus
          .page + .page {{ page-break-before: always; }}\n\
          .page div {{ unicode-bidi: plaintext; }}\n"
     );
-    let mut limits = Limits::DEFAULT;
-    limits.layout.max_break_work = limits.layout.max_break_work.max(typed.characters);
+    let limits = limits.texts(typed.characters);
     Ok(Set {
         tree: tree.whole(),
         sheet,
@@ -307,6 +311,8 @@ pub(crate) struct Typed {
     back: usize,
     /// How many characters all lines have, their ends among them.
     characters: usize,
+    /// As many as they may.
+    most: usize,
     /// How many control characters nothing was done for.
     dropped: usize,
     has_boxes: bool,
@@ -349,9 +355,13 @@ impl Typed {
     /// A text, typed to its end.
     ///
     /// # Errors
-    /// [`ArchiveRefusal::TooLarge`] past [`MAX_TEXT_CHARACTERS`].
-    pub(crate) fn of(text: &str) -> Result<Typed, ArchiveRefusal> {
-        let mut typed = Typed::default();
+    /// [`ArchiveRefusal::TooLarge`] past `most` characters, which are
+    /// [`MAX_TEXT_CHARACTERS`] where nobody set another number.
+    pub(crate) fn of(text: &str, most: usize) -> Result<Typed, ArchiveRefusal> {
+        let mut typed = Typed {
+            most,
+            ..Typed::default()
+        };
         typed.read(text)?;
         Ok(typed)
     }
@@ -415,7 +425,7 @@ impl Typed {
                 _ => self.strike(c),
             }
             // A line is held to the cap while it is typed: a tab is eight characters.
-            if self.characters + self.line.len() > MAX_TEXT_CHARACTERS {
+            if self.characters + self.line.len() > self.most {
                 return Err(ArchiveRefusal::TooLarge);
             }
         }
@@ -466,7 +476,7 @@ impl Typed {
             self.page.line("");
         }
         self.characters += line.chars().count() + 1;
-        if self.characters > MAX_TEXT_CHARACTERS {
+        if self.characters > self.most {
             return Err(ArchiveRefusal::TooLarge);
         }
         self.columns.add(line.chars().map(cells).sum());
@@ -599,7 +609,9 @@ mod tests {
         let default = Limits::DEFAULT.layout.max_break_work;
         let long = "0123456 89abcdef\n".repeat(default / 16);
         for (text, expected) in [("short", default), (long.as_str(), long.len())] {
-            let set = set(text.as_bytes(), &BookLayout::default()).expect("inside the cap");
+            let limits = DocumentLimits::DEFAULT;
+            let set =
+                set(text.as_bytes(), &BookLayout::default(), &limits).expect("inside the cap");
             assert_eq!(set.limits.layout.max_break_work, expected);
         }
     }
@@ -609,7 +621,7 @@ mod tests {
     #[test]
     fn a_long_page_is_in_blocks() {
         let lines: Vec<String> = (0..1_000).map(|at| format!("{at}\n\n")).collect();
-        let typed = Typed::of(&lines.concat()).expect("inside the cap");
+        let typed = Typed::of(&lines.concat(), MAX_TEXT_CHARACTERS).expect("inside the cap");
         let [page] = &typed.pages[..] else {
             panic!("{} pages", typed.pages.len());
         };

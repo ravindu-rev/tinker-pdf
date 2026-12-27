@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use tinker_pdf_zip::{Archive, Limits};
+use tinker_pdf_zip::Archive;
 
 use super::elsewhere::Elsewhere;
 use super::markup::{Markup, ANYTHING, CLOSED_UP};
@@ -17,7 +17,7 @@ use super::shares::Shares;
 use super::words::numbers_in;
 use super::words_of;
 use crate::drawers::Drawers;
-use crate::Document;
+use crate::{Document, DocumentEditor, DocumentLimits, OpenOptions};
 
 /// How many files are looked into that are each in another.
 const MOST_DEEP: usize = 4;
@@ -34,6 +34,8 @@ const MOST_BEFORE_THE_HEADER: usize = 1024;
 
 /// Reads the files that a document has in it.
 pub(super) struct Reading {
+    /// What the document is held to that has them, and each of them after it.
+    limits: DocumentLimits,
     /// How many more bytes are read.
     left: usize,
     /// How many files the one at hand is in.
@@ -41,8 +43,9 @@ pub(super) struct Reading {
 }
 
 impl Reading {
-    pub(super) fn new() -> Reading {
+    pub(super) fn of(editor: &DocumentEditor) -> Reading {
         Reading {
+            limits: *crate::limits::of(editor.document()),
             left: MOST_READ,
             depth: 0,
         }
@@ -80,7 +83,8 @@ impl Reading {
     }
 
     fn reads_document(&mut self, data: &[u8], said: &mut BTreeSet<u64>) -> bool {
-        let Ok(document) = Document::open(data) else {
+        let options = OpenOptions::default().with_limits(self.limits);
+        let Ok(document) = Document::open_with(data, &options) else {
             return false;
         };
         let _ = document.authenticate("");
@@ -96,7 +100,7 @@ impl Reading {
     }
 
     fn reads_archive(&mut self, data: &[u8], said: &mut BTreeSet<u64>) -> bool {
-        let Ok(mut archive) = Archive::open(data, &Limits::DEFAULT) else {
+        let Ok(mut archive) = Archive::open(data, &self.limits.zip) else {
             return false;
         };
         let mut is_whole = archive.warnings().is_empty();

@@ -1638,6 +1638,8 @@ fn mutated_tag_soup_never_panics_the_html_parser() {
         max_attributes: 2,
         max_name_len: 8,
         max_tokens: 64,
+        max_html_active_formatting: 2,
+        max_html_clone_bytes: 64,
     };
     for (index, seed) in seeds.iter().enumerate() {
         let mut rng = Rng(0x0048_544D_4C00 ^ index as u64);

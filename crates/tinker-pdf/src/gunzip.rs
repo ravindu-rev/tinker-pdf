@@ -20,6 +20,8 @@ use std::sync::Arc;
 
 use tinker_pdf_filters::{gzip_decode, is_gzip, GzipError, Limits};
 
+use crate::DocumentLimits;
+
 /// How many gzip files, one inside the other, a document is taken out of.
 ///
 /// A file is wrapped twice where one that was compressed is compressed once more
@@ -135,11 +137,13 @@ pub enum GzipRefusal {
     Unreadable(GzipError),
     /// It is wrapped in more gzip files than [`MAX_GZIP_NESTING`].
     ///
-    /// Remedy: unpack the file once or twice yourself, and open what is in it.
+    /// Remedy: raise `formats.max_gzip_nesting`, of `OpenOptions::limits`, or
+    /// unpack the file once or twice yourself, and open what is in it.
     TooDeep,
     /// What it wraps is past [`MAX_GUNZIPPED_BYTES`].
     ///
-    /// Remedy: unpack the file yourself, and open it from a source
+    /// Remedy: raise `formats.max_gunzipped_bytes`, of `OpenOptions::limits`,
+    /// or unpack the file yourself, and open it from a source
     /// (`Document::open_streaming`).
     TooLarge,
 }
@@ -162,16 +166,20 @@ impl std::error::Error for GzipRefusal {}
 
 /// What one open may yet unwrap.
 pub(crate) struct Unwrapping {
+    /// How many files all together.
+    most: usize,
     files: usize,
     bytes: usize,
 }
 
 impl Unwrapping {
-    /// All that an open may, [`MAX_GZIP_NESTING`] and [`MAX_GUNZIPPED_BYTES`].
-    pub(crate) const fn new() -> Unwrapping {
+    /// All that an open may under `limits`, [`MAX_GZIP_NESTING`] and
+    /// [`MAX_GUNZIPPED_BYTES`] where nobody set them.
+    pub(crate) const fn under(limits: &DocumentLimits) -> Unwrapping {
         Unwrapping {
-            files: MAX_GZIP_NESTING,
-            bytes: MAX_GUNZIPPED_BYTES,
+            most: limits.formats.max_gzip_nesting,
+            files: limits.formats.max_gzip_nesting,
+            bytes: limits.formats.max_gunzipped_bytes,
         }
     }
 
@@ -207,7 +215,7 @@ impl Unwrapping {
         while let Some(unwrapped) = self.unwrap(&bytes) {
             bytes = unwrapped?.into();
         }
-        Ok((bytes, MAX_GZIP_NESTING - self.files))
+        Ok((bytes, self.most.saturating_sub(self.files)))
     }
 }
 
@@ -226,11 +234,13 @@ mod tests {
         out
     }
 
+    /// What an open has to unwrap that was given no limits.
+    fn whole() -> Unwrapping {
+        Unwrapping::under(&DocumentLimits::DEFAULT)
+    }
+
     fn within(bytes: usize) -> Unwrapping {
-        Unwrapping {
-            bytes,
-            ..Unwrapping::new()
-        }
+        Unwrapping { bytes, ..whole() }
     }
 
     /// **The bytes are counted over all the members of a file and over all the files
@@ -259,7 +269,7 @@ mod tests {
     #[test]
     fn members_that_hold_nothing_are_members() {
         let file = [member(b"").repeat(1_000), member(b"<svg/>")].concat();
-        let read = Unwrapping::new().unwrap(&file).expect("a gzip file");
+        let read = whole().unwrap(&file).expect("a gzip file");
         assert_eq!(read.as_deref(), Ok(b"<svg/>".as_slice()));
     }
 
@@ -271,8 +281,8 @@ mod tests {
             b"\x1f\x8b",
             b"\x1f\x8b\x07and a method RFC 1952 reserves",
         ] {
-            assert!(Unwrapping::new().unwrap(bytes).is_none());
-            let kept = Unwrapping::new().innermost(bytes.into());
+            assert!(whole().unwrap(bytes).is_none());
+            let kept = whole().innermost(bytes.into());
             assert_eq!(kept, Ok((bytes.into(), 0)));
         }
     }

@@ -33,8 +33,8 @@ use crate::cbz::{
 #[cfg(feature = "epub")]
 use crate::epub::{self, ocf::Ocf, package::Package};
 #[cfg(feature = "xps")]
-use crate::xps::{self, FixedPages};
-use crate::{cache, gates, OpenOptions, ResourceName, ResourceProvider};
+use crate::xps::FixedPages;
+use crate::{cache, gates, DocumentLimits, OpenOptions, ResourceName, ResourceProvider};
 
 /// What a container became: a PDF, and what is said of how.
 type Made = (Vec<u8>, ArchiveReport);
@@ -286,6 +286,8 @@ fn joined(pieces: &[Piece], range: &Range<u64>) -> Arc<[u8]> {
 /// something is made of the book, and in the end all of it.
 struct Asked {
     host: Arc<dyn ResourceProvider>,
+    /// What its answers are held to, as the entries of an archive are.
+    limits: ZipLimits,
     answers: Mutex<Answers>,
 }
 
@@ -298,9 +300,10 @@ struct Answers {
 }
 
 impl Asked {
-    fn of(host: &Arc<dyn ResourceProvider>) -> Arc<Asked> {
+    fn of(host: &Arc<dyn ResourceProvider>, limits: ZipLimits) -> Arc<Asked> {
         Arc::new(Asked {
             host: Arc::clone(host),
+            limits,
             answers: Mutex::default(),
         })
     }
@@ -322,7 +325,7 @@ impl ResourceProvider for Asked {
         // What no document takes is not kept for one either
         // (`docs/features/opening.md`, "What it costs").
         let length = answer.as_ref().map_or(0, Vec::len);
-        let limits = ZipLimits::DEFAULT;
+        let limits = self.limits;
         if length <= limits.max_entry_bytes
             && length <= limits.max_inflated_total - answers.length.min(limits.max_inflated_total)
             && answers.held.len() < limits.max_entries
@@ -371,13 +374,13 @@ impl Known {
     /// What an archive is, read out of its directory and of no more entries than it takes to
     /// say so and to see that it has a page; or `None` for one file that is packed by itself,
     /// which is all there is to read.
-    fn of(archive: &ZipArchive<'_>) -> Result<Option<Known>, Refused> {
+    fn of(archive: &ZipArchive<'_>, limits: &DocumentLimits) -> Result<Option<Known>, Refused> {
         if let Some(feature) = gates::left_out_of(archive) {
             return Err(Refused::LeftOut(feature));
         }
         // The order is `open_zip`'s, whose comment says why.
         #[cfg(feature = "xps")]
-        if let Some(pages) = FixedPages::of(archive.clone(), &xps::Limits::DEFAULT)? {
+        if let Some(pages) = FixedPages::of(archive.clone(), &limits.fixed_documents())? {
             let report = ArchiveReport::synthesised(Vec::new(), Vec::new(), 0);
             return Ok(Some(Known {
                 report: report.of_package(pages.dialect(), 0),
@@ -387,7 +390,7 @@ impl Known {
         }
         #[cfg(feature = "epub")]
         if epub::ocf::is_container(archive) {
-            let limits = epub::Limits::DEFAULT;
+            let limits = limits.books();
             let mut book = Ocf::open(archive.clone(), &limits);
             let package = epub::package_of(&mut book, &limits)?;
             epub::plan_spine(&book, &package, &limits)?;
@@ -419,7 +422,7 @@ impl Known {
         #[cfg(feature = "comics")]
         {
             let entries = ComicEntries::of(archive);
-            let limits = cbz::Limits::DEFAULT;
+            let limits = limits.comics();
             entries.check(archive, &limits)?;
             Ok(Some(Known {
                 cover: cbz::cover_of_comic(archive.clone(), &limits),
@@ -538,11 +541,11 @@ impl Container {
     ) -> Result<Opened, Unopened> {
         let fetched = Fetched::new(source, head);
         let read = || -> Result<_, Refused> {
-            let archive = cbz::open_ranges(fetched.clone(), &cbz::Limits::DEFAULT.zip)?;
+            let archive = cbz::open_ranges(fetched.clone(), &options.limits.zip)?;
             let Some(archive) = archive else {
                 return Ok(Err(Opened::Whole));
             };
-            Ok(match Known::of(&archive)? {
+            Ok(match Known::of(&archive, &options.limits)? {
                 Some(known) => Ok((archive, known)),
                 None => Err(Opened::Made(Box::new(crate::open_zip(archive, options)?))),
             })
@@ -558,7 +561,8 @@ impl Container {
         let damaged = || Unopened::Refused(ArchiveRefusal::Damaged.into());
         let held = options.limits.held();
         let cover = CosDocument::open_held(known.cover, held).map_err(|_| damaged())?;
-        let asked = options.resources.as_ref().map(Asked::of);
+        let asked = options.resources.as_ref();
+        let asked = asked.map(|host| Asked::of(host, options.limits.zip));
         let mut options = options.clone();
         if let Some(asked) = &asked {
             options.resources = Some(Arc::clone(asked) as Arc<dyn ResourceProvider>);
@@ -777,7 +781,7 @@ impl Container {
         match &self.kind {
             #[cfg(feature = "xps")]
             Kind::Fixed(pages) if at < pages.len() => {
-                let limits = xps::Limits::DEFAULT;
+                let limits = self.options.limits.fixed_documents();
                 let make =
                     |is_short: &dyn Fn() -> bool| pages.part(&self.archive, at, &limits, is_short);
                 let made = self.fetched.attempt(make).map_err(|short| short.miss)?;
@@ -790,7 +794,7 @@ impl Container {
                 // In one attempt, so that a source which has none of it is asked for all.
                 let made = self.fetched.attempt(|is_short| {
                     let looked = self.look(entries, pages, at);
-                    let limits = cbz::Limits::DEFAULT;
+                    let limits = self.options.limits.comics();
                     let part = |nth| entries.part(&self.archive, nth, &limits, is_short).ok();
                     let made = looked.found.map(part);
                     (looked, made)
@@ -821,7 +825,7 @@ impl Container {
 
     #[cfg(feature = "epub")]
     fn first_of_book(&self, package: &Package) -> Result<Option<Made>, Refused> {
-        let limits = epub::Limits::DEFAULT;
+        let limits = self.options.limits.books();
         let mut book = Ocf::open(self.archive.clone(), &limits);
         if let (Some(host), _) = self.options.host() {
             book = book.with_host(host);

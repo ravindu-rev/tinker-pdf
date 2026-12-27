@@ -41,7 +41,6 @@ use tinker_pdf_cos::embedded::{embedded_file_data, embedded_stream};
 use tinker_pdf_cos::filespec::{named_file, NamedFile};
 use tinker_pdf_cos::{DocumentEditor, InternaliseError, ObjRef, Object, Resolve};
 
-use crate::epub::Limits;
 use crate::host_resources::{HostRefusal, HostResources, ResourceName, ResourceProvider};
 use crate::Document;
 
@@ -502,7 +501,7 @@ fn file_of(
             return Ok((ExternalFile::Embedded(stream), file.data));
         }
     }
-    let limits = &Limits::DEFAULT;
+    let limits = &crate::limits::of(editor.document()).books();
     let name = match named_file(editor, specification) {
         Some(NamedFile::Url(url)) => host.name("", &url, limits),
         Some(NamedFile::Path(path)) => host.file(&path, limits),

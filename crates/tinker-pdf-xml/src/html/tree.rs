@@ -22,7 +22,6 @@ use super::{
     Attribute, AttributeNamespace, Document, Element, Namespace, Node, NodeData, Quirks, Steps,
 };
 use crate::encoding::{self, Label};
-use crate::limits::{MAX_HTML_ACTIVE_FORMATTING, MAX_HTML_CLONE_BYTES};
 use crate::{Error, Limits};
 
 use selected::Selects;
@@ -654,10 +653,10 @@ impl<'a> TreeBuilder<'a> {
     /// What a clone of a formatting element costs, charged before it is made:
     /// one unit of [`Limits::max_tokens`] for every attribute it copies — the
     /// node itself is spent as every node is — and the attributes' bytes from
-    /// [`MAX_HTML_CLONE_BYTES`]. A clone is one of the two places where the tree
-    /// builder copies what the input said once, as often as the input reopens it —
-    /// a `<selectedcontent>` takes the other copy ([`selected`]) — so
-    /// these two are what keep the tree's size a function of the input's.
+    /// [`Limits::max_html_clone_bytes`]. A clone is one of the two places where
+    /// the tree builder copies what the input said once, as often as the input
+    /// reopens it — a `<selectedcontent>` takes the other copy ([`selected`]) —
+    /// so these two are what keep the tree's size a function of the input's.
     /// `false` when the clone would cross either, which stops the parse
     /// without making it.
     fn charge_clone(&mut self, tag: &Tag) -> bool {
@@ -671,7 +670,7 @@ impl<'a> TreeBuilder<'a> {
     /// `attributes` attributes.
     fn charge_copy(&mut self, bytes: usize, attributes: usize) -> bool {
         let cloned = self.cloned.saturating_add(bytes);
-        if cloned > MAX_HTML_CLONE_BYTES {
+        if cloned > self.limits.max_html_clone_bytes {
             self.stop(Error::CloneCap);
             return false;
         }
@@ -1151,11 +1150,11 @@ impl<'a> TreeBuilder<'a> {
     }
 
     /// Appends to the list of active formatting elements, which is held to
-    /// [`MAX_HTML_ACTIVE_FORMATTING`] entries, markers included: past it the
+    /// [`Limits::max_html_active_formatting`] entries, markers included: past it the
     /// parse stops with [`Error::FormattingCap`].
     fn push_active(&mut self, entry: Entry) {
         self.active.push(entry);
-        if self.active.len() > MAX_HTML_ACTIVE_FORMATTING {
+        if self.active.len() > self.limits.max_html_active_formatting {
             self.stop(Error::FormattingCap);
         }
     }

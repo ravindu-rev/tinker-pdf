@@ -591,7 +591,8 @@ pub enum ArchiveError {
     /// rather than truncated to the cap: a truncated entry list is a document
     /// with pages missing from the end and nothing saying so.
     ///
-    /// Remedy: raise `Limits::max_entries`, or pack fewer files.
+    /// Remedy: raise `Limits::max_entries`, for a document `zip.max_entries`,
+    /// of `OpenOptions::limits`, or pack fewer files.
     TooManyEntries,
 }
 
@@ -700,14 +701,16 @@ pub enum EntryError {
     /// it was refused before anything was inflated. Per-entry, and not the
     /// archive's total.
     ///
-    /// Remedy: raise `Limits::max_entry_bytes`, where the archive comes from
-    /// somebody who is trusted.
+    /// Remedy: raise `Limits::max_entry_bytes`, for a document
+    /// `zip.max_entry_bytes`, of `OpenOptions::limits`, where the archive comes
+    /// from somebody who is trusted.
     EntryTooLarge,
     /// [`Limits::max_inflated_total`] is spent. The archive's total, which a
     /// per-entry cap is not.
     ///
-    /// Remedy: raise `Limits::max_inflated_total`, where the archive comes from
-    /// somebody who is trusted.
+    /// Remedy: raise `Limits::max_inflated_total`, for a document
+    /// `zip.max_inflated_total`, of `OpenOptions::limits`, where the archive
+    /// comes from somebody who is trusted.
     ArchiveBudgetSpent,
 }
 

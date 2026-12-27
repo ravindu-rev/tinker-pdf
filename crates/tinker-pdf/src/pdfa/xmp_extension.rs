@@ -83,7 +83,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use tinker_pdf_xml::{Element, Event, Name, Source};
+use tinker_pdf_xml::{Element, Event, Limits, Name, Source};
 
 use super::xmp::kept;
 use super::FindingKind;
@@ -233,13 +233,12 @@ impl Extensions {
 /// serialisation and this is the part of it the clause talks about.
 /// A packet that stops part way keeps what it got through, because a truncated
 /// packet has already been reported as unreadable by the time this matters.
-pub(super) fn read(packet: &[u8]) -> Extensions {
+pub(super) fn read(packet: &[u8], limits: &Limits) -> Extensions {
     let packet = super::readable(packet);
     let Ok(source) = Source::new(&packet) else {
         return Extensions::none();
     };
-    let limits = tinker_pdf_xml::Limits::default();
-    let reader = source.reader(&limits);
+    let reader = source.reader(limits);
 
     let mut depth = 0usize;
     // The depth `pdfaExtension:schemas` opened at. Everything this file reads
@@ -431,6 +430,11 @@ fn owning_namespace<'n>(nodes: &'n [Node], node: &Node) -> Option<&'n str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What `packet` describes, read under the engine's own limits.
+    fn read(packet: &[u8]) -> Extensions {
+        super::read(packet, &Limits::DEFAULT)
+    }
 
     /// The packet these tests vary, with `body` dropped in as the extension
     /// markup's schema descriptions.
