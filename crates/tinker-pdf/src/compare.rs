@@ -39,11 +39,47 @@ pub use visual::{
 /// come furthest, so that comparing two texts costs a bounded number of steps
 /// for each of their words however little they share. Only the second is
 /// reported ([`CompareWarning::NotTheFewest`]).
+///
+/// Two texts that have no word in common, each of as many as are gone through at once:
+///
+/// ```
+/// # use tinker_pdf::{CompareWarning, Document, DocumentBuilder, MAX_EDITS_SEARCHED};
+/// # let document = |letter: char| {
+/// #     let words = (0..MAX_EDITS_SEARCHED).map(|at| format!("{letter}{at}"));
+/// #     let words: Vec<String> = words.collect();
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(600.0, 800.0, |page| {
+/// #         for (line, words) in words.chunks(16).enumerate() {
+/// #             page.text(b"F", 8.0, 20.0, 780.0 - 10.0 * line as f64, &words.join(" "));
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (document('a')?, document('b')?);
+/// let words = |document: &Document| {
+///     document.pages()[0].text().plain_text().split_whitespace().count()
+/// };
+/// assert_eq!((words(&old), words(&new)), (MAX_EDITS_SEARCHED, MAX_EDITS_SEARCHED));
+/// // There are changes, and it is not said that there are no fewer.
+/// let comparison = old.compare_text(&new)?;
+/// assert!(!comparison.changes.is_empty());
+/// assert!(matches!(comparison.warnings[..], [CompareWarning::NotTheFewest { .. }]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_EDITS_SEARCHED: usize = 1024;
 
 /// The most words of a document a comparison reads: the pages after the one
 /// it is reached on are not read, which is reported
 /// ([`CompareWarning::TooManyWords`]).
+///
+/// ```
+/// # use tinker_pdf::MAX_COMPARED_WORDS;
+/// // Into how many parts a long document is split for each of them to be compared whole.
+/// let parts = |words: usize| words.div_ceil(MAX_COMPARED_WORDS);
+/// assert_eq!(parts(120_000), 1, "a book");
+/// assert_eq!(parts(9_000_000), 3, "the minutes of a parliament");
+/// ```
 pub const MAX_COMPARED_WORDS: usize = 1 << 22;
 
 /// How many words in a row stand once in each of two texts for the texts to
@@ -51,6 +87,28 @@ pub const MAX_COMPARED_WORDS: usize = 1 << 22;
 const ANCHOR_WORDS: usize = 8;
 
 /// What two documents differ in: the answer of [`Document::compare_text`].
+///
+/// ```
+/// # use tinker_pdf::{Comparison, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let old = draft(&["The rent is 900 a month."])?;
+/// # let new = draft(&["The rent is 950 a month."])?;
+/// let Comparison { changes, warnings } = old.compare_text(&new)?;
+/// assert_eq!((changes.len(), warnings.len()), (1, 0));
+/// assert_eq!((changes[0].old.text.as_str(), changes[0].new.text.as_str()), ("900", "950"));
+/// // A document has no change from itself.
+/// assert_eq!(old.compare_text(&old)?, Comparison::default());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Comparison {
     /// The changes, in the new document's reading order: those of its text
@@ -64,6 +122,33 @@ pub struct Comparison {
 }
 
 /// One change between two documents.
+///
+/// A line for each change, as a program puts them into a table:
+///
+/// ```
+/// # use tinker_pdf::{ChangeClass, ComparisonChange, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let old = draft(&["The rent is 900 a month.", "No dogs."])?;
+/// # let new = draft(&["The rent is 950 a month.", "No dogs. No cats."])?;
+/// let line = |change: &ComparisonChange| match change.class {
+///     ChangeClass::Replace => format!("{} is {}", change.old.text, change.new.text),
+///     ChangeClass::Insert => format!("{} is new", change.new.text),
+///     ChangeClass::Delete => format!("{} is gone", change.old.text),
+///     _ => format!("{} is elsewhere, or looks otherwise", change.new.text),
+/// };
+/// let lines: Vec<String> = old.compare_text(&new)?.changes.iter().map(line).collect();
+/// assert_eq!(lines, ["900 is 950", "No cats. is new"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComparisonChange {
     /// What kind of change it is.
@@ -75,6 +160,28 @@ pub struct ComparisonChange {
 }
 
 /// What kind of change a [`ComparisonChange`] is.
+///
+/// ```
+/// # use tinker_pdf::{ChangeClass, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let old = draft(&["No dogs.", "The rent is 900 a month."])?;
+/// # let new = draft(&["The rent is 900 a month.", "No cats."])?;
+/// // How many places of a contract are new, and how many are gone.
+/// let changes = old.compare_text(&new)?.changes;
+/// let count = |class: ChangeClass| changes.iter().filter(|change| change.class == class).count();
+/// assert_eq!((count(ChangeClass::Insert), count(ChangeClass::Delete)), (1, 1));
+/// assert_eq!(count(ChangeClass::Move), 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ChangeClass {
@@ -94,6 +201,31 @@ pub enum ChangeClass {
 }
 
 /// What a change is in one of the two documents.
+///
+/// Where the words are that a change is of, and where the other document would have them:
+///
+/// ```
+/// # use tinker_pdf::{ChangeSide, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let old = draft(&["No dogs."])?;
+/// # let new = draft(&["No dogs. No cats."])?;
+/// let change = old.compare_text(&new)?.changes.remove(0);
+/// let ChangeSide { text, regions, .. } = &change.new;
+/// assert_eq!((text.as_str(), regions.len()), ("No cats.", 1));
+/// let place = change.old.place.ok_or("nowhere")?;
+/// assert_eq!(place.page, 0);
+/// assert!(place.quad.ul.0 > 20.0, "after the dogs");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChangeSide {
     /// The words, as the document reads them: in logical order, one space
@@ -120,6 +252,25 @@ pub struct ChangeSide {
 }
 
 /// How words are set, as far as a comparison compares it.
+///
+/// Words that say what they said and are set larger now:
+///
+/// ```
+/// # use tinker_pdf::{ChangeClass, ChangeFormat, Document, DocumentBuilder};
+/// # let page = |size: f64| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| page.text(b"F", size, 20.0, 300.0, "Important"));
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (page(12.0)?, page(18.0)?);
+/// let change = old.compare_text(&new)?.changes.remove(0);
+/// assert_eq!(change.class, ChangeClass::Format);
+/// let format: &ChangeFormat = change.new.format.as_ref().ok_or("no format")?;
+/// assert_eq!((format.font.as_deref(), format.size), (Some("Helvetica"), 18.0));
+/// assert_eq!(change.old.format.as_ref().map(|format| format.size), Some(12.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChangeFormat {
     /// The font's name: its `/BaseFont` without the tag of a subset (9.6.4),
@@ -134,6 +285,30 @@ pub struct ChangeFormat {
 }
 
 /// A part of a page.
+///
+/// ```
+/// # use tinker_pdf::{ChangeRegion, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let old = draft(&["The rent is 900 a month."])?;
+/// # let new = draft(&["The rent is 950 a month."])?;
+/// // The rectangle that a viewer turns to for each change, on which page.
+/// let changes = old.compare_text(&new)?.changes;
+/// let regions = changes.iter().flat_map(|change| &change.new.regions);
+/// let regions: Vec<&ChangeRegion> = regions.collect();
+/// let (x0, y0, x1, y1) = regions[0].quad.bounds();
+/// assert_eq!((regions.len(), regions[0].page), (1, 0));
+/// assert!(x0 > 20.0 && x1 < 200.0 && y0 < 360.0 && y1 > 360.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChangeRegion {
     /// The page, counted from 0.
@@ -143,6 +318,30 @@ pub struct ChangeRegion {
 }
 
 /// One of the two documents a comparison is of.
+///
+/// ```
+/// # use tinker_pdf::{CompareError, ComparedDocument, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let old = draft(&["The rent is 900 a month."])?;
+/// # let new = draft(&["The rent is 950 a month."])?;
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let locked = Document::open(std::fs::read(file)?)?;
+/// // Which of two documents somebody is asked a password for.
+/// let CompareError::Unreadable { document, .. } = old.compare_text(&locked).unwrap_err() else {
+///     return Err("something else".into());
+/// };
+/// assert_eq!(document, ComparedDocument::New);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ComparedDocument {
     /// The one the changes are from.
@@ -152,6 +351,28 @@ pub enum ComparedDocument {
 }
 
 /// What a comparison had to leave out or could not promise.
+///
+/// ```
+/// # use tinker_pdf::{CompareWarning, Document, DocumentBuilder};
+/// # let document = |letter: char| {
+/// #     let words: Vec<String> = (0..1100).map(|at| format!("{letter}{at}")).collect();
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(600.0, 800.0, |page| {
+/// #         for (line, words) in words.chunks(16).enumerate() {
+/// #             page.text(b"F", 8.0, 20.0, 780.0 - 10.0 * line as f64, &words.join(" "));
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (document('a')?, document('b')?);
+/// // Whether two documents were read to their ends, of two that have nothing in common.
+/// let warnings = old.compare_text(&new)?.warnings;
+/// let is_cut = |warning: &CompareWarning| matches!(warning, CompareWarning::TooManyWords { .. });
+/// assert!(!warnings.iter().any(is_cut));
+/// assert!(matches!(warnings[..], [CompareWarning::NotTheFewest { cuts }] if cuts > 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CompareWarning {
@@ -201,6 +422,29 @@ impl std::fmt::Display for CompareWarning {
 }
 
 /// Why two documents were not compared.
+///
+/// ```
+/// # use tinker_pdf::{CompareError, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let old = draft(&["The rent is 900 a month."])?;
+/// # let new = draft(&["The rent is 950 a month."])?;
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let locked = Document::open(std::fs::read(file)?)?;
+/// let refused = locked.compare_text(&new);
+/// assert!(matches!(refused, Err(CompareError::Unreadable { .. })));
+/// locked.authenticate("open-sesame")?;
+/// assert!(locked.compare_text(&new).is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CompareError {
@@ -257,15 +501,26 @@ impl Document {
     /// compared with itself there; and words that are the same but for their
     /// font, their size or their colour are a change of format.
     ///
-    /// ```no_run
+    /// ```
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// use tinker_pdf::{ChangeClass, Document};
-    /// let old = Document::open(std::fs::read("contract-1.pdf")?)?;
-    /// let new = Document::open(std::fs::read("contract-2.pdf")?)?;
+    /// # use tinker_pdf::DocumentBuilder;
+    /// # let draft = |lines: &[&str]| {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     builder.add_base_font(b"F", b"Helvetica");
+    /// #     builder.add_page(400.0, 400.0, |page| {
+    /// #         for (line, at) in lines.iter().zip(1..) {
+    /// #             page.text(b"F", 12.0, 20.0, 380.0 - 20.0 * f64::from(at), line);
+    /// #         }
+    /// #     });
+    /// #     Document::open(builder.finish())
+    /// # };
+    /// # let old = draft(&["The rent is 900 a month."])?;
+    /// # let new = draft(&["The rent is 950 a month."])?;
+    /// // A lease, and what it is to be from next year on.
     /// for change in old.compare_text(&new)?.changes {
-    ///     if change.class == ChangeClass::Replace {
-    ///         println!("{:?} became {:?}", change.old.text, change.new.text);
-    ///     }
+    ///     assert_eq!(change.class, ChangeClass::Replace);
+    ///     assert_eq!((change.old.text.as_str(), change.new.text.as_str()), ("900", "950"));
     /// }
     /// # Ok(())
     /// # }

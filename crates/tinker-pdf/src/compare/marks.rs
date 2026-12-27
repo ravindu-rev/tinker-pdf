@@ -18,6 +18,33 @@ use tinker_pdf_cos::{appearance, Dict, DocumentEditor, ObjRef, Object};
 use super::{report, ChangeClass, ChangeRegion, ComparedDocument, Comparison};
 
 /// One mark that [`Comparison::annotate`] made.
+///
+/// What a checker of a contract turns to, one mark after another:
+///
+/// ```
+/// # use tinker_pdf::{annotate, ChangeMark, ComparedDocument, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let old = draft(&["The rent is 900 a month."])?;
+/// # let new = draft(&["The rent is 950 a month."])?;
+/// let mut editor = new.editor();
+/// let comparison = old.compare_text(&new)?;
+/// let marks: Vec<ChangeMark> = comparison.annotate(&mut editor, ComparedDocument::New);
+/// let ChangeMark { change, page, annotation } = marks[0];
+/// assert_eq!((marks.len(), page), (1, 0));
+/// assert_eq!(comparison.changes[change].new.text, "950");
+/// let mark = annotate::read(&editor, annotation).ok_or("no mark")?;
+/// assert_eq!(mark.subject.as_deref(), Some("replaced"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChangeMark {
     /// Which of [`Comparison::changes`] it marks.
@@ -48,14 +75,28 @@ impl Comparison {
     /// has no place for it, and none is put on a page that `editor` has not:
     /// its pages are to stand as they did when the documents were compared.
     ///
-    /// ```no_run
+    /// ```
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// use tinker_pdf::{ComparedDocument, Document, WriteOptions};
-    /// let old = Document::open(std::fs::read("contract-1.pdf")?)?;
-    /// let new = Document::open(std::fs::read("contract-2.pdf")?)?;
+    /// # use tinker_pdf::DocumentBuilder;
+    /// # let draft = |lines: &[&str]| {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     builder.add_base_font(b"F", b"Helvetica");
+    /// #     builder.add_page(400.0, 400.0, |page| {
+    /// #         for (line, at) in lines.iter().zip(1..) {
+    /// #             page.text(b"F", 12.0, 20.0, 380.0 - 20.0 * f64::from(at), line);
+    /// #         }
+    /// #     });
+    /// #     Document::open(builder.finish())
+    /// # };
+    /// # let old = draft(&["The rent is 900 a month."])?;
+    /// # let new = draft(&["The rent is 950 a month."])?;
+    /// // A lease, and what it is to be from next year on.
     /// let mut editor = new.editor();
     /// old.compare_text(&new)?.annotate(&mut editor, ComparedDocument::New);
-    /// std::fs::write("marked.pdf", editor.save(&WriteOptions::default()))?;
+    /// let marked = Document::open(editor.save(&WriteOptions::default()))?;
+    /// let marks = marked.page(0).expect("its page").annotations();
+    /// assert_eq!(marks.len(), 1);
     /// # Ok(())
     /// # }
     /// ```

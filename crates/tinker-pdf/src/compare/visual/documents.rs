@@ -16,10 +16,54 @@ use crate::Document;
 
 /// The version of the JSON object that [`VisualComparison::serialize`] writes. It changes when a
 /// key changes meaning or goes away; a new key does not change it.
+///
+/// ```
+/// # use tinker_pdf::{
+/// #     ComparisonFormat, Document, DocumentBuilder, VisualOptions,
+/// #     VISUAL_COMPARISON_FORMAT_VERSION,
+/// # };
+/// # let plan = |doors: &[f64]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(100.0, 80.0, |page| {
+/// #         page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.0);
+/// #         for x in doors {
+/// #             page.fill_rect(*x, 14.0, 6.0, 20.0, 0.5);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
+/// let comparison = old.compare_visually(&new, &VisualOptions::default())?;
+/// let json = comparison.serialize(ComparisonFormat::Json);
+/// let version = VISUAL_COMPARISON_FORMAT_VERSION;
+/// assert!(json.contains(&format!("\"version\":{version}")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const VISUAL_COMPARISON_FORMAT_VERSION: u32 = 1;
 
 /// What two documents look like beside each other, page by page: the answer of
 /// [`Document::compare_visually`].
+///
+/// A page that was put in is a page more, and not a change of all that come after it:
+///
+/// ```
+/// # use tinker_pdf::{
+/// #     ComparisonFormat, Document, DocumentBuilder, VisualComparison, VisualOptions,
+/// # };
+/// # let document = |bars: &[f64]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     for high in bars {
+/// #         builder.add_page(100.0, 80.0, |page| page.fill_rect(10.0, 10.0, 80.0, *high, 0.5));
+/// #     }
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (document(&[10.0, 30.0])?, document(&[10.0, 60.0, 30.0])?);
+/// let comparison: VisualComparison = old.compare_visually(&new, &VisualOptions::default())?;
+/// assert_eq!((comparison.pages.len(), comparison.is_same()), (3, false));
+/// let told = comparison.serialize(ComparisonFormat::Text);
+/// assert_eq!(told, "now page 2: inserted\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct VisualComparison {
@@ -29,6 +73,26 @@ pub struct VisualComparison {
 
 /// A page of one of two documents, with the page of the other that it was compared with where
 /// there is one.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VisualOptions, VisualPair};
+/// # let document = |bars: &[f64]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     for high in bars {
+/// #         builder.add_page(100.0, 80.0, |page| page.fill_rect(10.0, 10.0, 80.0, *high, 0.5));
+/// #     }
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (document(&[10.0, 60.0, 30.0])?, document(&[10.0, 30.0])?);
+/// // Which pages of the old document the new one has no page for.
+/// let pages = old.compare_visually(&new, &VisualOptions::default())?.pages;
+/// let gone = pages.iter().filter_map(|pair| match pair {
+///     VisualPair::Removed(page) => Some(*page),
+///     _ => None,
+/// });
+/// assert_eq!(gone.collect::<Vec<_>>(), [1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum VisualPair {
@@ -162,15 +226,26 @@ impl Document {
     ///
     /// [`CompareError::Unreadable`] where one of the two is encrypted and was not opened.
     ///
-    /// ```no_run
+    /// ```
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// use tinker_pdf::{ComparisonFormat, Document, VisualOptions};
-    /// let old = Document::open(std::fs::read("plan-1.pdf")?)?;
-    /// let new = Document::open(std::fs::read("plan-2.pdf")?)?;
+    /// # use tinker_pdf::DocumentBuilder;
+    /// # let plan = |doors: &[f64]| {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     builder.add_page(100.0, 80.0, |page| {
+    /// #         page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.0);
+    /// #         for x in doors {
+    /// #             page.fill_rect(*x, 14.0, 6.0, 20.0, 0.5);
+    /// #         }
+    /// #     });
+    /// #     Document::open(builder.finish())
+    /// # };
+    /// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
+    /// // Two plans of one floor, on the second of which a door is elsewhere.
     /// let comparison = old.compare_visually(&new, &VisualOptions::default())?;
-    /// if !comparison.is_same() {
-    ///     print!("{}", comparison.serialize(ComparisonFormat::Text));
-    /// }
+    /// assert!(!comparison.is_same());
+    /// let told = comparison.serialize(ComparisonFormat::Text);
+    /// assert!(told.starts_with("page 1: changed"));
     /// # Ok(())
     /// # }
     /// ```

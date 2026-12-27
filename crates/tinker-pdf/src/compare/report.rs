@@ -14,9 +14,52 @@ use super::{
 
 /// The version of the JSON object a comparison is written as. It changes when
 /// a key changes meaning or goes away; a new key does not change it.
+///
+/// ```
+/// # use tinker_pdf::{ComparisonFormat, Document, DocumentBuilder, COMPARISON_FORMAT_VERSION};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let old = draft(&["The rent is 900 a month."])?;
+/// # let new = draft(&["The rent is 950 a month."])?;
+/// // What a program that reads a comparison looks at before anything else.
+/// let json = old.compare_text(&new)?.serialize(ComparisonFormat::Json);
+/// let version = COMPARISON_FORMAT_VERSION;
+/// assert!(json.contains(&format!("\"version\":{version}")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const COMPARISON_FORMAT_VERSION: u32 = 1;
 
 /// The form a comparison is written out in ([`Comparison::serialize`]).
+///
+/// ```
+/// # use tinker_pdf::{ComparisonFormat, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let old = draft(&["The rent is 900 a month."])?;
+/// # let new = draft(&["The rent is 950 a month."])?;
+/// let comparison = old.compare_text(&new)?;
+/// let lines = comparison.serialize(ComparisonFormat::Text);
+/// assert_eq!(lines, "page 1: replaced\n- 900\n+ 950\n");
+/// let json = comparison.serialize(ComparisonFormat::Json);
+/// assert!(json.starts_with('{') && json.contains("\"class\":\"replace\""));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ComparisonFormat {
     /// JSON (RFC 8259), which says all a comparison holds: one object of
@@ -48,13 +91,21 @@ pub enum ComparisonFormat {
 impl Comparison {
     /// The comparison written out in `format`.
     ///
-    /// ```no_run
+    /// ```
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// use tinker_pdf::{ComparisonFormat, Document};
-    /// let signed = Document::open(std::fs::read("contract.pdf")?)?;
+    /// # use tinker_pdf::{DocumentBuilder, WriteMode, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # let rent = "The rent is 900.";
+    /// # builder.add_page(400.0, 400.0, |page| page.text(b"F", 12.0, 20.0, 340.0, rent));
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # editor.append_content(0, b"BT /F 12 Tf 20 320 Td (No dogs.) Tj ET");
+    /// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// # let signed = Document::open(editor.save(&options))?;
     /// // What was changed in the file since it was first saved.
     /// let changes = signed.at_revision(1)?.compare_text(&signed)?;
-    /// print!("{}", changes.serialize(ComparisonFormat::Text));
+    /// assert_eq!(changes.serialize(ComparisonFormat::Text), "page 1: inserted\n+ No dogs.\n");
     /// # Ok(())
     /// # }
     /// ```

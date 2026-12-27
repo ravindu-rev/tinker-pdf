@@ -29,6 +29,28 @@ use std::ops::Range;
 use crate::{Bitmap, Clamp, Page, PixelFormat, PixelRegion, RenderOptions, RenderWarning, Sheet};
 
 /// How two pages are compared by their pictures ([`Page::compare_visually`]).
+///
+/// Two scans of one plan, of which the second lies a point and a half to the right:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VisualOptions};
+/// # let scan = |x: f64| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(100.0, 80.0, |page| {
+/// #         page.fill_rect(10.0 + x, 10.0, 80.0, 4.0, 0.0);
+/// #         page.fill_rect(20.0 + x, 14.0, 6.0, 40.0, 0.5);
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (scan(0.0)?, scan(1.5)?);
+/// let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+/// assert!(!old.compare_visually(&new, &VisualOptions::default()).is_same());
+/// let options = VisualOptions { align: 3.0, ..VisualOptions::default() };
+/// let compared = old.compare_visually(&new, &options);
+/// assert!(compared.is_same());
+/// assert_eq!(compared.shift, (1.5, 0.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct VisualOptions {
     /// How the pages are drawn, both alike: at which scale, what of them and in which way. By
@@ -70,6 +92,26 @@ pub struct VisualOptions {
 
 /// A rectangle that is left out of a comparison ([`VisualOptions::ignored`]): whatever is in it,
 /// nothing there differs. It is as many pixels as it touches.
+///
+/// Whatever stands in the corner where a page has its date is no difference:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, IgnoredRegion, VisualOptions};
+/// # let page = |date: f64| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(100.0, 80.0, |page| {
+/// #         page.fill_rect(10.0, 10.0, 80.0, 30.0, 0.5);
+/// #         page.fill_rect(70.0, 70.0, date, 5.0, 0.0);
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (page(20.0)?, page(12.0)?);
+/// let date = IgnoredRegion { page: None, rect: (68.0, 68.0, 100.0, 80.0) };
+/// let options = VisualOptions { ignored: vec![date], ..VisualOptions::default() };
+/// assert!(!old.compare_visually(&new, &VisualOptions::default())?.is_same());
+/// assert!(old.compare_visually(&new, &options)?.is_same());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IgnoredRegion {
     /// The page of the old document it is on, counted from 0: each of them where it is `None`,
@@ -98,6 +140,29 @@ impl Default for VisualOptions {
 }
 
 /// What two pages look like beside each other: the answer of [`Page::compare_visually`].
+///
+/// A door that stands elsewhere on a new plan, which is two places where the plans differ:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VisualOptions, VisualPage};
+/// # let plan = |doors: &[f64]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(100.0, 80.0, |page| {
+/// #         page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.0);
+/// #         for x in doors {
+/// #             page.fill_rect(*x, 14.0, 6.0, 20.0, 0.5);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
+/// # let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+/// let compared: VisualPage = old.compare_visually(&new, &VisualOptions::default());
+/// assert!(!compared.is_same());
+/// assert_eq!((compared.regions.len(), compared.scale), (2, 2.0));
+/// assert_eq!((compared.old.width, compared.new.height), (200, 160));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VisualPage {
@@ -124,6 +189,23 @@ pub struct VisualPage {
 }
 
 /// One of the two pages compared by their pictures.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VisualOptions, VisualSide};
+/// # let page = |width: f64| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(width, 80.0, |page| page.fill_rect(10.0, 10.0, 80.0, 30.0, 0.5));
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (page(100.0)?, page(120.0)?);
+/// # let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+/// // Two pages that say the same, and of which one is wider.
+/// let compared = old.compare_visually(&new, &VisualOptions::default());
+/// let wide = |side: &VisualSide| f64::from(side.width) / compared.scale;
+/// assert_eq!((wide(&compared.old), wide(&compared.new)), (100.0, 120.0));
+/// assert!(compared.regions.is_empty() && !compared.is_same());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VisualSide {
@@ -138,6 +220,28 @@ pub struct VisualSide {
 }
 
 /// A part of two pages that differs: the rectangle round pixels that do.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VisualOptions, VisualRegion};
+/// # let plan = |doors: &[f64]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(100.0, 80.0, |page| {
+/// #         page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.0);
+/// #         for x in doors {
+/// #             page.fill_rect(*x, 14.0, 6.0, 20.0, 0.5);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
+/// # let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+/// let compared = old.compare_visually(&new, &VisualOptions::default());
+/// let VisualRegion { new: place, greatest, .. } = &compared.regions[1];
+/// // Where the door is on the new plan, and that it is a good deal darker than the paper.
+/// assert_eq!(*place, (60.0, 14.0, 66.0, 34.0));
+/// assert!(*greatest > 100);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VisualRegion {
@@ -182,16 +286,26 @@ impl Page {
     /// whatever hangs together by such pixels. What [`VisualOptions::ignored`] has in it differs
     /// nowhere.
     ///
-    /// ```no_run
+    /// ```
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// use tinker_pdf::{Document, VisualOptions};
-    /// let old = Document::open(std::fs::read("plan-1.pdf")?)?;
-    /// let new = Document::open(std::fs::read("plan-2.pdf")?)?;
-    /// if let Some((old, new)) = old.page(0).zip(new.page(0)) {
-    ///     for region in old.compare_visually(&new, &VisualOptions::default()).regions {
-    ///         println!("{:?} differs", region.new);
-    ///     }
-    /// }
+    /// # use tinker_pdf::DocumentBuilder;
+    /// # let plan = |doors: &[f64]| {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     builder.add_page(100.0, 80.0, |page| {
+    /// #         page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.0);
+    /// #         for x in doors {
+    /// #             page.fill_rect(*x, 14.0, 6.0, 20.0, 0.5);
+    /// #         }
+    /// #     });
+    /// #     Document::open(builder.finish())
+    /// # };
+    /// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
+    /// // Two plans of one floor, on the second of which a door is elsewhere.
+    /// let (old, new) = old.page(0).zip(new.page(0)).expect("a page of each");
+    /// let regions = old.compare_visually(&new, &VisualOptions::default()).regions;
+    /// let differs: Vec<_> = regions.iter().map(|region| region.new).collect();
+    /// assert_eq!(differs, [(20.0, 14.0, 26.0, 34.0), (60.0, 14.0, 66.0, 34.0)]);
     /// # Ok(())
     /// # }
     /// ```
@@ -212,6 +326,35 @@ impl Page {
     /// Each of [`VisualPage::objects`] has a frame round it, a pixel wide: where the old page has
     /// it in the colour of what that alone has, where the new one has it in the colour of what
     /// that has, and in the third where it was altered.
+    ///
+    /// A picture of what differs: the door that is gone in one colour, and the new one in another:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, VisualOptions};
+    /// # let plan = |doors: &[f64]| {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     builder.add_page(100.0, 80.0, |page| {
+    /// #         page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.0);
+    /// #         for x in doors {
+    /// #             page.fill_rect(*x, 14.0, 6.0, 20.0, 0.5);
+    /// #         }
+    /// #     });
+    /// #     Document::open(builder.finish())
+    /// # };
+    /// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
+    /// # let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+    /// let options = VisualOptions::default();
+    /// let (compared, picture) = old.compare_overlaid(&new, &options);
+    /// let colour = |x: usize, y: usize| {
+    ///     let at = y * picture.stride + x * 3;
+    ///     [picture.data[at], picture.data[at + 1], picture.data[at + 2]]
+    /// };
+    /// // Two pixels to a point, from the top down.
+    /// assert_eq!(colour(2 * 23, 2 * (80 - 24)), options.colours.old);
+    /// assert_eq!(colour(2 * 63, 2 * (80 - 24)), options.colours.new);
+    /// assert_eq!(compared.regions.len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn compare_overlaid(&self, new: &Page, options: &VisualOptions) -> (VisualPage, Bitmap) {
         let compared = Compared::of(self, new, options);

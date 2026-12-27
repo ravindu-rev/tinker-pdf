@@ -63,6 +63,30 @@ const EACH_COMPARED: usize = 16;
 const MOST_WAYS: usize = 16;
 
 /// What two pages draw that is not the same on both ([`crate::VisualOptions::objects`]).
+///
+/// What was drawn otherwise, and not only where it looks so:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VisualObjectChange, VisualObjects, VisualOptions};
+/// # let plan = |doors: &[f64]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(100.0, 80.0, |page| {
+/// #         page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.0);
+/// #         for x in doors {
+/// #             page.fill_rect(*x, 14.0, 6.0, 20.0, 0.5);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
+/// # let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+/// let options = VisualOptions { objects: true, ..VisualOptions::default() };
+/// let VisualObjects { changes, unread, .. } =
+///     old.compare_visually(&new, &options).objects.ok_or("not asked for")?;
+/// assert_eq!((changes.len(), unread), (1, 0));
+/// assert_eq!(changes[0].change, VisualObjectChange::Moved);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct VisualObjects {
@@ -74,6 +98,30 @@ pub struct VisualObjects {
 }
 
 /// Something that two pages do not both draw as the other does.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VisualObject, VisualObjectKind, VisualOptions};
+/// # let plan = |doors: &[f64]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(100.0, 80.0, |page| {
+/// #         page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.0);
+/// #         for x in doors {
+/// #             page.fill_rect(*x, 14.0, 6.0, 20.0, 0.5);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
+/// # let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+/// let options = VisualOptions { objects: true, ..VisualOptions::default() };
+/// let objects = old.compare_visually(&new, &options).objects.ok_or("not asked for")?;
+/// // How far a door was moved, in points.
+/// let door: &VisualObject = &objects.changes[0];
+/// assert_eq!(door.kind, VisualObjectKind::Path);
+/// let (was, is) = (door.old.as_ref().ok_or("new")?, door.new.as_ref().ok_or("gone")?);
+/// assert_eq!(is.rect.0 - was.rect.0, 40.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VisualObject {
@@ -88,6 +136,27 @@ pub struct VisualObject {
 }
 
 /// What is drawn on a page that another does not draw so.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VisualObjectKind, VisualOptions};
+/// # let page = |said: &str| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(200.0, 80.0, |page| page.text(b"F", 12.0, 20.0, 40.0, said));
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (page("Kitchen")?, page("Pantry")?);
+/// # let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+/// // The names of rooms that a plan has not any more.
+/// let options = VisualOptions { objects: true, ..VisualOptions::default() };
+/// let changes = old.compare_visually(&new, &options).objects.ok_or("not asked for")?.changes;
+/// let names = changes.iter().filter(|one| one.new.is_none()).filter_map(|one| match &one.kind {
+///     VisualObjectKind::Text(name) => Some(name.as_str()),
+///     _ => None,
+/// });
+/// assert_eq!(names.collect::<Vec<_>>(), ["Kitchen"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VisualObjectKind {
@@ -102,6 +171,22 @@ pub enum VisualObjectKind {
 }
 
 /// What became of something from one page to the other.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VisualObjectChange, VisualOptions};
+/// # let plan = |grey: f64| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(100.0, 80.0, |page| page.fill_rect(10.0, 10.0, 80.0, 4.0, grey));
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (plan(0.0)?, plan(0.5)?);
+/// # let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+/// // A wall that is where it was, and is drawn in grey now.
+/// let options = VisualOptions { objects: true, ..VisualOptions::default() };
+/// let changes = old.compare_visually(&new, &options).objects.ok_or("not asked for")?.changes;
+/// assert_eq!(changes[0].change, VisualObjectChange::Altered);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum VisualObjectChange {
@@ -118,6 +203,30 @@ pub enum VisualObjectChange {
 }
 
 /// Where a page has something that another does not have so.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, VisualObjectPlace, VisualOptions};
+/// # let plan = |doors: &[f64]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(100.0, 80.0, |page| {
+/// #         page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.0);
+/// #         for x in doors {
+/// #             page.fill_rect(*x, 14.0, 6.0, 20.0, 0.5);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
+/// # let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+/// # let options = VisualOptions { objects: true, ..VisualOptions::default() };
+/// # let objects = old.compare_visually(&new, &options).objects.ok_or("not asked for")?;
+/// // Where a door is on the new plan, and which of what that draws it is.
+/// let place: &VisualObjectPlace = objects.changes[0].new.as_ref().ok_or("it is gone")?;
+/// assert_eq!(place.rect, (60.0, 14.0, 66.0, 34.0));
+/// # let numbers = format!("{:?}", place.object);
+/// # assert!(numbers.contains('1'), "{numbers}");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct VisualObjectPlace {

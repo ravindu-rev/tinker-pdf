@@ -15,6 +15,29 @@ use crate::{Bitmap, BitmapSpace, PixelFormat};
 
 /// The colours in which the picture of a comparison ([`crate::Page::compare_overlaid`]) has what
 /// differs: red, green and blue.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, OverlayColours, VisualOptions};
+/// # let plan = |doors: &[f64]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(100.0, 80.0, |page| {
+/// #         page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.0);
+/// #         for x in doors {
+/// #             page.fill_rect(*x, 14.0, 6.0, 20.0, 0.5);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (old, new) = (plan(&[20.0])?, plan(&[60.0])?);
+/// # let (old, new) = (old.page(0).ok_or("no page")?, new.page(0).ok_or("no page")?);
+/// // For somebody who does not tell red from green.
+/// let colours = OverlayColours { old: [213, 94, 0], new: [0, 114, 178], ..Default::default() };
+/// let options = VisualOptions { colours, ..VisualOptions::default() };
+/// let (_, picture) = old.compare_overlaid(&new, &options);
+/// let pixels: Vec<&[u8]> = picture.data.chunks_exact(3).collect();
+/// assert!(pixels.contains(&&colours.old[..]) && pixels.contains(&&colours.new[..]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OverlayColours {
     /// Of what only the old page has where it is: a red by default.

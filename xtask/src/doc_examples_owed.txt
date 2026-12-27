@@ -13,13 +13,6 @@ tinker_pdf::cbz::comic_info
 tinker_pdf::clean
 tinker_pdf::colour_glyphs
 tinker_pdf::command_stream
-tinker_pdf::compare
-tinker_pdf::compare::marks
-tinker_pdf::compare::report
-tinker_pdf::compare::visual
-tinker_pdf::compare::visual::documents
-tinker_pdf::compare::visual::objects
-tinker_pdf::compare::visual::overlay
 tinker_pdf::content_filter
 tinker_pdf::content_filter::drawn
 tinker_pdf::content_filter::parts
