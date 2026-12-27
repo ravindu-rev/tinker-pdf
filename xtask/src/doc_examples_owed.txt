@@ -351,5 +351,3 @@ tinker_pdf_shape::bidi
 tinker_pdf_svg
 tinker_pdf_xml
 tinker_pdf_xml::encoding
-tinker_pdf_zip
-tinker_pdf_zip::limits

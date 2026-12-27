@@ -53,6 +53,20 @@
 /// Reachable: a central directory record is 46 bytes plus a name, so 16 385
 /// of them is a 754 KB archive — which
 /// `an_archive_with_more_entries_than_the_cap_is_refused_by_name` builds.
+///
+/// ```
+/// # let header = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0a";
+/// use tinker_pdf_zip::limits::MAX_ZIP_ENTRIES;
+/// use tinker_pdf_zip::{Archive, ArchiveError, Limits};
+///
+/// // Archives of so many entries that are each a header, a name of one letter and no data.
+/// let entries = |count: usize| {
+///     let archive = Archive::open(header.repeat(count), &Limits::DEFAULT)?;
+///     Ok(archive.entries().len())
+/// };
+/// assert_eq!(entries(MAX_ZIP_ENTRIES), Ok(16_384));
+/// assert_eq!(entries(MAX_ZIP_ENTRIES + 1), Err(ArchiveError::TooManyEntries));
+/// ```
 pub const MAX_ZIP_ENTRIES: usize = 16_384;
 
 /// The most bytes one entry may inflate to.
@@ -71,6 +85,25 @@ pub const MAX_ZIP_ENTRIES: usize = 16_384;
 /// The same number as `tinker_pdf_cos::limits::MAX_DECODED_STREAM`, and for
 /// the same reason: it is the point past which a single decoded object is not
 /// a document's content but somebody's idea of a joke.
+///
+/// ```
+/// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+/// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+/// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+/// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+/// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+/// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+/// # let mut zip = zip.to_vec();
+/// use tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES;
+/// use tinker_pdf_zip::{Archive, EntryError, Limits};
+///
+/// // What the directory says that the second entry inflates to.
+/// zip[173..177].copy_from_slice(&(MAX_ZIP_ENTRY_BYTES as u32).to_le_bytes());
+/// let mut archive = Archive::open(zip, &Limits::DEFAULT)?;
+/// assert_eq!(archive.read(1), Err(EntryError::EntryTooLarge));
+/// assert_eq!(archive.inflated(), 0);
+/// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+/// ```
 pub const MAX_ZIP_ENTRY_BYTES: usize = 128 << 20;
 
 /// **The work cap.** Bytes one archive may inflate, across every entry, spent
@@ -97,6 +130,26 @@ pub const MAX_ZIP_ENTRY_BYTES: usize = 128 << 20;
 /// this refuses — 200 pages of deflated 5 MB PNG — is one that contradicts its
 /// own format's premise, so refusing it *by name* is the honest answer rather
 /// than a lost capability.
+///
+/// ```
+/// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+/// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+/// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+/// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+/// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+/// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+/// # let mut zip = zip.to_vec();
+/// use tinker_pdf_zip::limits::MAX_ZIP_INFLATED;
+/// use tinker_pdf_zip::{Archive, Limits};
+///
+/// // An entry of 64 MiB, by the directory, that a caller reads again and again.
+/// zip[173..177].copy_from_slice(&(64u32 << 20).to_le_bytes());
+/// let mut archive = Archive::open(zip, &Limits::DEFAULT)?;
+/// let reads = (0..100).take_while(|_| archive.charge(1, &[]).is_ok()).count();
+/// assert_eq!(reads, 16);
+/// assert_eq!(archive.inflated(), MAX_ZIP_INFLATED);
+/// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+/// ```
 pub const MAX_ZIP_INFLATED: usize = 1 << 30;
 
 /// The longest entry name kept, in decoded bytes.
@@ -115,4 +168,19 @@ pub const MAX_ZIP_INFLATED: usize = 1 << 30;
 /// Reachable: the name-length field is a `u16`, so an entry may legally carry
 /// 65 535 bytes of name, and
 /// `a_name_past_the_cap_is_truncated_and_says_so` builds one.
+///
+/// ```
+/// # let header = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0a";
+/// # let mut header = header.to_vec();
+/// use tinker_pdf_zip::limits::MAX_ZIP_NAME_LEN;
+/// use tinker_pdf_zip::{Archive, Limits, Warning};
+///
+/// // An entry whose name is a byte longer than is kept.
+/// header[26..28].copy_from_slice(&(MAX_ZIP_NAME_LEN as u16 + 1).to_le_bytes());
+/// header.extend([b'a'; MAX_ZIP_NAME_LEN]);
+/// let archive = Archive::open(header, &Limits::DEFAULT)?;
+/// assert_eq!(archive.entries()[0].name.len(), MAX_ZIP_NAME_LEN);
+/// assert!(archive.warnings().contains(&Warning::NameTruncated));
+/// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+/// ```
 pub const MAX_ZIP_NAME_LEN: usize = 1024;

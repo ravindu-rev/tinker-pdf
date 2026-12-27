@@ -89,6 +89,25 @@ use ranges::{Bytes, Short, Span};
 /// [`Limits::max_entry_bytes`] bounds one entry and is not that total. Reading
 /// the second as the first is the mistake `MAX_SCRIPT_TOTAL` and
 /// `MAX_TILE_WORK` each exist to name.
+///
+/// ```
+/// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+/// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+/// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+/// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+/// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+/// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+/// use tinker_pdf_zip::{Archive, EntryError, Limits};
+///
+/// // `zip` has a stored entry of 15 bytes and a deflated one that inflates to 64.
+/// let limits = Limits { max_inflated_total: 50, ..Limits::DEFAULT };
+/// let mut archive = Archive::open(zip, &limits)?;
+/// assert_eq!(archive.limits(), &limits);
+/// assert_eq!(archive.read(1), Err(EntryError::ArchiveBudgetSpent));
+/// // Nothing is inflated for the other.
+/// assert_eq!(archive.read(0).map(|data| data.len()), Ok(15));
+/// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Entries enumerated from either route. See [`limits::MAX_ZIP_ENTRIES`].
@@ -121,6 +140,23 @@ impl Default for Limits {
 }
 
 /// Where an archive's entry list came from.
+///
+/// ```
+/// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+/// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+/// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+/// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+/// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+/// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+/// use tinker_pdf_zip::{Archive, Limits, Route};
+///
+/// // `zip` without the directory at its end, as a download that broke off leaves it.
+/// let mut archive = Archive::open(&zip[..98], &Limits::DEFAULT)?;
+/// assert_eq!(archive.route(), Route::LocalHeaderScan);
+/// assert_eq!(archive.entries().len(), 2);
+/// assert_eq!(archive.read(0).as_deref(), Ok(&b"Paid on 9 March"[..]));
+/// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Route {
     /// The end-of-central-directory record and the directory it points at.
@@ -130,6 +166,25 @@ pub enum Route {
 }
 
 /// How an entry's data is stored (APPNOTE 4.4.5).
+///
+/// ```
+/// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+/// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+/// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+/// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+/// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+/// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+/// # let mut zip = zip.to_vec();
+/// # zip[108] = 14;
+/// use tinker_pdf_zip::{Archive, EntryError, Limits, Method};
+///
+/// // `zip` says of its first entry that it is in LZMA, which `read` has no decoder for.
+/// let mut archive = Archive::open(zip, &Limits::DEFAULT)?;
+/// let methods: Vec<Method> = archive.entries().iter().map(|entry| entry.method).collect();
+/// assert_eq!(methods, [Method::Other(14), Method::Deflated]);
+/// assert_eq!(archive.read(0), Err(EntryError::UnsupportedMethod(14)));
+/// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Method {
     /// Method 0: the data is the entry, uncompressed.
@@ -314,6 +369,23 @@ impl Method {
 /// trusted to be true: [`Archive::read`] bounds the declared size before it
 /// inflates anything, and checks both the produced length and the CRC against
 /// what was declared before it returns a byte.
+///
+/// ```
+/// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+/// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+/// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+/// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+/// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+/// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+/// use tinker_pdf_zip::{Archive, Entry, Limits};
+///
+/// let archive = Archive::open(zip, &Limits::DEFAULT)?;
+/// let entry: &Entry = &archive.entries()[1];
+/// assert_eq!((entry.name.as_str(), entry.index), ("b.txt", 1));
+/// assert_eq!((entry.compressed_size, entry.uncompressed_size), (13, 64));
+/// assert!(!entry.is_directory() && !entry.encrypted);
+/// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     /// The stored path, decoded as UTF-8 under general-purpose bit 11 and as
@@ -389,6 +461,22 @@ impl Entry {
 /// hundred. That is the same contract `tinker_pdf_filters::Warning` carries,
 /// and it is what keeps "it opened" and "it opened cleanly" distinguishable
 /// for a format whose entry count is chosen by the file.
+///
+/// ```
+/// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+/// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+/// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+/// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+/// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+/// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+/// use tinker_pdf_zip::{Archive, Limits, Warning};
+///
+/// // `zip` without the directory at its end.
+/// let archive = Archive::open(&zip[..98], &Limits::DEFAULT)?;
+/// let told = [Warning::NoEndOfCentralDirectory, Warning::RecoveredFromLocalHeaders];
+/// assert_eq!(archive.warnings(), told);
+/// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Warning {
     /// No end-of-central-directory record was found anywhere in the last
@@ -461,6 +549,22 @@ pub enum Warning {
 /// than its absence: "this is a comic archive and here is why I will not open
 /// it" is a different sentence from "this is not a document", and a host shows
 /// different things for them.
+///
+/// ```
+/// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+/// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+/// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+/// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+/// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+/// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+/// use tinker_pdf_zip::{Archive, ArchiveError, Limits};
+///
+/// let why = |bytes: &[u8], limits: &Limits| Archive::open(bytes, limits).err();
+/// assert_eq!(why(zip, &Limits::DEFAULT), None);
+/// assert_eq!(why(b"%PDF-1.7", &Limits::DEFAULT), Some(ArchiveError::NotAZip));
+/// let one = Limits { max_entries: 1, ..Limits::DEFAULT };
+/// assert_eq!(why(zip, &one), Some(ArchiveError::TooManyEntries));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ArchiveError {
     /// Not a ZIP at all: no end-of-central-directory record and no local file
@@ -513,6 +617,24 @@ impl std::error::Error for ArchiveError {}
 /// because refusing the archive would throw away a hundred readable pages.
 ///
 /// Remedy: get the archive again from where it came: this copy is damaged.
+/// ```
+/// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+/// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+/// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+/// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+/// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+/// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+/// use tinker_pdf_zip::{Archive, EntryError, Limits};
+///
+/// // One byte of the first entry's data is another than was packed.
+/// let mut damaged = zip.to_vec();
+/// damaged[35] = b'S';
+/// let mut archive = Archive::open(damaged, &Limits::DEFAULT)?;
+/// assert!(matches!(archive.read(0), Err(EntryError::ChecksumMismatch { .. })));
+/// // The entry beside it is as good as it was.
+/// assert_eq!(archive.read(1).map(|data| data.len()), Ok(64));
+/// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EntryError {
     /// No entry with that index. A caller's bug rather than a file's.
@@ -630,6 +752,14 @@ impl std::error::Error for EntryError {}
 /// This crate frames methods 12 and 93 and decodes neither, so the names are
 /// the caller's decoder's to give; they live here because a ZIP entry's
 /// refusal is spoken in this crate's vocabulary.
+///
+/// ```
+/// use tinker_pdf_zip::MethodFeature;
+///
+/// // Which method an entry is in whose decoder stopped at the feature.
+/// assert_eq!(MethodFeature::Bzip2Randomised.method(), 12);
+/// assert_eq!(MethodFeature::ZstandardDictionary.method(), 93);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MethodFeature {
@@ -732,6 +862,27 @@ impl Warnings {
 /// except in the recovery route where a streamed entry's extent cannot be
 /// known any other way, so opening a 700 MB archive costs the directory and
 /// not the archive.
+///
+/// ```
+/// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+/// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+/// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+/// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+/// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+/// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+/// use tinker_pdf_zip::{Archive, Limits, Route};
+///
+/// // `zip` has a stored entry that says "Paid on 9 March" and a deflated one of 64 bytes.
+/// let mut archive = Archive::open(zip, &Limits::DEFAULT)?;
+/// let names: Vec<&str> = archive.entries().iter().map(|entry| entry.name.as_str()).collect();
+/// assert_eq!(names, ["a.txt", "b.txt"]);
+/// assert_eq!(archive.read(0)?, &b"Paid on 9 March"[..]);
+/// assert_eq!(archive.read(1)?.len(), 64);
+/// // What an archive may inflate to in all is spent on the second alone.
+/// assert_eq!(archive.inflated(), 64);
+/// assert!(archive.route() == Route::CentralDirectory && archive.warnings().is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct Archive<'a> {
     /// Lent to it, or its own where whoever opened it handed them over, or read from
@@ -907,6 +1058,21 @@ impl<'a> Archive<'a> {
     /// entries — and must hold the joined whole to the same
     /// [`Limits::max_entry_bytes`] a single entry is held to, rather than to a
     /// copy of the number that could disagree with the one this archive used.
+    ///
+    /// ```
+    /// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+    /// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+    /// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+    /// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+    /// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+    /// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+    /// use tinker_pdf_zip::{Archive, Limits};
+    ///
+    /// // What a caller holds a file to that lies in the archive as several entries.
+    /// let archive = Archive::open(zip, &Limits::DEFAULT)?;
+    /// assert_eq!(archive.limits().max_entry_bytes, 128 << 20);
+    /// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+    /// ```
     #[must_use]
     pub fn limits(&self) -> &Limits {
         &self.limits
@@ -956,6 +1122,23 @@ impl<'a> Archive<'a> {
     /// The area is handed back rather than its length, because a caller that
     /// wants to know it is empty asks `is_empty()` and one that wants to know
     /// *what* is in it — a Zip64 record, a timestamp, a Unix uid — has it.
+    ///
+    /// ```
+    /// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+    /// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+    /// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+    /// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+    /// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+    /// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+    /// use tinker_pdf_zip::{Archive, Limits};
+    ///
+    /// // The first entry of a book has to have no extra field.
+    /// let archive = Archive::open(zip, &Limits::DEFAULT)?;
+    /// assert_eq!(archive.local_extra(0), Some(&[][..]));
+    /// // There is no tenth entry to ask.
+    /// assert_eq!(archive.local_extra(9), None);
+    /// # Ok::<(), tinker_pdf_zip::ArchiveError>(())
+    /// ```
     #[must_use]
     pub fn local_extra(&self, index: usize) -> Option<&[u8]> {
         let entry = self.entries.get(index)?;
@@ -1065,6 +1248,23 @@ impl<'a> Archive<'a> {
     /// [`EntryError`], for an entry that [`Archive::read`] refuses whatever its data is, or
     /// whose bytes are not to be had now.
     #[doc(hidden)]
+    ///
+    /// ```
+    /// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+    /// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+    /// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+    /// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+    /// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+    /// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+    /// use tinker_pdf_zip::{Archive, Limits};
+    ///
+    /// let archive = Archive::open(zip, &Limits::DEFAULT)?;
+    /// assert_eq!(archive.peek(0, 4)?.as_deref(), Some(&b"Paid"[..]));
+    /// // All there is of an entry that is shorter.
+    /// assert_eq!(archive.peek(0, 100)?.map(|data| data.len()), Some(15));
+    /// assert_eq!(archive.inflated(), 0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn peek(&self, index: usize, most: usize) -> Result<Option<Vec<u8>>, EntryError> {
         let entry = self.entries.get(index).ok_or(EntryError::NoSuchEntry)?;
         if entry.encrypted {
@@ -1097,6 +1297,22 @@ impl<'a> Archive<'a> {
     /// one that is encrypted, or of a method that nobody reads, or past a limit. Nothing is
     /// spent on it.
     #[doc(hidden)]
+    ///
+    /// ```
+    /// # let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\0\0\x0F\0\0\0\x05\0\0\0a.txtPai\
+    /// #     d on 9 MarchPK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\
+    /// #     \0b.txtK\xAATpLI\xD4QH\"\x93\x06\0PK\x01\x02\x14\0\x14\0\0\0\0\0\0\0\0\0\x18bob\x0F\0\
+    /// #     \0\0\x0F\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a.txtPK\x01\x02\x14\0\x14\0\0\0\
+    /// #     \x08\0\0\0\0\0\xD8\xF2\x08\xDB\r\0\0\0@\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\02\0\0\0b.t\
+    /// #     xtPK\x05\x06\0\0\0\0\x02\0\x02\0f\0\0\0b\0\0\0\0\0";
+    /// use tinker_pdf_zip::{Archive, Limits};
+    ///
+    /// // The second entry inflates to 64 bytes, by the directory.
+    /// let mut archive = Archive::open(zip, &Limits::DEFAULT)?;
+    /// archive.charge(1, &[])?;
+    /// assert_eq!(archive.inflated(), 64);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn charge(&mut self, index: usize, accepts: &[u16]) -> Result<(), EntryError> {
         let entry = self.entries.get(index).ok_or(EntryError::NoSuchEntry)?;
         entry.admitted(accepts)?;
