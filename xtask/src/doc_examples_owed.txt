@@ -335,6 +335,5 @@ tinker_pdf_cos::write::syntax
 tinker_pdf_cos::xref
 tinker_pdf_crypto
 tinker_pdf_crypto::handler
-tinker_pdf_layout
 tinker_pdf_pool
 tinker_pdf_shape::bidi

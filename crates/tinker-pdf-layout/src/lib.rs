@@ -476,6 +476,24 @@ pub struct Options {
 }
 
 /// How a paragraph is broken into lines.
+///
+/// ```
+/// use tinker_pdf_css::cascade::ComputedStyle;
+/// use tinker_pdf_layout::metrics::FixedPitch;
+/// use tinker_pdf_layout::{layout, BoxNode, Limits, LineBreaking, Options};
+///
+/// // The lines of a paragraph with room for six letters, each of eight pixels.
+/// let text = BoxNode::text(ComputedStyle::initial(), "aaa bb cc ddddd");
+/// let pitch = FixedPitch { advance: 0.5, ascent: 0.8, descent: 0.2 };
+/// let lines = |line_breaking: LineBreaking| {
+///     let options = Options { line_breaking, ..Options::new(48.0, 800.0) };
+///     let laid = layout(&text, &pitch, &options, &Limits::DEFAULT);
+///     laid.map(|laid| Vec::from_iter(laid.pages[0].runs.iter().map(|run| run.text.clone())))
+/// };
+/// assert_eq!(lines(LineBreaking::Greedy)?, ["aaa bb", "cc", "ddddd"]);
+/// assert_eq!(lines(LineBreaking::Optimal)?, ["aaa", "bb cc", "ddddd"]);
+/// # Ok::<(), tinker_pdf_layout::Refusal>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LineBreaking {
@@ -1121,6 +1139,22 @@ impl Layout {
 }
 
 /// Resource ceilings.
+///
+/// ```
+/// use tinker_pdf_css::cascade::ComputedStyle;
+/// use tinker_pdf_layout::metrics::FixedPitch;
+/// use tinker_pdf_layout::{layout, BoxNode, Limits, Options, Refusal};
+///
+/// // Three lines, on pages that are each as high as one.
+/// let text = BoxNode::text(ComputedStyle::initial(), "Paid on 9 March by Ada");
+/// let pages = |max_pages: usize| {
+///     let limits = Limits { max_pages, ..Limits::DEFAULT };
+///     let laid = layout(&text, &FixedPitch::COURIER, &Options::new(80.0, 20.0), &limits);
+///     laid.map(|laid| laid.pages.len())
+/// };
+/// assert_eq!(pages(3), Ok(3));
+/// assert_eq!(pages(2), Err(Refusal::TooManyPages { pages: 3 }));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Box tree depth. See [`limits::MAX_BOX_DEPTH`].
@@ -1359,6 +1393,21 @@ impl std::error::Error for Refusal {}
 /// What laying a page out could not honour, said out loud.
 ///
 /// Remedy: none is needed where the page looks as it should.
+/// What this crate could not honour, said out loud.
+///
+/// ```
+/// use tinker_pdf_css::cascade::ComputedStyle;
+/// use tinker_pdf_layout::metrics::FixedPitch;
+/// use tinker_pdf_layout::{layout, BoxNode, Limits, Options, Warning};
+///
+/// // A word that is wider than its column.
+/// let text = BoxNode::text(ComputedStyle::initial(), "to Ada Lovelace");
+/// let laid = layout(&text, &FixedPitch::COURIER, &Options::new(40.0, 800.0), &Limits::DEFAULT)?;
+/// assert_eq!(laid.warnings, [(Warning::LineOverflowed, 1)]);
+/// // It is set all the same, on a line of its own.
+/// assert_eq!(laid.pages[0].runs[2].text, "Lovelace");
+/// # Ok::<(), tinker_pdf_layout::Refusal>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Warning {
