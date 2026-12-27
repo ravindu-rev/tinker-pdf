@@ -340,7 +340,9 @@ pub struct Stats {
     /// and those gone through for the end of a stream whose length does not say
     /// it (7.3.8.2). In both of these one look goes by what another remembered.
     /// So are the numbers in an object stream, one step each, which are looked
-    /// through once for the objects that are not where their entries have them.
+    /// through once for the objects that are not where their entries have them;
+    /// and so are the resources and the annotations that a counted validation
+    /// goes over, and what it tells of them again.
     ///
     /// Counted with `tokens_lexed`, and for the end of a stream by the counted
     /// reads of its data too ([`crate::CosDocument::stream_decoded_counted`]).

@@ -280,7 +280,7 @@ pub use validate::{
     category_counts, kind_counts, tier_counts, validate, Defect, DefectCategory, DefectKind, Tier,
 };
 #[doc(hidden)]
-pub use validate::{xref_sections, SectionKind, XrefSection};
+pub use validate::{validate_counted, xref_sections, SectionKind, XrefSection};
 pub use viewer::{
     viewer_preferences, Duplex, EnforcedPreference, NonFullScreenPageMode, PrintScaling,
     ReadingDirection, ViewerPreferences,

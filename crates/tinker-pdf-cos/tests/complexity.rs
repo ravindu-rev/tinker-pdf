@@ -19,7 +19,8 @@
 use std::sync::{Arc, Weak};
 
 use tinker_pdf_cos::{
-    Accountant, CosDocument, LadderLevel, ObjRef, Object, PdfString, SliceSource, Stats, Work,
+    validate_counted, Accountant, CosDocument, DefectKind, LadderLevel, ObjRef, Object, PdfString,
+    SliceSource, Stats, Work,
 };
 
 /// Four times the size: the factor the law is stated for.
@@ -756,6 +757,77 @@ fn string_of_a(nth: u32) -> String {
 #[test]
 fn sections_that_lost_their_end_cost_work_linear_in_the_file() {
     holds_the_law("sections", &lost_sections(300), &lost_sections(1_200));
+}
+
+/// `n` pages of one dictionary of `n` fonts, every other one in place, and of one
+/// list of `n` annotations: as `how` says that they have it.
+fn shared_by_pages(n: u32, how: &str) -> Measured {
+    // The catalog, the page tree and what there is one of, then the pages, the fonts that are
+    // objects and the annotations.
+    let (pages, fonts) = (6..6 + n, 6 + n..6 + 2 * n);
+    let annotations = 6 + 2 * n..6 + 3 * n;
+    let by_name: String = fonts
+        .clone()
+        .map(|num| match num % 2 {
+            0 => format!("/F{num} {num} 0 R "),
+            _ => format!("/F{num} << /Subtype /Type1 /BaseFont /A >> "),
+        })
+        .collect();
+    let kids: String = pages.clone().map(|num| format!("{num} 0 R ")).collect();
+    let list: String = annotations
+        .clone()
+        .map(|num| format!("{num} 0 R "))
+        .collect();
+    let (inherited, own) = match how {
+        "inherited" => ("/Resources << /Font 4 0 R /Pattern << /P 7 >> >>", ""),
+        "by a reference" => ("", "/Resources 3 0 R"),
+        _ => ("", "/Resources << /Font 4 0 R /Pattern << /P 7 >> >>"),
+    };
+    let mut bodies = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        format!("<< /Type /Pages /Count {n} /Kids [{kids}] /MediaBox [0 0 9 9] {inherited} >>"),
+        "<< /Font 4 0 R /Pattern << /P 7 >> >>".to_string(),
+        format!("<< {by_name} >>"),
+        format!("[{list}]"),
+    ];
+    bodies.extend(
+        pages
+            .clone()
+            .map(|_| format!("<< /Type /Page /Parent 2 0 R {own} /Annots 5 0 R >>")),
+    );
+    bodies.extend(fonts.map(|_| "<< /Subtype /Type1 /BaseFont /A >>".to_string()));
+    bodies.extend(annotations.map(|_| "<< /Subtype /Text /Rect [0 0 1 1] >>".to_string()));
+    let file = classic(&bodies);
+    let doc = CosDocument::open(file.clone()).expect("it opens");
+    let work = Work::new();
+    let defects = validate_counted(&doc, &work);
+    // Each page is told of what is none of its resources, and of nothing else; and the file of
+    // the comment that it does not begin with.
+    let told: Vec<_> = defects
+        .iter()
+        .map(|defect| (defect.object, defect.kind))
+        .collect();
+    let of_page = |num| (Some(ObjRef::new(num, 0)), DefectKind::ResourceUnresolved);
+    let mut expected = vec![(None, DefectKind::BinaryCommentMissing)];
+    expected.extend(pages.map(of_page));
+    assert_eq!(told, expected, "{how}");
+    let stats = work.stats();
+    assert!(stats.work() < 12 * file.len() as u64, "{how}: {stats:?}");
+    Measured {
+        stats,
+        objects: Vec::new(),
+    }
+}
+
+/// **What pages share is held to the rules once and not once for each page**, by
+/// the strict validator: by itself each of a thousand pages would go over a
+/// thousand fonts and as many annotations.
+#[test]
+fn what_pages_share_costs_the_validator_work_linear_in_the_file() {
+    for how in ["by a reference", "inherited", "each kind by a reference"] {
+        let measured = [250, 1_000].map(|n| shared_by_pages(n, how));
+        holds_the_law(&format!("shared, {how}"), &measured[0], &measured[1]);
+    }
 }
 
 /// The counters are the parse's own: a document read twice through the

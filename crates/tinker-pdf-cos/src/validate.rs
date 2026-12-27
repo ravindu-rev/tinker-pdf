@@ -44,8 +44,7 @@ pub mod grammar;
 pub(crate) mod hints;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::doc::{CosDocument, LadderLevel};
 use crate::ends::{Ends, Within};
@@ -58,7 +57,8 @@ use crate::parse::{parse_indirect_at, parse_object_at};
 use crate::resolve::{array_at, integer_at, Resolve};
 use crate::source::Bytes;
 use crate::streams::Behind;
-use crate::warn::{WarningKind, WarningSink};
+use crate::warn::{ParseSteps, WarningKind, WarningSink};
+use crate::work::Work;
 
 /// Which half of the verdict a rule belongs to.
 ///
@@ -1290,15 +1290,24 @@ pub fn kind_counts(defects: &[Defect]) -> BTreeMap<&'static str, usize> {
 #[must_use]
 pub fn validate(doc: &CosDocument) -> Vec<Defect> {
     let mut v = Validator::of(doc, usize::MAX);
-    let before = doc.warnings().len();
-    v.ladder();
-    v.frame();
-    let sections = v.sections();
-    v.trailer(&sections);
-    v.entries(&sections);
-    v.semantics();
-    v.linearization(&sections);
-    v.repairs_raised_while_reading(before);
+    v.go_through();
+    v.out
+}
+
+/// [`validate`], counting into `work` what it went through: the rows of the
+/// cross-reference, the tokens and the objects of its own parses, and the bytes
+/// that it looked through ([`Stats::bytes_scanned`](crate::Stats)), with one step
+/// more for each resource and each annotation of a page that it held to the
+/// rules, and for each defect of one that it told another that has it.
+///
+/// Plumbing, for what holds that work to a bound.
+#[doc(hidden)]
+#[must_use]
+pub fn validate_counted(doc: &CosDocument, work: &Work) -> Vec<Defect> {
+    let mut v = Validator::of(doc, usize::MAX);
+    v.go_through();
+    v.steps.scanned = v.steps.scanned.saturating_add(v.headers.gone());
+    v.steps.tally(work);
     v.out
 }
 
@@ -1583,7 +1592,20 @@ struct Validator<'a> {
     is_cut: bool,
     /// The resources of forms and patterns that stood too deep within others to
     /// be gone into there, each with the object that a defect in them names.
-    waiting: Vec<(Option<ObjRef>, Dict)>,
+    waiting: Vec<(Option<ObjRef>, Held)>,
+    /// What several pages, forms or patterns may have, as far as it was gone
+    /// through ([`Validator::go_over`]).
+    shared: BTreeMap<Run, Shared>,
+    /// What of that an entry is being held to its rules of, for what is found to
+    /// be remembered.
+    telling: Option<Telling>,
+    /// How many resources stood in what is shared, in a pattern there.
+    within: usize,
+    /// The resources that were gone into, each with what has them, and whether
+    /// they are being gone into yet.
+    had: BTreeMap<(Whose, Option<ObjRef>), bool>,
+    /// How often they were gone into again for what had them before.
+    again: u32,
     /// What is remembered of where the entries lead.
     headers: Headers,
     /// What was read of the objects that entries for others lead to, by where the
@@ -1591,6 +1613,71 @@ struct Validator<'a> {
     led_to: BTreeMap<u64, Body>,
     /// What is remembered of where streams end whose lengths do not say so.
     ends: Mutex<Ends>,
+    /// What this went through, for [`validate_counted`].
+    steps: ParseSteps,
+    /// Whether what is shared is gone through again for each that has it, which
+    /// is what the tests hold it to.
+    #[cfg(test)]
+    is_plain: bool,
+}
+
+/// What it is that several pages, forms or patterns may have, for knowing it
+/// when it is met again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Whose {
+    /// The object that it is.
+    Own(ObjRef),
+    /// The resources that stand in a node of the page tree, which the pages
+    /// below it have (7.7.3.4).
+    Below(ObjRef),
+    /// The nth resources that stand in something that is shared, and so are.
+    Within(usize),
+}
+
+/// What is gone over in one go: the resources of one kind, or the annotations
+/// of a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Run {
+    whose: Whose,
+    /// Whether it stands in that, and is not that itself.
+    is_within: bool,
+    kind: Name,
+}
+
+/// The resources of a page, a form or a pattern (7.8.3): a dictionary, and
+/// which one it is where another may have it too.
+#[derive(Clone)]
+struct Held {
+    whose: Option<Whose>,
+    is: Arc<Object>,
+}
+
+/// What a [`Run`] is over.
+struct Shared {
+    /// What was not held to the rules yet, the next of it last.
+    left: Vec<Object>,
+    /// What was found of the rest, which whoever has it is told.
+    told: Vec<Told>,
+}
+
+/// What everyone is told who has something.
+#[derive(Clone)]
+enum Told {
+    /// A defect, of an object or of whoever has it.
+    Defect(Option<ObjRef>, DefectKind),
+    /// The resources of a pattern that stands in it, which are to be gone into.
+    Resources(Held),
+}
+
+/// An entry of something shared that is being held to its rules, for the first
+/// that has it.
+struct Telling {
+    run: Run,
+    /// What a defect of it names, where that is whoever has it: of an object it
+    /// names that.
+    at: Option<ObjRef>,
+    /// How much was found of it.
+    found: usize,
 }
 
 /// What an entry is told of the object it leads to, which is the same for every
@@ -1617,25 +1704,61 @@ impl Validator<'_> {
             room: most,
             is_cut: false,
             waiting: Vec::new(),
+            shared: BTreeMap::new(),
+            telling: None,
+            within: 0,
+            had: BTreeMap::new(),
+            again: 0,
             headers: Headers::default(),
             led_to: BTreeMap::new(),
             ends: Mutex::default(),
+            steps: ParseSteps::default(),
+            #[cfg(test)]
+            is_plain: false,
         }
+    }
+
+    /// Holds the document to every rule.
+    fn go_through(&mut self) {
+        let before = self.doc.warnings().len();
+        self.ladder();
+        self.frame();
+        let sections = self.sections();
+        self.trailer(&sections);
+        self.entries(&sections);
+        self.semantics();
+        self.linearization(&sections);
+        self.repairs_raised_while_reading(before);
     }
 
     /// Goes on to one more entry of the cross-reference: whether there is room for it.
     fn goes_on(&mut self) -> bool {
+        self.steps.entries = self.steps.entries.saturating_add(1);
         self.is_cut |= self.room == 0;
         self.room = self.room.saturating_sub(1);
         !self.is_cut
     }
 
     fn report(&mut self, object: Option<ObjRef>, offset: Option<u64>, kind: DefectKind) {
+        // The next that has it is told of itself what this one is of itself.
+        let at = self.telling.as_ref().and_then(|telling| telling.at);
+        self.remember(Told::Defect(object.filter(|_| object != at), kind));
         self.out.push(Defect {
             object,
             offset,
             kind,
         });
+    }
+
+    /// Remembers what was found of the entry of something shared that is being
+    /// held to its rules, if one is.
+    fn remember(&mut self, told: Told) {
+        if let Some(telling) = &mut self.telling {
+            if let Some(shared) = self.shared.get_mut(&telling.run) {
+                shared.told.push(told);
+                telling.found += 1;
+            }
+        }
     }
 
     // ---- the ladder --------------------------------------------------------
@@ -2099,6 +2222,7 @@ impl Validator<'_> {
 
     /// Parse-time repairs, one defect per distinct kind.
     fn repairs(&mut self, object: Option<ObjRef>, mut sink: WarningSink) {
+        self.steps.add(sink.steps());
         for warning in sink.take() {
             if is_a_defect(warning.kind) && self.seen_repairs.insert(warning.kind.as_str()) {
                 self.report(
@@ -2461,7 +2585,7 @@ impl Validator<'_> {
 
     /// What is wrong of the length of `stream`: 7.3.8 has it reach `endstream`
     /// exactly.
-    fn extent(&self, stream: &StreamObj) -> Option<DefectKind> {
+    fn extent(&mut self, stream: &StreamObj) -> Option<DefectKind> {
         // 7.3.8.2: an indirect /Length is legal, so it is resolved here — but
         // through the store's plain lookup, never through a recovery.
         let declared = match stream.len_hint {
@@ -2500,6 +2624,7 @@ impl Validator<'_> {
             let start = start as u64;
             let actual = within.endstream(start).ok().flatten();
             let actual = actual.map(|end| end - start);
+            self.steps.scanned = self.steps.scanned.saturating_add(within.gone());
             DefectKind::StreamLengthNotExact { declared, actual }
         })
     }
@@ -2786,6 +2911,12 @@ impl SemNames {
 /// has room for so many.
 const MAX_WALK_DEPTH: u32 = 64;
 
+/// How often in a document a page, a form or a pattern is told again of the
+/// resources that it was told of before. It is where several patterns that stand
+/// in its own have them, for each of those; and as each may lead to several more,
+/// a small file may lead it there without end.
+const TOLD_AGAIN: u32 = 1 << 16;
+
 /// A node of the page tree whose kids are being gone through.
 struct OpenNode {
     node: ObjRef,
@@ -2920,18 +3051,20 @@ impl Validator<'_> {
             self.media_box(node, &dict);
         }
         // 7.7.3.4: `/Resources` is inheritable too, and a page that names none
-        // uses the nearest ancestor's rather than having none.
-        let own_resources = self
-            .doc
-            .resolve_key(&dict, names.resources)
-            .as_dict()
-            .map(|resources| Rc::new(resources.clone()));
+        // uses the nearest ancestor's rather than having none. Those that stand
+        // in a node are every page's below it, and those in a page its own.
+        let kind = self.doc.resolve_key(&dict, Name::TYPE).as_name();
+        let below = (kind != Some(names.page)).then_some(Whose::Below(node));
+        let own = self.resources_of(names, &dict);
+        let own = own.map(|own| Held {
+            whose: own.whose.or(below),
+            ..own
+        });
         let inherited = Inherited {
             media_box: own_box || inherited.media_box,
-            resources: own_resources.or(inherited.resources),
+            resources: own.or(inherited.resources),
         };
 
-        let kind = self.doc.resolve_key(&dict, Name::TYPE).as_name();
         if kind == Some(names.page) {
             if !inherited.media_box {
                 self.report(Some(node), None, DefectKind::MediaBoxAbsent);
@@ -3010,64 +3143,75 @@ impl Validator<'_> {
 
     /// 12.5: the annotations a page carries.
     fn annotations(&mut self, names: &SemNames, page: ObjRef, dict: &Dict) {
-        let value = self.doc.resolve_key(dict, names.annots);
-        let Some(annots) = value.as_array().map(<[Object]>::to_vec) else {
+        let Some(stated) = dict.get(names.annots) else {
             return;
         };
-        for entry in annots {
-            let reference = entry.as_objref();
-            let resolved = self.doc.resolve(&entry);
-            let Some(annot) = resolved.as_dict() else {
-                continue;
-            };
-            let at = reference.or(Some(page));
+        let run = self.doc.object_named(stated).map(|list| Run {
+            whose: Whose::Own(list),
+            is_within: false,
+            kind: names.annots,
+        });
+        let doc = self.doc;
+        let list = || {
+            let list = doc.resolve(stated);
+            list.as_array().map(<[Object]>::to_vec).unwrap_or_default()
+        };
+        self.go_over(names, Some(page), (names.annots, run), list, 0);
+    }
 
-            // 7.3.10: each entry may be an object of its own, and each number of
-            // the rectangle.
-            let subtype = self.doc.resolve_key(annot, names.subtype).as_name();
-            if subtype.is_none() {
-                self.report(at, None, DefectKind::AnnotSubtypeMissing);
+    /// One entry of `page`'s annotations.
+    fn annotation(&mut self, names: &SemNames, page: Option<ObjRef>, entry: &Object) {
+        let resolved = self.doc.resolve(entry);
+        let Some(annot) = resolved.as_dict() else {
+            return;
+        };
+        let at = entry.as_objref().or(page);
+
+        // 7.3.10: each entry may be an object of its own, and each number of
+        // the rectangle.
+        let subtype = self.doc.resolve_key(annot, names.subtype).as_name();
+        if subtype.is_none() {
+            self.report(at, None, DefectKind::AnnotSubtypeMissing);
+        }
+
+        let apart;
+        let rect = match annot.get(names.rect) {
+            Some(rect @ Object::Ref(_)) => {
+                apart = self.doc.resolve(rect);
+                apart.as_array()
             }
-
-            let apart;
-            let rect = match annot.get(names.rect) {
-                Some(rect @ Object::Ref(_)) => {
-                    apart = self.doc.resolve(rect);
-                    apart.as_array()
-                }
-                own => own.and_then(Object::as_array),
-            };
-            match rect {
-                Some(rect) if rect.len() == 4 => {
-                    let numbers: Option<Vec<f64>> = rect
-                        .iter()
-                        .map(|corner| self.doc.resolve(corner).as_number())
-                        .collect();
-                    match numbers {
-                        // 12.5.2: the corners are stated lower-left then
-                        // upper-right, and a viewer that takes them as written
-                        // draws an inverted hot spot from a reversed pair. Our
-                        // own reader normalises them on the way out, which is
-                        // exactly why nothing else here notices.
-                        Some(numbers) => {
-                            if numbers[0] > numbers[2] || numbers[1] > numbers[3] {
-                                self.report(at, None, DefectKind::AnnotRectUnordered);
-                            }
+            own => own.and_then(Object::as_array),
+        };
+        match rect {
+            Some(rect) if rect.len() == 4 => {
+                let numbers: Option<Vec<f64>> = rect
+                    .iter()
+                    .map(|corner| self.doc.resolve(corner).as_number())
+                    .collect();
+                match numbers {
+                    // 12.5.2: the corners are stated lower-left then
+                    // upper-right, and a viewer that takes them as written
+                    // draws an inverted hot spot from a reversed pair. Our
+                    // own reader normalises them on the way out, which is
+                    // exactly why nothing else here notices.
+                    Some(numbers) => {
+                        if numbers[0] > numbers[2] || numbers[1] > numbers[3] {
+                            self.report(at, None, DefectKind::AnnotRectUnordered);
                         }
-                        None => self.report(at, None, DefectKind::AnnotRectMalformed),
                     }
+                    None => self.report(at, None, DefectKind::AnnotRectMalformed),
                 }
-                _ => self.report(at, None, DefectKind::AnnotRectMalformed),
             }
+            _ => self.report(at, None, DefectKind::AnnotRectMalformed),
+        }
 
-            // 12.5.6.5: a link with neither a destination nor an action is a
-            // rectangle that does nothing.
-            if subtype == Some(names.link)
-                && !annot.contains_key(names.dest)
-                && !annot.contains_key(names.action)
-            {
-                self.report(at, None, DefectKind::LinkWithoutTarget);
-            }
+        // 12.5.6.5: a link with neither a destination nor an action is a
+        // rectangle that does nothing.
+        if subtype == Some(names.link)
+            && !annot.contains_key(names.dest)
+            && !annot.contains_key(names.action)
+        {
+            self.report(at, None, DefectKind::LinkWithoutTarget);
         }
     }
 
@@ -3217,7 +3361,7 @@ fn numbers_in(doc: &CosDocument, value: &Object) -> Option<usize> {
 #[derive(Clone, Default)]
 struct Inherited {
     media_box: bool,
-    resources: Option<Rc<Dict>>,
+    resources: Option<Held>,
 }
 
 /// 11.3.5's separable and non-separable blend modes, and nothing else.
@@ -3242,54 +3386,196 @@ const BLEND_MODES: &[&[u8]] = &[
 ];
 
 impl Validator<'_> {
+    /// Holds `entries`, which are `of` one kind, to their rules, for the page,
+    /// the form or the pattern `at` that has them: each of them once, however many
+    /// have them, where they are of a run that others may go over too.
+    ///
+    /// What is found of an object is told once, of that. What is found of an entry
+    /// that stands in the dictionary or the list itself is told of whoever has
+    /// this, so it is remembered, and the next to come is told it in the order it
+    /// was found in. A form may have the resources that name it, and then comes to
+    /// them while another goes over them. It is told what was found by then and
+    /// goes on from there, and the other is told after it what was found of the
+    /// rest. An entry goes into resources of its own only once all else was found
+    /// of it, so none is come to of which something is still to be found.
+    fn go_over(
+        &mut self,
+        names: &SemNames,
+        at: Option<ObjRef>,
+        of: (Name, Option<Run>),
+        entries: impl FnOnce() -> Vec<Object>,
+        depth: u32,
+    ) {
+        let (kind, run) = of;
+        #[cfg(test)]
+        let run = run.filter(|_| !self.is_plain);
+        let Some(run) = run else {
+            for entry in entries() {
+                self.one(names, at, kind, &entry, depth);
+            }
+            return;
+        };
+        self.shared.entry(run).or_insert_with(|| {
+            let mut left = entries();
+            left.reverse();
+            let told = Vec::new();
+            Shared { left, told }
+        });
+        let mut said = 0;
+        while let Some(shared) = self.shared.get_mut(&run) {
+            if let Some(told) = shared.told.get(said).cloned() {
+                said += 1;
+                self.steps.scanned = self.steps.scanned.saturating_add(1);
+                match told {
+                    Told::Defect(object, kind) => self.report(object.or(at), None, kind),
+                    Told::Resources(own) => self.resources(names, at, &own, depth + 1),
+                }
+                continue;
+            }
+            let Some(entry) = shared.left.pop() else {
+                shared.left.shrink_to_fit();
+                break;
+            };
+            self.telling = Some(Telling {
+                run,
+                at: at.filter(|_| entry.as_objref().is_none()),
+                found: 0,
+            });
+            self.one(names, at, kind, &entry, depth);
+            said += self.telling.take().map_or(0, |telling| telling.found);
+        }
+    }
+
+    /// Holds one entry of what is of `kind` to its rules, for `at` that has it.
+    fn one(
+        &mut self,
+        names: &SemNames,
+        at: Option<ObjRef>,
+        kind: Name,
+        entry: &Object,
+        depth: u32,
+    ) {
+        self.steps.scanned = self.steps.scanned.saturating_add(1);
+        if kind == names.annots {
+            return self.annotation(names, at, entry);
+        }
+        let Some(own) = entry.as_objref() else {
+            return self.resource(names, at, kind, entry, depth);
+        };
+        if self.visited.insert(own) {
+            // It is told of itself, once.
+            let telling = self.telling.take();
+            self.resource(names, Some(own), kind, entry, depth);
+            self.telling = telling;
+        }
+    }
+
+    /// Goes into the resources that the form or the pattern `at` states in
+    /// `dict`, or the pattern that stands in what `at` has.
+    fn own_resources(&mut self, names: &SemNames, at: Option<ObjRef>, dict: &Dict, depth: u32) {
+        let Some(mut own) = self.resources_of(names, dict) else {
+            return;
+        };
+        if self.telling.is_some() {
+            if own.whose.is_none() {
+                own.whose = Some(Whose::Within(self.within));
+                self.within += 1;
+            }
+            self.remember(Told::Resources(own.clone()));
+        }
+        let telling = self.telling.take();
+        self.resources(names, at, &own, depth + 1);
+        self.telling = telling;
+    }
+
+    /// The resources that `dict` states, where they are a dictionary.
+    fn resources_of(&self, names: &SemNames, dict: &Dict) -> Option<Held> {
+        let stated = dict.get(names.resources)?;
+        let is = self.doc.resolve(stated);
+        is.as_dict()?;
+        let whose = self.doc.object_named(stated).map(Whose::Own);
+        Some(Held { whose, is })
+    }
+
     /// One resource dictionary, and everything it names (7.8.3).
     ///
     /// The tolerant reader consults a *form's* resources nowhere at all, which
     /// `features/rendering.md` records as a gap; this walks them, because a
     /// dictionary nothing reads is a dictionary nothing checks.
-    fn resources(&mut self, names: &SemNames, at: Option<ObjRef>, res: &Dict, depth: u32) {
+    fn resources(&mut self, names: &SemNames, at: Option<ObjRef>, res: &Held, depth: u32) {
         if depth > MAX_WALK_DEPTH {
             self.waiting.push((at, res.clone()));
             return;
         }
-        for category in [
+        let Some(dict) = res.is.as_dict() else {
+            return;
+        };
+        let had = res.whose.map(|whose| (whose, at));
+        if let Some(had) = had {
+            match self.had.get(&had) {
+                // A pattern that stands in them has them for its own.
+                Some(true) => return,
+                Some(false) if self.again == TOLD_AGAIN => return,
+                Some(false) => self.again += 1,
+                None => {}
+            }
+            self.had.insert(had, true);
+        }
+        for kind in [
             names.font,
             names.x_object,
             names.ext_g_state,
             names.shading,
             names.pattern,
         ] {
-            let value = self.doc.resolve_key(res, category);
-            let Some(dict) = value.as_dict().cloned() else {
+            let Some(stated) = dict.get(kind) else {
                 continue;
             };
-            for (_, entry) in dict.entries().to_vec() {
-                let reference = entry.as_objref();
-                if let Some(reference) = reference {
-                    if !self.visited.insert(reference) {
-                        continue;
-                    }
-                }
-                let resolved = self.doc.resolve(&entry);
-                let Some(item) = resolved.as_dict().cloned() else {
-                    // 7.8.3: a name that resolves to nothing is a name the
-                    // content stream will use and the reader will skip.
-                    self.report(reference.or(at), None, DefectKind::ResourceUnresolved);
-                    continue;
-                };
-                let at = reference.or(at);
-                if category == names.font {
-                    self.font(names, at, &item, depth);
-                } else if category == names.x_object {
-                    self.xobject(names, at, &resolved, &item, depth);
-                } else if category == names.ext_g_state {
-                    self.ext_gstate(names, at, &item, depth);
-                } else if category == names.shading {
-                    self.shading(names, at, &item);
-                } else {
-                    self.pattern(names, at, &resolved, &item, depth);
-                }
-            }
+            let own = self.doc.object_named(stated);
+            let whose = own.map(Whose::Own).or(res.whose);
+            let run = whose.map(|whose| Run {
+                whose,
+                is_within: own.is_none(),
+                kind,
+            });
+            let doc = self.doc;
+            let entries = || {
+                let dict = doc.resolve(stated);
+                let dict = dict.as_dict().map(Dict::entries).unwrap_or_default();
+                dict.iter().map(|(_, entry)| entry.clone()).collect()
+            };
+            self.go_over(names, at, (kind, run), entries, depth);
+        }
+        if let Some(had) = had {
+            self.had.insert(had, false);
+        }
+    }
+
+    /// One resource of `kind`, which is told of `at`.
+    fn resource(
+        &mut self,
+        names: &SemNames,
+        at: Option<ObjRef>,
+        kind: Name,
+        entry: &Object,
+        depth: u32,
+    ) {
+        let resolved = self.doc.resolve(entry);
+        let Some(item) = resolved.as_dict().cloned() else {
+            // 7.8.3: a name that resolves to nothing is a name the
+            // content stream will use and the reader will skip.
+            return self.report(at, None, DefectKind::ResourceUnresolved);
+        };
+        if kind == names.font {
+            self.font(names, at, &item, depth);
+        } else if kind == names.x_object {
+            self.xobject(names, at, &resolved, &item, depth);
+        } else if kind == names.ext_g_state {
+            self.ext_gstate(names, at, &item, depth);
+        } else if kind == names.shading {
+            self.shading(names, at, &item);
+        } else {
+            self.pattern(names, at, &resolved, &item, depth);
         }
     }
 
@@ -3444,17 +3730,23 @@ impl Validator<'_> {
     /// whatever names it first: a few of them that are each made of the next
     /// twice are more than there is time for, and one may be made of itself.
     fn functions(&mut self, names: &SemNames, at: Option<ObjRef>, stated: &Object) {
-        let mut waiting = vec![stated.clone()];
-        while let Some(stated) = waiting.pop() {
+        let mut waiting = vec![(stated.clone(), false)];
+        while let Some((stated, is_told_once)) = waiting.pop() {
             let own = self.doc.object_named(&stated);
             if own.is_some_and(|own| !self.visited.insert(own)) {
                 continue;
             }
             let function = self.doc.resolve(&stated);
-            if let Some(function) = function.as_dict() {
-                let made_of = self.function(names, at, function);
-                waiting.extend(made_of.into_iter().rev());
-            }
+            let Some(function) = function.as_dict() else {
+                continue;
+            };
+            // Whoever has it next is told nothing of one that is an object, and
+            // nothing of what stands in that.
+            let is_told_once = is_told_once || own.is_some();
+            let telling = self.telling.take_if(|_| is_told_once);
+            let made_of = self.function(names, at, function);
+            self.telling = telling.or(self.telling.take());
+            waiting.extend(made_of.into_iter().rev().map(|one| (one, is_told_once)));
         }
     }
 
@@ -3613,10 +3905,7 @@ impl Validator<'_> {
                         },
                     );
                 }
-                let resources = self.doc.resolve_key(dict, names.resources);
-                if let Some(resources) = resources.as_dict().cloned() {
-                    self.resources(names, at, &resources, depth + 1);
-                }
+                self.own_resources(names, at, dict, depth);
             }
             Some(2) => {
                 let shading = self.doc.resolve_key(dict, names.shading);
@@ -3666,11 +3955,7 @@ impl Validator<'_> {
                 entry,
             });
             self.group(names, at, dict);
-            let resources = self.doc.resolve_key(dict, names.resources);
-            if let Some(resources) = resources.as_dict().cloned() {
-                self.resources(names, at, &resources, depth + 1);
-            }
-            return;
+            return self.own_resources(names, at, dict, depth);
         }
         if subtype != Some(names.image) {
             self.report(at, None, DefectKind::XObjectMalformed { entry: "/Subtype" });
@@ -4780,6 +5065,389 @@ mod tests {
         let boundaries: Vec<u64> = offsets.values().copied().collect();
         let of = gaps(&offsets, &boundaries, u64::from(count) * 9);
         assert!(of.values().all(|(_, long)| *long == 9));
+    }
+
+    /// A document of `objects`, by their numbers from 1 on, the first of them its
+    /// catalog.
+    fn of_objects(objects: &[String]) -> CosDocument {
+        let mut out = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", index + 1).as_bytes());
+        }
+        let (table, size) = (out.len(), offsets.len() + 1);
+        let entries = offsets.iter().map(|at| format!("{at:010} 00000 n \n"));
+        let end = format!(
+            "xref\n0 {size}\n0000000000 65535 f \n{}trailer\n<< /Size {size} /Root 1 0 R >>\n\
+             startxref\n{table}\n%%EOF\n",
+            entries.collect::<String>()
+        );
+        out.extend_from_slice(end.as_bytes());
+        let doc = CosDocument::open(out).expect("it opens");
+        assert_eq!(doc.ladder_level(), LadderLevel::Trust);
+        doc
+    }
+
+    /// What is found in `doc`, and what was gone through for it: with what is
+    /// shared gone through again for each that has it, where `is_plain`.
+    fn found(doc: &CosDocument, is_plain: bool) -> (Vec<Defect>, u64) {
+        let mut validator = Validator::of(doc, usize::MAX);
+        validator.is_plain = is_plain;
+        validator.go_through();
+        (validator.out, validator.steps.scanned)
+    }
+
+    /// The next of a row of numbers that is the same in every run (xorshift64*).
+    fn next(state: &mut u64) -> usize {
+        *state ^= *state >> 12;
+        *state ^= *state << 25;
+        *state ^= *state >> 27;
+        (state.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 32) as usize
+    }
+
+    /// The objects of a document whose pages, forms and patterns have what others
+    /// have, sound and not.
+    struct Sharing {
+        state: u64,
+        /// The first number of each kind of its objects, and how many there are.
+        pages: (usize, usize),
+        /// The dictionaries of resources, and those of one kind.
+        resources: (usize, usize),
+        kinds: (usize, usize),
+        forms: (usize, usize),
+        patterns: (usize, usize),
+        others: (usize, usize),
+        functions: (usize, usize),
+        lists: (usize, usize),
+        annotations: (usize, usize),
+    }
+
+    impl Sharing {
+        fn of(seed: u64) -> Sharing {
+            let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            let mut first = 3;
+            let mut some = |most: usize| {
+                let count = 1 + next(&mut state) % most;
+                first += count;
+                (first - count, count)
+            };
+            let (pages, resources, kinds) = (some(6), some(4), some(5));
+            let (forms, patterns, others) = (some(9), some(4), some(8));
+            let (functions, lists, annotations) = (some(4), some(2), some(4));
+            Sharing {
+                state,
+                pages,
+                resources,
+                kinds,
+                forms,
+                patterns,
+                others,
+                functions,
+                lists,
+                annotations,
+            }
+        }
+
+        fn below(&mut self, most: usize) -> usize {
+            next(&mut self.state) % most
+        }
+
+        /// A reference to one of them.
+        fn to(&mut self, (first, count): (usize, usize)) -> String {
+            format!("{} 0 R", first + self.below(count))
+        }
+
+        /// A resource of `kind` that stands where it is, `deep` within others, and which may
+        /// have the resources that are the `from`th on.
+        fn direct(&mut self, kind: &str, from: usize, deep: usize) -> String {
+            match kind {
+                "/Font" => ["<< /Subtype /Type1 /BaseFont /A >>", "<< /BaseFont /A >>"]
+                    [self.below(2)]
+                .to_string(),
+                "/ExtGState" => {
+                    ["<< /ca 1 >>", "<< /ca 2 /CA 7 >>", "7"][self.below(3)].to_string()
+                }
+                "/Shading" => {
+                    let function = match self.below(3) {
+                        0 => self.to(self.functions),
+                        1 => "<< /FunctionType 2 /N 1 >>".to_string(),
+                        _ => {
+                            let of = (self.to(self.functions), self.to(self.functions));
+                            format!(
+                                "<< /FunctionType 3 /Domain [0 1] /Bounds [1] /Encode [0 1 0 1] \
+                                 /Functions [{} << /FunctionType 9 /Domain [0 1] >> {}] >>",
+                                of.0, of.1
+                            )
+                        }
+                    };
+                    format!(
+                        "<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1] \
+                         /Function {function} >>"
+                    )
+                }
+                "/Pattern" => {
+                    let own = match self.below(3) {
+                        0 => String::new(),
+                        1 if from < self.resources.1 => {
+                            let which = from + self.below(self.resources.1 - from);
+                            format!("/Resources {} 0 R", self.resources.0 + which)
+                        }
+                        _ if deep < 3 => {
+                            format!("/Resources {}", self.dictionary(from, deep + 1))
+                        }
+                        _ => String::new(),
+                    };
+                    format!("<< /PatternType 1 /PaintType 1 /TilingType 1 {own} >>")
+                }
+                _ => "<< /Subtype /Form >>".to_string(),
+            }
+        }
+
+        /// Resources of `kind` by name, some of them objects.
+        fn by_name(&mut self, kind: &str, from: usize, deep: usize) -> String {
+            let mut out = "<<".to_string();
+            for at in 0..self.below(5) {
+                let one = match (self.below(3), kind) {
+                    (0, _) => self.direct(kind, from, deep),
+                    (_, "/XObject") => self.to(self.forms),
+                    (_, "/Pattern") => self.to(self.patterns),
+                    _ => self.to(self.others),
+                };
+                out.push_str(&format!(" /N{at} {one}"));
+            }
+            out + " >>"
+        }
+
+        /// A dictionary of resources, some of whose kinds are objects, but where it stands in
+        /// one of those: gone through for each that has it, that would have no end.
+        fn dictionary(&mut self, from: usize, deep: usize) -> String {
+            let mut out = "<<".to_string();
+            for kind in ["/Font", "/XObject", "/ExtGState", "/Shading", "/Pattern"] {
+                let own = match self.below(5) {
+                    0 | 1 => continue,
+                    // What is a dictionary of one kind here is one of another there.
+                    2 if from <= self.resources.1 => self.to(self.kinds),
+                    _ => self.by_name(kind, from, deep),
+                };
+                out.push_str(&format!(" {kind} {own}"));
+            }
+            out + " >>"
+        }
+
+        /// What a page, a node or a form says of its resources.
+        fn stated(&mut self) -> String {
+            match self.below(5) {
+                0 => String::new(),
+                1 => format!("/Resources {}", self.dictionary(0, 0)),
+                _ => format!("/Resources {}", self.to(self.resources)),
+            }
+        }
+
+        fn objects(mut self) -> Vec<String> {
+            let count = self.pages.1;
+            let kids: String = (0..count)
+                .map(|at| format!("{} 0 R ", self.pages.0 + at))
+                .collect();
+            let mut out = vec![
+                "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+                format!(
+                    "<< /Type /Pages /Kids [{kids}] /Count {count} /MediaBox [0 0 9 9] {} >>",
+                    self.stated()
+                ),
+            ];
+            for _ in 0..count {
+                let annots = match self.below(4) {
+                    0 => String::new(),
+                    1 => format!(
+                        "/Annots [<< /Rect [2 2 1 1] >> {}]",
+                        self.to(self.annotations)
+                    ),
+                    _ => format!("/Annots {}", self.to(self.lists)),
+                };
+                let stated = self.stated();
+                out.push(format!("<< /Type /Page /Parent 2 0 R {stated} {annots} >>"));
+            }
+            for at in 0..self.resources.1 {
+                out.push(self.dictionary(at + 1, 0));
+            }
+            for _ in 0..self.kinds.1 {
+                let kind = ["/Font", "/XObject", "/ExtGState", "/Shading", "/Pattern"];
+                let kind = kind[self.below(5)];
+                let after = self.resources.1 + 1;
+                out.push(self.by_name(kind, after, 0));
+            }
+            for _ in 0..self.forms.1 {
+                let (stated, bbox) = (self.stated(), ["/BBox [0 0 1 1]", ""][self.below(2)]);
+                out.push(format!(
+                    "<< /Subtype /Form {bbox} {stated} /Length 0 >>\nstream\n\nendstream"
+                ));
+            }
+            for _ in 0..self.patterns.1 {
+                let stated = self.stated();
+                out.push(format!(
+                    "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 1 1] /XStep 1 \
+                     {stated} /Length 0 >>\nstream\n\nendstream"
+                ));
+            }
+            for _ in 0..self.others.1 {
+                let kind = ["/Font", "/ExtGState", "/Shading", "/Pattern"][self.below(4)];
+                let after = self.resources.1;
+                out.push(self.direct(kind, after, 0));
+            }
+            for _ in 0..self.functions.1 {
+                let functions = self.functions;
+                let of = (self.to(functions), self.below(3));
+                out.push(format!(
+                    "<< /FunctionType {} /Domain [0 1] /C0 [0] /C1 [1 1] /N 1 /Functions [{} \
+                     << /FunctionType 2 >>] /Bounds [1] >>",
+                    2 + of.1,
+                    of.0
+                ));
+            }
+            for _ in 0..self.lists.1 {
+                // A page may be named for an annotation, which it is not a sound one of.
+                let mut one = || match self.below(6) {
+                    0 => self.to(self.pages),
+                    _ => self.to(self.annotations),
+                };
+                let (one, other) = (one(), one());
+                out.push(format!(
+                    "[<< /Subtype /Link >> {one} << /Rect [2 2 1 1] >> {other}]"
+                ));
+            }
+            for _ in 0..self.annotations.1 {
+                let subtype = ["/Subtype /Link", "/Subtype /Text", ""][self.below(3)];
+                out.push(format!("<< {subtype} /Rect [0 0 1 1] >>"));
+            }
+            out
+        }
+    }
+
+    /// **What is found is what is found of each by itself**, in the order that it
+    /// is found in: over documents whose pages, forms and patterns have one
+    /// another's resources and annotations, by reference, by inheriting them, and
+    /// from within them, with what is wrong of them in place and in objects of
+    /// their own.
+    #[test]
+    fn what_is_shared_is_told_as_it_is_found_for_each() {
+        let (mut defects, mut saved) = (0, 0);
+        for seed in 1..=2_000 {
+            let objects = Sharing::of(seed).objects();
+            let doc = of_objects(&objects);
+            let ((plain, by_each), (shared, once)) = (found(&doc, true), found(&doc, false));
+            let apart = (0..plain.len().max(shared.len()))
+                .find(|at| shared.get(*at) != plain.get(*at))
+                .map(|at| (at, shared.get(at), plain.get(at)));
+            assert_eq!(apart, None, "{seed}: {objects:#?}");
+            defects += shared.len();
+            saved += by_each.saturating_sub(once);
+        }
+        assert!(defects > 60_000 && saved > 15_000, "{defects}, {saved}");
+    }
+
+    /// Forms that each have the resources that name them all are gone through
+    /// from within one another, a hundred of them deeper than a walk goes at
+    /// once, and what stands in those resources is told of each.
+    #[test]
+    fn forms_that_have_the_resources_they_are_in_are_told_as_they_are_found() {
+        let names: String = (0..150)
+            .map(|at| format!("/X{at} {} 0 R ", 5 + at))
+            .collect();
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 9 9] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /Resources 4 0 R >>".to_string(),
+            format!("<< /Font << /F << >> >> /XObject << {names} >> /ExtGState << /G 7 >> >>"),
+        ];
+        objects.extend((0..150).map(|_| {
+            "<< /Subtype /Form /BBox [0 0 1 1] /Resources 4 0 R /Length 0 >>\nstream\n\nendstream"
+                .to_string()
+        }));
+        let doc = of_objects(&objects);
+        let ((plain, by_each), (shared, once)) = (found(&doc, true), found(&doc, false));
+        assert_eq!(shared, plain);
+        // The page and each of the forms has a font of no kind and a state that is none.
+        assert_eq!(shared.len(), 2 * 151);
+        // Each of the 152 is held to the rules once, and both defects are told to the 150 others.
+        assert_eq!((once, by_each), (152 + 2 * 150, 151 * 152));
+    }
+
+    /// **A pattern that stands in the resources that it has itself is gone
+    /// through once**, and what is wrong of it is told once of whoever has it.
+    #[test]
+    fn resources_that_have_themselves_come_to_an_end() {
+        let pattern = "<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 1 1] /XStep 1 \
+                       /YStep 1 /Resources 5 0 R >>";
+        let doc = of_objects(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 9 9] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /Resources 5 0 R >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /Resources 5 0 R >>".to_string(),
+            format!("<< /Pattern << /P {pattern} /Q 7 >> >>"),
+        ]);
+        let (defects, _) = found(&doc, false);
+        let is_none = DefectKind::PatternMalformed {
+            entry: "cell, which is a stream",
+        };
+        for page in [3, 4] {
+            let own = defects.iter().filter(|defect| {
+                let of = defect.object.map(|object| object.num);
+                of == Some(page)
+            });
+            let kinds: BTreeSet<&str> = own.clone().map(|defect| defect.kind.as_str()).collect();
+            let expected = [is_none, DefectKind::ResourceUnresolved];
+            assert_eq!(
+                kinds,
+                expected.map(DefectKind::as_str).into_iter().collect()
+            );
+            assert!(own.count() <= 4, "{defects:?}");
+        }
+    }
+
+    /// So do resources that lead to one another by way of patterns that stand in
+    /// them, where there are more of them than a walk goes into at once: in a ring,
+    /// and where each leads to the next by two, which leads to the last of them
+    /// 2^99 times. The page is told of each of them.
+    #[test]
+    fn resources_that_lead_to_one_another_come_to_an_end() {
+        const MANY: usize = MAX_WALK_DEPTH as usize + 36;
+        for (by, is_ring) in [(1, true), (2, false), (2, true)] {
+            let mut objects = vec![
+                "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 9 9] >>".to_string(),
+                "<< /Type /Page /Parent 2 0 R /Resources 4 0 R >>".to_string(),
+            ];
+            objects.extend((0..MANY).map(|nth| {
+                let patterns = match (nth + 1 < MANY, is_ring) {
+                    (false, false) => String::new(),
+                    (is_before, _) => (0..by)
+                        .map(|at| {
+                            let next = if is_before { 5 + nth } else { 4 };
+                            format!(
+                                "/P{at} << /PatternType 1 /PaintType 1 /TilingType 1 \
+                                 /BBox [0 0 1 1] /XStep 1 /YStep 1 /Resources {next} 0 R >> "
+                            )
+                        })
+                        .collect(),
+                };
+                format!(
+                    "<< /ExtGState << /G << /ca {} >> >> /Pattern << {patterns} >> >>",
+                    2 + nth
+                )
+            }));
+            let doc = of_objects(&objects);
+            let ((plain, _), (shared, steps)) = (found(&doc, true), found(&doc, false));
+            assert!(shared == plain, "{by}, {is_ring}");
+            let states = shared
+                .iter()
+                .filter(|defect| defect.kind == DefectKind::ExtGStateMalformed { entry: "/ca" });
+            assert!(states.count() >= MANY, "{by}, {is_ring}");
+            assert!(
+                steps < 8 * u64::from(TOLD_AGAIN),
+                "{by}, {is_ring}: {steps}"
+            );
+        }
     }
 
     /// A document of a catalog, a page tree and `object`, the third, into which
