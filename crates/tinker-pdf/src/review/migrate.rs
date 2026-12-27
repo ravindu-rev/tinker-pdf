@@ -30,6 +30,43 @@ mod write;
 
 /// What became of the comments of a document in a newer version of it: the answer of
 /// [`migrate`].
+///
+/// What is left to do after the comments of a draft were brought into the next one:
+///
+/// ```
+/// # use tinker_pdf::review::{self, Migrated, Migration};
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (rent, dogs) = ("The rent is due on the first of the month.", "No dogs are kept.");
+/// # let old = draft(&[rent, dogs])?;
+/// # let new = draft(&["This is the second draft of the lease.", rent])?;
+/// # let mut editor = old.editor();
+/// # for word in ["rent", "dogs"] {
+/// #     let quad = old.page(0).ok_or("no page")?.text().search(word)[0];
+/// #     let (ul, ur, ll, lr) = (quad.ul, quad.ur, quad.ll, quad.lr);
+/// #     let quads = [[ul.0, ul.1, ur.0, ur.1, ll.0, ll.1, lr.0, lr.1]];
+/// #     let mut mark = Annotation::highlight(&quads);
+/// #     mark.contents = Some(format!("on {word}"));
+/// #     annotate::add(&mut editor, 0, &mark)?;
+/// # }
+/// # let old = Document::open(editor.save(&Default::default()))?;
+/// let mut editor = new.editor();
+/// let Migration { comments, unread, .. } = review::migrate(&old, &mut editor)?;
+/// assert_eq!((comments.len(), unread), (2, None));
+/// let lost = comments.iter().filter(|one| !matches!(one.became, Migrated::Placed { .. }));
+/// let lost: Vec<_> = lost.map(|one| one.comment.annotation.contents.as_deref()).collect();
+/// assert_eq!(lost, [Some("on dogs")]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Migration {
@@ -44,6 +81,43 @@ pub struct Migration {
 }
 
 /// A comment of the old version, and what became of it.
+///
+/// ```
+/// # use tinker_pdf::review::{self, Migrated, MigratedComment};
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (rent, dogs) = ("The rent is due on the first of the month.", "No dogs are kept.");
+/// # let old = draft(&[rent, dogs])?;
+/// # let new = draft(&["This is the second draft of the lease.", rent])?;
+/// # let mut editor = old.editor();
+/// # for word in ["rent", "dogs"] {
+/// #     let quad = old.page(0).ok_or("no page")?.text().search(word)[0];
+/// #     let (ul, ur, ll, lr) = (quad.ul, quad.ur, quad.ll, quad.lr);
+/// #     let quads = [[ul.0, ul.1, ur.0, ur.1, ll.0, ll.1, lr.0, lr.1]];
+/// #     let mut mark = Annotation::highlight(&quads);
+/// #     mark.contents = Some(format!("on {word}"));
+/// #     annotate::add(&mut editor, 0, &mark)?;
+/// # }
+/// # let old = Document::open(editor.save(&Default::default()))?;
+/// let mut editor = new.editor();
+/// let mut migrated = review::migrate(&old, &mut editor)?.comments;
+/// let MigratedComment { comment, became, .. } = migrated.remove(0);
+/// let Migrated::Placed { annotation, .. } = became else { return Err("not there".into()) };
+/// let now = annotate::read(&editor, annotation).ok_or("not there")?;
+/// // The words stand a line lower in the new draft, and so does what marks them.
+/// assert!((comment.annotation.rect.1 - now.rect.1 - 20.0).abs() < 0.5);
+/// assert_eq!(now.contents, comment.annotation.contents);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MigratedComment {
@@ -56,6 +130,42 @@ pub struct MigratedComment {
 /// What became of a comment in a newer version of its document. The replies of a thread
 /// share what becomes of the comment that begins it, but where the new version had that
 /// already: then each of them was there too, or was placed.
+///
+/// ```
+/// # use tinker_pdf::review::{self, Migrated};
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (rent, dogs) = ("The rent is due on the first of the month.", "No dogs are kept.");
+/// # let old = draft(&[rent, dogs])?;
+/// # let new = draft(&["This is the second draft of the lease.", rent])?;
+/// # let mut editor = old.editor();
+/// # for word in ["rent", "dogs"] {
+/// #     let quad = old.page(0).ok_or("no page")?.text().search(word)[0];
+/// #     let (ul, ur, ll, lr) = (quad.ul, quad.ur, quad.ll, quad.lr);
+/// #     let quads = [[ul.0, ul.1, ur.0, ur.1, ll.0, ll.1, lr.0, lr.1]];
+/// #     let mut mark = Annotation::highlight(&quads);
+/// #     mark.contents = Some(format!("on {word}"));
+/// #     annotate::add(&mut editor, 0, &mark)?;
+/// # }
+/// # let old = Document::open(editor.save(&Default::default()))?;
+/// let mut editor = new.editor();
+/// let mut became = || -> Result<Vec<Migrated>, review::MigrateError> {
+///     Ok(review::migrate(&old, &mut editor)?.comments.into_iter().map(|one| one.became).collect())
+/// };
+/// assert!(matches!(became()?[..], [Migrated::Placed { whole: true, .. }, Migrated::Deleted]));
+/// // A second time the new draft has the one already.
+/// assert!(matches!(became()?[..], [Migrated::There { .. }, Migrated::Deleted]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Migrated {
@@ -99,6 +209,20 @@ pub enum Migrated {
 }
 
 /// Why no comments were brought into a newer version of their document. Nothing was changed.
+///
+/// ```
+/// # use tinker_pdf::review::{self, MigrateError};
+/// # use tinker_pdf::{annotate, Annotation, CompareError, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let new = Document::open(builder.finish())?;
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let old = Document::open(std::fs::read(file)?)?;
+/// // The old version is locked, so that nobody can tell where its comments belong.
+/// let refused = review::migrate(&old, &mut new.editor());
+/// assert!(matches!(refused, Err(MigrateError::Compare(CompareError::Unreadable { .. }))));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MigrateError {
@@ -158,19 +282,46 @@ impl std::error::Error for MigrateError {
 /// name (`/NM`), its kind, its author and when it was made, and one without a name by all it
 /// says and its place. So bringing them a second time changes nothing.
 ///
-/// ```no_run
+/// ```
 /// use tinker_pdf::review::{self, Migrated};
 /// use tinker_pdf::{Document, WriteOptions};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let draft = Document::open(std::fs::read("draft-1.pdf")?)?;
-/// let mut editor = Document::open(std::fs::read("draft-2.pdf")?)?.editor();
-/// for migrated in review::migrate(&draft, &mut editor)?.comments {
+/// # use tinker_pdf::{annotate, Annotation, DocumentBuilder};
+/// # let draft = |lines: &[&str]| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_base_font(b"F", b"Helvetica");
+/// #     builder.add_page(400.0, 400.0, |page| {
+/// #         for (line, y) in lines.iter().zip((1..).map(|line| 380.0 - 20.0 * f64::from(line))) {
+/// #             page.text(b"F", 12.0, 20.0, y, line);
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (rent, dogs) = ("The rent is due on the first of the month.", "No dogs are kept.");
+/// # let old = draft(&[rent, dogs])?;
+/// # let new = draft(&["This is the second draft of the lease.", rent])?;
+/// # let mut editor = old.editor();
+/// # for word in ["rent", "dogs"] {
+/// #     let quad = old.page(0).ok_or("no page")?.text().search(word)[0];
+/// #     let (ul, ur, ll, lr) = (quad.ul, quad.ur, quad.ll, quad.lr);
+/// #     let quads = [[ul.0, ul.1, ur.0, ur.1, ll.0, ll.1, lr.0, lr.1]];
+/// #     let mut mark = Annotation::highlight(&quads);
+/// #     mark.contents = Some(format!("on {word}"));
+/// #     annotate::add(&mut editor, 0, &mark)?;
+/// # }
+/// # let old = Document::open(editor.save(&Default::default()))?;
+/// // The second draft of a lease has no word of dogs any more, on which there was a comment.
+/// let mut editor = new.editor();
+/// let mut gone = Vec::new();
+/// for migrated in review::migrate(&old, &mut editor)?.comments {
 ///     if migrated.became == Migrated::Deleted {
-///         println!("nothing left of what {:?} is on", migrated.comment.annotation.contents);
+///         gone.extend(migrated.comment.annotation.contents);
 ///     }
 /// }
-/// std::fs::write("draft-2-reviewed.pdf", editor.save(&WriteOptions::default()))?;
+/// assert_eq!(gone, ["on dogs"]);
+/// let reviewed = Document::open(editor.save(&WriteOptions::default()))?;
+/// assert_eq!(review::of(&reviewed).comments.len(), 1);
 /// # Ok(())
 /// # }
 /// ```

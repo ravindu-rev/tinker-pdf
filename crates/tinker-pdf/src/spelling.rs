@@ -20,19 +20,21 @@
 //!
 //! [`of`] checks a document, and [`over`] one that is being edited, with what was typed since:
 //!
-//! ```no_run
-//! # fn main() -> Result<(), tinker_pdf::OpenError> {
-//! # let bytes = Vec::new();
-//! # let my_checker = |_: &str, _: &str| true;
+//! ```
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+//! # let bytes = std::fs::read(file)?;
+//! # let checker = |word: &str, _: &str| ["meeting", "on"].contains(&word);
 //! use tinker_pdf::{spelling, Document};
 //!
-//! let document = Document::open(bytes)?;
-//! let dictionary = |word: &str, language: Option<&str>| my_checker(word, language.unwrap_or("en"));
-//! for text in spelling::of(&document, &dictionary).texts {
-//!     for word in &text.words {
-//!         println!("{:?}: {}", text.place, &text.text[word.clone()]);
-//!     }
+//! let mut editor = Document::open(bytes)?.editor();
+//! editor.fill_field("notes", "Meetting on Friday")?;
+//! let dictionary = |word: &str, language: Option<&str>| checker(word, language.unwrap_or("en"));
+//! let mut wrong = Vec::new();
+//! for text in spelling::over(&editor, &dictionary).texts {
+//!     wrong.extend(text.words.iter().map(|word| text.text[word.clone()].to_string()));
 //! }
+//! assert_eq!(wrong, ["Meetting", "Friday"]);
 //! # Ok(())
 //! # }
 //! ```
@@ -59,6 +61,25 @@ use crate::{rich_text, Annotation, Document, Page, RichText, MAX_ANNOTATION_BYTE
 ///
 /// A set of words does, of one language; and so does a closure that takes what
 /// [`Dictionary::knows`] is asked.
+///
+/// A list of words for each of two languages, one of them of a single word that is spelled apart:
+///
+/// ```
+/// # use tinker_pdf::spelling::{self, Dictionary};
+/// struct Words;
+///
+/// impl Dictionary for Words {
+///     fn knows(&self, word: &str, language: Option<&str>) -> bool {
+///         match language {
+///             Some("en-GB") => ["the", "colour"].contains(&word),
+///             _ => ["the", "color"].contains(&word),
+///         }
+///     }
+/// }
+///
+/// assert_eq!(spelling::misspelled("The colour", None, &Words), [4..10]);
+/// assert_eq!(spelling::misspelled("The colour", Some("en-GB"), &Words), []);
+/// ```
 pub trait Dictionary {
     /// Whether `word` is a word of `language`, spelled as it is there. The language is the tag
     /// (BCP 47) that the document has for the text that the word is in, `None` where it says
@@ -82,6 +103,25 @@ impl<W: Borrow<str> + Eq + Hash, S: BuildHasher> Dictionary for HashSet<W, S> {
 }
 
 /// What a dictionary does not know of the words of a document.
+///
+/// ```
+/// # use std::collections::HashSet;
+/// # use tinker_pdf::spelling::{self, Spelling};
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # for said in ["Check this.", "Chekc that."] {
+/// #     annotate::add(&mut editor, 0, &Annotation::text((20.0, 20.0, 40.0, 40.0), said))?;
+/// # }
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// // One of two comments has a word that is none, and all of them were looked at.
+/// let known = HashSet::from(["check", "this", "that"]);
+/// let Spelling { texts, unread, .. } = spelling::of(&document, &known);
+/// assert_eq!((texts.len(), unread), (1, None));
+/// assert_eq!(texts[0].text, "Chekc that.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Spelling {
@@ -99,6 +139,23 @@ pub struct Spelling {
 }
 
 /// A text of a document with words in it that the dictionary does not know.
+///
+/// ```
+/// # use std::collections::HashSet;
+/// # use tinker_pdf::spelling::{self, Misspelled};
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # annotate::add(&mut editor, 0, &Annotation::text((20.0, 20.0, 40.0, 40.0), "Chekc that."))?;
+/// // What an editor draws a wavy line under, and what it puts there when it is told to.
+/// let known = HashSet::from(["that"]);
+/// let Misspelled { mut text, words, .. } = spelling::over(&editor, &known).texts.remove(0);
+/// assert_eq!(&text[words[0].clone()], "Chekc");
+/// text.replace_range(words[0].clone(), "Check");
+/// assert_eq!(text, "Check that.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Misspelled {
@@ -111,6 +168,25 @@ pub struct Misspelled {
 }
 
 /// Where a text is that is checked.
+///
+/// ```
+/// # use std::collections::HashSet;
+/// # use tinker_pdf::spelling::{self, Place};
+/// # use tinker_pdf::{annotate, Annotation, Document};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let mut editor = Document::open(std::fs::read(file)?)?.editor();
+/// # editor.fill_field("notes", "Tomorow")?;
+/// # annotate::add(&mut editor, 0, &Annotation::text((20.0, 20.0, 40.0, 40.0), "Tuseday"))?;
+/// // Where somebody is taken who wants to see each word.
+/// let known: HashSet<&str> = HashSet::new();
+/// let places = spelling::over(&editor, &known).texts.into_iter().map(|text| match text.place {
+///     Place::Field { name, .. } => format!("field {name}"),
+///     Place::Comment { page, .. } => format!("comment on page {}", page + 1),
+///     _ => "elsewhere".to_string(),
+/// });
+/// assert_eq!(places.collect::<Vec<_>>(), ["field notes", "comment on page 1"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Place {
@@ -140,6 +216,24 @@ pub enum Place {
 /// What is no text to check is passed over: a password, the path of a file, and the value of a
 /// field that says that it is not to be checked ([`flags::DO_NOT_SPELL_CHECK`]); and what a
 /// subordinate of a group has for words of its own, whose comment says those of its primary.
+///
+/// ```
+/// # use std::collections::HashSet;
+/// # use tinker_pdf::{annotate, spelling, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.set_language("en");
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # annotate::add(&mut editor, 0, &Annotation::text((20.0, 20.0, 40.0, 40.0), "Chekc that."))?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// // The document says that it is in English, and that is what a dictionary is asked in.
+/// let english = |word: &str, language: Option<&str>| {
+///     language == Some("en") && ["check", "that"].contains(&word)
+/// };
+/// let wrong = spelling::of(&document, &english).texts;
+/// assert_eq!(wrong.iter().map(|text| text.words.len()).sum::<usize>(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn of(document: &Document, dictionary: &dyn Dictionary) -> Spelling {
     let doc = document.cos();
@@ -148,6 +242,20 @@ pub fn of(document: &Document, dictionary: &dyn Dictionary) -> Spelling {
 }
 
 /// Checks the document that `editor` has, as it has it now ([`of`]).
+///
+/// ```
+/// # use std::collections::HashSet;
+/// # use tinker_pdf::{spelling, Document};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let document = Document::open(std::fs::read(file)?)?;
+/// let known = HashSet::from(["by", "post"]);
+/// let mut editor = document.editor();
+/// editor.fill_field("notes", "By psot")?;
+/// assert_eq!(spelling::over(&editor, &known).texts.len(), 1);
+/// editor.fill_field("notes", "By post")?;
+/// assert!(spelling::over(&editor, &known).texts.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn over(editor: &DocumentEditor, dictionary: &dyn Dictionary) -> Spelling {
     let fields = in_fields(editor, dictionary);
@@ -155,6 +263,21 @@ pub fn over(editor: &DocumentEditor, dictionary: &dyn Dictionary) -> Spelling {
 }
 
 /// Checks the comments of one page, as [`of`] does all of them.
+///
+/// ```
+/// # use std::collections::HashSet;
+/// # use tinker_pdf::{annotate, spelling, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # annotate::add(&mut editor, 1, &Annotation::text((20.0, 20.0, 40.0, 40.0), "Chekc that."))?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let known = HashSet::from(["that"]);
+/// let wrong = |page: &tinker_pdf::Page| spelling::of_page(page, &known).texts.len();
+/// assert_eq!(document.pages().iter().map(wrong).collect::<Vec<_>>(), [0, 1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn of_page(page: &Page, dictionary: &dyn Dictionary) -> Spelling {
     in_comments(&*page.doc, Vec::new(), review::of_page(page), dictionary)
@@ -162,6 +285,20 @@ pub fn of_page(page: &Page, dictionary: &dyn Dictionary) -> Spelling {
 
 /// Checks the comments of page `page` as `editor` has it, or is `None` where there is no such
 /// page.
+///
+/// ```
+/// # use std::collections::HashSet;
+/// # use tinker_pdf::{annotate, spelling, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let known = HashSet::from(["that"]);
+/// annotate::add(&mut editor, 0, &Annotation::text((20.0, 20.0, 40.0, 40.0), "Chekc that."))?;
+/// let checked = spelling::over_page(&editor, 0, &known).ok_or("no page")?;
+/// assert_eq!(checked.texts.len(), 1);
+/// assert!(spelling::over_page(&editor, 1, &known).is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn over_page(
     editor: &DocumentEditor,

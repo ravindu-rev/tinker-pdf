@@ -61,6 +61,39 @@ pub use select::{Filter, SortBy, SortKey};
 pub use summary::{InsertedSummary, Summary, SummaryError};
 
 /// The comments of a document, or of a page of one.
+///
+/// What was said of a document, a thread at a time, each reply further in than what it answers:
+///
+/// ```
+/// # use tinker_pdf::review::{self, Review};
+/// # use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let day = |day: u8| Date { year: 2026, month: 3, day, ..Date::default() };
+/// # let mut add = |page: u32, who: &str, on: u8, mut note: Annotation| {
+/// #     note.title = Some(who.to_string());
+/// #     note.set_modified(day(on));
+/// #     annotate::add(&mut editor, page, &note)
+/// # };
+/// # let place = (72.0, 300.0, 92.0, 320.0);
+/// # let figure = add(0, "Ada", 2, Annotation::text(place, "Check this figure."))?;
+/// # add(0, "Ben", 3, Annotation::reply(figure, "It is 42."))?;
+/// # let year = add(1, "Ben", 4, Annotation::text(place, "Which year?"))?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let review: Review = review::of(&document);
+/// let mut lines = Vec::new();
+/// for thread in review.threads() {
+///     for comment in thread {
+///         let (who, further_in) = (comment.author().unwrap_or("?"), "  ".repeat(comment.depth));
+///         let said = comment.annotation.contents.as_deref().unwrap_or_default();
+///         lines.push(format!("{further_in}{who}: {said}"));
+///     }
+/// }
+/// assert_eq!(lines, ["Ada: Check this figure.", "  Ben: It is 42.", "Ben: Which year?"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Review {
@@ -79,6 +112,41 @@ pub struct Review {
 }
 
 /// A comment: a markup annotation, with what else on its page is a part of it.
+///
+/// Who is to look at a comment again, as two people have said otherwise of it:
+///
+/// ```
+/// # use tinker_pdf::review::{self, Comment, State, StateModel};
+/// # use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let day = |day: u8| Date { year: 2026, month: 3, day, ..Date::default() };
+/// # let mut add = |page: u32, who: &str, on: u8, mut note: Annotation| {
+/// #     note.title = Some(who.to_string());
+/// #     note.set_modified(day(on));
+/// #     annotate::add(&mut editor, page, &note)
+/// # };
+/// # let place = (72.0, 300.0, 92.0, 320.0);
+/// # let figure = add(0, "Ada", 2, Annotation::text(place, "Check this figure."))?;
+/// # add(0, "Ben", 3, Annotation::reply(figure, "It is 42."))?;
+/// # let year = add(1, "Ben", 4, Annotation::text(place, "Which year?"))?;
+/// # review::set_state(&mut editor, figure, "Ada", State::Completed, day(5))?;
+/// # review::set_state(&mut editor, year, "Ada", State::Accepted, day(5))?;
+/// # review::set_state(&mut editor, year, "Ben", State::Rejected, day(6))?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let review = review::of(&document);
+/// let comment: &Comment = review.comments.last().ok_or("no comment")?;
+/// assert_eq!((comment.author(), comment.date().map(|date| date.day)), (Some("Ben"), Some(4)));
+/// assert!(comment.is_in(State::Accepted) && comment.is_in(State::Rejected));
+/// let said = comment.states().map(|change| (change.user.as_deref(), change.state));
+/// let said: Vec<_> = said.collect();
+/// assert_eq!(said, [(Some("Ada"), State::Accepted), (Some("Ben"), State::Rejected)]);
+/// // The last word on it.
+/// assert_eq!(comment.state(StateModel::Review), State::Rejected);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Comment {
@@ -103,6 +171,28 @@ pub struct Comment {
 }
 
 /// An annotation of a group that is not its primary (12.5.6.2).
+///
+/// A circle and the note that belongs to it are one comment:
+///
+/// ```
+/// # use tinker_pdf::review;
+/// # use tinker_pdf::{annotate, Annotation, AnnotationKind, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let place = (72.0, 300.0, 92.0, 320.0);
+/// let note = annotate::add(&mut editor, 0, &Annotation::text(place, "This one"))?;
+/// let mut circle = Annotation::circle((60.0, 200.0, 160.0, 280.0));
+/// circle.in_reply_to = Some(note);
+/// circle.reply_type = Some("Group".to_string());
+/// annotate::add(&mut editor, 0, &circle)?;
+///
+/// let review = review::over(&editor);
+/// assert_eq!(review.comments.len(), 1);
+/// let kinds = review.comments[0].group.iter().map(|part| part.annotation.kind.clone());
+/// assert_eq!(kinds.collect::<Vec<_>>(), [AnnotationKind::Circle]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Subordinate {
@@ -115,6 +205,18 @@ pub struct Subordinate {
 
 impl Subordinate {
     /// The annotation at `index` of its page, which is `annotation`.
+    ///
+    /// ```
+    /// # use tinker_pdf::review::{Comment, Filter, Subordinate};
+    /// # use tinker_pdf::{Annotation, AnnotationKind};
+    /// // A group is what any of its annotations is, for a filter too.
+    /// let mut comment = Comment::new(0, 0, Annotation::text((72.0, 700.0, 92.0, 720.0), "Here"));
+    /// let circles = Filter { kinds: vec![AnnotationKind::Circle], ..Filter::default() };
+    /// assert!(!circles.admits(&comment));
+    /// let circle = Annotation::circle((60.0, 600.0, 160.0, 680.0));
+    /// comment.group.push(Subordinate::new(1, circle));
+    /// assert!(circles.admits(&comment));
+    /// ```
     #[must_use]
     pub fn new(index: usize, annotation: Annotation) -> Subordinate {
         Subordinate { index, annotation }
@@ -123,6 +225,38 @@ impl Subordinate {
 
 /// A state that a user has set a comment to, which a text annotation of the page says
 /// (12.5.6.3).
+///
+/// What became of a comment, change after change:
+///
+/// ```
+/// # use tinker_pdf::review::{self, State, StateChange};
+/// # use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let day = |day: u8| Date { year: 2026, month: 3, day, ..Date::default() };
+/// # let mut add = |page: u32, who: &str, on: u8, mut note: Annotation| {
+/// #     note.title = Some(who.to_string());
+/// #     note.set_modified(day(on));
+/// #     annotate::add(&mut editor, page, &note)
+/// # };
+/// # let place = (72.0, 300.0, 92.0, 320.0);
+/// # let figure = add(0, "Ada", 2, Annotation::text(place, "Check this figure."))?;
+/// # add(0, "Ben", 3, Annotation::reply(figure, "It is 42."))?;
+/// # let year = add(1, "Ben", 4, Annotation::text(place, "Which year?"))?;
+/// # review::set_state(&mut editor, year, "Ada", State::Rejected, day(5))?;
+/// # review::set_state(&mut editor, year, "Ada", State::Accepted, day(9))?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let review = review::of(&document);
+/// let changes: &[StateChange] = &review.comments[2].changes;
+/// let told = changes.iter().map(|change| (change.state, change.date.map(|date| date.day)));
+/// let told: Vec<_> = told.collect();
+/// assert_eq!(told, [(State::Rejected, Some(5)), (State::Accepted, Some(9))]);
+/// let holds = changes.iter().filter(|change| change.is_latest);
+/// assert_eq!(holds.map(|change| change.state).collect::<Vec<_>>(), [State::Accepted]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct StateChange {
@@ -149,6 +283,18 @@ pub struct StateChange {
 impl StateChange {
     /// A change to `state` that the annotation at `index` of the page makes, the latest of
     /// its user's, who and when it does not say.
+    ///
+    /// ```
+    /// # use tinker_pdf::review::{Comment, State, StateChange, StateModel};
+    /// # use tinker_pdf::Annotation;
+    /// // How a comment would stand if somebody accepted it.
+    /// let mut comment = Comment::new(0, 0, Annotation::text((72.0, 700.0, 92.0, 720.0), "Here"));
+    /// let mut change = StateChange::new(State::Accepted, 1);
+    /// change.user = Some("Ada".to_string());
+    /// comment.changes.push(change);
+    /// assert_eq!(comment.state_of("Ada", StateModel::Review), State::Accepted);
+    /// assert_eq!(comment.state_of("Ben", StateModel::Review), State::None);
+    /// ```
     #[must_use]
     pub fn new(state: State, index: usize) -> StateChange {
         StateChange {
@@ -163,6 +309,16 @@ impl StateChange {
 }
 
 /// A state of a comment, of one of the two models there are (12.5.6.3, Table 171).
+///
+/// The choices of a menu, of which one is where every comment begins:
+///
+/// ```
+/// # use tinker_pdf::review::{State, StateModel};
+/// let of_review = State::ALL.into_iter().filter(|state| state.model() == StateModel::Review);
+/// let names: Vec<&str> = of_review.map(State::name).collect();
+/// assert_eq!(names, ["None", "Accepted", "Rejected", "Cancelled", "Completed"]);
+/// assert_eq!(StateModel::Review.default_state(), State::None);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum State {
     /// The user has not marked the comment, as every comment is to begin with.
@@ -183,6 +339,15 @@ pub enum State {
 
 /// A model of the states a comment can be in (12.5.6.3): a comment is in one state of each,
 /// for each user.
+///
+/// ```
+/// # use tinker_pdf::review::{State, StateModel};
+/// // The entries that a note has which marks a comment, and that one that unmarks it has.
+/// let entries = |state: State| (state.name(), state.model().name());
+/// assert_eq!(entries(State::Marked), ("Marked", "Marked"));
+/// assert_eq!(entries(StateModel::Marked.default_state()), ("Unmarked", "Marked"));
+/// assert_eq!(StateModel::Review.name(), "Review");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum StateModel {
     /// Whether a user has marked the comment: [`State::Marked`] or [`State::Unmarked`].
@@ -249,6 +414,14 @@ impl State {
     /// The state that a text annotation with these entries sets (Table 172): the model's
     /// first where it names no state, and the state of whichever model has it where it names
     /// no model. `None` where there is neither, and for what the two models do not have.
+    ///
+    /// ```
+    /// # use tinker_pdf::review::State;
+    /// // What a note of another program sets, which writes the one entry and not the other.
+    /// assert_eq!(State::from_entries(Some("Rejected"), None), Some(State::Rejected));
+    /// assert_eq!(State::from_entries(None, Some("Marked")), Some(State::Unmarked));
+    /// assert_eq!(State::from_entries(Some("Postponed"), Some("Review")), None);
+    /// ```
     #[must_use]
     pub fn from_entries(state: Option<&str>, model: Option<&str>) -> Option<State> {
         let of = |name: &str| State::ALL.into_iter().find(|state| state.name() == name);
@@ -271,6 +444,17 @@ impl Comment {
     /// A comment that begins a thread, with no other part and no state: the
     /// annotation at `index` of page `page`. What a review holds is read
     /// ([`Review`]); this is for asking a [`Filter`] of one that is not.
+    ///
+    /// ```
+    /// # use tinker_pdf::review::{Comment, Filter};
+    /// # use tinker_pdf::{Annotation, AnnotationKind};
+    /// // Whether a comment that is about to be made would be among those that are listed.
+    /// let listed = Filter { kinds: vec![AnnotationKind::Stamp], ..Filter::default() };
+    /// let stamp = Annotation::stamp((72.0, 700.0, 192.0, 740.0), "Approved");
+    /// assert!(listed.admits(&Comment::new(0, 0, stamp)));
+    /// let note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Check this.");
+    /// assert!(!listed.admits(&Comment::new(0, 1, note)));
+    /// ```
     #[must_use]
     pub fn new(page: u32, index: usize, annotation: Annotation) -> Comment {
         Comment {
@@ -360,6 +544,35 @@ impl Review {
     }
 
     /// The replies to the comment at `place` of [`Review::comments`], without those to them.
+    ///
+    /// ```
+    /// # use tinker_pdf::review;
+    /// # use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(300.0, 400.0, |_| {});
+    /// # builder.add_page(300.0, 400.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let day = |day: u8| Date { year: 2026, month: 3, day, ..Date::default() };
+    /// # let mut add = |page: u32, who: &str, on: u8, mut note: Annotation| {
+    /// #     note.title = Some(who.to_string());
+    /// #     note.set_modified(day(on));
+    /// #     annotate::add(&mut editor, page, &note)
+    /// # };
+    /// # let place = (72.0, 300.0, 92.0, 320.0);
+    /// # let figure = add(0, "Ada", 2, Annotation::text(place, "Check this figure."))?;
+    /// # add(0, "Ben", 3, Annotation::reply(figure, "It is 42."))?;
+    /// # let year = add(1, "Ben", 4, Annotation::text(place, "Which year?"))?;
+    /// # let document = Document::open(editor.save(&Default::default()))?;
+    /// // The comments that nobody has answered.
+    /// let review = review::of(&document);
+    /// let is_open = |place: &usize| {
+    ///     review.comments[*place].answers.is_none() && review.replies(*place).next().is_none()
+    /// };
+    /// let open = (0..review.comments.len()).filter(is_open);
+    /// let pages: Vec<u32> = open.map(|place| review.comments[place].page).collect();
+    /// assert_eq!(pages, [1]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn replies(&self, place: usize) -> impl Iterator<Item = &Comment> {
         let depth = self.comments.get(place).map_or(0, |comment| comment.depth);
         let after = self.comments.get(place.saturating_add(1)..);
@@ -371,6 +584,30 @@ impl Review {
 
     /// Where in [`Review::comments`] the comment is that `annotation` is, or that it is a part
     /// of: a subordinate of its group, or a note that says a state of it.
+    ///
+    /// ```
+    /// # use tinker_pdf::review;
+    /// # use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(300.0, 400.0, |_| {});
+    /// # builder.add_page(300.0, 400.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let day = |day: u8| Date { year: 2026, month: 3, day, ..Date::default() };
+    /// # let mut add = |page: u32, who: &str, on: u8, mut note: Annotation| {
+    /// #     note.title = Some(who.to_string());
+    /// #     note.set_modified(day(on));
+    /// #     annotate::add(&mut editor, page, &note)
+    /// # };
+    /// # let place = (72.0, 300.0, 92.0, 320.0);
+    /// # let figure = add(0, "Ada", 2, Annotation::text(place, "Check this figure."))?;
+    /// # add(0, "Ben", 3, Annotation::reply(figure, "It is 42."))?;
+    /// # let year = add(1, "Ben", 4, Annotation::text(place, "Which year?"))?;
+    /// // Somebody points at an annotation of the page: which comment is that?
+    /// let review = review::over(&editor);
+    /// let place = review.find(year).ok_or("no comment")?;
+    /// assert_eq!(review.comments[place].annotation.contents.as_deref(), Some("Which year?"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn find(&self, annotation: ObjRef) -> Option<usize> {
         let named = Some(annotation);
@@ -406,18 +643,81 @@ pub fn of(document: &Document) -> Review {
 }
 
 /// The comments of one page, as [`of`] has them.
+///
+/// ```
+/// # use tinker_pdf::review;
+/// # use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let day = |day: u8| Date { year: 2026, month: 3, day, ..Date::default() };
+/// # let mut add = |page: u32, who: &str, on: u8, mut note: Annotation| {
+/// #     note.title = Some(who.to_string());
+/// #     note.set_modified(day(on));
+/// #     annotate::add(&mut editor, page, &note)
+/// # };
+/// # let place = (72.0, 300.0, 92.0, 320.0);
+/// # let figure = add(0, "Ada", 2, Annotation::text(place, "Check this figure."))?;
+/// # add(0, "Ben", 3, Annotation::reply(figure, "It is 42."))?;
+/// # let year = add(1, "Ben", 4, Annotation::text(place, "Which year?"))?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// // How many comments each page has, for the thumbnails that they are told on.
+/// let count = |page: &tinker_pdf::Page| review::of_page(page).comments.len();
+/// let counts: Vec<usize> = document.pages().iter().map(count).collect();
+/// assert_eq!(counts, [2, 1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn of_page(page: &Page) -> Review {
     read_from(&*page.doc, page.index(), [page.inner.reference])
 }
 
 /// The comments of the document that `editor` has, as it has them now.
+///
+/// ```
+/// # use tinker_pdf::review;
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// let note = Annotation::text((72.0, 300.0, 92.0, 320.0), "Check this.");
+/// annotate::add(&mut editor, 0, &note)?;
+/// // What is written since is in what the editor has, and not in the file that was opened.
+/// assert_eq!(review::over(&editor).comments.len(), 1);
+/// assert!(review::of(&document).comments.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn over(editor: &DocumentEditor) -> Review {
     read_from(editor, 0, editor.page_refs())
 }
 
 /// The comments of page `page` as `editor` has it, or `None` where there is no such page.
+///
+/// ```
+/// # use tinker_pdf::review;
+/// # use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let day = |day: u8| Date { year: 2026, month: 3, day, ..Date::default() };
+/// # let mut add = |page: u32, who: &str, on: u8, mut note: Annotation| {
+/// #     note.title = Some(who.to_string());
+/// #     note.set_modified(day(on));
+/// #     annotate::add(&mut editor, page, &note)
+/// # };
+/// # let place = (72.0, 300.0, 92.0, 320.0);
+/// # let figure = add(0, "Ada", 2, Annotation::text(place, "Check this figure."))?;
+/// # add(0, "Ben", 3, Annotation::reply(figure, "It is 42."))?;
+/// # let year = add(1, "Ben", 4, Annotation::text(place, "Which year?"))?;
+/// let second = review::over_page(&editor, 1).ok_or("no page")?;
+/// assert_eq!(second.comments[0].annotation.reference, Some(year));
+/// assert!(review::over_page(&editor, 2).is_none(), "of two pages");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn over_page(editor: &DocumentEditor, page: u32) -> Option<Review> {
     let reference = editor.page_ref(page)?;

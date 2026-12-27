@@ -136,10 +136,6 @@ tinker_pdf::redact::marks
 tinker_pdf::redact::regions
 tinker_pdf::redact::residue
 tinker_pdf::render_part
-tinker_pdf::review
-tinker_pdf::review::migrate
-tinker_pdf::review::select
-tinker_pdf::review::summary
 tinker_pdf::samples
 tinker_pdf::separations
 tinker_pdf::shaping
@@ -148,7 +144,6 @@ tinker_pdf::signature::clear
 tinker_pdf::signature::rights
 tinker_pdf::soft_proof
 tinker_pdf::space_audit
-tinker_pdf::spelling
 tinker_pdf::standalone
 tinker_pdf::structure
 tinker_pdf::structure::repair

@@ -26,22 +26,44 @@ const DEEPEST: u32 = 16;
 /// comment with its page, who made it and when, what it says, the states it is in and then
 /// the replies to it, and all of it a link to its place.
 ///
-/// ```no_run
+/// ```
 /// use tinker_pdf::review::{SortBy, SortKey, Summary};
 /// use tinker_pdf::typeset::{TextFont, TextStyle};
 /// use tinker_pdf::{Document, WriteOptions};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let document = Document::open(std::fs::read("draft.pdf")?)?;
+/// # use tinker_pdf::{annotate, Annotation, Date, DocumentBuilder};
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let day = |day: u8| Date { year: 2026, month: 3, day, ..Date::default() };
+/// # let mut add = |page: u32, who: &str, on: u8, mut note: Annotation| {
+/// #     note.title = Some(who.to_string());
+/// #     note.set_modified(day(on));
+/// #     annotate::add(&mut editor, page, &note)
+/// # };
+/// # let place = (72.0, 300.0, 92.0, 320.0);
+/// # let figure = add(0, "Ada", 2, Annotation::text(place, "Check this figure."))?;
+/// # add(0, "Ben", 3, Annotation::reply(figure, "It is 42."))?;
+/// # add(1, "Ben", 4, Annotation::text(place, "Which year?"))?;
+/// # let document = Document::open(editor.save(&WriteOptions::default()))?;
+/// // Three comments on two pages, listed after the last one.
 /// let mut editor = document.editor();
-/// let font = TextFont::new(std::fs::read("NotoSans-Regular.ttf")?)?;
-///
 /// let mut summary = Summary::new(&TextStyle::new(&font, 10.0));
 /// summary.heading = Some(("Comments".into(), TextStyle::new(&font, 18.0)));
 /// summary.order = vec![SortBy::ascending(SortKey::Author)];
 /// let inserted = summary.insert(&mut editor, document.page_count())?;
-/// println!("{} comments on {} pages", inserted.comments, inserted.pages.len());
-/// std::fs::write("reviewed.pdf", editor.save(&WriteOptions::default()))?;
+/// assert_eq!((inserted.comments, inserted.pages), (3, 2..3));
+/// let reviewed = Document::open(editor.save(&WriteOptions::default()))?;
+/// let text = reviewed.page(2).expect("the summary").text().plain_text();
+/// assert!(text.starts_with("Comments") && text.contains("Check this figure."));
 /// # Ok(())
 /// # }
 /// ```
@@ -81,6 +103,39 @@ pub struct Summary {
 }
 
 /// What [`Summary::insert`] put into a document.
+///
+/// ```
+/// # use tinker_pdf::review::{InsertedSummary, Summary};
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder};
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let day = |day: u8| Date { year: 2026, month: 3, day, ..Date::default() };
+/// # let mut add = |page: u32, who: &str, on: u8, mut note: Annotation| {
+/// #     note.title = Some(who.to_string());
+/// #     note.set_modified(day(on));
+/// #     annotate::add(&mut editor, page, &note)
+/// # };
+/// # let place = (72.0, 300.0, 92.0, 320.0);
+/// # let figure = add(0, "Ada", 2, Annotation::text(place, "Check this figure."))?;
+/// # add(0, "Ben", 3, Annotation::reply(figure, "It is 42."))?;
+/// # let year = add(1, "Ben", 4, Annotation::text(place, "Which year?"))?;
+/// // On a page before the first one.
+/// let summary = Summary::new(&TextStyle::new(&font, 10.0));
+/// let done: InsertedSummary = summary.insert(&mut editor, 0)?;
+/// assert_eq!((done.pages, done.comments), (0..1, 3));
+/// assert!(done.missing.is_empty() && done.unread.is_none());
+/// assert_eq!(editor.page_count(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct InsertedSummary {
@@ -97,6 +152,40 @@ pub struct InsertedSummary {
 }
 
 /// Why a document was given no summary of its comments. Nothing of it was changed.
+///
+/// ```
+/// # use tinker_pdf::review::{Filter, Summary, SummaryError};
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder};
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let day = |day: u8| Date { year: 2026, month: 3, day, ..Date::default() };
+/// # let mut add = |page: u32, who: &str, on: u8, mut note: Annotation| {
+/// #     note.title = Some(who.to_string());
+/// #     note.set_modified(day(on));
+/// #     annotate::add(&mut editor, page, &note)
+/// # };
+/// # let place = (72.0, 300.0, 92.0, 320.0);
+/// # let figure = add(0, "Ada", 2, Annotation::text(place, "Check this figure."))?;
+/// # add(0, "Ben", 3, Annotation::reply(figure, "It is 42."))?;
+/// # let year = add(1, "Ben", 4, Annotation::text(place, "Which year?"))?;
+/// let mut summary = Summary::new(&TextStyle::new(&font, 10.0));
+/// let past = summary.insert(&mut editor, 9);
+/// assert!(matches!(past, Err(SummaryError::NoSuchPlace { index: 9, pages: 2 })));
+/// // Somebody who has said nothing.
+/// summary.filter = Filter { authors: vec!["Eve".to_string()], ..Filter::default() };
+/// assert!(matches!(summary.insert(&mut editor, 0), Err(SummaryError::NoComments)));
+/// assert_eq!(editor.page_count(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum SummaryError {
