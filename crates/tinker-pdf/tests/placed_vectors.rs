@@ -114,6 +114,32 @@ fn a_placed_svg_renders_as_the_opened_svg() {
     assert_eq!(text.trim(), "Placed", "its text is text");
 }
 
+/// A clip of shapes that no one outline is, a ring under a square and a bar cut by a
+/// clip of its own (SVG 1.1 §14.3.5), is the same placed as opened: what is inside any
+/// of them is there and nothing else.
+#[test]
+fn a_placed_svg_is_clipped_by_the_union_of_its_clips_shapes() {
+    const CLIPPED: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160">
+      <clipPath id="left"><rect width="40" height="160"/></clipPath>
+      <clipPath id="c">
+        <path d="M0 0H96V96H0ZM32 32H64V64H32Z" clip-rule="evenodd"/>
+        <rect x="48" y="48" width="80" height="80"/>
+        <rect y="136" width="160" height="24" clip-path="url(#left)"/>
+      </clipPath>
+      <rect width="160" height="160" fill="#c22" clip-path="url(#c)"/></svg>"##;
+    let source = Document::open(CLIPPED.as_bytes()).expect("it opens");
+    let artwork = Artwork::svg(CLIPPED.as_bytes()).expect("an SVG");
+    holds("a clip of several shapes", &artwork, &source, 0);
+    // At a pixel a point, three quarters of a CSS pixel.
+    let page = drawn(&source, 0, 1.0);
+    let red = page.data.chunks_exact(page.components());
+    let red = red.filter(|pixel| pixel[1] < 128).count();
+    // In units of eight CSS pixels, six points: the ring's 144 less 16 for its hole,
+    // the square's 100 less the 36 it lies on the ring with, but for the 4 of those
+    // that are in the hole, and 15 of the bar.
+    assert_eq!(red, (144 - 16 + 100 - 32 + 15) * 36);
+}
+
 /// An SVG placed as an image is as large as it says it is, by whichever of
 /// its root's three ways of saying it.
 #[test]

@@ -854,6 +854,37 @@ fn a_masks_luminance_is_css_maskings() {
     );
 }
 
+/// A clip of several shapes is what is inside any of them (SVG 1.1 §14.3.5): a ring
+/// by the even-odd rule, a square that lies over a part of it and a part of its hole,
+/// and a bar that a clip of its own cuts to its left end.
+#[test]
+fn a_clip_of_several_shapes_keeps_what_is_inside_any() {
+    let doc = square(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+              <clipPath id="left"><rect width="50" height="200"/></clipPath>
+              <clipPath id="c">
+                <path d="M0 0H120V120H0ZM40 40H80V80H40Z" clip-rule="evenodd"/>
+                <rect x="60" y="60" width="100" height="100"/>
+                <rect y="170" width="200" height="30" clip-path="url(#left)"/>
+              </clipPath>
+              <rect width="200" height="200" fill="#000000" clip-path="url(#c)"/>
+            </svg>"##,
+    );
+    for (x, y, is_kept, what) in [
+        (20.0, 20.0, true, "in the ring"),
+        (50.0, 50.0, false, "in its hole"),
+        (70.0, 70.0, true, "in its hole, under the square"),
+        (110.0, 110.0, true, "in both"),
+        (140.0, 140.0, true, "in the square alone"),
+        (180.0, 20.0, false, "in neither"),
+        (20.0, 185.0, true, "in what is left of the bar"),
+        (100.0, 185.0, false, "in what its own clip takes"),
+    ] {
+        let expected = if is_kept { [0; 3] } else { [255; 3] };
+        assert_eq!(rgb_at(&doc, x / 200.0, y / 200.0), expected, "{what}");
+    }
+}
+
 /// A mask whose `mask-type` is `alpha` keeps what is under it by how opaque its
 /// content is, whatever its colours: black, half open, keeps half of a black
 /// square, `255 × 0.5 = 127.5` over white, where its luminance would keep none.

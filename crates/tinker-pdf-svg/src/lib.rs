@@ -38,6 +38,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod clip;
 pub mod document;
 pub mod gradient;
 pub mod marker;
@@ -588,10 +589,11 @@ pub struct TextStyle {
 ///
 /// The **union** of the shapes a `<clipPath>` holds, as one outline of several
 /// subpaths, already in the scene's space. A union rather than a list because
-/// §14.3.5 says a clipping path is *"the union of the silhouettes"* of its
-/// children — a consumer handed a list would have to intersect them, which is
+/// §14.3.5 has the silhouettes of the children be *"logically OR'd together"* —
+/// a consumer handed a list would have to intersect them, which is
 /// the opposite operation and would clip away everything two children did not
-/// share.
+/// share. One whose union no outline is known to be ([`clip::join`]) is a
+/// [`Mask`] of their silhouettes instead.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clip {
     /// The outline.

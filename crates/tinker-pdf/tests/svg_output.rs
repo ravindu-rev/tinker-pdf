@@ -1770,6 +1770,24 @@ fn masked_pages_re_opened_render_within_the_tolerance_of_the_page() {
     }
 }
 
+/// An SVG whose clip is several shapes, one over another and one cut by a clip of its
+/// own (SVG 1.1 §14.3.5), is the page it opens as when that is written as SVG again.
+#[test]
+fn a_clip_of_several_shapes_is_written_and_read_back() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120">
+      <clipPath id="left"><circle cx="30" cy="100" r="40"/></clipPath>
+      <clipPath id="c">
+        <path d="M0 0H96V96H0ZM32 32H64V64H32Z" clip-rule="evenodd"/>
+        <circle cx="90" cy="70" r="36"/>
+        <rect y="100" width="160" height="20" clip-path="url(#left)"/>
+      </clipPath>
+      <g clip-path="url(#c)"><rect width="160" height="120" fill="#c22"/>
+        <rect x="40" y="10" width="90" height="105" fill="#22c" opacity="0.5"/></g></svg>"##;
+    let written = is_the_page("a clip of several shapes", svg.as_bytes().to_vec());
+    assert_eq!(written.warnings, []);
+    assert!(written.markup.contains("<mask "), "no one outline is it");
+}
+
 /// A mask that is set again is written once, elements that lie apart share a `<g>`
 /// that names it, and two that meet have one each, since each is masked by itself.
 #[test]

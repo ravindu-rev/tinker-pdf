@@ -1,11 +1,13 @@
 //! §14.3.5's clipping-path content model past plain shapes: a `<use>` of a
 //! shape, and `<text>` — directly or through a `<use>` — and what a `<clipPath>`
-//! is itself: cut by a clip of its own, and filled by its shapes' rule.
+//! is itself: the union of its shapes, each by its own rule and cut by its own clip,
+//! and cut by a clip of its own.
 //!
-//! A `<use>` of a shape is that shape, placed by §5.6's rule, and joins the
-//! clip's outline. Text cannot: a glyph's outline is a font's (ruling 8), so a
-//! clip that holds text is drawn as the mask of its silhouettes — every shape
-//! and run in white on a mask's black, the union §14.3.5 asks for.
+//! A `<use>` of a shape is that shape, placed by §5.6's rule. Shapes are one outline
+//! where one is their union (`src/clip.rs`). Text is never one: a glyph's outline is a
+//! font's (ruling 8). So a clip that holds text, and one of shapes that no outline is,
+//! is drawn as the mask of its silhouettes — every shape and run in white on a mask's
+//! black, the union §14.3.5 asks for.
 //!
 //! # Counted injection
 //!
@@ -444,4 +446,284 @@ fn a_clip_is_filled_by_the_rule_of_its_shapes() {
     ] {
         assert_eq!(rule(&markup), expected, "{markup}");
     }
+}
+
+// ---- a clip as a union -----------------------------------------------------------
+
+/// The shapes a silhouette is drawn of: each one's box, its rule and the box of the
+/// clip that it carries. All are white.
+fn silhouettes(mask: &Mask) -> Vec<([f64; 4], FillRule, Option<[f64; 4]>)> {
+    let own = mask.nodes.iter().map(|node| {
+        let Node::Path {
+            outline,
+            rule,
+            clip,
+            fill,
+            stroke: None,
+            ..
+        } = node
+        else {
+            panic!("a shape by itself: {node:?}");
+        };
+        assert_eq!(*fill, WHITE);
+        (
+            span(outline),
+            *rule,
+            clip.as_ref().map(|clip| span(&clip.outline)),
+        )
+    });
+    own.collect()
+}
+
+/// §14.3.5: a point is inside a clip *"if it is inside any of the children"*, each by
+/// its own `clip-rule`. Shapes that lie over one another and are no one outline are a
+/// mask of them all; those that are, however they go round, are a clip.
+#[test]
+fn the_shapes_of_a_clip_are_their_union() {
+    let ring = "<path d=\"M0 0H20V20H0ZM5 5H15V15H5Z\" clip-rule=\"evenodd\"/>";
+    let clipped = "<rect width=\"100\" height=\"100\" clip-path=\"url(#c)\"/>";
+    let scene_of =
+        |shapes: &str| scene(&format!("<clipPath id=\"c\">{shapes}</clipPath>{clipped}"));
+
+    let holes = scene_of(&format!(
+        "{ring}<rect x=\"4\" y=\"4\" width=\"9\" height=\"9\"/>"
+    ));
+    let (_, mask) = silhouette(&holes);
+    assert_eq!(mask.region, None);
+    assert_eq!(
+        silhouettes(mask),
+        [
+            ([0.0, 0.0, 20.0, 20.0], FillRule::EvenOdd, None),
+            ([4.0, 4.0, 13.0, 13.0], FillRule::NonZero, None),
+        ]
+    );
+    // One square goes round the other way than the other, so that their windings add
+    // up to nothing where they meet.
+    let turned = scene_of(
+        "<path d=\"M0 0H20V20H0Z\"/><path d=\"M10 10V30H30V10Z\"/>\
+         <rect x=\"25\" y=\"5\" width=\"9\" height=\"9\" transform=\"scale(-1, 1) translate(-60, 0)\"/>",
+    );
+    assert_eq!(clip_span(&turned), [0.0, 0.0, 35.0, 30.0]);
+    let [Node::Path {
+        clip: Some(clip), ..
+    }] = &turned.nodes[..]
+    else {
+        panic!("one clipped path: {:?}", turned.nodes);
+    };
+    assert_eq!(clip.rule, FillRule::NonZero);
+    let corners: Vec<[f64; 2]> = clip
+        .outline
+        .segments
+        .iter()
+        .filter_map(|segment| match segment {
+            Segment::Move(p) | Segment::Line(p) => Some(*p),
+            _ => None,
+        })
+        .collect();
+    let areas = corners.chunks(4).map(|c| {
+        let next = c.iter().cycle().skip(1);
+        c.iter()
+            .zip(next)
+            .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+            .sum::<f64>()
+    });
+    assert!(areas.clone().count() == 3 && areas.clone().all(|area| area > 0.0));
+}
+
+/// §14.3.5: a child that has a `clip-path` *"is clipped by the referenced clipping
+/// path before OR'ing the silhouette of the child element"* with the others'. By
+/// itself in its clip, the shape and what cuts it are clips one in another; among
+/// others it is cut where it is drawn. Each is in the child's own user space, and
+/// measures the child's own box; and a `<use>` is cut by its own as by the shape's.
+#[test]
+fn a_shape_in_a_clip_is_cut_by_its_own_clip() {
+    let inner = "<clipPath id=\"a\"><rect width=\"10\" height=\"30\"/></clipPath>\
+         <clipPath id=\"half\" clipPathUnits=\"objectBoundingBox\">\
+         <rect width=\"1\" height=\"0.5\"/></clipPath>\
+         <defs><rect id=\"r\" x=\"4\" width=\"40\" height=\"40\" clip-path=\"url(#a)\"/></defs>";
+    let clipped = "<rect width=\"100\" height=\"100\" clip-path=\"url(#c)\"/>";
+    let clips = |children: &str| {
+        let own = scene(&format!(
+            "{inner}<clipPath id=\"c\">{children}</clipPath>{clipped}"
+        ));
+        let (round, nodes) = clips_round(&own);
+        let [Node::Path {
+            clip: Some(clip), ..
+        }] = nodes
+        else {
+            panic!("the shape with the nearest clip: {nodes:?}");
+        };
+        (span(&clip.outline), round)
+    };
+    let square = "width=\"40\" height=\"40\"";
+    let (own, round) = clips(&format!(
+        "<rect {square} transform=\"translate(5, 0)\" clip-path=\"url(#a)\"/>"
+    ));
+    assert_eq!(
+        (own, &round[..]),
+        ([5.0, 0.0, 45.0, 40.0], &[[5.0, 0.0, 15.0, 30.0]][..])
+    );
+    let (own, round) = clips(&format!(
+        "<rect x=\"6\" {square} clip-path=\"url(#half)\"/>"
+    ));
+    assert_eq!(
+        (own, &round[..]),
+        ([6.0, 0.0, 46.0, 40.0], &[[6.0, 0.0, 46.0, 20.0]][..])
+    );
+    let (own, round) = clips("<use href=\"#r\" y=\"8\" clip-path=\"url(#half)\"/>");
+    assert_eq!(own, [4.0, 8.0, 44.0, 48.0]);
+    assert_eq!(round, [[4.0, 8.0, 44.0, 28.0], [0.0, 8.0, 10.0, 38.0]]);
+
+    let two = scene(&format!(
+        "{inner}<clipPath id=\"c\"><rect {square} clip-path=\"url(#a)\"/>\
+         <rect x=\"20\" {square}/><rect y=\"50\" {square} clip-path=\"url(#none)\"/></clipPath>{clipped}"
+    ));
+    let (_, mask) = silhouette(&two);
+    assert_eq!(
+        silhouettes(mask),
+        [
+            (
+                [0.0, 0.0, 40.0, 40.0],
+                FillRule::NonZero,
+                Some([0.0, 0.0, 10.0, 30.0])
+            ),
+            ([20.0, 0.0, 60.0, 40.0], FillRule::NonZero, None),
+            ([0.0, 50.0, 40.0, 90.0], FillRule::NonZero, None),
+        ]
+    );
+    // A clip in it that is itself no outline masks the shape in the mask.
+    let nested = scene(&format!(
+        "<clipPath id=\"b\"><path d=\"M0 0H9V9H0ZM3 3H6V6H3Z\" clip-rule=\"evenodd\"/>\
+         <rect width=\"5\" height=\"5\"/></clipPath><clipPath id=\"c\">\
+         <rect {square} clip-path=\"url(#b)\"/><rect {square} x=\"50\"/></clipPath>{clipped}"
+    ));
+    let (_, mask) = silhouette(&nested);
+    let [Node::Group {
+        mask: Some(own),
+        clip: None,
+        ..
+    }, Node::Path { .. }] = &mask.nodes[..]
+    else {
+        panic!("a masked shape, and a shape: {:?}", mask.nodes);
+    };
+    assert_eq!(silhouettes(own).len(), 2);
+    // Text is cut by the clip of the `<use>` that names it.
+    let text = scene(
+        "<defs><text id=\"t\" y=\"9\">A</text></defs>\
+         <clipPath id=\"a\"><rect width=\"30\" height=\"40\"/></clipPath>\
+         <clipPath id=\"c\"><use href=\"#t\" x=\"7\" clip-path=\"url(#a)\"/></clipPath>\
+         <rect width=\"9\" height=\"9\" clip-path=\"url(#c)\"/>",
+    );
+    let (_, mask) = silhouette(&text);
+    let [Node::Group {
+        clip: Some(clip),
+        nodes,
+        ..
+    }] = &mask.nodes[..]
+    else {
+        panic!("the run in a group: {:?}", mask.nodes);
+    };
+    assert_eq!(span(&clip.outline), [7.0, 0.0, 37.0, 40.0]);
+    assert!(matches!(&nodes[..], [Node::Text { .. }]));
+}
+
+/// §14.3.5: a child that `display` or `visibility` makes invisible *"does not
+/// contribute to the clipping path"*, by itself or by what a `<use>` names.
+#[test]
+fn an_invisible_child_adds_nothing_to_a_clip() {
+    let clipped = "<rect width=\"100\" height=\"100\" clip-path=\"url(#c)\"/>";
+    for hidden in [
+        "<rect width=\"90\" height=\"90\" display=\"none\"/>",
+        "<rect width=\"90\" height=\"90\" style=\"display: none\"/>",
+        "<rect width=\"90\" height=\"90\" visibility=\"hidden\"/>",
+        "<use href=\"#r\" display=\"none\"/>",
+        "<use href=\"#r\" visibility=\"hidden\"/>",
+        "<use href=\"#none\"/>",
+        "<use href=\"#unseen\"/>",
+        "<text y=\"9\" display=\"none\">A</text>",
+    ] {
+        let scene = scene(&format!(
+            "<defs><rect id=\"r\" width=\"90\" height=\"90\"/>\
+             <rect id=\"none\" width=\"90\" height=\"90\" display=\"none\"/>\
+             <rect id=\"unseen\" width=\"90\" height=\"90\" visibility=\"hidden\"/></defs>\
+             <clipPath id=\"c\"><rect width=\"9\" height=\"9\"/>{hidden}</clipPath>{clipped}"
+        ));
+        assert_eq!(clip_span(&scene), [0.0, 0.0, 9.0, 9.0], "{hidden}");
+        assert!(scene.warnings.is_empty(), "{hidden}: {:?}", scene.warnings);
+    }
+    // One that a `<use>` hides is seen where it says so itself.
+    let seen = scene(&format!(
+        "<defs><rect id=\"r\" width=\"90\" height=\"90\" visibility=\"visible\"/></defs>\
+         <clipPath id=\"c\"><use href=\"#r\" visibility=\"hidden\"/></clipPath>{clipped}"
+    ));
+    assert_eq!(clip_span(&seen), [0.0, 0.0, 90.0, 90.0]);
+}
+
+/// Clips that cut one another end in a scene or in a refusal by name, never in a
+/// scene deeper than the document may be: a chain of them, a clip whose shape wears
+/// it, and shapes each cut by two that are each cut by two.
+#[test]
+fn clips_in_clips_are_bounded() {
+    let clipped =
+        |name: &str| format!("<rect width=\"9\" height=\"9\" clip-path=\"url(#{name})\"/>");
+    let chain = |on: &str, length: usize| {
+        let clips: String = (0..length)
+            .map(|at| {
+                let next = at + 1;
+                let shape = "<rect width=\"9\" height=\"9\"";
+                match on {
+                    "clip" => format!(
+                        "<clipPath id=\"c{at}\" clip-path=\"url(#c{next})\">{shape}/></clipPath>"
+                    ),
+                    _ => format!(
+                        "<clipPath id=\"c{at}\">{shape} clip-path=\"url(#c{next})\"/></clipPath>"
+                    ),
+                }
+            })
+            .collect();
+        format!(
+            "{clips}<clipPath id=\"c{length}\"><rect width=\"5\" height=\"5\"/></clipPath>{}",
+            clipped("c0")
+        )
+    };
+    for on in ["clip", "shape"] {
+        let short = read(&chain(on, 40), &Limits::DEFAULT).expect("it is no deeper than it may be");
+        assert_eq!(clips_round(&short).0.len(), 40, "{on}");
+        assert_eq!(
+            read(&chain(on, 3_000), &Limits::DEFAULT),
+            Err(Refusal::TooDeep),
+            "{on}"
+        );
+    }
+    let worn =
+        "<clipPath id=\"c\"><rect width=\"9\" height=\"9\" clip-path=\"url(#c)\"/></clipPath>";
+    let worn = format!("{worn}{}", clipped("c"));
+    assert_eq!(read(&worn, &Limits::DEFAULT), Err(Refusal::TooManyUses));
+    let bomb: String = (0..40)
+        .map(|at| {
+            let next = at + 1;
+            format!(
+                "<rect id=\"r{at}\" width=\"9\" height=\"9\" clip-path=\"url(#c{next})\"/>\
+                 <clipPath id=\"c{at}\"><use href=\"#r{at}\" clip-path=\"url(#c{next})\"/></clipPath>"
+            )
+        })
+        .collect();
+    let bomb = format!("<defs>{bomb}<clipPath id=\"c40\"/></defs>{}", clipped("c0"));
+    assert_eq!(read(&bomb, &Limits::DEFAULT), Err(Refusal::TooDeep));
+    let wide: String = (0..40)
+        .map(|at| {
+            let next = at + 1;
+            let shape = format!("<rect width=\"9\" height=\"9\" clip-path=\"url(#c{next})\"/>");
+            format!("<clipPath id=\"c{at}\">{shape}{shape}</clipPath>")
+        })
+        .collect();
+    let wide = format!("{wide}<clipPath id=\"c40\"/>{}", clipped("c0"));
+    let refused = read(&wide, &Limits::DEFAULT);
+    assert!(
+        matches!(
+            refused,
+            Err(Refusal::TooManyNodes | Refusal::TooManySegments)
+        ),
+        "{refused:?}"
+    );
 }

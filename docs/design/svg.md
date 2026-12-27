@@ -36,8 +36,9 @@ them.
   inheritance between paint servers — which is how every Illustrator file
   states a gradient it uses twice.
 - **§14.3's clipping**: `<clipPath>`, `clip-path` and `clip-rule`, as a path a
-  consumer intersects with, a `<clipPath>`'s own `clip-path` included — and, for
-  a clip that holds text, as a mask (see *As built*).
+  consumer intersects with, a `<clipPath>`'s own `clip-path` and its shapes'
+  included — and, for a clip that holds text or whose shapes are no one outline,
+  as a mask (see *As built*).
 - **§10's text**, through the shaping path that sets an EPUB's prose:
   `<text>`, `<tspan>`, `x`/`y`/`dx`/`dy`, `text-anchor`, and the font
   properties a run needs.
@@ -343,36 +344,56 @@ a thousand times is. Text a tile or a mask draws has its face registered, as
 the page's runs and a group's do
 (`text_inside_a_tile_or_a_mask_names_a_font_the_file_has`).
 
+**A clip is a union.** §14.3.5 has each child of a `<clipPath>` be a silhouette,
+its geometry under its own `clip-rule`, and a point be inside the clip if it is
+inside any of them. A consumer cuts by one outline under one rule (`Clip`), and
+two outlines put into one are their union only sometimes: where they lie over one
+another the even-odd rule makes a hole, and so does the non-zero rule where they
+go round opposite ways. `clip::join` (`src/clip.rs`) makes one outline of what is
+known to be one: a single shape; convex shapes — rectangles, circles, any of them
+turned — which either rule fills alike, all made to go round the same way; and any
+others that lie apart from everything else in the clip and state one rule. What is
+none of these is a `Mask` with no region of its own, each shape in white by its own
+rule on the black a mask has elsewhere, and the union is what the luminance is
+(`the_shapes_of_a_clip_are_their_union`;
+`one_outline_is_the_union_wherever_there_is_one` holds every outline it makes to
+the union, point for point). An outline is what a PDF clip is and what most files
+have, so it is kept wherever it is right. A child that `display` or `visibility`
+makes invisible adds nothing (`an_invisible_child_adds_nothing_to_a_clip`), and
+neither does one that the content model refuses, a `<g>`, an `<image>`, a `<use>`
+of a group, which is `ClipChildIgnored`.
+
 **§14.3.5's `<use>` and `<text>` in a clip.** A `<use>` there must name a
 shape or text directly, §14.3.5 says, and one that names a shape is that
 shape, placed as §5.6 places it — the `<use>`'s `transform`, its `x` and `y`,
-then the shape's own `transform` — joining the outline. A clip is rebuilt for
+then the shape's own `transform`. A clip is rebuilt for
 every element that names it, so its segments are spent from the document's
 budget, which a `<use>` in a clip would otherwise multiply for free. Text is
-the case a clip cannot hold: a glyph's outline is a font's, which this crate
+a case a clip cannot hold: a glyph's outline is a font's, which this crate
 does not have, and the union of a path and glyphs is not one PDF clip either —
 `W` intersects, and 9.3.6's clipping text modes add glyphs only to each other.
-So a clip that holds text is a `Mask` with no region of its own: the clip's
-shapes as one white outline, under its fill rule, and every run walked as text
+So a clip that holds text is a mask too: the shapes, and every run walked as text
 styled down the `<clipPath>`'s own ancestry (or the `<use>`'s that names it),
-then filled white, opaque and unstroked whatever it was painted with. White
-keeps, a mask's black backdrop removes, and the union is what the luminance
-is. An element with a mask of its own as well is a group masked by one inside
-a group masked by the other. A child the content model refuses — a `<g>`, an
-`<image>`, a `<use>` of a group — adds nothing and is `ClipChildIgnored`.
+then filled white, opaque and unstroked whatever it was painted with. An element
+with a mask of its own as well is a group masked by one inside a group masked by
+the other.
 
-**A clip's own clip, and its rule.** §14.3.5 has a `<clipPath>` with a
-`clip-path` be what is inside both, and so on up the chain. A `Clip` is one
-outline, and what two of them hold is not one, so the element keeps its own clip
-and is a group for each further one, the farthest outermost. Each is resolved in
-the user space of the `<clipPath>` that names it, that element's `transform`
-included (`a_clip_is_cut_by_the_clip_it_names`); a clip that comes to be cut by
-itself is `Refusal::TooManyUses` (`a_chain_of_clips_ends`). `clip-rule` is a
-property of the shapes in a clip, stated on one, inherited by it or through a
-`<use>`, and means nothing on the element that is clipped; the shapes of one clip
-are one outline, which has the first one's
-(`a_clip_is_filled_by_the_rule_of_its_shapes`). What a `<clipPath>` says of itself
-is resolved once, however many elements name it.
+**A clip's clips.** A `<clipPath>` with a `clip-path` is what is inside both, and
+so on up the chain; and a child of one that has a `clip-path` is cut by it before it
+is one of the union, a `<use>` by its own and by that of the shape it names. A clip
+of one shape is what is inside the shape and inside all that cuts it, so those are
+clips one in another: the element keeps the nearest and is a group for each further
+one, the farthest outermost (`a_clip_is_cut_by_the_clip_it_names`). A shape among
+others is cut where it is drawn in the mask
+(`a_shape_in_a_clip_is_cut_by_its_own_clip`). Each is resolved in the user space of
+the element that names it, that element's `transform` included, and in
+`objectBoundingBox` units a child's measures the child. A clip that comes to be cut
+by itself is `Refusal::TooManyUses`, and more of them than a document may be deep,
+one in another or round one element, are `Refusal::TooDeep`
+(`clips_in_clips_are_bounded`). `clip-rule` is a property of the shapes in a clip,
+stated on one, inherited by it or through a `<use>`, and means nothing on the element
+that is clipped (`a_clip_is_filled_by_the_rule_of_its_shapes`). What a `<clipPath>`
+and its children say of themselves is resolved once, however many elements name it.
 
 **A `<style>` element's at-rules.** `style::sheet_with` reads them against a
 `style::Reach` the caller supplies through `tinker_pdf_svg::read_with`'s
