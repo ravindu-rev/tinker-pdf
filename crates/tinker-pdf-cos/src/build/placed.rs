@@ -97,6 +97,39 @@ impl DocumentBuilder {
     /// Returns `None`, registering nothing, for a page `source` does not have,
     /// one whose crop box has no area, one refused, and one of which something has
     /// not arrived (`docs/design/streaming-open.md`, *An edit*).
+    ///
+    /// Two pages of a report side by side on one sheet:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// # let mut report = DocumentBuilder::new();
+    /// # report.add_page(200.0, 300.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # report.add_page(200.0, 300.0, |page| page.raw(b"0 0 50 100 re f"));
+    /// # let report = Arc::new(CosDocument::open(report.finish())?);
+    /// let mut builder = DocumentBuilder::new();
+    /// let mut sheet = Vec::new();
+    /// for (name, page) in [(&b"Left"[..], 0), (b"Right", 1)] {
+    ///     let (width, height) =
+    ///         builder.add_placed_page(name, &report, page).ok_or("no such page")?;
+    ///     sheet.push((name, width, height));
+    /// }
+    /// builder.add_page(420.0, 300.0, |page| {
+    ///     let mut x = 0.0;
+    ///     for (name, width, height) in &sheet {
+    ///         page.image(name, x, 0.0, *width, *height);
+    ///         x += width + 20.0;
+    ///     }
+    /// });
+    /// # let doc = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// # let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+    /// # assert!(
+    /// #     content.contains("/Left Do") && content.contains("1 0 0 1 220 0 cm"),
+    /// #     "{content}"
+    /// # );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_placed_page(
         &mut self,
         resource: &[u8],
@@ -168,6 +201,32 @@ impl DocumentBuilder {
     /// begun after one is registered names it in its resources, and a caller that
     /// places other pages on each has no use for that. A page placed again after
     /// this is written no second time.
+    ///
+    /// Each page of a book on a sheet of its own, which has that one among its resources and no
+    /// other:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, Dict, DocumentBuilder, Name};
+    /// # let mut book = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     book.add_page(200.0, 300.0, |_| {});
+    /// # }
+    /// # let book = Arc::new(CosDocument::open(book.finish())?);
+    /// let mut builder = DocumentBuilder::new();
+    /// for page in 0..pages::count(&book) {
+    ///     builder.clear_placed_pages();
+    ///     let (width, height) = builder.add_placed_page(b"Page", &book, page).ok_or("no page")?;
+    ///     builder.add_page(width + 40.0, height + 40.0, |sheet| {
+    ///         sheet.image(b"Page", 20.0, 20.0, width, height);
+    ///     });
+    /// }
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// let last = pages::at(&doc, 2).ok_or("no page")?;
+    /// let resources = last.resources.as_deref().ok_or("no resources")?;
+    /// assert_eq!(resources.get_dict(Name::XOBJECT).map(Dict::len), Some(1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn clear_placed_pages(&mut self) {
         let placed = std::mem::take(&mut self.resources.placed);
         let forms = &mut self.resources.forms;
@@ -179,6 +238,22 @@ impl DocumentBuilder {
     /// document's key, and [`DocumentBuilder::finish`] writes it in the clear:
     /// the question [`crate::DocumentEditor::check_save`] answers of a document
     /// that is edited, for one that is built.
+    ///
+    /// A page of a document that wants a password, and what whoever has it is asked before
+    /// everybody has the page:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+    /// # let secret = Arc::new(CosDocument::open(std::fs::read(path)?)?);
+    /// secret.authenticate("open-sesame")?;
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(!builder.holds_encrypted());
+    /// builder.add_placed_page(b"Page", &secret, 0).ok_or("no such page")?;
+    /// assert!(builder.holds_encrypted(), "and what is written of it is not");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn holds_encrypted(&self) -> bool {
         let mut sources = self.placed.iter().map(|placed| &placed.source);

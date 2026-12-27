@@ -39,6 +39,26 @@ pub fn page_unit((width, height): (f64, f64)) -> f64 {
 }
 
 /// How [`DocumentBuilder::add_image_pages`] makes pages of pictures.
+///
+/// A scan whose file does not say how large the sheet was, at the resolution it was made with:
+///
+/// ```
+/// # use tinker_pdf_cos::{pages, CosDocument};
+/// use tinker_pdf_cos::{DocumentBuilder, ImagePages, PictureFile};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+/// # let scan = std::fs::read(path)?;
+/// let file = PictureFile::read(&scan)?;
+/// let (across, _) = file.picture(0)?.size();
+/// let at_150 = ImagePages { dpi: 150.0, stated: false, ..ImagePages::default() };
+/// let mut builder = DocumentBuilder::new();
+/// assert_eq!(builder.add_image_pages(&file, &at_150)?, 1);
+///
+/// let doc = CosDocument::open(builder.finish())?;
+/// let (width, _) = pages::at(&doc, 0).ok_or("no page")?.size();
+/// assert!((width - f64::from(across) / 150.0 * 72.0).abs() < 0.01);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImagePages {
     /// The resolution of a picture whose file states none, in samples to an
@@ -81,6 +101,28 @@ impl ImagePages {
 }
 
 /// Why [`DocumentBuilder::add_image_pages`] added no page.
+///
+/// A picture whose page nobody could print, and what to do about it:
+///
+/// ```
+/// use tinker_pdf_cos::{DocumentBuilder, ImagePages, ImagePagesProblem, PictureFile};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+/// # let picture = std::fs::read(path)?;
+/// let file = PictureFile::read(&picture)?;
+/// let mut builder = DocumentBuilder::new();
+/// let microscope = ImagePages { dpi: 25_400.0, stated: false, ..ImagePages::default() };
+/// let Err(error) = builder.add_image_pages(&file, &microscope) else {
+///     return Err("it was taken".into());
+/// };
+/// assert_eq!(error.picture, 0);
+/// let ImagePagesProblem::PageSize { width, .. } = error.problem else {
+///     return Err(error.into());
+/// };
+/// let enlarged = ImagePages { dpi: microscope.dpi * width / 200.0, ..microscope };
+/// assert_eq!(builder.add_image_pages(&file, &enlarged)?, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImagePagesError {
     /// The picture it is of, the first of the file being 0.
@@ -90,6 +132,26 @@ pub struct ImagePagesError {
 }
 
 /// What of a picture is no page of a document.
+///
+/// What a person is told of a picture that made no page:
+///
+/// ```
+/// use tinker_pdf_cos::{DocumentBuilder, ImagePages, ImagePagesProblem, PictureFile};
+///
+/// let told = |problem: &ImagePagesProblem| match problem {
+///     ImagePagesProblem::Picture(error) => format!("it does not read: {error}"),
+///     ImagePagesProblem::PageSize { .. } => "its page would have no size to print".to_string(),
+///     ImagePagesProblem::TooLarge { most } => format!("it takes more than {most} bytes"),
+///     _ => "the document may not have it".to_string(),
+/// };
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+/// # let picture = std::fs::read(path)?;
+/// let small = ImagePages { most: 100, ..ImagePages::default() };
+/// let added = DocumentBuilder::new().add_image_pages(&PictureFile::read(&picture)?, &small);
+/// let error = added.err().ok_or("it was taken")?;
+/// assert_eq!(told(&error.problem), "it takes more than 100 bytes");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ImagePagesProblem {
@@ -162,6 +224,21 @@ impl DocumentBuilder {
     /// part has that filter. The page has the resources that a page begun now has
     /// but for its images and its forms, of which it has the one it draws; and no
     /// page added after it has that one.
+    ///
+    /// An album, a page for each picture and each as large as its own:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, ImagePages, PictureFile};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// # let pictures = [std::fs::read(path)?, std::fs::read(path)?];
+    /// let mut builder = DocumentBuilder::new();
+    /// for picture in &pictures {
+    ///     builder.add_image_pages(&PictureFile::read(picture)?, &ImagePages::default())?;
+    /// }
+    /// let album = CosDocument::open(builder.finish())?;
+    /// assert_eq!(pages::count(&album), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

@@ -23,6 +23,24 @@ use crate::write::StreamData;
 
 /// A destination profile that the document does not hold, by what tells it from others: an
 /// output intent's `/DestOutputProfileRef` (ISO 32000-2, Table 402).
+///
+/// A press whose profile is a large file that the printer has already:
+///
+/// ```
+/// use tinker_pdf_cos::{DocumentBuilder, NewOutputIntent, ProfileReference};
+///
+/// let theirs = ProfileReference {
+///     name: Some("Offset, coated paper".to_string()),
+///     colour_space: Some(b"CMYK".to_vec()),
+///     urls: vec!["https://example.org/profiles/coated.icc".to_string()],
+///     ..ProfileReference::default()
+/// };
+/// assert!(theirs.is_writable() && !ProfileReference::default().is_writable());
+///
+/// let press = NewOutputIntent::new(b"GTS_PDFX", "Custom").by_reference(theirs);
+/// let mut builder = DocumentBuilder::with_version(2, 0);
+/// builder.add_page(200.0, 100.0, |page| assert!(page.output_intent(press)));
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfileReference {
     /// `/CheckSum`, its bytes.
@@ -57,6 +75,22 @@ impl ProfileReference {
 /// Table 73): an output intent's `/MixingHints`.
 ///
 /// An ink by the name of `Default` stands for every ink that a list does not name.
+///
+/// A silver that covers what it is printed on, and is printed after the black:
+///
+/// ```
+/// use tinker_pdf_cos::{DocumentBuilder, MixingHints, NewOutputIntent, Solidity};
+///
+/// let opaque = Solidity { colorant: "Silver".to_string(), solidity: 1.0 };
+/// let mut hints = MixingHints { solidities: vec![opaque], ..MixingHints::default() };
+/// assert!(!hints.is_writable(), "in which order the inks are laid is not said");
+/// hints.printing_order = vec!["Black".to_string(), "Silver".to_string()];
+/// assert!(hints.is_writable());
+///
+/// let press = NewOutputIntent::new(b"GTS_PDFX", "Custom").mixing(hints);
+/// let mut builder = DocumentBuilder::with_version(2, 0);
+/// builder.add_page(200.0, 100.0, |page| assert!(page.output_intent(press)));
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MixingHints {
     /// `/Solidities`: how much of what is beneath an ink it hides.
@@ -69,6 +103,21 @@ pub struct MixingHints {
 }
 
 /// How much of what is beneath an ink it hides ([`MixingHints::solidities`]).
+///
+/// How much there is to be seen of a colour with an ink over it:
+///
+/// ```
+/// use tinker_pdf_cos::Solidity;
+///
+/// let ink = |colorant: &str, solidity| Solidity { colorant: colorant.to_string(), solidity };
+/// let inks = [ink("Silver", 1.0), ink("Default", 0.0), ink("Pastel", 0.5)];
+/// let seen = |over: &str| {
+///     let own = inks.iter().find(|ink| ink.colorant == over);
+///     let own = own.or_else(|| inks.iter().find(|ink| ink.colorant == "Default"));
+///     own.map_or(1.0, |ink| 1.0 - ink.solidity)
+/// };
+/// assert_eq!((seen("Silver"), seen("Pastel"), seen("Cyan")), (0.0, 0.5, 1.0));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Solidity {
     /// The ink.
@@ -78,6 +127,23 @@ pub struct Solidity {
 }
 
 /// How much the dots of an ink grow as it spreads in the paper ([`MixingHints::dot_gains`]).
+///
+/// How dark a tint of forty parts in a hundred is printed, off a curve of five values:
+///
+/// ```
+/// use tinker_pdf_cos::{DotGain, MixingHints};
+///
+/// let black = DotGain { colorant: "Black".to_string(), curve: vec![0.0, 0.35, 0.66, 0.86, 1.0] };
+/// let printed = |tint: f64| {
+///     let place = tint * (black.curve.len() - 1) as f64;
+///     let (from, to) = (black.curve[place as usize], black.curve[place.ceil() as usize]);
+///     from + (to - from) * place.fract()
+/// };
+/// assert!((printed(0.4) - 0.536).abs() < 1e-9);
+///
+/// let hints = MixingHints { dot_gains: vec![black], ..MixingHints::default() };
+/// assert!(hints.is_writable());
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct DotGain {
     /// The ink.
@@ -118,6 +184,23 @@ impl MixingHints {
 
 /// What light an ink sends back, for an output intent's `/SpectralData`: a file that measures it,
 /// as the one who prints with it wants it.
+///
+/// Which inks a printer has still to measure:
+///
+/// ```
+/// use tinker_pdf_cos::{NewOutputIntent, NewSpectralData};
+///
+/// # let measured = b"<CxF/>".to_vec();
+/// let press = NewOutputIntent::new(b"GTS_PDFX", "Custom").spectrum("Reflex Blue", measured);
+/// let is_there = |ink: &str| {
+///     press
+///         .spectral_data
+///         .iter()
+///         .any(|own: &NewSpectralData| own.colorant == ink && !own.data.is_empty())
+/// };
+/// let inks = ["Reflex Blue", "Silver"].into_iter().filter(|ink| !is_there(ink));
+/// assert_eq!(inks.collect::<Vec<_>>(), ["Silver"]);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewSpectralData {
     /// The ink.
@@ -155,6 +238,26 @@ impl NewOutputIntent {
     }
 
     /// Adds the file `data` to `/SpectralData`, for the ink `colorant`.
+    ///
+    /// What a proof has to look like in an ink that no other has, and one that is given twice:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, MixingHints, NewOutputIntent, ProfileReference};
+    /// # let measured = b"<CxF/>".to_vec();
+    /// let press = NewOutputIntent::new(b"GTS_PDFX", "Custom")
+    ///     .by_reference(ProfileReference { name: Some("House".into()), ..Default::default() })
+    ///     .mixing(MixingHints {
+    ///         printing_order: vec!["Reflex Blue".into()],
+    ///         ..Default::default()
+    ///     })
+    ///     .spectrum("Reflex Blue", measured.clone());
+    /// let twice = press.clone().spectrum("Reflex Blue", measured);
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.output_intent(press));
+    ///     assert!(!page.output_intent(twice));
+    /// });
+    /// ```
     #[must_use]
     pub fn spectrum(mut self, colorant: &str, data: Vec<u8>) -> NewOutputIntent {
         let colorant = colorant.to_owned();

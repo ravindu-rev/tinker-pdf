@@ -631,6 +631,32 @@ impl DocumentBuilder {
     /// name reaches, `.notdef` among them, and one the font has no code left
     /// for, of the 255 it gives; and for a program that has no names, a
     /// CID-keyed CFF's among them, or is none this builder reads.
+    ///
+    /// A word in a font that has all of its letters by name, and one that has not:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{DocumentBuilder, Glyph, PlacedGlyph};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program: Arc<[u8]> = std::fs::read(path)?.into();
+    /// let word =
+    ///     [Glyph { id: 1, text: "A" }, Glyph { id: 4, text: " " }, Glyph { id: 1, text: "A" }];
+    /// let mut builder = DocumentBuilder::new();
+    /// let font =
+    ///     builder.simple_text_font(b"TwoColours", &program, &word).ok_or("it takes two bytes")?;
+    ///
+    /// let placed = [0.0, 9.6, 13.2].iter().zip(word);
+    /// let placed: Vec<PlacedGlyph> =
+    ///     placed.map(|(x, glyph)| PlacedGlyph { glyph, x: *x, rise: 0.0 }).collect();
+    /// let mut content = Vec::new();
+    /// let at = [1.0, 0.0, 0.0, 1.0, 20.0, 40.0];
+    /// assert!(builder.glyph_run(&mut content, &font, 12.0, at, &placed));
+    /// assert!(String::from_utf8(content)?.contains("(A A)")); // A byte for each.
+    ///
+    /// let layer = [Glyph { id: 2, text: "" }]; // A part of the A, which has no name.
+    /// assert!(builder.simple_text_font(b"TwoColours", &program, &layer).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn simple_text_font(
         &mut self,
         base_font: &[u8],

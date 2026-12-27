@@ -68,6 +68,28 @@ impl DocumentBuilder {
     /// the document's by that name, and is not known to the pages added after.
     /// The operators may also name whatever the document has.
     ///
+    /// A text of two pages that names no file, the second of them turned:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// let text = b"%@media 0 0 200 100
+    /// %@font /Body /Times-Roman
+    /// %@page
+    /// BT /Body 12 Tf 20 40 Td (The first page.) Tj ET
+    /// %@page
+    /// %@rotate 90
+    /// 20 20 160 60 re S
+    /// ";
+    /// let mut builder = DocumentBuilder::new();
+    /// let added = builder.add_content_text(text, |file| Err(format!("{file} is not at hand")))?;
+    /// assert_eq!(added, 2);
+    ///
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// let second = pages::at(&doc, 1).ok_or("no page")?;
+    /// assert_eq!((second.rotation, second.size()), (90, (100.0, 200.0)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`ContentTextError`], with the line, for anything whoever draws the
@@ -87,6 +109,23 @@ impl DocumentBuilder {
     /// beside it, each by the name the text has for it: for a caller that has
     /// them at hand, and for one that cannot hand a function over
     /// (`docs/design/bindings-write.md`, *Closures*).
+    ///
+    /// A page with a picture, and the same text without the file that it names:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::DocumentBuilder;
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// # let picture = std::fs::read(path)?;
+    /// let text = b"%@media 0 0 200 100
+    /// %@image /Photo (photo.png)
+    /// q 160 0 0 60 20 20 cm /Photo Do Q
+    /// ";
+    /// let files = [("photo.png".to_string(), picture)];
+    /// let mut builder = DocumentBuilder::new();
+    /// assert_eq!(builder.add_content_text_with(text, &files)?, 1);
+    /// assert!(builder.add_content_text_with(text, &[]).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

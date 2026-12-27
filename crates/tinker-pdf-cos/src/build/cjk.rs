@@ -107,6 +107,43 @@ static COLLECTIONS: [Collection; 4] = [
 /// [`DocumentBuilder::glyph_run`] draws in it, a [`Glyph::id`] there a CID of
 /// the collection. The document is small whatever it says, and what it shows
 /// depends on the fonts its reader has.
+///
+/// A line of Japanese in a font that the document names and leaves to its reader:
+///
+/// ```
+/// # use tinker_pdf_cos::{font, pages, CosDocument};
+/// use tinker_pdf_cos::{CharacterCollection, CjkFont, DocumentBuilder, Glyph, PlacedGlyph};
+///
+/// let japanese = CharacterCollection {
+///     registry: "Adobe".to_string(),
+///     ordering: "Japan1".to_string(),
+///     supplement: Some(6),
+/// };
+/// let font = CjkFont::new("Ryumin-Light", &japanese)?.with_serifs();
+/// assert_eq!((font.name(), font.collection()), ("Ryumin-Light", japanese));
+///
+/// let mut builder = DocumentBuilder::new();
+/// let name = builder.cjk_font(&font).ok_or("no font may be named here")?;
+/// let (mut line, mut x) = (Vec::new(), 0.0);
+/// for text in ["港", "の", "規", "則"] {
+///     let id = text.chars().next().and_then(|c| font.glyph(c)).ok_or("no such glyph")?;
+///     line.push(PlacedGlyph { glyph: Glyph { id, text }, x, rise: 0.0 });
+///     x += font.advance(id) / 1000.0 * 24.0;
+/// }
+/// assert_eq!(x, 96.0); // Four ems.
+///
+/// let mut content = Vec::new();
+/// assert!(builder.glyph_run(&mut content, &name, 24.0, [1.0, 0.0, 0.0, 1.0, 20.0, 40.0], &line));
+/// builder.add_page(200.0, 100.0, |page| page.raw(&content));
+/// # let doc = CosDocument::open(builder.finish())?;
+/// # let page = pages::at(&doc, 0).ok_or("no page")?;
+/// # let resources = page.resources.as_deref().ok_or("no resources")?;
+/// # let fonts = font::from_resources(&doc, resources);
+/// # let read = fonts.get(&doc.intern(&name)).ok_or("no font")?;
+/// # let read = read.decode(&[0x6e, 0x2f]);
+/// # assert_eq!((read[0].text.as_str(), read[0].width), ("港", 1000.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct CjkFont {
     name: String,
@@ -141,6 +178,27 @@ impl core::fmt::Debug for CjkFont {
 }
 
 /// Why no document can name a CJK font without embedding it.
+///
+/// What a document cannot leave to its reader, since none would know which font it is:
+///
+/// ```
+/// use tinker_pdf_cos::{CharacterCollection, CjkFont, CjkFontError};
+///
+/// let mut of_the_house = CharacterCollection {
+///     registry: "Acme".to_string(),
+///     ordering: "Signs".to_string(),
+///     supplement: Some(0),
+/// };
+/// let refused = CjkFont::new("AcmeSigns", &of_the_house);
+/// assert_eq!(refused, Err(CjkFontError::Collection));
+///
+/// of_the_house = CharacterCollection {
+///     registry: "Adobe".to_string(),
+///     ordering: "GB1".to_string(),
+///     supplement: None,
+/// };
+/// assert_eq!(CjkFont::new("STSong", &of_the_house), Err(CjkFontError::Supplement));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CjkFontError {
@@ -393,6 +451,37 @@ impl DocumentBuilder {
     ///
     /// `None`, registering nothing, under an [`super::ArchivalProfile`]: ISO
     /// 19005 has every font embedded. [`DocumentBuilder::refusals`] says so.
+    ///
+    /// One font however often it is asked for, and none in a document for an archive:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{
+    /// #     ArchivalLevel, ArchivalPart, ArchivalProfile, CharacterCollection, CjkFont,
+    /// #     DeviceSpace, DocumentBuilder,
+    /// # };
+    /// # let chinese = CharacterCollection {
+    /// #     registry: "Adobe".to_string(),
+    /// #     ordering: "GB1".to_string(),
+    /// #     supplement: Some(5),
+    /// # };
+    /// # let profile = ArchivalProfile {
+    /// #     part: ArchivalPart::Two,
+    /// #     level: Some(ArchivalLevel::B),
+    /// #     destination_profile: b"an ICC profile".to_vec(),
+    /// #     destination_space: DeviceSpace::Rgb,
+    /// #     output_condition: "sRGB".to_string(),
+    /// #     language: None,
+    /// # };
+    /// let song = CjkFont::new("STSong-Light", &chinese)?.with_serifs();
+    /// let mut builder = DocumentBuilder::new();
+    /// let name = builder.cjk_font(&song).ok_or("no font may be named here")?;
+    /// assert_eq!(builder.cjk_font(&song), Some(name));
+    ///
+    /// let mut archive = DocumentBuilder::archival(profile);
+    /// assert_eq!(archive.cjk_font(&song), None);
+    /// assert_eq!(archive.refusals().len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn cjk_font(&mut self, font: &CjkFont) -> Option<Vec<u8>> {
         let held = self.cjk_fonts.iter().position(|held| held.font == *font);
         if let Some(at) = held {

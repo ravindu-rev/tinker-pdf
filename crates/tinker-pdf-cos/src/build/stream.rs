@@ -377,6 +377,41 @@ impl<W: Write> Write for Lent<W> {
 /// [`StreamedBuilder::finish`] says what went wrong, or [`StreamedBuilder::error`] before
 /// that. One that is let go of unfinished leaves its sink with what was written, which has
 /// no end and is no document.
+///
+/// A long list that goes to a disk that may fill up, and is not made to its end for nothing:
+///
+/// ```
+/// use std::io::{self, Write};
+/// use tinker_pdf_cos::{DocumentBuilder, StreamedBuilder, WriteOptions};
+///
+/// struct Disk {
+///     room: usize,
+/// }
+///
+/// impl Write for Disk {
+///     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+///         self.room = self.room.checked_sub(bytes.len()).ok_or(io::ErrorKind::StorageFull)?;
+///         Ok(bytes.len())
+///     }
+///
+///     fn flush(&mut self) -> io::Result<()> {
+///         Ok(())
+///     }
+/// }
+///
+/// let options = WriteOptions::default();
+/// let mut list: StreamedBuilder<Disk> =
+///     DocumentBuilder::new().stream_to(Disk { room: 4_000 }, &options)?;
+/// let mut pages = 0;
+/// while list.error().is_none() && pages < 10_000 {
+///     list.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+///     pages += 1;
+/// }
+/// assert!(pages < 100);
+/// assert_eq!(list.error(), Some(io::ErrorKind::StorageFull));
+/// assert!(list.finish().is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use = "the document has no end until `finish` writes it"]
 pub struct StreamedBuilder<W> {
     builder: DocumentBuilder,
@@ -418,6 +453,22 @@ impl<W> StreamedBuilder<W> {
 
     /// The same, with every font whose whole program was embedded because a subset could
     /// not be built, as [`DocumentBuilder::finish_reporting`] has them.
+    ///
+    /// A mark that the font has no glyph for:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, SubsetRefusal, WriteOptions};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_embedded_font(b"F", b"TwoColours", &program);
+    /// let mut list = builder.stream_to(Vec::new(), &WriteOptions::default())?;
+    /// list.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "?"));
+    /// let (file, whole) = list.finish_reporting()?;
+    /// assert!(file.ends_with(b"%%EOF\n"));
+    /// assert_eq!(whole[0].reason, SubsetRefusal::NoGlyphResolved); // It has an A and a space.
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// Those of [`StreamedBuilder::finish`].
@@ -571,6 +622,24 @@ impl DocumentBuilder {
 
     /// How the sink of a document that goes to one failed, where it did
     /// ([`StreamedBuilder::error`]). `None` for one that goes to none.
+    ///
+    /// What a function that is handed a builder to draw on goes by, wherever its pages go:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::DocumentBuilder;
+    /// fn fill(builder: &mut DocumentBuilder, pages: usize) -> std::io::Result<()> {
+    ///     for _ in 0..pages {
+    ///         builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    ///         if let Some(error) = builder.sink_error() {
+    ///             return Err(error.into());
+    ///         }
+    ///     }
+    ///     Ok(())
+    /// }
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(fill(&mut builder, 3).is_ok() && builder.sink_error().is_none());
+    /// ```
     #[must_use]
     pub fn sink_error(&self) -> Option<io::ErrorKind> {
         let out = self.stream.as_ref()?.out.lock_safe();

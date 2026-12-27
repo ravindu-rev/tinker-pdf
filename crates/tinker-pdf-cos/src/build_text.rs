@@ -66,6 +66,23 @@ const STANDARD: [&str; 14] = [
 
 /// Why a content text makes no pages, and where in it
 /// ([`crate::DocumentBuilder::add_content_text`]).
+///
+/// Where whoever wrote the text has to look:
+///
+/// ```
+/// use tinker_pdf_cos::{ContentTextError, ContentTextProblem, DocumentBuilder};
+///
+/// let text = b"%@media 0 0 200 100\n%@page\nq 20 20 160 60 re S\n";
+/// let mut builder = DocumentBuilder::new();
+/// let Err(error) = builder.add_content_text_with(text, &[]) else {
+///     return Err("it was taken".into());
+/// };
+/// let ContentTextError { line, problem } = &error;
+/// assert_eq!(*line, 3); // The page ends there, and its `q` has not.
+/// assert_eq!(*problem, ContentTextProblem::NotEnded { operator: "q".to_string() });
+/// assert_eq!(format!("line {line}: {problem}"), error.to_string());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContentTextError {
     /// The line, of which the first is 1. A carriage return, a line feed, and
@@ -77,6 +94,26 @@ pub struct ContentTextError {
 
 /// What is wrong with a content text. Bytes that are no UTF-8 are named with
 /// U+FFFD in their place.
+///
+/// Which of a text's slips somebody else has to see to, who has the files that it names:
+///
+/// ```
+/// use tinker_pdf_cos::{ContentTextProblem, DocumentBuilder};
+///
+/// let is_a_file = |problem: &ContentTextProblem| {
+///     matches!(problem, ContentTextProblem::File { .. } | ContentTextProblem::Image { .. })
+/// };
+/// let mut builder = DocumentBuilder::new();
+/// let mut slip = |text: &str| {
+///     let text = format!("%@media 0 0 200 100\n{text}");
+///     builder.add_content_text_with(text.as_bytes(), &[]).err().map(|error| error.problem)
+/// };
+/// let no_file = slip("%@image /Photo (photo.png)\n/Photo Do").ok_or("it was taken")?;
+/// let no_operator = slip("20 20 160 60 box").ok_or("it was taken")?;
+/// assert!(is_a_file(&no_file) && !is_a_file(&no_operator));
+/// assert_eq!(no_operator, ContentTextProblem::UnknownOperator { operator: "box".to_string() });
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ContentTextProblem {

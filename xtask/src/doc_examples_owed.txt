@@ -231,15 +231,6 @@ tinker_pdf_cos::appearance::poster
 tinker_pdf_cos::appearance::rich
 tinker_pdf_cos::appearance::turned
 tinker_pdf_cos::build
-tinker_pdf_cos::build::cjk
-tinker_pdf_cos::build::content_text
-tinker_pdf_cos::build::draw
-tinker_pdf_cos::build::image_pages
-tinker_pdf_cos::build::inks
-tinker_pdf_cos::build::placed
-tinker_pdf_cos::build::stream
-tinker_pdf_cos::build::text
-tinker_pdf_cos::build_text
 tinker_pdf_cos::compare
 tinker_pdf_cos::decrypt
 tinker_pdf_cos::doc

@@ -21,6 +21,26 @@ use crate::write::{write_own_real, written_real};
 
 /// How far along its tangent the control points of a quarter of a circle
 /// stand, for a radius of one: `4 / 3 × (√2 − 1)`.
+///
+/// The corner of a card, rounded over ten units of each side:
+///
+/// ```
+/// use tinker_pdf_cos::{Path, QUARTER_ARC};
+///
+/// let ([x, y], radius) = ([100.0, 60.0], 10.0);
+/// let near = radius * (1.0 - QUARTER_ARC); // How far the control points are from the corner.
+/// let card = Path::new()
+///     .move_to([0.0, y])
+///     .line_to([x - radius, y])
+///     .curve_to([x - near, y], [x, y - near], [x, y - radius])
+///     .line_to([x, 0.0]);
+/// assert!(!card.is_empty());
+///
+/// // Halfway round it is as far from the middle of the turn as at its ends, to a thousandth.
+/// let halfway = ((x - radius) + 3.0 * (x - near) + 3.0 * x + x) / 8.0;
+/// let distance = (halfway - (x - radius)) * f64::sqrt(2.0);
+/// assert!((distance - radius).abs() < radius / 1000.0);
+/// ```
 pub const QUARTER_ARC: f64 = 0.552_284_749_830_793_5;
 
 /// The most waves a [`Path::zigzag`] is drawn with.
@@ -34,14 +54,15 @@ const MAX_WAVES: f64 = 65_536.0;
 /// in the space the path is painted in.
 ///
 /// ```
-/// use tinker_pdf_cos::{Fill, Path, PathStyle, Stroke};
+/// use tinker_pdf_cos::{DocumentBuilder, Path, PathStyle, Stroke};
 ///
 /// let target = Path::new()
 ///     .circle([100.0, 100.0], 40.0)
 ///     .line([50.0, 100.0], [150.0, 100.0])
 ///     .line([100.0, 50.0], [100.0, 150.0]);
 /// let hairline = PathStyle::stroked(Stroke::of_width(0.25));
-/// # let _ = (target, hairline, Fill::default());
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(200.0, 200.0, |page| assert!(page.draw(&target, &hairline)));
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Path {
@@ -98,6 +119,26 @@ impl Path {
     }
 
     /// Starts a subpath at `to`: the `m` operator.
+    ///
+    /// A leaf: up one side of it, and down the other to where it began.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, Fill, Path, PathStyle};
+    /// let leaf = Path::new()
+    ///     .move_to([50.0, 10.0])
+    ///     .curve_to([10.0, 40.0], [30.0, 80.0], [50.0, 90.0])
+    ///     .curve_to([70.0, 80.0], [90.0, 40.0], [50.0, 10.0])
+    ///     .close();
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(100.0, 100.0, |page| {
+    ///     assert!(page.draw(&leaf, &PathStyle::filled(Fill::of_color([0.2, 0.5, 0.2]))));
+    /// });
+    /// # let doc = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// # let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+    /// # assert!(content.contains("10 40 30 80 50 90 c"), "{content}");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn move_to(self, to: [f64; 2]) -> Path {
         self.with(Segment::Move(to))
@@ -140,12 +181,37 @@ impl Path {
     }
 
     /// A straight line.
+    ///
+    /// The axes of a graph, in one path, and what they are pieces of:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::Path;
+    /// let axes = Path::new().line([20.0, 20.0], [180.0, 20.0]).line([20.0, 20.0], [20.0, 90.0]);
+    /// let by_hand = Path::new()
+    ///     .move_to([20.0, 20.0])
+    ///     .line_to([180.0, 20.0])
+    ///     .move_to([20.0, 20.0])
+    ///     .line_to([20.0, 90.0]);
+    /// assert_eq!(axes, by_hand);
+    /// ```
     #[must_use]
     pub fn line(self, from: [f64; 2], to: [f64; 2]) -> Path {
         self.polyline(&[from, to])
     }
 
     /// Straight lines from each of `points` to the next.
+    ///
+    /// The line of a graph, and the ground below it, which goes back along the axis:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::Path;
+    /// let points = [[20.0, 30.0], [60.0, 70.0], [100.0, 50.0], [140.0, 80.0]];
+    /// let line = Path::new().polyline(&points);
+    /// let ground =
+    ///     Path::new().polyline(&points).line_to([140.0, 20.0]).line_to([20.0, 20.0]).close();
+    /// assert_ne!(line, ground);
+    /// assert!(Path::new().polyline(&[]).is_empty(), "nothing was measured");
+    /// ```
     #[must_use]
     pub fn polyline(mut self, points: &[[f64; 2]]) -> Path {
         for (at, point) in points.iter().enumerate() {
@@ -160,6 +226,16 @@ impl Path {
 
     /// Straight lines from each of `points` to the next, and from the last
     /// back to the first.
+    ///
+    /// The head of an arrow at the end of a line that goes to the right:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::Path;
+    /// let [x, y] = [150.0, 50.0];
+    /// let head = Path::new().polygon(&[[x, y], [x - 12.0, y + 5.0], [x - 12.0, y - 5.0]]);
+    /// let lines = Path::new().polyline(&[[x, y], [x - 12.0, y + 5.0], [x - 12.0, y - 5.0]]);
+    /// assert_eq!(head, lines.close());
+    /// ```
     #[must_use]
     pub fn polygon(self, points: &[[f64; 2]]) -> Path {
         if points.is_empty() {
@@ -170,6 +246,18 @@ impl Path {
     }
 
     /// A rectangle with its lower left corner at `(x, y)`: the `re` operator.
+    ///
+    /// A bar chart, in one path since all of it is of one colour:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::Path;
+    /// let bars =
+    ///     [30.0, 55.0, 42.0].iter().enumerate().fold(Path::new(), |path, (place, height)| {
+    ///         path.rectangle(20.0 + 30.0 * place as f64, 20.0, 20.0, *height)
+    ///     });
+    /// let first = Path::new().rectangle(20.0, 20.0, 20.0, 30.0);
+    /// assert_eq!(bars, first.rectangle(50.0, 20.0, 20.0, 55.0).rectangle(80.0, 20.0, 20.0, 42.0));
+    /// ```
     #[must_use]
     pub fn rectangle(self, x: f64, y: f64, width: f64, height: f64) -> Path {
         self.with(Segment::Rectangle([x, y], [width, height]))
@@ -183,6 +271,18 @@ impl Path {
 
     /// An ellipse whose axes are the page's, `radii` along each: four curves
     /// from its right, anticlockwise, and closed.
+    ///
+    /// A planet and the ring round it, as wide as three of it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::Path;
+    /// let (middle, radius) = ([100.0, 50.0], 20.0);
+    /// let planet = Path::new().circle(middle, radius);
+    /// assert_eq!(planet, Path::new().ellipse(middle, [radius, radius]));
+    ///
+    /// let ringed = planet.clone().ellipse(middle, [3.0 * radius, 0.4 * radius]);
+    /// assert_ne!(ringed, planet);
+    /// ```
     #[must_use]
     pub fn ellipse(self, center: [f64; 2], radii: [f64; 2]) -> Path {
         self.arc(center, radii, 0.0, 360.0).close()
@@ -194,6 +294,20 @@ impl Path {
     /// On an ellipse that is no circle the angles are those of the circle it
     /// is stretched from: 45° is half way round its quarter, and not where a
     /// line at 45° crosses it.
+    ///
+    /// The scale of a gauge, open at its foot, with a thick line over the part that is reached:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, LineCap, Path, PathStyle, Stroke};
+    /// let (middle, radii) = ([50.0, 50.0], [40.0, 40.0]);
+    /// let scale = |part: f64| Path::new().arc(middle, radii, 225.0, -270.0 * part);
+    /// let reached = Stroke { cap: LineCap::Round, ..Stroke::of_width(6.0) };
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(100.0, 100.0, |page| {
+    ///     assert!(page.draw(&scale(1.0), &PathStyle::stroked(Stroke::of_width(0.5))));
+    ///     assert!(page.draw(&scale(0.6), &PathStyle::stroked(reached)));
+    /// });
+    /// ```
     #[must_use]
     pub fn arc(self, center: [f64; 2], radii: [f64; 2], start: f64, sweep: f64) -> Path {
         let from = Turn::of(start);
@@ -204,6 +318,27 @@ impl Path {
     /// A sector: from the centre out to the ellipse at the angle `start`,
     /// round it by `sweep` degrees as [`Path::arc`] goes, and back. Once round
     /// or more is the ellipse, with no line to its centre.
+    ///
+    /// A pie of three parts, each begun where the one before it ends:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, Fill, Path, PathStyle};
+    /// let parts = [(0.5, [0.8, 0.2, 0.2]), (0.3, [0.2, 0.6, 0.3]), (0.2, [0.2, 0.3, 0.7])];
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(100.0, 100.0, |page| {
+    ///     let mut start = 90.0;
+    ///     for (part, color) in parts {
+    ///         let piece = Path::new().sector([50.0, 50.0], [40.0, 40.0], start, -360.0 * part);
+    ///         assert!(page.draw(&piece, &PathStyle::filled(Fill::of_color(color))));
+    ///         start -= 360.0 * part;
+    ///     }
+    /// });
+    /// # let doc = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// # let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+    /// # assert_eq!(content.matches(" m\n").count(), 3, "{content}");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn sector(self, center: [f64; 2], radii: [f64; 2], start: f64, sweep: f64) -> Path {
         if sweep.abs() >= 360.0 {
@@ -224,6 +359,16 @@ impl Path {
 
     /// A quadratic Bézier curve from `from` to `to` with its one control
     /// point, as the cubic curve that is the same curve.
+    ///
+    /// An outline of a TrueType font's, whose curves have one control point, beside the same curve
+    /// with two:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::Path;
+    /// let bow = Path::new().quadratic([0.0, 0.0], [30.0, 60.0], [60.0, 0.0]);
+    /// let cubic = Path::new().curve([0.0, 0.0], [20.0, 40.0], [40.0, 40.0], [60.0, 0.0]);
+    /// assert_eq!(bow, cubic);
+    /// ```
     #[must_use]
     pub fn quadratic(self, from: [f64; 2], control: [f64; 2], to: [f64; 2]) -> Path {
         let towards = |end: [f64; 2]| {
@@ -239,6 +384,21 @@ impl Path {
     /// long as makes one, so that its lines are at about 45° to the way it
     /// goes, and 65 536 of them at the most. No height, or no way to go, is a
     /// straight line.
+    ///
+    /// The line under a word that is not in the dictionary:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, Path, PathStyle, Stroke};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// let waves = Path::new().zigzag([20.0, 37.0], [54.0, 37.0], 1.0);
+    /// let red = Stroke { color: Some([0.9, 0.1, 0.1]), ..Stroke::of_width(0.5) };
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.text(b"F", 12.0, 20.0, 40.0, "harbuor");
+    ///     assert!(page.draw(&waves, &PathStyle::stroked(red)));
+    /// });
+    /// assert_ne!(waves, Path::new().line([20.0, 37.0], [54.0, 37.0]));
+    /// ```
     #[must_use]
     pub fn zigzag(self, from: [f64; 2], to: [f64; 2], height: f64) -> Path {
         if !height.is_finite() {
@@ -379,6 +539,31 @@ impl Turn {
 
 /// How [`PageBuilder::draw`] paints a path: its inside filled, its line
 /// stroked, or the first and then the second.
+///
+/// Three cards: one with a ground and a line round it, one of the ground alone and one of the
+/// line:
+///
+/// ```
+/// # use tinker_pdf_cos::{pages, CosDocument};
+/// use tinker_pdf_cos::{DocumentBuilder, Fill, Path, PathStyle, Stroke};
+///
+/// let (ground, line) = (Fill::of_color([0.95, 0.95, 0.8]), Stroke::of_width(1.0));
+/// let both = PathStyle { fill: Some(ground), stroke: Some(line.clone()) };
+/// let styles = [both, PathStyle::filled(ground), PathStyle::stroked(line)];
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(200.0, 100.0, |page| {
+///     for (style, x) in styles.iter().zip([10.0, 75.0, 140.0]) {
+///         assert!(page.draw(&Path::new().rectangle(x, 20.0, 50.0, 60.0), style));
+///     }
+/// });
+/// # let doc = CosDocument::open(builder.finish())?;
+/// # let page = pages::at(&doc, 0).ok_or("no page")?;
+/// # let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+/// # let painted: Vec<&str> =
+/// #     content.lines().filter(|line| ["B", "f", "S"].contains(line)).collect();
+/// # assert_eq!(painted, ["B", "f", "S"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PathStyle {
     /// The line along it, or `None` for none.
@@ -411,6 +596,29 @@ impl PathStyle {
 ///
 /// All of it is stated each time a path is drawn, so a line is what this says
 /// whatever the page's content set before.
+///
+/// A line of dots, which are dashes of no length with round ends, and lines that there are none
+/// of:
+///
+/// ```
+/// use tinker_pdf_cos::{DocumentBuilder, LineCap, LineJoin, Path, PathStyle, Stroke};
+///
+/// let dots = Stroke {
+///     color: Some([0.1, 0.2, 0.7]),
+///     cap: LineCap::Round,
+///     join: LineJoin::Round,
+///     dashes: vec![0.0, 5.0],
+///     ..Stroke::of_width(2.5)
+/// };
+/// let way = Path::new().polyline(&[[20.0, 20.0], [100.0, 80.0], [180.0, 20.0]]);
+/// # let mut builder = DocumentBuilder::new();
+/// builder.add_page(200.0, 100.0, |page| {
+///     assert!(page.draw(&way, &PathStyle::stroked(dots.clone())));
+///     let nothing = Stroke { dashes: vec![0.0], ..dots };
+///     assert!(!page.draw(&way, &PathStyle::stroked(nothing)));
+///     assert!(!page.draw(&way, &PathStyle::stroked(Stroke::of_width(-1.0))));
+/// });
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
     /// How wide it is, in the units of the space the path is drawn in. Zero is
@@ -496,6 +704,24 @@ impl Stroke {
 }
 
 /// The inside of a path (8.5.3.3).
+///
+/// A frame: the smaller of two rectangles is a hole in the larger one.
+///
+/// ```
+/// use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, Fill, Path, PathStyle};
+///
+/// let frame = Path::new().rectangle(10.0, 10.0, 180.0, 80.0).rectangle(20.0, 20.0, 160.0, 60.0);
+/// let with_a_hole = Fill { even_odd: true, ..Fill::of_color([0.4, 0.3, 0.2]) };
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(200.0, 100.0, |page| {
+///     assert!(page.draw(&frame, &PathStyle::filled(with_a_hole)));
+/// });
+/// let doc = CosDocument::open(builder.finish())?;
+/// let page = pages::at(&doc, 0).ok_or("no page")?;
+/// let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+/// assert!(content.contains("f*"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Fill {
     /// Its colour, as red, green and blue from zero to one, or `None` for the
@@ -519,6 +745,19 @@ impl Fill {
 }
 
 /// How a stroke's ends are finished (8.4.3.3, Table 54).
+///
+/// How far a line reaches past its end, by what a page's content says of it (`2 J`):
+///
+/// ```
+/// use tinker_pdf_cos::LineCap;
+///
+/// let beyond = |cap: LineCap, width: f64| match cap {
+///     LineCap::Butt => 0.0,
+///     LineCap::Round | LineCap::Square => width / 2.0,
+/// };
+/// assert_eq!(beyond(LineCap::from_operand(2.0), 6.0), 3.0);
+/// assert_eq!(beyond(LineCap::from_operand(7.0), 6.0), 0.0); // There is no seventh.
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LineCap {
     /// 0: cut off square at the endpoint.
@@ -551,6 +790,20 @@ impl LineCap {
 }
 
 /// How a stroke's corners are finished (8.4.3.4, Table 55).
+///
+/// The pen of another program, by what a page's content says of its corners (`1 j`):
+///
+/// ```
+/// use tinker_pdf_cos::LineJoin;
+///
+/// let svg = |join: LineJoin| match join {
+///     LineJoin::Miter => "miter",
+///     LineJoin::Round => "round",
+///     LineJoin::Bevel => "bevel",
+/// };
+/// assert_eq!(svg(LineJoin::from_operand(1.0)), "round");
+/// assert_eq!(svg(LineJoin::default()), "miter");
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LineJoin {
     /// 0: extended to a point, unless the miter limit is exceeded.
@@ -593,6 +846,20 @@ impl PageBuilder {
     /// there is none of (a width below zero, a miter limit below one, dashes
     /// that are all gaps), or a colour an [`super::ArchivalProfile`] refuses
     /// ([`PageBuilder::set_fill_rgb`]).
+    ///
+    /// A colour that is set before, for a drawing that says none, and a path that nothing was put
+    /// into:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, Fill, Path, PathStyle};
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.set_fill_rgb(0.8, 0.1, 0.1);
+    ///     let dot = Path::new().circle([100.0, 50.0], 4.0);
+    ///     assert!(page.draw(&dot, &PathStyle::filled(Fill::default())));
+    ///     assert!(!page.draw(&Path::new(), &PathStyle::filled(Fill::default())));
+    /// });
+    /// ```
     pub fn draw(&mut self, path: &Path, style: &PathStyle) -> bool {
         let paint: &[u8] = match (&style.fill, &style.stroke) {
             (None, None) => return false,
