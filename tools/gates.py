@@ -8,8 +8,10 @@ one command line, which passes Windows's limit (os error 206); clippy; the
 workspace's tests; the determinism and shaping fingerprints, with the lines
 that say they ran, the determinism ones again with `hyphenation`, whose page
 needs the dictionaries; the font crate and the facade without default features,
-and the facade's clippy with none of the parts that a build may leave out and
-with each by itself; the facade with `bundled-fonts`, and its clippy; the
+but for the facade's doc tests, since an example in a comment is of the default
+build; the facade's clippy with none of the parts that a build may leave out,
+over all its tests, and with each part by itself, over the test files whose
+head names it; the facade with `bundled-fonts`, and its clippy; the
 fallback faces' tests, the font crate's and `fallback_tables` with
 `fallback-fonts` and the facade's whole set with `fallback-fonts` and with
 `bundled-fonts,fallback-fonts`, and their clippy in each; the eight examples,
@@ -39,7 +41,7 @@ import time
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..'))
-FACADE = os.path.join(REPO, 'crates', 'tinker-pdf', 'Cargo.toml')
+FACADE = os.path.join(REPO, 'crates', 'tinker-pdf')
 SHOWN = 10  # failing tests, errors or files a failed gate lists
 
 TEST_RESULT = re.compile(r'^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored', re.M)
@@ -68,9 +70,22 @@ EACH_PACKAGE = '<each workspace package>'
 
 def parts():
     """The facade's parts that a build may leave out, each a feature that `full` turns on."""
-    with open(FACADE, encoding='utf-8') as f:
+    with open(os.path.join(FACADE, 'Cargo.toml'), encoding='utf-8') as f:
         full = re.search(r'^full = \[(.*?)\]', f.read(), re.M | re.S)
     return re.findall(r'"([^"]+)"', full.group(1))
+
+
+def suites(crate, part):
+    """The arguments that name a crate's test files whose head, `#![cfg(...)]`, names a part."""
+    head = re.compile(r'^#!\[cfg\([^\]]*"' + re.escape(part) + '"', re.M)
+    out = []
+    for name in sorted(os.listdir(os.path.join(crate, 'tests'))):
+        path = os.path.join(crate, 'tests', name)
+        if name.endswith('.rs') and os.path.isfile(path):
+            with open(path, encoding='utf-8') as f:
+                if head.search(f.read()):
+                    out += ['--test', name[:-len('.rs')]]
+    return out
 
 
 # (name, [(command, lines it must print, whether it must print anything)])
@@ -86,13 +101,16 @@ GATES = [
                   [r'test result: ok\. [1-9][0-9]* passed', r'shaping_is_stable_across_targets [.]{3} ok',
                    r'bidi_is_stable_across_targets [.]{3} ok'], False)]),
     ('font-no-default', [(['cargo', 'test', '-p', 'tinker-pdf-font', '--no-default-features'], [], False)]),
-    ('facade-no-default', [(['cargo', 'test', '-p', 'tinker-pdf', '--no-default-features'], [], False)]),
+    ('facade-no-default', [(['cargo', 'test', '-p', 'tinker-pdf', '--no-default-features',
+                             '--lib', '--bins', '--tests', '--examples'], [], False)]),
     # Compiled and not run: a part's tests run in the default build, and a build with that part
-    # alone is held to compiling, with the tests it has, without a warning. The benches measure
-    # the whole engine and are built of no less.
-    ('facade-parts', [(['cargo', 'clippy', '-p', 'tinker-pdf', '--no-default-features', *part,
-                        '--lib', '--tests', '--examples', '--', '-D', 'warnings'], [], False)
-                      for part in [[], *(['--features', name] for name in parts())]]),
+    # alone is held to compiling, with the tests that are the part's own, without a warning. The
+    # benches measure the whole engine and are built of no less.
+    ('facade-parts', [(['cargo', 'clippy', '-p', 'tinker-pdf', '--no-default-features',
+                        '--lib', '--tests', '--examples', '--', '-D', 'warnings'], [], False)]
+                     + [(['cargo', 'clippy', '-p', 'tinker-pdf', '--no-default-features', '--features', part,
+                          '--lib', *suites(FACADE, part), '--', '-D', 'warnings'], [], False)
+                        for part in parts()]),
     ('bundled-fonts', [(['cargo', 'test', '-p', 'tinker-pdf', '--features', 'bundled-fonts'], [], False)]),
     ('clippy-bundled-fonts', [(['cargo', 'clippy', '-p', 'tinker-pdf', '--features', 'bundled-fonts', '--all-targets',
                                 '--', '-D', 'warnings'], [], False)]),

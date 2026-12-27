@@ -42,7 +42,8 @@ jobs:
       # cargo unifies features across one build, so `--workspace
       # --no-default-features` would leave them on and prove nothing.
       - run: cargo test -p tinker-pdf-font --no-default-features
-      - run: cargo test -p tinker-pdf --no-default-features
+      # Not the doc tests, whose examples are of the default build.
+      - run: cargo test -p tinker-pdf --no-default-features --lib --bins --tests --examples
       # `bundled-fonts` changes what a document that embeds no font renders
       # to, so the tests that say "without a face there is nothing to draw"
       # and the ones that draw with the bundled faces both run.

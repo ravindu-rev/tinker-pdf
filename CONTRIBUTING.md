@@ -55,17 +55,19 @@ Features are a gate leg, and they cannot be run from the workspace root:
 
 ```bash
 cargo test -p tinker-pdf-font --no-default-features
-cargo test -p tinker-pdf --no-default-features
+cargo test -p tinker-pdf --no-default-features --lib --bins --tests --examples
 ```
 
 The first is without the predefined CMaps. The second is without them and
 without every part that a build may leave out
 ([docs/architecture.md](docs/architecture.md), "What a build leaves out"), and
-runs the tests that need none of them. A part by itself is built as
-`--no-default-features --features epub`, and the gate `facade-parts` compiles
-each so, with its tests, and lets no warning by. A test file that needs a part
-says so at its head, `#![cfg(feature = "epub")]`; a test that needs one, in a
-file that runs without it, says so over itself.
+runs the tests that need none of them, but no doc test: an example in a comment
+is of the default build, and none says `cfg` for the sake of a smaller one. A
+part by itself is built as `--no-default-features --features epub`, and the
+gate `facade-parts` compiles each so, with the test files that are its own, and
+lets no warning by. A test file that needs a part says so at its head,
+`#![cfg(feature = "epub")]`; a test that needs one, in a file that runs without
+it, says so over itself.
 
 `--workspace --no-default-features` turns nothing off, because `tools/` and
 `tinker-pdf-ffi` depend on the facade with its defaults and cargo unifies
