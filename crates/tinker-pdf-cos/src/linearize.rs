@@ -126,9 +126,9 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Looked;
 use crate::write::coding;
 use crate::write::{
-    write_entry, write_ready, Clear, Codings, Enclosing, Lookup, Making, Metadata, ObjectCipher,
-    ObjectSet, ObjectSyntax, Passes, Ready, ReadyStream, Roles, Room, Speller, Spelling,
-    StreamCipher, WriteOptions, Written,
+    write_entry, write_ready, Clear, Codings, Enclosing, FreshCipher, Lookup, Making, Metadata,
+    ObjectCipher, ObjectSet, ObjectSyntax, Passes, Ready, ReadyStream, Roles, Room, Speller,
+    Spelling, WriteOptions, Written,
 };
 
 /// How many digits every patchable integer in the parameter dictionary gets.
@@ -180,7 +180,7 @@ pub(crate) fn linearize_sealed(
         // The cipher is built before a single object is serialised, because every
         // length this layout depends on is a length of encrypted bytes.
         let encryption = match sealing {
-            Some(sealing) => Some(crate::write::build_sealing(sealing, names)?),
+            Some(sealing) => Some(crate::write::build_sealing(sealing, trailer, names)?),
             None => None,
         };
         let making = Making {
@@ -286,7 +286,7 @@ struct Plan {
     /// The cipher, when the file is encrypted. Held so the hint stream — an
     /// ordinary stream object, and encrypted like one — can be built in
     /// `emit`, where its dictionary is known.
-    crypt: Option<StreamCipher>,
+    crypt: Option<FreshCipher>,
     /// How the file's objects are spelled, its trailers' among them.
     spelling: Spelling,
     /// Whether the file may be longer than one spelled plainly, though none of
@@ -350,7 +350,7 @@ impl Plan {
         objects: &ObjectSet,
         trailer: &Dict,
         names: &NameTable,
-        encryption: Option<(Dict, StreamCipher)>,
+        encryption: Option<(Dict, FreshCipher)>,
     ) -> Option<Plan> {
         let making = Making {
             names,
@@ -375,7 +375,7 @@ impl Plan {
         trailer: &Dict,
         making: &Making<'_>,
         parallelism: tinker_pdf_pool::Parallelism,
-        encryption: Option<(Dict, StreamCipher)>,
+        encryption: Option<(Dict, FreshCipher)>,
     ) -> Option<Plan> {
         let Making {
             names,
@@ -1657,7 +1657,7 @@ mod tests {
     use crate::validate::hints;
     use crate::write::{Encryption, StreamData};
 
-    fn a_plan(crypt: Option<StreamCipher>) -> Plan {
+    fn a_plan(crypt: Option<FreshCipher>) -> Plan {
         Plan {
             ordered: Vec::new(),
             first_page_object: 7,
@@ -1684,14 +1684,15 @@ mod tests {
         }
     }
 
-    fn a_cipher() -> StreamCipher {
+    fn a_cipher() -> FreshCipher {
         let request = Encryption {
             user_password: "open-me".to_string(),
             owner_password: "owner-me".to_string(),
             permissions: -1,
             entropy: [7u8; 48],
         };
-        crate::write::sealing::build_encryption(&request, &NameTable::new())
+        let sealing = crate::write::Sealing::Password(&request);
+        crate::write::build_sealing(sealing, &Dict::new(), &NameTable::new())
             .expect("R6 builds from any entropy")
             .1
     }

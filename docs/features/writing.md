@@ -518,9 +518,12 @@ serially, the pool's window on threads — side by side through the AES core, a
 stream a lane; each stream's bytes are what sealing it alone writes, so the
 file is the same bytes whichever way it is written. An update to a file
 sealed under `/AESV3` seals its streams the same way under that file's key,
-and one under RC4 or `/AESV2` an object at a time. The `/Encrypt` dictionary
-and the cross-reference stream stay in the clear (7.6.1). A rewrite of an opened
-encrypted document *without* the option decrypts on the way through and
+and one under RC4 or `/AESV2` an object at a time.
+`WriteOptions::legacy_encryption` encrypts at R2, R3 or R4 instead, for a
+reader that knows no newer one: nothing else asks for them, and `Saved` says
+what is weak about the one that was written. The `/Encrypt` dictionary and the
+cross-reference stream stay in the clear (7.6.1). A rewrite of an opened
+encrypted document *without* either option decrypts on the way through and
 drops `/Encrypt`, because carrying it forward over plaintext would make
 every reader decrypt clear bytes into garbage.
 
@@ -629,8 +632,8 @@ traits in the core, because `wasm32-unknown-unknown` has no files.
 (`ObjectSyntax::Plain`), `original_numbers`, `armour`, `newline_before_endstream` (on),
 `verbatim_metadata`, `identifier`
 (`FileIdentifier::Revised`), `encryption` (`Option<Encryption>`),
-`garbage_collect`, `deduplicate_streams` and `parallelism`
-(`Parallelism::Serial`); the default is a plain rewrite on the calling thread
+`legacy_encryption` (`Option<LegacyEncryption>`), `garbage_collect`,
+`deduplicate_streams` and `parallelism` (`Parallelism::Serial`); the default is a plain rewrite on the calling thread
 that compresses nothing and undoes nothing.
 
 ```rust
@@ -711,6 +714,10 @@ program is still in the prefix at its original offset. That combination is not
 refused, because a caller may want a viewer to use the smaller program while a
 signature over the prefix survives; it is named, and
 `SubsetOutcome::removed()` is false for it.
+
+`Saved::encryption_weaknesses` lists what is weak about the encryption of the
+file, and is empty unless `legacy_encryption` asked for one
+([encryption](encryption.md)).
 
 **`removed()` is a question about the file, not about whether the pass ran.**
 It is true only for a `Cut` whose report leaves *nothing* whole, because a
@@ -1308,7 +1315,7 @@ of the page before the edit, by the rectangle the edit changed
 | Embedding a missing font whose cut still advances a drawn code otherwise than its width, or a TrueType font with a drawn code that reads as no text | `LeftReason::WidthsDisagree { code }`, `LeftReason::NoText { code }` | embedded, the font would fail ISO 19005's metrics clause, or state no text for a code where only its `/ToUnicode` can (`a_face_that_cannot_meet_a_clause_is_left_and_named`) | ISO 19005-1 6.3.6, 6.3.8 |
 | Embedding a missing composite font whose face is not a CID-keyed CFF of the font's own character collection, or whose collection is `Identity` | `LeftReason::NotOfItsCollection` | any other face is drawn under the font through a character, and embedding it would make that approximation of each CID the font's own in every reader (`a_composite_font_whose_face_is_not_of_its_collection_is_left_and_named`) | 9.7.4.2 |
 | Taking in a stream whose file its host has not, whose file is past a bound, whose `/F` comes to no name a host can be asked for, or whose file is under one of the document's crypt filters | `ExternalRefusal::Missing { name }`, `Refused { name, refusal }`, `Unnamed`, `Encrypted`, in `ExternalReport::left` (`a_missing_resource_is_a_typed_refusal`, `a_host_is_asked_for_each_file_by_one_name`); the stream stays in its file and the rest are taken in | what a stream holds is that file's, and a file written with something else in its place would say that it was whole | 7.3.8.2, 7.4.10, 7.11 |
-| Writing a file as it is made with an option that takes a document that is all there | `SinkRefusal::{ObjectStreams, Linearized, GarbageCollection, Deduplication, Roles, Brotli, UndoneFilters, VerbatimMetadata, Update}`, before a byte is written (`what_takes_a_whole_document_is_refused`) | each needs an object that is written already, or one that is not there yet; the file opened again is saved with any of them | [design/streaming-open.md](../design/streaming-open.md), *What cannot be streamed* |
+| Writing a file as it is made with an option that takes a document that is all there | `SinkRefusal::{ObjectStreams, Linearized, GarbageCollection, Deduplication, Roles, Brotli, UndoneFilters, VerbatimMetadata, LegacyEncryption, Update}`, before a byte is written (`what_takes_a_whole_document_is_refused`) | each needs an object that is written already, or one that is not there yet; the file opened again is saved with any of them | [design/streaming-open.md](../design/streaming-open.md), *What cannot be streamed* |
 
 ## Verified
 

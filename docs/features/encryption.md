@@ -2,7 +2,8 @@
 
 The standard security handler, both directions: documents encrypted at any
 revision from R2 to R6 open, authenticate and decrypt, and documents are
-encrypted on save at R6 (AES-256). An *incremental* save is the one place the
+encrypted on save at R6 (AES-256), or, where an old reader is asked for by name,
+at R2, R3 or R4. An *incremental* save is the one place the
 writer does not choose: it appends into a file whose `/Encrypt` still stands,
 so it re-encrypts with that file's own key and methods, whichever of the four
 they are ([writing](writing.md)). The public-key handler goes both ways
@@ -178,6 +179,23 @@ update seals an embedded file with the filter the document's `/EFF` names, which
 Table 20 has a writer respect and is the one it is read by. Of the strings, a
 signature's `/Contents` alone is written in the clear.
 
+**An older revision is written where it is asked for, and by nothing else.**
+`WriteOptions::legacy_encryption` takes a `LegacyEncryption`: a cipher by its
+name, RC4 under 40 bits (R2) or 128 (R3) or AES-128 (R4), with the passwords, the
+permissions and the entropy an `Encryption` has. It is for readers that stop at
+PDF 1.6. What is weak about each is typed (`EncryptionWeakness`: a key of 40
+bits, RC4, passwords hashed by MD5), said by the cipher and, of a save that used
+it, by `Saved::encryption_weaknesses`, which is empty for R6. `/O` and `/U` are
+made by Algorithms 3 to 5 (`build_legacy`), the file key by Algorithm 2 from the
+password, the permissions and the first string of the new file's `/ID`, which the
+entropy goes into, and each object has a key of its own (7.6.2) and, under AES, an
+IV derived as an update's is. Before R5 a password is bytes, and it is written in
+PDFDocEncoding, PDF's own encoding of text a byte to a character (7.9.2.2); one with
+a character that has no code there is refused when the `LegacyEncryption` is made,
+by the character's place and not by the character. A file written as it is built
+cannot have one of these, since its `/ID` comes last
+(`SinkRefusal::LegacyEncryption`). R5, the withdrawn draft, is not offered.
+
 Encryption composes with object streams and with linearized output
 (Annex F) — the linearized writer encrypts each object as it serialises it
 and measures the layout from the ciphertext. The file key is expanded once
@@ -331,12 +349,14 @@ let bytes = doc.editor().save_sealed(&WriteOptions::default(), &sealed)?;
 | Sealing to a key that is not RSA | `SealError::NotRsa { index }` | key transport here is RSAES-PKCS1-v1_5, every PDF public-key handler's; key agreement is not read either | [design/pubsec.md](../design/pubsec.md) |
 | Sealing to an RSA key its certificate restricts to signing | `SealError::KeyRestricted { index }` | RFC 4055 §1.2: a key published under `id-RSASSA-PSS` is for RSASSA-PSS signatures only, and only `rsaEncryption` leaves it free for key transport; `openssl cms -encrypt` refuses the same certificate | [design/pubsec.md](../design/pubsec.md) |
 | A sealed incremental save | `SealError::NotRewrite` | an update appends under an `/Encrypt` that still stands, and cannot change who the file is sealed to | this page |
+| A password that PDFDocEncoding cannot spell, for R2 to R4 | `LegacyPasswordError::User`, `LegacyPasswordError::Owner`, with the character's place | in another encoding it would open the file in some readers and not in others | 7.9.2.2 |
+| A file streamed to a sink and encrypted below R6 | `SinkRefusal::LegacyEncryption` | the key is made of the `/ID`, and the `/ID` of every object | [creation](creation.md) |
 | A password and recipients both | `SealError::PasswordAlsoRequested` | a document has one security handler | 7.6 |
 | Recipients sealed with different permissions | none offered — one envelope, one `/P` for all | 7.6.5 allows an envelope per group; the writer writes one | [design/pubsec.md](../design/pubsec.md) |
 | Sealing below `/V 5` — `s3`, `s4`, RC4, AES-128 | none offered — the writer emits `AESV3` | as R6 is the password writer's only revision; all of them are read | [ROADMAP](../ROADMAP.md) SE-01 |
 | An envelope's content cipher this build does not implement — AES-192-CBC and RC2 are the reachable ones | `PubSecError::UnsupportedContentCipher` | AES-128/256-CBC, RC4 and `des-ede3-cbc` are implemented, the last being what OpenSSL picks by default for older recipients; anything else is named rather than silently unopenable | [design/pubsec.md](../design/pubsec.md) |
 | Recipient shapes other than key transport | `EnvelopedError::UnsupportedRecipientKind` | key agreement, KEK and password recipients are recognised by tag and refused; every PDF public-key handler in the wild uses key transport | RFC 5652 §6.2; [ROADMAP](../ROADMAP.md) SE-07 |
-| Writing R5 | none offered — the writer emits R6 and nothing else | R5 is the withdrawn draft; reading it works and carries `HandlerNote::DeprecatedRevision5` | [pdf20-deltas](../pdf20-deltas.md) |
+| Writing R5 | none offered — `LegacyCipher` has R2, R3 and R4 | R5 is the withdrawn draft; reading it works and carries `HandlerNote::DeprecatedRevision5` | [pdf20-deltas](../pdf20-deltas.md) |
 | A file key that is not the document's, or not as long | `FileKeyError::WrongKey`, `FileKeyError::WrongLength` | a standard document can tell; one of another handler cannot, and only the length is checked | this page |
 | A file key for a `/V` of 3, or past 5 | `FileKeyError::UnsupportedAlgorithm { version }` | Table 20 calls the first an unpublished algorithm, and names none past 5 | 7.6.1 |
 | Wrong password / unencrypted document | `AuthError::WrongPassword`, `AuthError::NotEncrypted` | the ordinary API errors, typed so a prompt loop can tell them apart | — |
@@ -540,6 +560,10 @@ composed with object streams;
 clear, and what a `/Crypt` filter of another file becomes, on every layout and
 on an update, and `an_update_leaves_metadata_in_the_clear_where_its_file_does`
 a packet written under `/EncryptMetadata false`;
+`crates/tinker-pdf/tests/legacy_encryption.rs` writes two documents at R2, R3 and
+R4 in every layout, reads every stream, string and annotation of them back for
+each password, and computes `/O`, `/U` and the file key of each again by the
+test's own Algorithms 2 to 5 from what the file states.
 `streams_sealed_together_are_the_bytes_each_seals_alone` holds every stream
 of a rewrite — serial, on four threads and linearized — and of an update
 under an inherited `/AESV3` key to its plaintext sealed alone with the IV it

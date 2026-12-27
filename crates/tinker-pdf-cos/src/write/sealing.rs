@@ -2,8 +2,10 @@
 //! streams with, and the `/Encrypt` dictionary that goes with a fresh one.
 
 use tinker_pdf_crypto::aes::Aes;
+use tinker_pdf_crypto::handler::{self, CryptMethod, HandlerParams};
+use tinker_pdf_crypto::{AuthOutcome, FileKey};
 
-use super::{Encryption, WriteOptions};
+use super::{Encryption, LegacyCipher, LegacyEncryption, WriteOptions};
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::work::{Counter, Work};
@@ -59,9 +61,10 @@ impl StreamCipher {
 
 /// What a writer needs of an encryption scheme, whichever one it is.
 ///
-/// Two implement it and they exist for opposite reasons. [`StreamCipher`] is a
-/// *fresh* R6 key a full save invents, and it is the only scheme this engine
-/// writes when it gets to choose. [`InheritedCipher`] reproduces the
+/// Two implement it and they exist for opposite reasons. [`FreshCipher`] is the
+/// one a full save makes: a *fresh* R6 key, which is the only scheme this engine
+/// writes when it gets to choose, or an older revision's where the caller chose
+/// that ([`LegacyEncryption`]). [`InheritedCipher`] reproduces the
 /// encryption of a file that already exists, because an incremental update
 /// appends into one whose `/Encrypt` still stands and does not get to choose
 /// at all — it must speak RC4 to an RC4 file (7.6.2).
@@ -122,6 +125,39 @@ impl ObjectCipher for StreamCipher {
             work.add(Counter::StreamSealPasses, sealed.passes);
         }
         sealed.chains
+    }
+}
+
+/// The cipher of a file that is encrypted afresh.
+pub(crate) enum FreshCipher {
+    /// AES-256 under the file key: revision 6, and the public-key handler at
+    /// `/V 5`.
+    Aes256(StreamCipher),
+    /// An older revision's, under a key of its own for each object, which is
+    /// what an update of a file of that revision seals with.
+    Legacy(FileKey),
+}
+
+impl ObjectCipher for FreshCipher {
+    fn encrypt_stream(&self, data: &[u8], at: ObjRef) -> Vec<u8> {
+        match self {
+            FreshCipher::Aes256(cipher) => cipher.encrypt_stream(data, at),
+            FreshCipher::Legacy(key) => InheritedCipher { key }.encrypt_stream(data, at),
+        }
+    }
+
+    fn encrypt_strings(&self, object: &Object, at: ObjRef) -> Object {
+        match self {
+            FreshCipher::Aes256(cipher) => cipher.encrypt_strings(object, at),
+            FreshCipher::Legacy(key) => InheritedCipher { key }.encrypt_strings(object, at),
+        }
+    }
+
+    fn encrypt_streams(&self, streams: &[(&[u8], ObjRef)], work: Option<&Work>) -> Vec<Vec<u8>> {
+        match self {
+            FreshCipher::Aes256(cipher) => cipher.encrypt_streams(streams, work),
+            FreshCipher::Legacy(key) => InheritedCipher { key }.encrypt_streams(streams, work),
+        }
     }
 }
 
@@ -207,6 +243,8 @@ fn walk_strings(
 pub(crate) enum Sealing<'a> {
     /// 7.6.4's standard handler at R6.
     Password(&'a Encryption),
+    /// The same handler at R2, R3 or R4.
+    Legacy(&'a LegacyEncryption),
     /// 7.6.5's `/Adobe.PubSec`, its file key already sealed.
     PublicKey(&'a crate::pubsec::PublicKeyEncryption),
 }
@@ -214,7 +252,8 @@ pub(crate) enum Sealing<'a> {
 impl<'a> Sealing<'a> {
     /// The scheme `options` asks for on its own.
     pub(crate) fn from_options(options: &'a WriteOptions) -> Option<Sealing<'a>> {
-        options.encryption.as_ref().map(Sealing::Password)
+        let legacy = options.legacy_encryption.as_ref().map(Sealing::Legacy);
+        legacy.or_else(|| options.encryption.as_ref().map(Sealing::Password))
     }
 
     /// The caller's entropy the file identifier is mixed with, which is what
@@ -223,20 +262,91 @@ impl<'a> Sealing<'a> {
     pub(super) fn identifier_entropy(self) -> &'a [u8; 48] {
         match self {
             Sealing::Password(encryption) => &encryption.entropy,
+            Sealing::Legacy(legacy) => legacy.entropy(),
             Sealing::PublicKey(sealed) => sealed.identifier_entropy(),
         }
     }
 }
 
-/// The `/Encrypt` dictionary and the cipher for either handler.
+/// The `/Encrypt` dictionary and the cipher for either handler, in a file that
+/// ends with `trailer`: before R5 the key is made of its `/ID` too.
 pub(crate) fn build_sealing(
     sealing: Sealing<'_>,
+    trailer: &Dict,
     names: &NameTable,
-) -> Option<(Dict, StreamCipher)> {
-    match sealing {
-        Sealing::Password(encryption) => build_encryption(encryption, names),
-        Sealing::PublicKey(sealed) => build_public_key(sealed, names),
+) -> Option<(Dict, FreshCipher)> {
+    let (dict, cipher) = match sealing {
+        Sealing::Password(encryption) => build_encryption(encryption, names)?,
+        Sealing::PublicKey(sealed) => build_public_key(sealed, names)?,
+        Sealing::Legacy(legacy) => return Some(build_legacy(legacy, trailer, names)),
+    };
+    Some((dict, FreshCipher::Aes256(cipher)))
+}
+
+/// 7.6.4's `/Encrypt` at the revision of `legacy`'s cipher, and the key.
+fn build_legacy(
+    legacy: &LegacyEncryption,
+    trailer: &Dict,
+    names: &NameTable,
+) -> (Dict, FreshCipher) {
+    let (version, revision, bits, method) = match legacy.cipher() {
+        LegacyCipher::Rc4Of40Bits => (1, 2, 40, CryptMethod::Rc4),
+        LegacyCipher::Rc4Of128Bits => (2, 3, 128, CryptMethod::Rc4),
+        LegacyCipher::Aes128 => (4, 4, 128, CryptMethod::AesV2),
+    };
+    let identifier = trailer.get_array(Name::ID).and_then(<[Object]>::first);
+    let identifier = identifier.and_then(Object::as_string);
+    let params = HandlerParams {
+        v: version,
+        r: revision,
+        length_bits: bits,
+        p: legacy.permissions(),
+        id_first: identifier.map(|id| id.bytes.clone()).unwrap_or_default(),
+        encrypt_metadata: true,
+        ..HandlerParams::default()
+    };
+    let built = handler::build_legacy(&params, legacy.user(), legacy.owner());
+
+    let mut dict = Dict::new();
+    dict.insert(Name::FILTER, Object::Name(names.intern(b"Standard")));
+    dict.insert(names.intern(b"V"), Object::Int(version));
+    dict.insert(names.intern(b"R"), Object::Int(revision));
+    // Table 20: 40 bits is the default, and /V 1 has no other length to say.
+    if version > 1 {
+        dict.insert(names.intern(b"Length"), Object::Int(bits));
     }
+    dict.insert(names.intern(b"P"), Object::Int(i64::from(params.p)));
+    dict.insert(names.intern(b"O"), Object::String(PdfString::hex(built.o)));
+    dict.insert(names.intern(b"U"), Object::String(PdfString::hex(built.u)));
+    if version == 4 {
+        dict.insert(names.intern(b"EncryptMetadata"), Object::Bool(true));
+        insert_standard_filter(&mut dict, b"AESV2", 16, names);
+    }
+    // A writer has the owner's authority over what it writes.
+    let outcome = AuthOutcome::Owner;
+    let key = FileKey::from_derived(built.file_key, revision, method, method, outcome);
+    (dict, FreshCipher::Legacy(key))
+}
+
+/// The one crypt filter of a password-encrypted file, for its streams and its
+/// strings (7.6.5): `method`, under a key of `length` bytes.
+///
+/// From `/V 4` on a file names its crypt filters, and `/StmF` and `/StrF` say
+/// which applies to streams and strings. Without them a reader falls back to
+/// `/Identity` and reads ciphertext as content.
+fn insert_standard_filter(dict: &mut Dict, method: &[u8], length: i64, names: &NameTable) {
+    let mut std_cf = Dict::new();
+    std_cf.insert(names.intern(b"CFM"), Object::Name(names.intern(method)));
+    std_cf.insert(
+        names.intern(b"AuthEvent"),
+        Object::Name(names.intern(b"DocOpen")),
+    );
+    std_cf.insert(names.intern(b"Length"), Object::Int(length));
+    let mut cf = Dict::new();
+    cf.insert(names.intern(b"StdCF"), Object::Dict(std_cf));
+    dict.insert(names.intern(b"CF"), Object::Dict(cf));
+    dict.insert(names.intern(b"StmF"), Object::Name(names.intern(b"StdCF")));
+    dict.insert(names.intern(b"StrF"), Object::Name(names.intern(b"StdCF")));
 }
 
 /// 7.6.5's `/Encrypt` for a public-key handler at AES-256: `/Filter
@@ -347,21 +457,7 @@ pub(crate) fn build_encryption(
     );
     dict.insert(names.intern(b"EncryptMetadata"), Object::Bool(true));
 
-    // 7.6.5: V5 names its crypt filters, and /StmF and /StrF say which applies
-    // to streams and strings. Without them a reader falls back to /Identity
-    // and reads ciphertext as content.
-    let mut std_cf = Dict::new();
-    std_cf.insert(names.intern(b"CFM"), Object::Name(names.intern(b"AESV3")));
-    std_cf.insert(
-        names.intern(b"AuthEvent"),
-        Object::Name(names.intern(b"DocOpen")),
-    );
-    std_cf.insert(names.intern(b"Length"), Object::Int(32));
-    let mut cf = Dict::new();
-    cf.insert(names.intern(b"StdCF"), Object::Dict(std_cf));
-    dict.insert(names.intern(b"CF"), Object::Dict(cf));
-    dict.insert(names.intern(b"StmF"), Object::Name(names.intern(b"StdCF")));
-    dict.insert(names.intern(b"StrF"), Object::Name(names.intern(b"StdCF")));
+    insert_standard_filter(&mut dict, b"AESV3", 32, names);
 
     Some((dict, StreamCipher::new(built.file_key)?))
 }

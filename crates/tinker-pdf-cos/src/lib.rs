@@ -269,7 +269,8 @@ pub use work::{Counter, Stats, Work};
 #[doc(hidden)]
 pub use write::{Coder, KeptFilters};
 pub use write::{
-    Encryption, FileIdentifier, ObjectSet, ObjectSyntax, SinkRefusal, StreamCoding, StreamData,
+    Encryption, EncryptionWeakness, FileIdentifier, LegacyCipher, LegacyEncryption,
+    LegacyPasswordError, ObjectSet, ObjectSyntax, SinkRefusal, StreamCoding, StreamData,
     StreamRoles, WriteMode, WriteOptions, Written,
 };
 pub use xref::{Revision, XrefEntry, XrefTable};

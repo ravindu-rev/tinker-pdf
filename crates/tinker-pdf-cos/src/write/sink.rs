@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use super::chain::Lookup;
 use super::ready::{write_entries, Making, Passes, Serialising};
-use super::sealing::{build_sealing, Sealing, StreamCipher};
+use super::sealing::{build_sealing, FreshCipher, Sealing};
 use super::xref::{
     classic_row, classic_section, write_xref_stream, ClassicRow, Rows, CLASSIC_FREE_HEAD,
     FURTHEST_IN_A_TABLE,
@@ -59,6 +59,9 @@ pub enum SinkRefusal {
     /// Another sink has the document already
     /// ([`crate::DocumentBuilder::stream_to`]).
     Streamed,
+    /// [`WriteOptions::legacy_encryption`]: before revision 6 the key is made of the file's
+    /// identifier too, and that of every object.
+    LegacyEncryption,
 }
 
 impl SinkRefusal {
@@ -76,6 +79,10 @@ impl SinkRefusal {
             (options.coding != StreamCoding::Flate, SinkRefusal::Brotli),
             (options.undo_filters, SinkRefusal::UndoneFilters),
             (options.verbatim_metadata, SinkRefusal::VerbatimMetadata),
+            (
+                options.legacy_encryption.is_some(),
+                SinkRefusal::LegacyEncryption,
+            ),
         ];
         let asked = refusals.into_iter().find(|(is_asked, _)| *is_asked);
         asked.map(|(_, refusal)| refusal)
@@ -94,6 +101,7 @@ impl std::fmt::Display for SinkRefusal {
             SinkRefusal::Brotli => "Brotli compression",
             SinkRefusal::UndoneFilters => "undoing the filters streams come with",
             SinkRefusal::VerbatimMetadata => "metadata left as it came",
+            SinkRefusal::LegacyEncryption => "encryption older than revision 6",
             SinkRefusal::Streamed => {
                 return f.write_str(
                     "the document is written to a sink already, and there is one of it",
@@ -154,7 +162,7 @@ pub struct SinkWriter<W> {
     names: Arc<NameTable>,
     options: WriteOptions,
     /// The `/Encrypt` dictionary and the cipher it is of, where the file is encrypted.
-    encryption: Option<(Dict, StreamCipher)>,
+    encryption: Option<(Dict, FreshCipher)>,
     /// How many bytes the sink has.
     len: u64,
     offsets: Offsets,
@@ -183,7 +191,8 @@ impl<W: Write> SinkWriter<W> {
         let sealing = Sealing::from_options(options);
         Ok(SinkWriter {
             sink,
-            encryption: sealing.and_then(|sealing| build_sealing(sealing, &names)),
+            // What is refused above is the one encryption that asks for a trailer.
+            encryption: sealing.and_then(|sealing| build_sealing(sealing, &Dict::new(), &names)),
             names,
             options: options.clone(),
             len: 0,

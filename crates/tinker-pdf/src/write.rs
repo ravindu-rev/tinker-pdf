@@ -241,7 +241,8 @@ use std::convert::Infallible;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    limits, ArchivalProfile, Coder, DocumentEditor, FullOpen, WriteMode, WriteOptions,
+    limits, ArchivalProfile, Coder, DocumentEditor, EncryptionWeakness, FullOpen, WriteMode,
+    WriteOptions,
 };
 
 use crate::archival::Claim;
@@ -763,6 +764,15 @@ pub struct Saved {
     /// nor what is shorter than the stream is coded any other way, and neither
     /// is named.
     pub filters: Option<FilterReport>,
+    /// What is weak about the encryption the file was written with, the worst
+    /// first: empty where it has none and where it has revision 6, which is
+    /// what [`WriteOptions::encryption`] writes, and never empty where
+    /// [`WriteOptions::legacy_encryption`] wrote it.
+    ///
+    /// An incremental update is sealed as the file it is of was, whatever the
+    /// options say, so nothing is said of one here:
+    /// [`crate::Document::encryption`] says what that file has.
+    pub encryption_weaknesses: Vec<EncryptionWeakness>,
     /// What [`SaveOptions::stats`] asked to be counted: `None` unless it
     /// asked.
     pub stats: Option<Stats>,
@@ -1036,6 +1046,10 @@ pub(crate) fn save_claiming(
         images,
         embedded,
         filters,
+        encryption_weaknesses: match &write.legacy_encryption {
+            Some(legacy) if write.mode == WriteMode::Rewrite => legacy.cipher().weaknesses(),
+            _ => Vec::new(),
+        },
         stats: work.filter(|_| options.stats).map(|work| work.stats()),
     }
 }

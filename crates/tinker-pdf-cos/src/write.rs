@@ -33,6 +33,7 @@ use crate::xref::unused_from;
 mod chain;
 pub(crate) mod coding;
 mod container;
+mod legacy;
 mod metadata;
 mod ready;
 mod roles;
@@ -46,6 +47,7 @@ mod xref;
 pub(crate) use chain::{stating_filters, Clear, Enclosing, Lookup};
 pub(crate) use coding::Codings;
 pub use coding::{Coder, StreamCoding};
+pub use legacy::{EncryptionWeakness, LegacyCipher, LegacyEncryption, LegacyPasswordError};
 pub(crate) use metadata::{holders, Metadata, Stated};
 pub(crate) use ready::{
     pooled, ready_all, ready_window, seal_window, window_len, write_entry, write_ready, Making,
@@ -53,7 +55,7 @@ pub(crate) use ready::{
 };
 pub(crate) use roles::Roles;
 pub use roles::StreamRoles;
-pub(crate) use sealing::{build_sealing, Sealing, StreamCipher};
+pub(crate) use sealing::{build_sealing, FreshCipher, Sealing};
 pub use sealing::{InheritedCipher, ObjectCipher};
 pub use sink::{SinkRefusal, SinkWriter};
 #[doc(hidden)]
@@ -87,7 +89,7 @@ pub enum WriteMode {
 }
 
 /// How a document should be encrypted on save.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Encryption {
     /// The password a reader needs to open the document. Empty means none.
     pub user_password: String,
@@ -113,6 +115,15 @@ pub struct Encryption {
     /// — which is the caller's decision, and honest, where pretending to have
     /// entropy would not be.
     pub entropy: [u8; 48],
+}
+
+impl std::fmt::Debug for Encryption {
+    /// Neither password is printed, nor the entropy the file key is.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Encryption")
+            .field("permissions", &self.permissions)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Options for writing.
@@ -346,6 +357,15 @@ pub struct WriteOptions {
     pub identifier: FileIdentifier,
     /// Encrypt on save. Requires an entropy source at the call site.
     pub encryption: Option<Encryption>,
+    /// Encrypt on save as the revisions before 6 do, for readers that know no
+    /// newer one: in place of [`WriteOptions::encryption`] where both are asked
+    /// for.
+    ///
+    /// `None` by default, and nothing but this asks for one, since each of them
+    /// is weak in ways that its cipher names ([`LegacyCipher::weaknesses`]).
+    /// A reader that old may stop at an older [`WriteOptions::version`] too, and
+    /// at [`WriteOptions::object_streams`].
+    pub legacy_encryption: Option<LegacyEncryption>,
     /// Drop objects nothing reaches from the trailer, on a rewrite.
     ///
     /// Off by default, because "rewrite" has meant "serialize everything"
@@ -393,6 +413,13 @@ pub struct WriteOptions {
     pub parallelism: Parallelism,
 }
 
+impl WriteOptions {
+    /// Whether a rewrite by these options is encrypted.
+    pub(crate) fn encrypts(&self) -> bool {
+        self.encryption.is_some() || self.legacy_encryption.is_some()
+    }
+}
+
 impl Default for WriteOptions {
     fn default() -> Self {
         WriteOptions {
@@ -413,6 +440,7 @@ impl Default for WriteOptions {
             verbatim_metadata: false,
             identifier: FileIdentifier::Revised,
             encryption: None,
+            legacy_encryption: None,
             garbage_collect: false,
             deduplicate_streams: false,
             parallelism: Parallelism::Serial,
@@ -876,7 +904,7 @@ pub(crate) fn rewrite_sealed(
 
     // 7.6.1: the /Encrypt dictionary is written in the clear and everything
     // else is not. Built first so the cipher exists before the first object.
-    let encryption = sealing.and_then(|sealing| build_sealing(sealing, names));
+    let encryption = sealing.and_then(|sealing| build_sealing(sealing, trailer, names));
     let crypt: Option<&dyn ObjectCipher> = encryption
         .as_ref()
         .map(|(_, cipher)| cipher as &dyn ObjectCipher);

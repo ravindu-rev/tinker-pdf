@@ -196,10 +196,10 @@ impl DocumentEditor {
             // is asked for or with none, so replacing the document's own
             // encryption is the one place the owner's authority is needed.
             WriteMode::Rewrite => {
-                if encrypted && options.encryption.is_some() {
+                if encrypted && options.encrypts() {
                     self.owner_authority()?;
                 }
-                options.encryption.is_none() && (encrypted || self.encrypted_source)
+                !options.encrypts() && (encrypted || self.encrypted_source)
             }
             // An update is sealed with the key the document was opened with
             // and with nothing else: it reads no `WriteOptions::encryption`,
@@ -449,7 +449,7 @@ impl DocumentEditor {
     pub fn as_written(&self, stream: StreamData, options: &WriteOptions) -> StreamData {
         let names = self.doc.names_table();
         let enclosing = match options.mode {
-            WriteMode::Rewrite => write::Enclosing::of_a_rewrite(options.encryption.is_some()),
+            WriteMode::Rewrite => write::Enclosing::of_a_rewrite(options.encrypts()),
             WriteMode::Incremental => write::Enclosing::of_an_update(&self.doc),
         };
         write::Making {
@@ -514,7 +514,8 @@ impl DocumentEditor {
     /// # Errors
     /// [`crate::SealError::NotRewrite`] for an incremental save, and
     /// [`crate::SealError::PasswordAlsoRequested`] when
-    /// [`WriteOptions::encryption`] is set too.
+    /// [`WriteOptions::encryption`] or [`WriteOptions::legacy_encryption`] is
+    /// set too.
     pub fn save_sealed(
         &self,
         options: &WriteOptions,
@@ -523,7 +524,7 @@ impl DocumentEditor {
         if options.mode != WriteMode::Rewrite {
             return Err(crate::pubsec::SealError::NotRewrite);
         }
-        if options.encryption.is_some() {
+        if options.encrypts() {
             return Err(crate::pubsec::SealError::PasswordAlsoRequested);
         }
         let settled = self.to_be_saved(options);

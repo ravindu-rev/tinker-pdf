@@ -646,6 +646,19 @@ fn user_password_matches(params: &HandlerParams, key: &[u8], revision: i64) -> b
     constant_time_eq(a, b)
 }
 
+/// 7.6.4.4.3 Algorithm 3, steps (a) to (d): the key `/O` is encrypted under,
+/// from the owner password.
+fn owner_key_legacy(params: &HandlerParams, password: &[u8], revision: i64) -> Vec<u8> {
+    let n = key_length_bytes(params, revision);
+    let mut digest = md5(&pad_password(password));
+    if revision >= 3 {
+        for _ in 0..50 {
+            digest = md5(&digest);
+        }
+    }
+    digest.get(..n).unwrap_or(&digest).to_vec()
+}
+
 /// 7.6.4.4.8 Algorithm 7: recover the user password from `/O`, then check it.
 fn authenticate_legacy(
     params: &HandlerParams,
@@ -657,17 +670,10 @@ fn authenticate_legacy(
         notes.push(HandlerNote::ShortPasswordEntry);
     }
 
-    let n = key_length_bytes(params, revision);
     let padded = pad_password(password);
 
     // Owner first: a document whose two passwords are equal is the owner's.
-    let mut digest = md5(&padded);
-    if revision >= 3 {
-        for _ in 0..50 {
-            digest = md5(&digest);
-        }
-    }
-    let owner_key = digest.get(..n).unwrap_or(&digest).to_vec();
+    let owner_key = owner_key_legacy(params, password, revision);
 
     let mut recovered = params.o.get(..32).unwrap_or(&params.o).to_vec();
     if revision == 2 {
@@ -837,6 +843,56 @@ fn check_perms(params: &HandlerParams, key: &[u8], notes: &mut Vec<HandlerNote>)
     }
 }
 
+/// What the `/Encrypt` dictionary of a new document at revision 2, 3 or 4
+/// needs besides its numbers, and the key they lead to.
+#[derive(Clone)]
+pub struct BuiltLegacy {
+    /// The file key.
+    pub file_key: Vec<u8>,
+    /// `/O`: the user password, encrypted under the owner's (Algorithm 3).
+    pub o: Vec<u8>,
+    /// `/U`: 32 bytes a reader checks a password by (Algorithms 4 and 5).
+    pub u: Vec<u8>,
+}
+
+/// Builds a handler at one of the revisions before 5, for a reader that knows
+/// no later one.
+///
+/// `params` has the document's numbers — the revision, the length of the key,
+/// `/P` and the first element of `/ID` — and its `/O` and `/U` are not read.
+/// The passwords are bytes, in whatever encoding the caller settled on, and an
+/// empty owner password is the user's (Algorithm 3 step (a)).
+#[must_use]
+pub fn build_legacy(
+    params: &HandlerParams,
+    user_password: &[u8],
+    owner_password: &[u8],
+) -> BuiltLegacy {
+    let revision = params.revision();
+    let owner = if owner_password.is_empty() {
+        user_password
+    } else {
+        owner_password
+    };
+    let mut o = pad_password(user_password).to_vec();
+    let owner_key = owner_key_legacy(params, owner, revision);
+    let passes = if revision == 2 { 0 } else { 19 };
+    for i in 0..=passes {
+        let stepped: Vec<u8> = owner_key.iter().map(|b| b ^ i).collect();
+        Rc4::new(&stepped).apply(&mut o);
+    }
+
+    let with_o = HandlerParams {
+        o: o.clone(),
+        ..params.clone()
+    };
+    let file_key = compute_key_legacy(&with_o, &pad_password(user_password), revision);
+    let mut u = expected_u(&with_o, &file_key, revision);
+    // Algorithm 5 step (f): sixteen bytes of anybody's choosing.
+    u.resize(32, 0);
+    BuiltLegacy { file_key, o, u }
+}
+
 /// Everything the `/Encrypt` dictionary of a new R6 document needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuiltHandler {
@@ -999,6 +1055,48 @@ mod tests {
         assert_eq!(params.is_file_key(&[0; 32]), Some(false));
         params.perms.truncate(15);
         assert_eq!(params.is_file_key(&built.file_key), None, "nothing says");
+    }
+
+    /// What is built opens with its two passwords and with no other, each for
+    /// what it is, to the key it was built with.
+    #[test]
+    fn a_legacy_handler_opens_with_the_passwords_it_was_built_with() {
+        for (v, r, length_bits) in [(1, 2, 40), (2, 3, 128), (4, 4, 128)] {
+            for (user, owner) in [("open", "own"), ("open", ""), ("", "own"), ("", "")] {
+                let mut params = HandlerParams {
+                    v,
+                    r,
+                    length_bits,
+                    p: -44,
+                    id_first: vec![7; 16],
+                    encrypt_metadata: true,
+                    ..HandlerParams::default()
+                };
+                let built = build_legacy(&params, user.as_bytes(), owner.as_bytes());
+                assert_eq!((built.o.len(), built.u.len()), (32, 32));
+                (params.o, params.u) = (built.o, built.u);
+                let opens = |password: &str| {
+                    let key = authenticate(&params, password.as_bytes())?;
+                    assert_eq!(key.key(), built.file_key, "revision {r}");
+                    Some(key.outcome())
+                };
+                // An owner's password there is none of is the user's.
+                let users = if owner.is_empty() || owner == user {
+                    AuthOutcome::Owner
+                } else {
+                    AuthOutcome::User
+                };
+                assert_eq!(
+                    opens(user),
+                    Some(users),
+                    "revision {r}, {user:?}, {owner:?}"
+                );
+                if !owner.is_empty() {
+                    assert_eq!(opens(owner), Some(AuthOutcome::Owner), "revision {r}");
+                }
+                assert_eq!(opens("neither"), None, "revision {r}");
+            }
+        }
     }
 
     /// The key is in no line a `Debug` prints.
