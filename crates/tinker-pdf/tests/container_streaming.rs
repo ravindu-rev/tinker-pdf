@@ -2,6 +2,7 @@
 //! (`docs/design/streaming-open.md`, *A container by ranges*): a page is drawn once what it is
 //! made of has come, and what is asked for after that is what else is asked.
 
+#[allow(clippy::duplicate_mod)]
 mod cbz_support;
 mod epub_support;
 mod written_support;
@@ -281,7 +282,6 @@ fn a_books_first_page_draws_after_fetching_only_its_parts() {
 fn told(page: &Page) -> Vec<(&'static str, String)> {
     let order = InferenceOptions {
         hide_structure: true,
-        ..InferenceOptions::default()
     };
     vec![
         ("words", format!("{:?}", page.text())),
@@ -535,7 +535,14 @@ fn a_fixed_page_is_drawn_from_its_parts() {
 /// has not got.
 struct Fetching {
     bytes: Vec<u8>,
-    state: Mutex<(Vec<Range<u64>>, Vec<Range<u64>>)>,
+    state: Mutex<Fetched>,
+}
+
+/// What a source has of its file, and what it was asked for since the last fetch.
+#[derive(Default)]
+struct Fetched {
+    here: Vec<Range<u64>>,
+    wanted: Vec<Range<u64>>,
 }
 
 impl Fetching {
@@ -549,9 +556,9 @@ impl Fetching {
     /// Fetches what it was asked for since the last time, and says how many ranges that was.
     fn fetch(&self) -> usize {
         let mut state = self.state.lock().expect("a lock");
-        let wanted = std::mem::take(&mut state.1);
+        let wanted = std::mem::take(&mut state.wanted);
         let count = wanted.len();
-        state.0.extend(wanted);
+        state.here.extend(wanted);
         count
     }
 }
@@ -565,13 +572,13 @@ impl ByteSource for Fetching {
         let mut state = self.state.lock().expect("a lock");
         let range = range.start..range.end.min(self.len());
         let has = |held: &Range<u64>| held.start <= range.start && range.start < held.end;
-        match state.0.iter().find(|held| has(held)) {
+        match state.here.iter().find(|held| has(held)) {
             Some(held) => {
                 let end = held.end.min(range.end);
                 Ok(Arc::from(&self.bytes[range.start as usize..end as usize]))
             }
             None => {
-                state.1.push(range.clone());
+                state.wanted.push(range.clone());
                 Err(SourceMiss::at(range))
             }
         }
