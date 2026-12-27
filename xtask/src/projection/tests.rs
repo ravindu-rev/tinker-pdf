@@ -1511,6 +1511,14 @@ pub trait Shelf: Send + Sync {
     fn file(&self, name: &str) -> Option<Vec<u8>>;
 }
 
+/// What opens what is locked.
+pub trait Vault: Send + Sync {
+    /// The way in, for a name.
+    fn open(&self, name: &str) -> Option<String>;
+    /// What stands at a place, which one that does not say has nothing of.
+    fn read(&self, at: u32, data: &[u8]) -> Option<Vec<u8>> { let _ = (at, data); None }
+}
+
 /// What knows words.
 pub trait Words {
     fn knows(&self, word: &str, language: Option<&str>) -> bool;
@@ -1687,18 +1695,21 @@ pub fn stamp(out: &[u8], key: &[u8; 4], edge: Edge) -> u32 { 0 }
 "#;
 
 const KEPT_SPEC: &str = "trait Shelf fn\n\
+     trait Vault fn\n\
+     asks Vault::read\n\
      function Words\n\
      methods FromText Reader\n\
      from Block text Span Break\n\
      area kept\n\
      step SU-2\n\
-     cross Shelf Reader::* FromText::* Refusal unknown Letter Letters Run draw Block::* Span::* Break Note::* keep \
+     cross Shelf Vault Reader::* FromText::* Refusal unknown Letter Letters Run draw Block::* Span::* Break Note::* keep \
      Shown::* weights Choice choose Edge letters_codes stamp \
      Gap Left left Picture::*\n\
      script kept\n";
 
 const KEPT_SCRIPT: &str = r#"
 let shelf = Shelf::of(shown(b"a file"))
+let vault = Vault::of(shown("a way"), shown(none))
 let reader = Reader::new(shelf)
 show reader.text()
 show Reader::from_text("words", 2)[1]
@@ -1744,6 +1755,10 @@ const KEPT_WRITTEN: &[(&str, &[&str])] = &[
             "file_ctx: *mut c_void, file_free: Option<extern \"C\" fn(ctx: *mut c_void)>, out:",
             "-> TpdfStatus {\nlet file = crossing::kept(file, file_ctx, file_free);\ncrossing::call(|_| {",
             "Arc::new(move |p0: &str| file.ask(|all| vec![Take::take(p0, all)]))",
+            // A trait that a host is asked two things by is of a function for each.
+            "Arc::new((move |p0: &str| open.ask(|all| vec![Take::take(p0, all)]), \
+             move |p0: u32, p1: &[u8]| read.ask(|all| vec![Take::take(p0, all), Take::take(p1, all)]))) \
+             as std::sync::Arc<dyn tinker_pdf::Vault>",
             // One of a trait that is asked while the call runs is a call's own.
             "let words = crossing::host(words, words_ctx, \"words\")?;",
             "|p0: &str, p1: Option<&str>| words.ask(|all| vec![Take::take(p0, all), Take::take(p1, all)])",
@@ -1851,6 +1866,7 @@ const KEPT_WRITTEN: &[(&str, &[&str])] = &[
         "bindings/ruby/lib/tinker_pdf/projected/kept.rb",
         &[
             "def self.of(file = nil, &block)",
+            "def self.of(open, read = nil, &block)",
             "Native.tpdf_shelf_of(KeptCall::FUNCTION, KeptCall.keep(file, '(t)', '?y', 'file'), KeptCall::FREE, out)",
             // Ruby has words of the names.
             "BEGIN_: 0",
@@ -1927,6 +1943,10 @@ fn a_function_or_a_part_that_names_nothing_is_refused() {
         (
             "trait Nowhere fn\ncross Nowhere\n",
             "the facade has no `Nowhere`",
+        ),
+        (
+            "asks Shelf::file\n",
+            "`asks Shelf::file`: no trait that functions make answers that itself",
         ),
         // What has two calls is no function.
         (

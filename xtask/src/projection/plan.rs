@@ -502,6 +502,15 @@ pub fn plan(
             }
         }
     }
+    for path in &spec.asks {
+        let of = path.rsplit_once("::").map_or("", |(of, _)| of);
+        let own = spec.traits.get(of).into_iter().flatten();
+        if !own.into_iter().any(|own| own == FUNCTION) || !surface.provided.contains(path) {
+            problems.push(format!(
+                "`asks {path}`: no trait that functions make answers that itself"
+            ));
+        }
+    }
     let carried = spec.carried.keys().map(String::as_str);
     let known: BTreeSet<&str> = crossing.keys().copied().chain(carried).collect();
     let mut planner = Planner {
@@ -1999,10 +2008,8 @@ impl Planner<'_> {
         })
     }
 
-    /// The one method a trait asks of a type as a function of the host's: its
-    /// name, what it is, the type its answer is made as, and the parameters of
-    /// the closure that asks it. What the trait answers itself is asked of no
-    /// host.
+    /// The one method a trait asks of a type as a function of the host's. What the
+    /// trait answers itself is asked of no host ([`Planner::asked_too`]).
     fn method(&self, path: &str) -> Result<(String, Is, String, String), String> {
         let asked = self.surface.asked.get(path).into_iter().flatten();
         let mut own = asked.filter(|call| !self.surface.provided.contains(&call.path));
@@ -2012,6 +2019,19 @@ impl Planner<'_> {
                     .to_string(),
             );
         };
+        self.function(own)
+    }
+
+    /// The methods that a trait has an answer of its own to and the spec asks a host
+    /// for all the same.
+    fn asked_too(&self, path: &str) -> impl Iterator<Item = &read::Call> {
+        let asked = self.surface.asked.get(path).into_iter().flatten();
+        asked.filter(|call| self.spec.asks.contains(&call.path))
+    }
+
+    /// A method of a trait as a function of the host's: its name, what it is, the
+    /// type its answer is made as, and the parameters of the closure that asks it.
+    fn function(&self, own: &read::Call) -> Result<(String, Is, String, String), String> {
         if own.args.iter().any(|(_, ty)| names(ty, &self.naming)) {
             return Err(format!(
                 "no table says the names `{}` is called with",
@@ -2034,28 +2054,51 @@ impl Planner<'_> {
     }
 
     /// The call that makes an object of the trait `ty` of a function of the
-    /// host's.
+    /// host's, or of one for each of the calls that it is asked for, which the
+    /// facade has a tuple of them for.
     fn of_function(&self, ty: &Type) -> Result<Call, String> {
-        let (name, is, make, typed) = self.method(&ty.path)?;
-        let own = format!(
-            "std::sync::Arc::new(move |{typed}| {{call}}) as {}",
-            ty.held()
-        );
-        let doc = [
-            "One that answers as the function does, which is kept until nothing that was",
-            "handed this is left and may be called from any thread until then. What it",
-            "throws reaches no caller: it has answered nothing.",
-        ];
+        let mut own = vec![self.method(&ty.path)?];
+        for call in self.asked_too(&ty.path) {
+            own.push(self.function(call)?);
+        }
+        let (lend, body, doc) = match own.len() {
+            1 => (
+                format!(
+                    "std::sync::Arc::new(move |{{typed}}| {{call}}) as {}",
+                    ty.held()
+                ),
+                "{}".to_string(),
+                [
+                    "One that answers as the function does, which is kept until nothing that was",
+                    "handed this is left and may be called from any thread until then. What it",
+                    "throws reaches no caller: it has answered nothing.",
+                ],
+            ),
+            count => (
+                "move |{typed}| {call}".to_string(),
+                format!(
+                    "std::sync::Arc::new(({})) as {}",
+                    vec!["{}"; count].join(", "),
+                    ty.held()
+                ),
+                [
+                    "One that answers as the functions do, which are kept until nothing that was",
+                    "handed this is left and may be called from any thread until then. What they",
+                    "throw reaches no caller: they have answered nothing.",
+                ],
+            ),
+        };
+        let args = own.into_iter().map(|(name, is, make, typed)| Arg {
+            name,
+            is,
+            taken: Taken::Kept,
+            make,
+            lend: lend.replace("{typed}", &typed),
+            counts: Vec::new(),
+        });
         Ok(Call {
-            args: vec![Arg {
-                name,
-                is,
-                taken: Taken::Kept,
-                make,
-                lend: own,
-                counts: Vec::new(),
-            }],
-            body: Some("{}".to_string()),
+            args: args.collect(),
+            body: Some(body),
             doc: doc.map(str::to_string).to_vec(),
             ..made_call(ty, "of", Receiver::None, Is::Type(ty.path.clone()))
         })

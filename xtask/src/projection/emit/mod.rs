@@ -163,6 +163,16 @@ pub fn answered(
     let is_plain = call.error.is_none() && !call.lent && !call.wraps && call.body.is_none();
     let is_within = call.collected && is_plain;
     let mut made = match &call.body {
+        // Each of several stands where its own place is.
+        Some(body) if body.matches("{}").count() > 1 => {
+            let mut parts = body.split("{}");
+            let mut made = parts.next().unwrap_or_default().to_string();
+            for (part, own) in parts.zip(lent) {
+                made.push_str(own);
+                made.push_str(part);
+            }
+            made
+        }
         Some(body) => {
             let own = lent.first().map_or("", |own| own.as_str());
             // A field stands on the object, however it is lent.

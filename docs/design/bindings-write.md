@@ -463,6 +463,7 @@ what it says to a line:
 | `object <type>` | a type that crosses as a live object though all its fields are public: a copy of one costs what a page's pixels do, or it has calls and only the engine makes one (`#[non_exhaustive]`) |
 | `shared <type>…` | the live objects a handle has a share of, since another part of the facade has one too |
 | `trait <trait> <type>…` | a trait an object of which crosses as a live object, whatever its type, and the types one is made of; `fn` among them is a function of the host's, which the object keeps (*Closures*) |
+| `asks <trait>::<call>…` | the calls such a trait answers itself that a host is asked for all the same: the object is made of a function for each then, and the facade has the trait for a tuple of them |
 | `function <trait>` | a trait whose one call a function of the host's answers while the call that takes it runs: an argument of it is that function, and the trait is no item of its own |
 | `methods <trait> <type>` | a trait whose calls are the type's own on every surface: `FromHtml` is what a `DocumentBuilder` is made by |
 | `from <type> <type>…` | what is made into a type wherever the facade takes either: each has a call that hands it out as one (`as_block`), and `text` among them is a call of the type that takes a text (`Block::of`) |
@@ -828,7 +829,9 @@ word. What the trait answers itself is not asked of a host, `DocumentHandler`'s
 document names, `ResourceProvider::of`, for the documents of a format of the
 host's, `DocumentHandler::of`, and for a face where none of a document's draws a
 character, `StandIns::of`. Each makes a live object of the
-trait, that any call which takes one takes.
+trait, that any call which takes one takes. A trait that a host is asked two things
+by is of two functions: `SecurityHandler::of` takes what unlocks a document of the
+host's own security handler and what decrypts a string or a stream of it.
 
 - **On the C ABI** it is three parameters: the function, its context and a `free`
   for that, which may be null. `free` is called once with the context, when

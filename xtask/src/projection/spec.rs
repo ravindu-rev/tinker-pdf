@@ -87,6 +87,9 @@ pub struct Spec {
     /// The traits of one method an object of which is a function of the
     /// host's, for the call it is handed to.
     pub functions: BTreeSet<String>,
+    /// The calls that such a trait has an answer of its own to, and that a host
+    /// is asked for all the same: the trait is a function for each then.
+    pub asks: BTreeSet<String>,
     /// The types a call takes anything of that is made into one, each with what
     /// that is: types, and [`TEXT`].
     pub froms: BTreeMap<String, Vec<String>>,
@@ -165,6 +168,10 @@ pub fn read(text: &str) -> Result<Spec, Vec<String>> {
                 spec.traits.insert((*item).to_string(), own).is_none()
             }
             ("function", [item], _) => spec.functions.insert((*item).to_string()),
+            ("asks", [_, ..], _) => {
+                spec.asks.extend(said.iter().map(ToString::to_string));
+                true
+            }
             ("from", [item, own @ ..], _) if !own.is_empty() => {
                 let own = own.iter().map(ToString::to_string).collect();
                 spec.froms.insert((*item).to_string(), own).is_none()
