@@ -464,7 +464,9 @@ impl PdfEditor {
         crossing::give(tinker_pdf::DocumentEditor::has_changed(own, r), "b", &cx)
     }
 
-    /// Begins editing.
+    /// Begins editing. A document that was opened under less than the engine's own
+    /// caps is read by those here (`DocumentEditor::document`), so that an edit
+    /// misses nothing of it that another reader is shown.
     #[wasm_bindgen(js_name = new, unchecked_return_type = "PdfEditor")]
     pub fn new(
         #[wasm_bindgen(js_name = doc)] doc: &crate::projected::model::PdfCosDocument,

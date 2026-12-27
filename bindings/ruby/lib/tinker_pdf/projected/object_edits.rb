@@ -304,7 +304,9 @@ module TinkerPdf
       end
     end
 
-    # Begins editing.
+    # Begins editing. A document that was opened under less than the engine's own
+    # caps is read by those here (`DocumentEditor::document`), so that an edit
+    # misses nothing of it that another reader is shown.
     def self.new_value(doc)
       Crossing.open do |call|
         call.answer('#19;') { |out| Native.tpdf_editor_new(call.lend(doc, 59, 'doc'), out) }

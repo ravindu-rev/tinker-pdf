@@ -688,7 +688,9 @@ func (v *Editor) HasChanged(r_ ObjRef) (answer bool, err error) {
 	return out != 0, nil
 }
 
-// EditorNew: Begins editing.
+// EditorNew: Begins editing. A document that was opened under less than the engine's own
+// caps is read by those here (`DocumentEditor::document`), so that an edit
+// misses nothing of it that another reader is shown.
 func EditorNew(doc *CosDocument) (answer *Editor, err error) {
 	defer runtime.KeepAlive(doc)
 	var out *C.TpdfEditor

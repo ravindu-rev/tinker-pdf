@@ -360,7 +360,9 @@ fn document_editor_has_changed(
     )
 }
 
-/// Begins editing.
+/// Begins editing. A document that was opened under less than the engine's own
+/// caps is read by those here (`DocumentEditor::document`), so that an edit
+/// misses nothing of it that another reader is shown.
 #[pyfunction]
 #[pyo3(name = "new", signature = (doc))]
 fn document_editor_new(

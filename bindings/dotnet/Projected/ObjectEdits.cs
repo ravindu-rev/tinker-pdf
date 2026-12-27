@@ -522,7 +522,11 @@ public sealed partial class Editor
         return answer != 0;
     }
 
-    /// <summary>Begins editing.</summary>
+    /// <summary>
+    /// Begins editing. A document that was opened under less than the engine's own
+    /// caps is read by those here (<c>DocumentEditor::document</c>), so that an edit
+    /// misses nothing of it that another reader is shown.
+    /// </summary>
     public static Editor New(CosDocument doc)
     {
         using var call = new Crossing();

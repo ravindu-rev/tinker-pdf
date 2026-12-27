@@ -536,7 +536,9 @@ pub unsafe extern "C" fn tpdf_editor_has_changed(
 
 /// `DocumentEditor::new`.
 ///
-/// Begins editing.
+/// Begins editing. A document that was opened under less than the engine's own
+/// caps is read by those here (`DocumentEditor::document`), so that an edit
+/// misses nothing of it that another reader is shown.
 ///
 /// # Safety
 ///

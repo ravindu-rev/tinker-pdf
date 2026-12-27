@@ -215,7 +215,11 @@ abstract class EditorCalls extends Held {
         }
     }
 
-    /** Begins editing. */
+    /**
+     * Begins editing. A document that was opened under less than the engine's own
+     * caps is read by those here (<code>DocumentEditor::document</code>), so that an edit
+     * misses nothing of it that another reader is shown.
+     */
     public static Editor new_(CosDocument doc) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
