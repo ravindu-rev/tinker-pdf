@@ -1518,3 +1518,311 @@ trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF\n";
     assert_eq!(iso.len(), 3, "the entry named twice is written once");
     assert!(iso.iter().all(|entry| entry.as_dict().is_some()), "{iso:?}");
 }
+
+// ---- a document that is there ----------------------------------------------
+
+use tinker_pdf::write::{self, NotArchival};
+use tinker_pdf::{
+    AssociateError, Detached, EmbeddedFile, FileHolder, ImageData, Object, SaveOptions, WriteMode,
+};
+use written_support::rewritten;
+
+fn incremental() -> WriteOptions {
+    WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    }
+}
+
+fn named(name: &str) -> NewAssociatedFile {
+    let file = NewAssociatedFile::new(
+        name,
+        "text/plain",
+        FileRelationship::Supplement,
+        name.as_bytes().to_vec(),
+    );
+    file.description("What it is of")
+}
+
+/// One grey sample.
+fn grey() -> ImageData<'static> {
+    ImageData::Gray8 {
+        width: 1,
+        height: 1,
+        data: &[128],
+    }
+}
+
+/// A tagged page that draws a form and an image and has a link, in a document of version `major`.
+fn furnished(mut builder: DocumentBuilder) -> Document {
+    builder.set_language("en");
+    let form = FormXObject {
+        bbox: [0.0, 0.0, 9.0, 9.0],
+        matrix: None,
+        group: None,
+        content: b"0 0 9 9 re f",
+    };
+    assert!(builder.add_form(b"Fm1", &form));
+    assert!(builder.add_image(b"Im1", &grey()));
+    builder.add_page(200.0, 200.0, |page| {
+        page.tagged(b"P", |page| assert!(page.form(b"Fm1")));
+        page.tagged_with(&Tag::new(b"Figure").alt("Grey"), |page| {
+            page.image(b"Im1", 50.0, 50.0, 20.0, 20.0);
+        });
+        let target = Target::Uri("https://example.org/".into());
+        assert!(page.link(10.0, 10.0, 60.0, 30.0, &target));
+    });
+    authored("a furnished page", builder.finish())
+}
+
+/// The files of `holder`, by the reader that is for it.
+fn files_of(doc: &Document, holder: &FileHolder) -> Vec<AssociatedFile> {
+    match holder {
+        FileHolder::Document => doc.associated_files(),
+        FileHolder::Structure => doc.structure_associated_files(),
+        FileHolder::Page(page) => doc.page(*page).expect("a page").associated_files(),
+        FileHolder::Object(object) => doc.associated_files_of(*object),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Every holder there is but a document part, in a document that is there: files are put beside
+/// what it has, read back from the saved increment and from a rewrite, and taken away one after
+/// the other, their bytes going with them.
+#[test]
+fn an_existing_document_is_given_files_and_loses_them() {
+    let doc = furnished(DocumentBuilder::with_version(2, 0));
+    let bytes = doc.cos().bytes().to_vec();
+    let link = doc.page(0).expect("a page").annotation_list().annotations[0].reference;
+    let element = elements(&doc)[0].reference.expect("an object");
+    let holders = [
+        FileHolder::Document,
+        FileHolder::Structure,
+        FileHolder::Page(0),
+        FileHolder::Object(link.expect("an object")),
+        FileHolder::Object(element),
+        FileHolder::Object(form_ref(&doc, b"Fm1")),
+        FileHolder::Object(form_ref(&doc, b"Im1")),
+    ];
+    let name = |at: usize, which: &str| format!("{at}{which}.txt");
+
+    let mut editor = doc.editor();
+    for (at, holder) in holders.iter().enumerate() {
+        for which in ["a", "b"] {
+            let file = named(&name(at, which));
+            let specification = editor.associate_file(holder, &file).expect("a holder");
+            assert!(editor.get(specification).is_some());
+        }
+    }
+    let whole = WriteOptions {
+        original_numbers: true,
+        ..WriteOptions::default()
+    };
+    for options in [incremental(), whole] {
+        let given = rewritten("a document given files", &bytes, editor.save(&options));
+        for (at, holder) in holders.iter().enumerate() {
+            let files = files_of(&given, holder);
+            let expected = [name(at, "a"), name(at, "b")];
+            let found: Vec<&str> = files
+                .iter()
+                .filter_map(|file| file.filename.as_deref())
+                .collect();
+            assert_eq!(found, expected, "{holder:?}");
+            let first = &files[0];
+            assert_eq!(first.relationship, Some(FileRelationship::Supplement));
+            assert_eq!(first.description.as_deref(), Some("What it is of"));
+            assert_eq!(first.mime_type.as_deref(), Some("text/plain"));
+            let data = given.embedded_file_data(first.stream.expect("embedded"));
+            assert_eq!(data.expect("it reads").data, expected[0].as_bytes());
+        }
+        // The page is what it was: a form and an image that have files draw what they did.
+        let page = |doc: &Document| doc.page(0).expect("a page").render(&Default::default());
+        assert_eq!(page(&given).data, page(&doc).data);
+    }
+
+    let given = rewritten(
+        "a document given files",
+        &bytes,
+        editor.save(&incremental()),
+    );
+    let had = given.cos().bytes().to_vec();
+    let mut editor = given.editor();
+    for holder in &holders {
+        assert_eq!(
+            editor.remove_associated_file(holder, 2),
+            Err(AssociateError::NoSuchFile(2))
+        );
+        assert_eq!(
+            editor.remove_associated_file(holder, 0),
+            Ok(Detached::Deleted)
+        );
+    }
+    let fewer = rewritten("a file less for each", &had, editor.save(&incremental()));
+    for (at, holder) in holders.iter().enumerate() {
+        let files = files_of(&fewer, holder);
+        assert_eq!(names(&files), [Some(name(at, "b").as_str())]);
+        let gone = files_of(&given, holder)[0].clone();
+        for object in [gone.specification, gone.stream] {
+            let object = fewer.cos().get(object.expect("an object"));
+            assert!(object.is_ok_and(|object| object.is_null()), "{holder:?}");
+        }
+    }
+    for holder in &holders {
+        assert_eq!(
+            editor.remove_associated_file(holder, 0),
+            Ok(Detached::Deleted)
+        );
+        assert_eq!(
+            editor.remove_associated_file(holder, 0),
+            Err(AssociateError::NoSuchFile(0))
+        );
+    }
+    let none = rewritten("no files", &had, editor.save(&incremental()));
+    for holder in &holders {
+        assert!(files_of(&none, holder).is_empty());
+    }
+    let catalog = none.cos().catalog().expect("a catalog");
+    assert!(
+        !catalog.contains_key(none.cos().intern(b"AF")),
+        "nor an empty list"
+    );
+}
+
+/// A list that two holders share, and a file that both have, stay as they are for the one that
+/// nothing is done to.
+#[test]
+fn what_two_holders_share_is_left_to_the_other() {
+    let doc = furnished(DocumentBuilder::with_version(2, 0));
+    let bytes = doc.cos().bytes().to_vec();
+    let mut editor = doc.editor();
+    let (page, form) = (
+        FileHolder::Page(0),
+        FileHolder::Object(form_ref(&doc, b"Fm1")),
+    );
+    let shared = editor
+        .associate_file(&page, &named("shared.txt"))
+        .expect("a page");
+    let list = editor.allocate();
+    editor.put(list, Object::Array(vec![Object::Ref(shared)]));
+    let own = editor.page_refs()[0];
+    for holder in [own, form_ref(&doc, b"Fm1")] {
+        let mut dict = editor
+            .get(holder)
+            .expect("it")
+            .as_dict()
+            .expect("it")
+            .clone();
+        dict.insert(editor.intern(b"AF"), Object::Ref(list));
+        assert!(editor.put_dict_stated(holder, dict));
+    }
+    editor
+        .associate_file(&form, &named("own.txt"))
+        .expect("a form");
+    assert_eq!(
+        editor.remove_associated_file(&form, 0),
+        Ok(Detached::HeldElsewhere)
+    );
+    let saved = rewritten(
+        "a list that was shared",
+        &bytes,
+        editor.save(&incremental()),
+    );
+    assert_eq!(names(&files_of(&saved, &page)), [Some("shared.txt")]);
+    assert_eq!(names(&files_of(&saved, &form)), [Some("own.txt")]);
+}
+
+/// Where a document cannot have a file, what has none and what is no file, each refused by name
+/// and with nothing changed.
+#[test]
+fn a_file_is_refused_where_the_document_cannot_have_it() {
+    #[track_caller]
+    fn refused(doc: &Document, holder: FileHolder, file: &NewAssociatedFile, why: AssociateError) {
+        let mut editor: DocumentEditor = doc.editor();
+        editor.keep_journal();
+        let untouched = editor.save(&incremental());
+        assert_eq!(editor.associate_file(&holder, file), Err(why));
+        assert!(editor.save(&incremental()) == untouched);
+        assert_eq!(editor.undo(), None);
+    }
+    let file = named("a.txt");
+    let old = furnished(DocumentBuilder::with_version(1, 7));
+    let why = AssociateError::Version((1, 7));
+    refused(&old, FileHolder::Document, &file, why.clone());
+    // Before 2.0 it is PDF/A-3 that has them, and no part before it.
+    let part = |part, level| {
+        let mut builder = DocumentBuilder::archival(archival(part, level));
+        builder.add_page(100.0, 100.0, |_| {});
+        authored("an archival page", builder.finish())
+    };
+    let two = part(ArchivalPart::Two, Some(ArchivalLevel::B));
+    refused(&two, FileHolder::Document, &file, why);
+    let three = part(ArchivalPart::Three, Some(ArchivalLevel::B));
+    let mut editor = three.editor();
+    editor
+        .associate_file(&FileHolder::Document, &file)
+        .expect("part 3 has files");
+    let saved = rewritten(
+        "a part 3 document",
+        three.cos().bytes(),
+        editor.save(&incremental()),
+    );
+    assert_eq!(names(&saved.associated_files()), [Some("a.txt")]);
+    assert_eq!(saved.validate_pdfa().findings, []);
+
+    // Part 4 is of 2.0, and has one where it lists its files and is of level F: what is written
+    // under the profile is refused where it is not.
+    let four = part(ArchivalPart::Four, Some(ArchivalLevel::F));
+    let mut editor = four.editor();
+    editor
+        .associate_file(&FileHolder::Document, &file)
+        .expect("a document of 2.0");
+    let profile = archival(ArchivalPart::Four, Some(ArchivalLevel::F));
+    let saved = write::save_archival(&mut editor, &SaveOptions::default(), &profile);
+    match saved {
+        Err(NotArchival { refusals, .. }) => {
+            assert!(
+                refusals.contains(&ArchivalRefusal::AssociatedFile),
+                "{refusals:?}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    let own = EmbeddedFile {
+        name: "a.txt".to_owned(),
+        filename: "a.txt".to_owned(),
+        mime_type: Some("text/plain".to_owned()),
+        data: b"a.txt".to_vec(),
+        ..EmbeddedFile::default()
+    };
+    editor.attach_file(&own).expect("one of the document's own");
+    // 6.9 has each say what it is to the document.
+    let data = Object::Name(editor.intern(b"Data"));
+    let said = editor.set_entry("/Root/Names/EmbeddedFiles/Names/1/AFRelationship", data);
+    assert!(said.is_ok(), "{said:?}");
+    let saved = write::save_archival(&mut editor, &SaveOptions::default(), &profile);
+    let saved = saved.expect("a document that lists its files has room for one");
+    let saved = Document::open(saved.bytes).expect("it opens");
+    assert_eq!(names(&saved.associated_files()), [Some("a.txt")]);
+
+    let doc = furnished(DocumentBuilder::with_version(2, 0));
+    let mut untagged = DocumentBuilder::with_version(2, 0);
+    untagged.add_base_font(b"F1", b"Helvetica");
+    untagged.add_page(100.0, 100.0, |page| page.text(b"F1", 9.0, 9.0, 9.0, "text"));
+    let untagged = authored("an untagged page", untagged.finish());
+    let fonts = untagged.fonts();
+    let font = FileHolder::Object(fonts[0].reference.expect("an object"));
+    let nothing = FileHolder::Object(ObjRef::new(999, 0));
+    for (doc, holder) in [
+        (&doc, FileHolder::Page(1)),
+        (&doc, nothing),
+        (&untagged, FileHolder::Structure),
+        (&untagged, font),
+    ] {
+        refused(doc, holder, &file, AssociateError::NoSuchHolder(holder));
+    }
+    let mut unwritable = named("a.txt");
+    unwritable.mime_type = "text; charset=utf-8".to_owned();
+    for file in [&unwritable, &named("")] {
+        refused(&doc, FileHolder::Page(0), file, AssociateError::Unwritable);
+    }
+}

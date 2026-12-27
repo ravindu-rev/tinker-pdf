@@ -55,12 +55,13 @@ use tinker_pdf::{
     annotate, clean, field_flags, impose, inspect, outline_text, redact, structure, trim, write,
     Action, AnnotationKind, ArchivalLevel, ArchivalPart, ArchivalProfile, BilevelCodec, Bitmap,
     CacheLimits, ContinuousCodec, Date, Dict, Document, DocumentEditor, ExportOptions, Field,
-    FieldEvent, FieldKind, FlattenPolicy, HostResources, HtmlBox, ImagePolicy, ImageRecoding,
-    InferenceOptions, LayerBase, LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions,
-    Merge, MergeOptions, Name, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object,
-    OpenOptions, PageArrangement, PageMode, PageTransition, Rect, RenderOptions, ResourceName,
-    ResourceProvider, Sanitise, SaveOptions, Script, StampPlacement, SvgOptions, TableOptions,
-    TableSource, TransitionStyle, VisualOptions, WriteMode, WriteOptions,
+    FieldEvent, FieldKind, FileHolder, FileRelationship, FlattenPolicy, HostResources, HtmlBox,
+    ImagePolicy, ImageRecoding, InferenceOptions, LayerBase, LayerEntry, LayerMembership,
+    LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name, NewAssociatedFile, NewField,
+    NewFieldKind, NewLayerConfiguration, ObjRef, Object, OpenOptions, PageArrangement, PageMode,
+    PageTransition, Rect, RenderOptions, ResourceName, ResourceProvider, Sanitise, SaveOptions,
+    Script, StampPlacement, SvgOptions, TableOptions, TableSource, TransitionStyle, VisualOptions,
+    WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use tinker_pdf_cos::WarningKind;
@@ -1456,6 +1457,31 @@ const EDITS: &[Edit] = &[
         done.join("\n")
     }),
     ("reset the form", |_, editor| told(&editor.reset_form())),
+    ("associate files", |document, editor| {
+        let (key, two) = (editor.intern(b"Version"), editor.intern(b"2.0"));
+        editor.update_catalog(|catalog| {
+            catalog.insert(key, Object::Name(two));
+        });
+        let new = b"new".to_vec();
+        let file = NewAssociatedFile::new("new.txt", "text/plain", FileRelationship::Data, new);
+        let mut holders = vec![FileHolder::Document, FileHolder::Structure];
+        for page in document.pages() {
+            holders.push(FileHolder::Page(page.index()));
+            // One that is written in its page has an object in the twin alone.
+            let annotations = page.annotation_list().annotations.into_iter();
+            let annotations = annotations.filter_map(|annotation| annotation.reference);
+            holders.extend(annotations.take(4).map(FileHolder::Object));
+        }
+        let elements = document.structure();
+        let elements = elements.iter().flat_map(|tree| tree.elements());
+        let elements = elements.filter_map(|element| element.reference);
+        holders.extend(elements.map(FileHolder::Object));
+        let done = holders.iter().map(|holder| {
+            let added = [(); 2].map(|()| editor.associate_file(holder, &file).is_ok());
+            (added, editor.remove_associated_file(holder, 0))
+        });
+        told(&done.collect::<Vec<_>>())
+    }),
     ("have things done", |document, editor| {
         let next = [Action::Named(b"NextPage".to_vec())];
         let script = [Action::JavaScript(Script::Source("var a;".to_owned()))];

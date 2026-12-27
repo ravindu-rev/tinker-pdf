@@ -159,6 +159,7 @@ pub use edit::{
     FieldEvent, FillError, FillRejection, FlagChange, NewField, NewFieldKind, RadioButton,
     SkippedWidget, WidgetDefect,
 };
+pub use edit::{AssociateError, FileHolder};
 #[doc(hidden)]
 pub use edit::{
     Dressing, Given, LaidTemplate, MadePage, MadePages, MadeTemplate, TemplateSource, Unlaid,

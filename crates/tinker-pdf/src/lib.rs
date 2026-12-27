@@ -805,15 +805,17 @@ pub use tinker_pdf_cos::{ArticleError, ArticleThread, Bead};
 /// fields cannot be named cannot be read. [`SaveRefusal`] is what
 /// [`DocumentEditor::check_save`] and [`DocumentEditor::check_decrypt`]
 /// answer with: whether a save would undo an encryption. [`Detached`] is what
-/// [`DocumentEditor::detach_file`] answers with. [`FlattenPolicy`] says which
+/// [`DocumentEditor::detach_file`] answers with, [`FileHolder`] what
+/// [`DocumentEditor::associate_file`] gives a file to, and [`AssociateError`] why
+/// it did not. [`FlattenPolicy`] says which
 /// annotations [`DocumentEditor::flatten`] is for, and [`Flattened`] what became
 /// of them.
 pub use tinker_pdf_cos::{
-    AttachError, DeletedObject, Detached, Duplex, EmbeddedFile, EnforcedPreference, EntryHolder,
-    FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, LabelStyle, MarkInfo, MetadataSync,
-    NonFullScreenPageMode, PageArrangement, PageBoundary, PageLabelError, PageLabelRange, PageMode,
-    PathStep, PrintScaling, ReadingDirection, Removal, RemovedEntry, Sanitise, SanitiseReport,
-    SaveRefusal, TreeWriteError, ViewerPreferences, WhyKept,
+    AssociateError, AttachError, DeletedObject, Detached, Duplex, EmbeddedFile, EnforcedPreference,
+    EntryHolder, FileHolder, FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, LabelStyle,
+    MarkInfo, MetadataSync, NonFullScreenPageMode, PageArrangement, PageBoundary, PageLabelError,
+    PageLabelRange, PageMode, PathStep, PrintScaling, ReadingDirection, Removal, RemovedEntry,
+    Sanitise, SanitiseReport, SaveRefusal, TreeWriteError, ViewerPreferences, WhyKept,
 };
 /// Form calculations: running the `/AA` calculate actions a form carries.
 ///

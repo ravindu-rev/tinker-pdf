@@ -853,6 +853,22 @@ it was.
 - `embed_file(&EmbeddedFile)` writes a file's stream and files it nowhere, for a
   file specification that is not the document's own; `annotate::embed` is that
   for an annotation (below).
+- `associate_file(&FileHolder, &NewAssociatedFile)` associates a file with something
+  the document has (ISO 32000-2 14.13), as a `FileHolder` names it: the document as a
+  whole, its structure tree, a page, an annotation, a structure element, or a form or an
+  image XObject. It is embedded as the builder embeds one, under a specification that
+  says what the file is to its holder, and is the last in the holder's `/AF`, where
+  `Document::associated_files_of` and the readers beside it find it
+  (`an_existing_document_is_given_files_and_loses_them`).
+  `remove_associated_file(&FileHolder, at)` takes out the one at a place of that list and
+  answers as `detach_file` does: what only that specification had is deleted with it. Two
+  holders that share a list, or a file, are two from then on, and what is done to one is
+  not done to the other (`what_two_holders_share_is_left_to_the_other`). A document has
+  such files from version 2.0 on, and before it where its metadata says that it is
+  PDF/A-3; in any other, for what is nothing that has files and for a file that cannot be
+  written, the answer is an `AssociateError`. Whether an archive may have the file is
+  for the save under its profile to say, `write::save_archival`, which refuses it where
+  the part does ([pdfa](pdfa.md)).
 - `set_outline(&[OutlineEntry])` adds an outline or replaces one, in the
   builder's own vocabulary: a `Target::Page` is an **explicit** destination
   naming the page by reference (ruling 6), so it is never collapsed into a name
@@ -4582,7 +4598,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
 `attach_file()`, `attached_file()`, `replace_attached_file()`, `detach_file()`,
-`detach_files()`, `attach_encrypted_payload()`, `embed_file()`,
+`detach_files()`, `attach_encrypted_payload()`, `embed_file()`, `associate_file()`,
+`remove_associated_file()`,
 `set_portfolio()`, `set_portfolio_details()`,
 `move_portfolio_file()`, `set_outline()`, `set_article_threads()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
@@ -4593,8 +4610,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `save(&WriteOptions) -> Vec<u8>`. The document operations' types are on the
 facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`, `ArticleThread`,
 `Bead`, `ArticleError`,
-`EmbeddedFile`, `AttachError`, `Detached`, `MetadataSync`, `ViewerPreferences` and its
-enums, `PageMode`, `PageArrangement`, `MarkInfo`, `PageBoundary`, `LayerUsage` with
+`EmbeddedFile`, `AttachError`, `Detached`, `FileHolder`, `AssociateError`,
+`MetadataSync`, `ViewerPreferences` and its enums, `PageMode`, `PageArrangement`, `MarkInfo`, `PageBoundary`, `LayerUsage` with
 `PageElement` and `PrintElement`, `LayerMembership` with `LayerPolicy` and
 `LayerExpression`, `NewLayerConfiguration` with `LayerBase` and `LayerEntry`,
 `TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`, for flattening

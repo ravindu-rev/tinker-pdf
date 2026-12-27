@@ -31,6 +31,7 @@ pub mod annot;
 mod annotations;
 mod archival;
 mod articles;
+mod associated;
 mod basis;
 mod boxes;
 mod collection;
@@ -83,6 +84,7 @@ pub use forms::{
 
 pub use actions::{Applied, Performed};
 pub use articles::ArticleError;
+pub use associated::{AssociateError, FileHolder};
 pub use collection::PortfolioError;
 pub use docops::{byte_file_name, pdf_date, PageLabelError, PageLabelRange};
 #[doc(hidden)]

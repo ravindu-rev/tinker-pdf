@@ -25,15 +25,16 @@ use tinker_pdf_cos::edit::{PageDrawing, Performed};
 use tinker_pdf_cos::form::flags;
 use tinker_pdf_cos::{
     limits, pages, parse_object_at, Action, ActionPlace, ArticleThread, Bead, ChoiceOption,
-    CosDocument, Date, DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor,
-    Dressing, EmbeddedFile, Encryption, Field, FlagChange, FlattenPolicy, FormXObject, Given,
-    GraftMap, ImageData, Journal, JournalEntry, JournalError, LabelStyle, LaidTemplate,
-    LayerMembership, LayerPolicy, LayerUsage, MarkInfo, Metadata, NewField, NewFieldKind,
-    NewLayerConfiguration, ObjRef, Object, OutlineEntry, PageArrangement, PageBoundary, PageForm,
-    PageLabelRange, PageLayout, PageMode, PageTransition, PayloadEncryption, Rect, Resolve,
-    Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest, SigningTarget, StampPlacement,
-    StreamData, Target, TemplateSource, TimestampRequest, Timestamper, TransitionStyle, Trapped,
-    ValidationData, ViewerPreferences, WarningSink, WriteMode, WriteOptions,
+    CosDocument, Date, DestKind, Detached, DeveloperExtension, Dict, DigestAlgorithm,
+    DocumentEditor, Dressing, EmbeddedFile, Encryption, Field, FileHolder, FileRelationship,
+    FlagChange, FlattenPolicy, FormXObject, Given, GraftMap, ImageData, Journal, JournalEntry,
+    JournalError, LabelStyle, LaidTemplate, LayerMembership, LayerPolicy, LayerUsage, MarkInfo,
+    Metadata, NewAssociatedFile, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object,
+    OutlineEntry, PageArrangement, PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode,
+    PageTransition, PayloadEncryption, Rect, Resolve, Sanitise, ScriptPolicy, SignRefused, Signer,
+    SigningRequest, SigningTarget, StampPlacement, StreamData, Target, TemplateSource,
+    TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData, ViewerPreferences,
+    WarningSink, WriteMode, WriteOptions,
 };
 
 // ---- the document ------------------------------------------------------------
@@ -1087,6 +1088,23 @@ fn on_forms() -> Vec<Row> {
             let next = Action::Named(b"NextPage".to_vec());
             editor.set_actions(&ActionPlace::Open, &[next]).is_ok()
         }),
+        after("associate_file", of_version_two, |editor, _| {
+            let file = associated("new.txt");
+            editor.associate_file(&FileHolder::Page(0), &file).is_ok()
+        }),
+        after(
+            "remove_associated_file",
+            |editor| {
+                of_version_two(editor)?;
+                let file = associated("new.txt");
+                editor.associate_file(&FileHolder::Page(0), &file).ok()?;
+                Some(Vec::new())
+            },
+            |editor, _| {
+                let gone = editor.remove_associated_file(&FileHolder::Page(0), 0);
+                gone == Ok(Detached::Deleted)
+            },
+        ),
         row("set_document_script", |editor, _| {
             editor.set_document_script("new", "var added;").is_ok()
         }),
@@ -1196,6 +1214,19 @@ fn on_forms() -> Vec<Row> {
 }
 
 /// The field of this name.
+/// Has the document declare PDF 2.0, which some of what is put into one is from.
+fn of_version_two(editor: &mut DocumentEditor) -> Option<Vec<ObjRef>> {
+    let (key, two) = (editor.intern(b"Version"), editor.intern(b"2.0"));
+    let declare = |catalog: &mut Dict| {
+        catalog.insert(key, Object::Name(two));
+    };
+    editor.update_catalog(declare).then(Vec::new)
+}
+
+fn associated(name: &str) -> NewAssociatedFile {
+    NewAssociatedFile::new(name, "text/plain", FileRelationship::Data, b"new".to_vec())
+}
+
 fn field_named(editor: &DocumentEditor, name: &str) -> Option<Field> {
     editor.fields().into_iter().find(|field| field.name == name)
 }
