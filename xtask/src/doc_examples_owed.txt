@@ -77,7 +77,6 @@ tinker_pdf::media::rendition
 tinker_pdf::media::rich
 tinker_pdf::media::sound
 tinker_pdf::minify
-tinker_pdf::mobi
 tinker_pdf::netpbm
 tinker_pdf::ocr::import
 tinker_pdf::ocr::layer

@@ -18,6 +18,89 @@
 //! What the text is, markup with places in it, and the pictures and tables that the other
 //! records are, is not read here.
 //!
+//! # A book, read
+//!
+//! Its name, who wrote it and the text, which is markup:
+//!
+//! ```
+//! # let file = b"The_mill\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0_\0\0\0\0\0\
+//! #     \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0BOOKMOBI\0\0\0\0\0\0\0\0\0\x02\0\0\0`\0\0\0\0\0\0\
+//! #     \x017\0\0\0\x02\0\0\0\x02\0\0\0\0\0`\0\x01\x10\0\0\0\0\0MOBI\0\0\0t\0\0\0\x02\0\0\xFD\
+//! #     \xE9\0\0\0M\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+//! #     \0\0\0\0\0\0\0\0\0\0\0\x02\0\0\0\xB8\0\0\0\x1F\0\0\0\t\0\0\0\0\0\0\0\0\0\0\0\x04\xFF\
+//! #     \xFF\xFF\xFF\xFF\xFF\xFF\xFF\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0@EXTH\0\0\02\0\0\0\x03\0\0\
+//! #     \0d\0\0\0\x10J. Marsh\0\0\x02\x0C\0\0\0\nen\0\0\0\xC9\0\0\0\x0C\0\0\0\0\0\0The mill, \
+//! #     and what became of it<html><body><h1>The\xEDill</\x80h<p>It\xF3tood\xE2y\xF4\x80\xE0r\
+//! #     iver\xF5ntil\x80\x87\xF4ook\xE9t.</p></\x82k/\x82\xD2";
+//! use tinker_pdf::mobi::{MobiBook, TextEncoding};
+//!
+//! let book = MobiBook::read(file.to_vec())?;
+//! assert_eq!(book.title()?, "The mill, and what became of it");
+//! let encoding: TextEncoding = book.encoding()?;
+//! // An author is a record of kind 100.
+//! let metadata = book.metadata()?;
+//! let author = metadata.iter().find(|record| record.kind == 100).ok_or("an author")?;
+//! assert_eq!(encoding.decode(&author.data), "J. Marsh");
+//! let text = encoding.decode(&book.text()?);
+//! assert!(text.starts_with("<html><body><h1>The mill</h1><p>It stood by the river"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What the headers say is there by the names of its fields, and what has none
+//! of this module's by where it stands:
+//!
+//! ```
+//! # let file = b"The_mill\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0_\0\0\0\0\0\
+//! #     \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0BOOKMOBI\0\0\0\0\0\0\0\0\0\x02\0\0\0`\0\0\0\0\0\0\
+//! #     \x017\0\0\0\x02\0\0\0\x02\0\0\0\0\0`\0\x01\x10\0\0\0\0\0MOBI\0\0\0t\0\0\0\x02\0\0\xFD\
+//! #     \xE9\0\0\0M\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+//! #     \0\0\0\0\0\0\0\0\0\0\0\x02\0\0\0\xB8\0\0\0\x1F\0\0\0\t\0\0\0\0\0\0\0\0\0\0\0\x04\xFF\
+//! #     \xFF\xFF\xFF\xFF\xFF\xFF\xFF\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0@EXTH\0\0\02\0\0\0\x03\0\0\
+//! #     \0d\0\0\0\x10J. Marsh\0\0\x02\x0C\0\0\0\nen\0\0\0\xC9\0\0\0\x0C\0\0\0\0\0\0The mill, \
+//! #     and what became of it<html><body><h1>The\xEDill</\x80h<p>It\xF3tood\xE2y\xF4\x80\xE0r\
+//! #     iver\xF5ntil\x80\x87\xF4ook\xE9t.</p></\x82k/\x82\xD2";
+//! use tinker_pdf::mobi::{
+//!     ExthRecord, MobiBook, MobiHeader, PalmRecord, TextCompression, TextHeader,
+//! };
+//!
+//! let book = MobiBook::read(file.to_vec())?;
+//! let header: TextHeader = book.header;
+//! assert_eq!((header.compression, header.text_length), (TextCompression::PalmDoc, 96));
+//! // The language is at offset 92 of the first record, and 9 is English.
+//! let mobi: &MobiHeader = book.mobi.as_ref().ok_or("it is no PalmDOC")?;
+//! assert_eq!((mobi.locale, mobi.word(92)), (Some(9), Some(9)));
+//! // Kind 201 says which of the pictures the cover is.
+//! let metadata = book.metadata()?;
+//! let cover = metadata.iter().find(|record| record.kind == 201);
+//! assert_eq!(cover.and_then(ExthRecord::number), Some(0));
+//! let text: &PalmRecord = &book.database.records[1];
+//! assert_eq!(text.range.end, file.len());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One whose text is damaged still has a name, and says which record of the
+//! text it is:
+//!
+//! ```
+//! # let file = b"The_mill\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0_\0\0\0\0\0\
+//! #     \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0BOOKMOBI\0\0\0\0\0\0\0\0\0\x02\0\0\0`\0\0\0\0\0\0\
+//! #     \x017\0\0\0\x02\0\0\0\x02\0\0\0\0\0`\0\x01\x10\0\0\0\0\0MOBI\0\0\0t\0\0\0\x02\0\0\xFD\
+//! #     \xE9\0\0\0M\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+//! #     \0\0\0\0\0\0\0\0\0\0\0\x02\0\0\0\xB8\0\0\0\x1F\0\0\0\t\0\0\0\0\0\0\0\0\0\0\0\x04\xFF\
+//! #     \xFF\xFF\xFF\xFF\xFF\xFF\xFF\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0@EXTH\0\0\02\0\0\0\x03\0\0\
+//! #     \0d\0\0\0\x10J. Marsh\0\0\x02\x0C\0\0\0\nen\0\0\0\xC9\0\0\0\x0C\0\0\0\0\0\0The mill, \
+//! #     and what became of it<html><body><h1>The\xEDill</\x80h<p>It\xF3tood\xE2y\xF4\x80\xE0r\
+//! #     iver\xF5ntil\x80\x87\xF4ook\xE9t.</p></\x82k/\x82\xD2";
+//! use tinker_pdf::mobi::{MobiBook, MobiError};
+//!
+//! // Without its last byte, as a download that broke off leaves it.
+//! let book = MobiBook::read(file[..file.len() - 1].to_vec())?;
+//! assert_eq!(book.title()?, "The mill, and what became of it");
+//! assert_eq!(book.text_record(0), Err(MobiError::TextMalformed(0)));
+//! assert_eq!(book.text_record(1), Err(MobiError::NoSuchRecord(1)));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # What refuses, and what that costs
 //!
 //! A record that is not as the description has it is a [`MobiError`] that says which it is
