@@ -6,7 +6,7 @@ package io.github.ravindu_rev.tinkerpdf;
 public enum PathDefect {
     /** Nothing, or nothing left after resolution. */
     EMPTY,
-    /** Past <code>super::MAX_OCF_PATH_LEN</code>. */
+    /** Past <code>MAX_OCF_PATH_LEN</code>. */
     TOO_LONG,
     /**
      * A leading <code>/</code>. §4.2.3's paths are relative to the container root and a

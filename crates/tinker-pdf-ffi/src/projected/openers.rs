@@ -672,7 +672,7 @@ pub type TpdfOfdWarning = TpdfValue;
 
 /// `LineBreaking`.
 ///
-/// How a paragraph is broken into lines.
+/// How a paragraph is broken into lines (`Typography::line_breaking`).
 pub type TpdfLineBreaking = TpdfValue;
 
 /// `Typography`.

@@ -255,7 +255,7 @@ module TinkerPdf
   # Why a reference is not a container path.
   #
   # EMPTY:: Nothing, or nothing left after resolution.
-  # TOO_LONG:: Past `super::MAX_OCF_PATH_LEN`.
+  # TOO_LONG:: Past `MAX_OCF_PATH_LEN`.
   # ABSOLUTE:: A leading `/`. §4.2.3's paths are relative to the container root and a container has no absolute one.
   # SCHEME:: The first segment carries a `:`, which is how a scheme is spelled — an `http:` or a `data:` reference names something outside the container, and this engine performs no I/O of any kind.
   # CLIMBS_OUT:: A `..` that climbs above the container root.
@@ -720,8 +720,9 @@ module TinkerPdf
       end
     end
 
-    # RFC 3986 §5.2 for the path-only references a container holds, with §4.2.3's
-    # restrictions applied to the result.
+    # The container path that `reference` names, written in the document at `referring`: RFC 3986
+    # §5.2 for the path-only references a container holds, with §4.2.3's restrictions applied to
+    # the result.
     def self.resolve_reference(referring, reference, limits)
       Crossing.open do |call|
         call.answer('t') { |out, out_length| Native.tpdf_epub_ocf_resolve_reference(call.text(referring, 'referring'), call.text(reference, 'reference'), call.value(limits, '#400;', 'limits'), out, out_length) }

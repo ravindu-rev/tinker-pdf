@@ -790,7 +790,7 @@ public abstract partial record Standalone : IValue
 /// RFC 2397's <c>data:</c> URLs, answered from their own bytes; every other
 /// reference handed to the provider behind.
 /// </summary>
-/// <param name="Value">RFC 2397's <c>data:</c> URLs, answered from their own bytes; every other reference handed to the provider behind.</param>
+/// <param name="Value">Value</param>
 public sealed partial record DataUrls(HostResources Value) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
@@ -2324,7 +2324,7 @@ public abstract partial record OfdWarning : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
-/// <summary>How a paragraph is broken into lines.</summary>
+/// <summary>How a paragraph is broken into lines (<c>Typography::line_breaking</c>).</summary>
 public enum LineBreaking
 {
     /// <summary>Line by line, each with as much as it has room for.</summary>
@@ -2375,6 +2375,27 @@ public enum BuildFeature
     Ofd = 4,
     /// <summary><c>xps</c>: XPS and OpenXPS documents.</summary>
     Xps = 5,
+    /// <summary><c>fb2</c>: FictionBook 2 books, loose or in a ZIP of the one file.</summary>
+    Fb2 = 6,
+    /// <summary><c>mail</c>: mails, by <c>Document::open_mail</c>.</summary>
+    Mail = 7,
+    /// <summary>
+    /// <c>markdown</c>: Markdown, by <c>Document::open_markdown</c> and
+    /// <c>FromHtml::from_markdown</c>.
+    /// </summary>
+    Markdown = 8,
+    /// <summary><c>text</c>: plain texts, by <c>Document::open_text</c>.</summary>
+    Text = 9,
+    /// <summary>
+    /// <c>html</c>: HTML and CSS, opened and made into documents (<c>FromHtml</c>), the
+    /// layout API, HTML in a box on a page, and rich text shown in its own style.
+    /// </summary>
+    Html = 10,
+    /// <summary>
+    /// <c>svg</c>: SVG, opened, placed on a page (<c>Artwork</c>) and drawn as the glyphs
+    /// of a colour font.
+    /// </summary>
+    Svg = 11,
 }
 
 /// <summary>The calls of <see cref="BuildFeature"/>.</summary>

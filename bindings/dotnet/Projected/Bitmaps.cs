@@ -189,7 +189,8 @@ public sealed partial class Bitmap
     /// <summary>
     /// Every colour byte <c>v</c> becomes <c>255 - v</c>, in every format: light
     /// complemented, ink the ink of the complementary light, Lab's <c>L*</c> turned
-    /// over and <c>a*</c> and <c>b*</c> reflected.
+    /// over and <c>a*</c> and <c>b*</c> reflected. A sample of sixteen bits becomes
+    /// <c>65 535 - S</c>.
     /// </summary>
     public void Invert()
     {
@@ -215,7 +216,8 @@ public sealed partial class Bitmap
     /// Whether every pixel is opaque black or opaque white: its sRGB <c>(0, 0,</c>
     /// 0)<c> or </c>(255, 255, 255)<c>, read as a canvas reads its format, and its</c>
     /// alpha, where the format has one, 255. An ink pixel of all four inks is
-    /// black, as one of black ink alone is.
+    /// black, as one of black ink alone is. At sixteen bits a white is 65 535 in
+    /// each, and one a bit short of that is none.
     /// </summary>
     public bool? IsMonochrome()
     {
@@ -237,7 +239,7 @@ public sealed partial class Bitmap
     /// area filter: every pixel the average of the rectangle of this bitmap it
     /// covers — <c>[x · W / width, (x + 1) · W / width)</c> across, and likewise
     /// down — each pixel under it weighted by how much of it the rectangle
-    /// covers and each byte rounded half up. That is one rule down and up, at
+    /// covers and each component rounded half up. That is one rule down and up, at
     /// any ratio: shrunk, a pixel is an exact average; grown, a pixel inside
     /// one of this bitmap's is that pixel, and one across a boundary the two
     /// weighted by their share.

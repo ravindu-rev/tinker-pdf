@@ -542,7 +542,12 @@ export type SvgGlyphRefusal =
    * `tinker_pdf_svg` refused the document or the element: markup it does
    * not read, past a limit, or no element of the glyph's id.
    */
-  | { kind: "scene"; value: SvgReadRefusal };
+  | { kind: "scene"; value: SvgReadRefusal }
+  /**
+   * This build was made without what reads one, its feature `svg`
+   * (`BuildFeature::Svg`).
+   */
+  | { kind: "not_in_this_build" };
 /** Why a glyph's record names no document this reader hands back. */
 export type SvgRefusal =
   /**

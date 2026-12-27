@@ -6,7 +6,7 @@ package io.github.ravindu_rev.tinkerpdf;
  * RFC 2397's <code>data:</code> URLs, answered from their own bytes; every other
  * reference handed to the provider behind.
  *
- * @param value RFC 2397's <code>data:</code> URLs, answered from their own bytes; every other reference handed to the provider behind.
+ * @param value value
  */
 public record DataUrls(HostResources value) implements Value {
     static DataUrls read(BlockReader r) {

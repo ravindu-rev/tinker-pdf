@@ -914,7 +914,7 @@ internal static class Projected
             shown.Line(Value.Show(@one));
         }
         shown.Line(Value.Show(SourceMiss.At((8UL, 9UL))));
-        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.None, 16UL)), new OpenError.Limit(new LimitRefusal("t18\u00e9", 19UL, 20UL)), new OpenError.NotInThisBuild(BuildFeature.Images) })
+        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.None, 16UL)), new OpenError.Limit(new LimitRefusal("t18\u00e9", 19UL, 20UL)), new OpenError.NotInThisBuild(BuildFeature.Markdown) })
         {
             shown.Line(Value.Show(@one));
         }
@@ -3968,7 +3968,7 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
-        foreach (var @one in new BuildFeature[] { BuildFeature.Comics, BuildFeature.Epub, BuildFeature.Images, BuildFeature.Mobi, BuildFeature.Ofd, BuildFeature.Xps })
+        foreach (var @one in new BuildFeature[] { BuildFeature.Comics, BuildFeature.Epub, BuildFeature.Images, BuildFeature.Mobi, BuildFeature.Ofd, BuildFeature.Xps, BuildFeature.Fb2, BuildFeature.Mail, BuildFeature.Markdown, BuildFeature.Text, BuildFeature.Html, BuildFeature.Svg })
         {
             shown.Line(Shown.Arm(1545, (int)@one));
             shown.Line(Shown.Bool(@one.IsOn()));

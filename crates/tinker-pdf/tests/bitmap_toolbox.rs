@@ -27,6 +27,7 @@
 //! (`docs/design/sixteen-bit.md`).
 
 mod golden_support;
+mod written_support;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -2079,7 +2080,7 @@ fn a_page_rendered_at_sixteen_bits_is_worked_on_as_at_eight() {
             b"0.8 0.1 0.3 rg 10 10 40 30 re f 0.35 g 30.5 20.25 40 30 re f 0.2 w 5 5 m 85 55 l S",
         );
     });
-    let document = tinker_pdf::Document::open(builder.finish()).expect("it opens");
+    let document = written_support::authored("three shapes", builder.finish());
     let page = document.page(0).expect("a page");
     for format in [PixelFormat::Gray8, PixelFormat::Rgb8, PixelFormat::Bgra8] {
         let rendered = |format: PixelFormat| {

@@ -5869,7 +5869,7 @@ fn sources_script(out: &mut Shown) {
                 ],
             )],
         ),
-        record(80, 8, vec![Node::Arm { of: 1545, arm: 2 }]),
+        record(80, 8, vec![Node::Arm { of: 1545, arm: 8 }]),
     ])) {
         out.show(the_one);
     }
@@ -36878,6 +36878,12 @@ fn openers_script(out: &mut Shown) {
         Node::Arm { of: 1545, arm: 3 },
         Node::Arm { of: 1545, arm: 4 },
         Node::Arm { of: 1545, arm: 5 },
+        Node::Arm { of: 1545, arm: 6 },
+        Node::Arm { of: 1545, arm: 7 },
+        Node::Arm { of: 1545, arm: 8 },
+        Node::Arm { of: 1545, arm: 9 },
+        Node::Arm { of: 1545, arm: 10 },
+        Node::Arm { of: 1545, arm: 11 },
     ])) {
         out.show(the_one);
         out.show(&answer(|cx| {

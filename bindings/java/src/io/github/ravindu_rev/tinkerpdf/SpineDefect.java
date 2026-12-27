@@ -39,7 +39,7 @@ public sealed interface SpineDefect extends Value {
     /**
      * An SVG content document (§6.2) that would not read at all.
      *
-     * @param value An SVG content document (§6.2) that would not read at all.
+     * @param value value
      */
     record SvgUnreadable(SvgReadRefusal value) implements SpineDefect {
         @Override

@@ -395,7 +395,7 @@ public enum PathDefect
 {
     /// <summary>Nothing, or nothing left after resolution.</summary>
     Empty = 0,
-    /// <summary>Past <c>super::MAX_OCF_PATH_LEN</c>.</summary>
+    /// <summary>Past <c>MAX_OCF_PATH_LEN</c>.</summary>
     TooLong = 1,
     /// <summary>
     /// A leading <c>/</c>. §4.2.3's paths are relative to the container root and a
@@ -1282,8 +1282,9 @@ public static partial class EpubOcf
     }
 
     /// <summary>
-    /// RFC 3986 §5.2 for the path-only references a container holds, with §4.2.3's
-    /// restrictions applied to the result.
+    /// The container path that <c>reference</c> names, written in the document at <c>referring</c>: RFC 3986
+    /// §5.2 for the path-only references a container holds, with §4.2.3's restrictions applied to
+    /// the result.
     /// </summary>
     public static string ResolveReference(string referring, string reference, EpubLimits limits)
     {

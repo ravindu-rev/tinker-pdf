@@ -17525,10 +17525,10 @@ static inline TpdfZipWarning *tpdf_zip_warning_new_inflate(int value) {
 /* ---- epub::BookCost.
  * What one book spent against the caps that bound it (gap 31, milestone 13). */
 
-/* Manifest items admitted. See `MAX_EPUB_MANIFEST_ITEMS`. */
+/* Manifest items admitted. See `epub::MAX_EPUB_MANIFEST_ITEMS`. */
 static inline uint64_t tpdf_book_cost_manifest_items(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
 
-/* Spine `<itemref>`s admitted. See `MAX_EPUB_SPINE_ITEMS`. */
+/* Spine `<itemref>`s admitted. See `epub::MAX_EPUB_SPINE_ITEMS`. */
 static inline uint64_t tpdf_book_cost_spine_items(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
 
 /* CSS tokens charged across the book. See `tinker_pdf_css::limits::MAX_CSS_TOKENS`. */
@@ -17601,7 +17601,7 @@ typedef enum TpdfBookOptionDefectKind {
   TPDF_BOOK_OPTION_DEFECT_PAGE_HEIGHT = 1,
   /* The base font size is not finite, is not positive, or is larger than the page it would be set on. */
   TPDF_BOOK_OPTION_DEFECT_FONT_SIZE = 2,
-  /* The margin a creation call asked for is not finite, is negative, or leaves the page no content area (`crate::FromHtml`). A book's margin is `PAGE_MARGIN` and is never the caller's, so no book reports this. */
+  /* The margin a creation call asked for is not finite, is negative, or leaves the page no content area (`FromHtml`). A book's margin is `epub::PAGE_MARGIN` and is never the caller's, so no book reports this. */
   TPDF_BOOK_OPTION_DEFECT_MARGIN = 3,
   /* `crate::OpenOptions::address` is neither a path below the root its provider serves nor an absolute URL a reference can be resolved against, so the document was read as lying at the root. */
   TPDF_BOOK_OPTION_DEFECT_ADDRESS = 4,
@@ -17772,7 +17772,6 @@ static inline TpdfSpineDefect *tpdf_spine_defect_new_resource_missing(void) {
   return of;
 }
 
-/* An SVG content document (§6.2) that would not read at all. */
 static inline int tpdf_spine_defect_svg_unreadable_value(const TpdfSpineDefect *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SPINE_DEFECT_SVG_UNREADABLE ? tpdf_value_at(of, 0) : NULL)); }
 
 static inline TpdfSpineDefect *tpdf_spine_defect_new_svg_unreadable(int value) {
@@ -17960,7 +17959,7 @@ static inline TpdfOcfWarning *tpdf_ocf_warning_new_duplicate_path(void) {
 typedef enum TpdfPathDefectKind {
   /* Nothing, or nothing left after resolution. */
   TPDF_PATH_DEFECT_EMPTY = 0,
-  /* Past `super::MAX_OCF_PATH_LEN`. */
+  /* Past `MAX_OCF_PATH_LEN`. */
   TPDF_PATH_DEFECT_TOO_LONG = 1,
   /* A leading `/`. §4.2.3's paths are relative to the container root and a container has no absolute one. */
   TPDF_PATH_DEFECT_ABSOLUTE = 2,
@@ -34495,6 +34494,8 @@ typedef enum TpdfSvgGlyphRefusalKind {
   TPDF_SVG_GLYPH_REFUSAL_DOCUMENT = 0,
   /* `tinker_pdf_svg` refused the document or the element: markup it does not read, past a limit, or no element of the glyph's id. */
   TPDF_SVG_GLYPH_REFUSAL_SCENE = 1,
+  /* This build was made without what reads one, its feature `svg` (`BuildFeature::Svg`). */
+  TPDF_SVG_GLYPH_REFUSAL_NOT_IN_THIS_BUILD = 2,
 } TpdfSvgGlyphRefusalKind;
 
 static inline TpdfSvgGlyphRefusalKind tpdf_svg_glyph_refusal_kind(const TpdfSvgGlyphRefusal *of) { return (TpdfSvgGlyphRefusalKind)tpdf_value_arm(of); }
@@ -34508,12 +34509,16 @@ static inline TpdfSvgGlyphRefusal *tpdf_svg_glyph_refusal_new_document(TpdfSvgRe
   return of;
 }
 
-/* `tinker_pdf_svg` refused the document or the element: markup it does not read, past a limit, or no element of the glyph's id. */
 static inline int tpdf_svg_glyph_refusal_scene_value(const TpdfSvgGlyphRefusal *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SVG_GLYPH_REFUSAL_SCENE ? tpdf_value_at(of, 0) : NULL)); }
 
 static inline TpdfSvgGlyphRefusal *tpdf_svg_glyph_refusal_new_scene(int value) {
   TpdfSvgGlyphRefusal *of = tpdf_value_new_record(940, 1);
   tpdf_value_push(of, tpdf_value_new_arm(354, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfSvgGlyphRefusal *tpdf_svg_glyph_refusal_new_not_in_this_build(void) {
+  TpdfSvgGlyphRefusal *of = tpdf_value_new_record(940, 2);
   return of;
 }
 
@@ -40446,7 +40451,6 @@ static inline int tpdf_spelling_unread(const TpdfSpelling *of, uint32_t *out) { 
  * RFC 2397's `data:` URLs, answered from their own bytes; every other
  * reference handed to the provider behind. */
 
-/* RFC 2397's `data:` URLs, answered from their own bytes; every other reference handed to the provider behind. */
 static inline const TpdfValue *tpdf_data_urls_value(const TpdfDataUrls *of) { return tpdf_value_at(of, 0); }
 
 static inline TpdfDataUrls *tpdf_data_urls_new(TpdfValue *value) {
@@ -49395,7 +49399,7 @@ static inline void tpdf_hairlines_set_minimum(TpdfHairlines *of, double minimum)
 static inline void tpdf_hairlines_set_filled_rules(TpdfHairlines *of, int filled_rules) { tpdf_value_set(of, 1, tpdf_value_new_bool(filled_rules)); }
 
 /* ---- LineBreaking.
- * How a paragraph is broken into lines. */
+ * How a paragraph is broken into lines (`Typography::line_breaking`). */
 
 typedef enum TpdfLineBreakingKind {
   /* Line by line, each with as much as it has room for. */
@@ -53499,6 +53503,18 @@ typedef enum TpdfBuildFeatureKind {
   TPDF_BUILD_FEATURE_OFD = 4,
   /* `xps`: XPS and OpenXPS documents. */
   TPDF_BUILD_FEATURE_XPS = 5,
+  /* `fb2`: FictionBook 2 books, loose or in a ZIP of the one file. */
+  TPDF_BUILD_FEATURE_FB2 = 6,
+  /* `mail`: mails, by `Document::open_mail`. */
+  TPDF_BUILD_FEATURE_MAIL = 7,
+  /* `markdown`: Markdown, by `Document::open_markdown` and `FromHtml::from_markdown`. */
+  TPDF_BUILD_FEATURE_MARKDOWN = 8,
+  /* `text`: plain texts, by `Document::open_text`. */
+  TPDF_BUILD_FEATURE_TEXT = 9,
+  /* `html`: HTML and CSS, opened and made into documents (`FromHtml`), the layout API, HTML in a box on a page, and rich text shown in its own style. */
+  TPDF_BUILD_FEATURE_HTML = 10,
+  /* `svg`: SVG, opened, placed on a page (`Artwork`) and drawn as the glyphs of a colour font. */
+  TPDF_BUILD_FEATURE_SVG = 11,
 } TpdfBuildFeatureKind;
 
 /* ---- ArchiveLimits.

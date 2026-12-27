@@ -613,7 +613,7 @@ const (
 	StatusKeyDefectIdentifierIsNotAUuid Status = C.TPDF_STATUS_KEY_DEFECT_IDENTIFIER_IS_NOT_A_UUID
 	// StatusPathDefectEmpty: `epub::ocf::PathDefect::Empty`: Nothing, or nothing left after resolution.
 	StatusPathDefectEmpty Status = C.TPDF_STATUS_PATH_DEFECT_EMPTY
-	// StatusPathDefectTooLong: `epub::ocf::PathDefect::TooLong`: Past `super::MAX_OCF_PATH_LEN`.
+	// StatusPathDefectTooLong: `epub::ocf::PathDefect::TooLong`: Past `MAX_OCF_PATH_LEN`.
 	StatusPathDefectTooLong Status = C.TPDF_STATUS_PATH_DEFECT_TOO_LONG
 	// StatusPathDefectAbsolute: `epub::ocf::PathDefect::Absolute`: A leading `/`. §4.2.3's paths are relative to the container root and a
 	// container has no absolute one.

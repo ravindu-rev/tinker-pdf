@@ -625,8 +625,7 @@ func readStandalone(r *blockReader) Standalone {
 // DataUrls: RFC 2397's `data:` URLs, answered from their own bytes; every other
 // reference handed to the provider behind.
 type DataUrls struct {
-	// Value: RFC 2397's `data:` URLs, answered from their own bytes; every other
-	// reference handed to the provider behind.
+	// Value: the facade's value.
 	Value *HostResources
 }
 
@@ -2810,7 +2809,7 @@ func readOfdWarning(r *blockReader) OfdWarning {
 	panic(r.unknown("OfdWarning", arm))
 }
 
-// LineBreaking: How a paragraph is broken into lines.
+// LineBreaking: How a paragraph is broken into lines (`Typography::line_breaking`).
 type LineBreaking int
 
 // The arms of LineBreaking.
@@ -2875,6 +2874,21 @@ const (
 	BuildFeatureOfd BuildFeature = 4
 	// BuildFeatureXps: `xps`: XPS and OpenXPS documents.
 	BuildFeatureXps BuildFeature = 5
+	// BuildFeatureFb2: `fb2`: FictionBook 2 books, loose or in a ZIP of the one file.
+	BuildFeatureFb2 BuildFeature = 6
+	// BuildFeatureMail: `mail`: mails, by `Document::open_mail`.
+	BuildFeatureMail BuildFeature = 7
+	// BuildFeatureMarkdown: `markdown`: Markdown, by `Document::open_markdown` and
+	// `FromHtml::from_markdown`.
+	BuildFeatureMarkdown BuildFeature = 8
+	// BuildFeatureText: `text`: plain texts, by `Document::open_text`.
+	BuildFeatureText BuildFeature = 9
+	// BuildFeatureHtml: `html`: HTML and CSS, opened and made into documents (`FromHtml`), the
+	// layout API, HTML in a box on a page, and rich text shown in its own style.
+	BuildFeatureHtml BuildFeature = 10
+	// BuildFeatureSvg: `svg`: SVG, opened, placed on a page (`Artwork`) and drawn as the glyphs
+	// of a colour font.
+	BuildFeatureSvg BuildFeature = 11
 )
 
 // BuildFeatureAll: Every one of them, those that this build has and those that it was made without.

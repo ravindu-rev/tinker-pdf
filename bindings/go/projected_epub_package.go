@@ -639,7 +639,7 @@ type PathDefect int
 const (
 	// PathDefectEmpty: Nothing, or nothing left after resolution.
 	PathDefectEmpty PathDefect = 0
-	// PathDefectTooLong: Past `super::MAX_OCF_PATH_LEN`.
+	// PathDefectTooLong: Past `MAX_OCF_PATH_LEN`.
 	PathDefectTooLong PathDefect = 1
 	// PathDefectAbsolute: A leading `/`. §4.2.3's paths are relative to the container root and a
 	// container has no absolute one.
@@ -1529,8 +1529,9 @@ func EpubOcfParseEncryption(bytes []byte, limits EpubLimits) (answer *EpubOcfEnc
 	return ownEpubOcfEncryption(out), nil
 }
 
-// EpubOcfResolveReference: RFC 3986 §5.2 for the path-only references a container holds, with §4.2.3's
-// restrictions applied to the result.
+// EpubOcfResolveReference: The container path that `reference` names, written in the document at `referring`: RFC 3986
+// §5.2 for the path-only references a container holds, with §4.2.3's restrictions applied to
+// the result.
 func EpubOcfResolveReference(referring string, reference string, limits EpubLimits) (answer string, err error) {
 	c := new(crossing)
 	defer c.free()

@@ -327,7 +327,7 @@ module TinkerPdf
   # RFC 2397's `data:` URLs, answered from their own bytes; every other
   # reference handed to the provider behind.
   #
-  # value:: RFC 2397's `data:` URLs, answered from their own bytes; every other reference handed to the provider behind.
+  # value::
   DataUrls = Values.struct(1178, 'DataUrls', value: '#884;')
 
   # A host that makes the documents of a format.
@@ -748,7 +748,7 @@ module TinkerPdf
     More: [7, { value: 'z' }]
   )
 
-  # How a paragraph is broken into lines.
+  # How a paragraph is broken into lines (`Typography::line_breaking`).
   #
   # GREEDY:: Line by line, each with as much as it has room for.
   # OPTIMAL:: All of its lines at once, so that they are as evenly filled as they can be: the least total demerits of all the ways to break it (`docs/design/epub-layout.md`).
@@ -772,13 +772,25 @@ module TinkerPdf
   # MOBI:: `mobi`: the reader of Mobipocket books, `mobi`.
   # OFD:: `ofd`: the reader of OFD files, `ofd`.
   # XPS:: `xps`: XPS and OpenXPS documents.
+  # FB2:: `fb2`: FictionBook 2 books, loose or in a ZIP of the one file.
+  # MAIL:: `mail`: mails, by `Document::open_mail`.
+  # MARKDOWN:: `markdown`: Markdown, by `Document::open_markdown` and `FromHtml::from_markdown`.
+  # TEXT:: `text`: plain texts, by `Document::open_text`.
+  # HTML:: `html`: HTML and CSS, opened and made into documents (`FromHtml`), the layout API, HTML in a box on a page, and rich text shown in its own style.
+  # SVG:: `svg`: SVG, opened, placed on a page (`Artwork`) and drawn as the glyphs of a colour font.
   BuildFeature = Values.constants(
     COMICS: 0,
     EPUB: 1,
     IMAGES: 2,
     MOBI: 3,
     OFD: 4,
-    XPS: 5
+    XPS: 5,
+    FB2: 6,
+    MAIL: 7,
+    MARKDOWN: 8,
+    TEXT: 9,
+    HTML: 10,
+    SVG: 11
   )
 
   # The most bytes that taking one document out of its gzip files may inflate, over

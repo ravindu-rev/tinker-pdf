@@ -6240,7 +6240,7 @@ static void sources_script(void) {
   tpdf_value_push(m81, m80);
   tpdf_value_push(m65, m81);
   TpdfValue *m82 = tpdf_value_new_record(80, 8);
-  tpdf_value_push(m82, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_IMAGES));
+  tpdf_value_push(m82, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_MARKDOWN));
   tpdf_value_push(m65, m82);
   const TpdfValue *m83 = keep(m65);
   const TpdfValue *m84 = m83;
@@ -31175,6 +31175,12 @@ static void openers_script(void) {
   tpdf_value_push(m472, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_MOBI));
   tpdf_value_push(m472, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_OFD));
   tpdf_value_push(m472, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_XPS));
+  tpdf_value_push(m472, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_FB2));
+  tpdf_value_push(m472, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_MAIL));
+  tpdf_value_push(m472, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_MARKDOWN));
+  tpdf_value_push(m472, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_TEXT));
+  tpdf_value_push(m472, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_HTML));
+  tpdf_value_push(m472, tpdf_value_new_arm(1545, TPDF_BUILD_FEATURE_SVG));
   const TpdfValue *m473 = keep(m472);
   const TpdfValue *m474 = m473;
   for (size_t at_m474 = 0; at_m474 < tpdf_value_count(m474); at_m474++) {

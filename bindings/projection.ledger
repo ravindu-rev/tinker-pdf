@@ -6790,6 +6790,7 @@ type 940 colour_glyphs::SvgGlyphRefusal
     field value
   arm Scene
     field value
+  arm NotInThisBuild
 type 941 colour_glyphs::SvgRefusal
   arm Malformed
   arm Gzip
@@ -10859,6 +10860,12 @@ type 1545 BuildFeature
   arm Mobi
   arm Ofd
   arm Xps
+  arm Fb2
+  arm Mail
+  arm Markdown
+  arm Text
+  arm Html
+  arm Svg
 type 1546 ArchiveLimits
   field max_rar_entries
   field max_rar_header_bytes

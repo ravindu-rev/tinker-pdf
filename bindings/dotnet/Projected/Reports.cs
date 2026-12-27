@@ -1692,8 +1692,8 @@ public abstract partial record ZipWarning : IValue
 }
 
 /// <summary>What one book spent against the caps that bound it (gap 31, milestone 13).</summary>
-/// <param name="ManifestItems">Manifest items admitted. See <c>MAX_EPUB_MANIFEST_ITEMS</c>.</param>
-/// <param name="SpineItems">Spine <c>&lt;itemref&gt;</c>s admitted. See <c>MAX_EPUB_SPINE_ITEMS</c>.</param>
+/// <param name="ManifestItems">Manifest items admitted. See <c>epub::MAX_EPUB_MANIFEST_ITEMS</c>.</param>
+/// <param name="SpineItems">Spine <c>&lt;itemref&gt;</c>s admitted. See <c>epub::MAX_EPUB_SPINE_ITEMS</c>.</param>
 /// <param name="CssTokens">CSS tokens charged across the book. See <c>tinker_pdf_css::limits::MAX_CSS_TOKENS</c>.</param>
 /// <param name="CssRules">Qualified rules admitted. See <c>tinker_pdf_css::limits::MAX_CSS_RULES</c>.</param>
 /// <param name="CssDeclarations">Declarations admitted. See <c>tinker_pdf_css::limits::MAX_CSS_DECLARATIONS</c>.</param>
@@ -1762,8 +1762,8 @@ public enum BookOptionDefect
     FontSize = 2,
     /// <summary>
     /// The margin a creation call asked for is not finite, is negative, or
-    /// leaves the page no content area (<c>crate::FromHtml</c>). A book's margin
-    /// is <c>PAGE_MARGIN</c> and is never the caller's, so no book reports this.
+    /// leaves the page no content area (<c>FromHtml</c>). A book's margin
+    /// is <c>epub::PAGE_MARGIN</c> and is never the caller's, so no book reports this.
     /// </summary>
     Margin = 3,
     /// <summary>
@@ -1797,7 +1797,7 @@ public abstract partial record SpineDefect : IValue
     public sealed record ResourceMissing() : SpineDefect;
 
     /// <summary>An SVG content document (§6.2) that would not read at all.</summary>
-    /// <param name="Value">An SVG content document (§6.2) that would not read at all.</param>
+    /// <param name="Value">Value</param>
     public sealed record SvgUnreadable(SvgReadRefusal Value) : SpineDefect;
 
     /// <summary>§3.5.1's fallback chain does not reach an EPUB content document.</summary>

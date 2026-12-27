@@ -203,7 +203,8 @@ abstract class BitmapCalls extends Held {
     /**
      * Every colour byte <code>v</code> becomes <code>255 - v</code>, in every format: light
      * complemented, ink the ink of the complementary light, Lab's <code>L*</code> turned
-     * over and <code>a*</code> and <code>b*</code> reflected.
+     * over and <code>a*</code> and <code>b*</code> reflected. A sample of sixteen bits becomes
+     * <code>65 535 - S</code>.
      */
     public void invert() {
         try (Crossing call = new Crossing()) {
@@ -229,7 +230,8 @@ abstract class BitmapCalls extends Held {
      * Whether every pixel is opaque black or opaque white: its sRGB <code>(0, 0,</code>
      * 0)<code> or </code>(255, 255, 255)<code>, read as a canvas reads its format, and its</code>
      * alpha, where the format has one, 255. An ink pixel of all four inks is
-     * black, as one of black ink alone is.
+     * black, as one of black ink alone is. At sixteen bits a white is 65 535 in
+     * each, and one a bit short of that is none.
      */
     public Boolean isMonochrome() {
         try (Crossing call = new Crossing()) {
@@ -255,7 +257,7 @@ abstract class BitmapCalls extends Held {
      * area filter: every pixel the average of the rectangle of this bitmap it
      * covers — <code>[x · W / width, (x + 1) · W / width)</code> across, and likewise
      * down — each pixel under it weighted by how much of it the rectangle
-     * covers and each byte rounded half up. That is one rule down and up, at
+     * covers and each component rounded half up. That is one rule down and up, at
      * any ratio: shrunk, a pixel is an exact average; grown, a pixel inside
      * one of this bitmap's is that pixel, and one across a boundary the two
      * weighted by their share.

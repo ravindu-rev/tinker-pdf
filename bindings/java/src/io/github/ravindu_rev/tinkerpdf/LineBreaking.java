@@ -2,7 +2,7 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/** How a paragraph is broken into lines. */
+/** How a paragraph is broken into lines (<code>Typography::line_breaking</code>). */
 public enum LineBreaking {
     /** Line by line, each with as much as it has room for. */
     GREEDY,

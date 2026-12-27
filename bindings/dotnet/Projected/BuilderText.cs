@@ -795,8 +795,14 @@ public abstract partial record SvgGlyphRefusal : IValue
     /// <c>tinker_pdf_svg</c> refused the document or the element: markup it does
     /// not read, past a limit, or no element of the glyph's id.
     /// </summary>
-    /// <param name="Value"><c>tinker_pdf_svg</c> refused the document or the element: markup it does not read, past a limit, or no element of the glyph's id.</param>
+    /// <param name="Value">Value</param>
     public sealed record Scene(SvgReadRefusal Value) : SvgGlyphRefusal;
+
+    /// <summary>
+    /// This build was made without what reads one, its feature <c>svg</c>
+    /// (<c>BuildFeature::Svg</c>).
+    /// </summary>
+    public sealed record NotInThisBuild() : SvgGlyphRefusal;
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
@@ -2204,6 +2210,7 @@ internal static partial class Codec
         {
             0 => r.Done<SvgGlyphRefusal>(fields - 1, new SvgGlyphRefusal.Document(Codec.ReadSvgRefusal(r))),
             1 => r.Done<SvgGlyphRefusal>(fields - 1, new SvgGlyphRefusal.Scene((SvgReadRefusal)r.Arm(354))),
+            2 => r.Done<SvgGlyphRefusal>(fields - 0, new SvgGlyphRefusal.NotInThisBuild()),
             _ => throw r.Unknown("SvgGlyphRefusal", arm),
         };
     }
@@ -2219,6 +2226,9 @@ internal static partial class Codec
             case SvgGlyphRefusal.Scene arm:
                 w.Record(940, 1, 1);
                 w.Arm(354, (int)arm.Value);
+                break;
+            case SvgGlyphRefusal.NotInThisBuild arm:
+                w.Record(940, 2, 0);
                 break;
         }
     }

@@ -21,7 +21,28 @@ public enum BuildFeature {
     /** <code>ofd</code>: the reader of OFD files, <code>ofd</code>. */
     OFD,
     /** <code>xps</code>: XPS and OpenXPS documents. */
-    XPS;
+    XPS,
+    /** <code>fb2</code>: FictionBook 2 books, loose or in a ZIP of the one file. */
+    FB2,
+    /** <code>mail</code>: mails, by <code>Document::open_mail</code>. */
+    MAIL,
+    /**
+     * <code>markdown</code>: Markdown, by <code>Document::open_markdown</code> and
+     * <code>FromHtml::from_markdown</code>.
+     */
+    MARKDOWN,
+    /** <code>text</code>: plain texts, by <code>Document::open_text</code>. */
+    TEXT,
+    /**
+     * <code>html</code>: HTML and CSS, opened and made into documents (<code>FromHtml</code>), the
+     * layout API, HTML in a box on a page, and rich text shown in its own style.
+     */
+    HTML,
+    /**
+     * <code>svg</code>: SVG, opened, placed on a page (<code>Artwork</code>) and drawn as the glyphs
+     * of a colour font.
+     */
+    SVG;
 
     /** Every one of them, those that this build has and those that it was made without. */
     public static java.util.List<BuildFeature> all() {

@@ -137,7 +137,7 @@ true
 "EndGroup"
 31
 863.23
-["state", "content", "matrix", "bbox", "group", "isolated", "knockout", "space", "stream", "luminosity", "backdrop", "transfer", "bbox operators", "bbox numbers", "entered"]
+["state", "content", "matrix", "bbox", "group", "isolated", "knockout", "space", "stream", "luminosity", "backdrop", "transfer", "bbox operators", "bbox numbers", "entered", "backdrop ink"]
 true
 true
 "BeginSoftMask"

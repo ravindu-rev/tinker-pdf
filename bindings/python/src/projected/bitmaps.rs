@@ -286,7 +286,8 @@ fn bitmap_greyness(
 
 /// Every colour byte `v` becomes `255 - v`, in every format: light
 /// complemented, ink the ink of the complementary light, Lab's `L*` turned
-/// over and `a*` and `b*` reflected.
+/// over and `a*` and `b*` reflected. A sample of sixteen bits becomes
+/// `65 535 - S`.
 #[pyfunction]
 #[pyo3(name = "invert", signature = (this))]
 fn bitmap_invert(
@@ -322,7 +323,8 @@ fn bitmap_invert_luminance(
 /// Whether every pixel is opaque black or opaque white: its sRGB `(0, 0,
 /// 0)` or `(255, 255, 255)`, read as a canvas reads its format, and its
 /// alpha, where the format has one, 255. An ink pixel of all four inks is
-/// black, as one of black ink alone is.
+/// black, as one of black ink alone is. At sixteen bits a white is 65 535 in
+/// each, and one a bit short of that is none.
 #[pyfunction]
 #[pyo3(name = "is_monochrome", signature = (this))]
 fn bitmap_is_monochrome(
@@ -362,7 +364,7 @@ fn bitmap_is_unicolour(
 /// area filter: every pixel the average of the rectangle of this bitmap it
 /// covers — `[x · W / width, (x + 1) · W / width)` across, and likewise
 /// down — each pixel under it weighted by how much of it the rectangle
-/// covers and each byte rounded half up. That is one rule down and up, at
+/// covers and each component rounded half up. That is one rule down and up, at
 /// any ratio: shrunk, a pixel is an exact average; grown, a pixel inside
 /// one of this bitmap's is that pixel, and one across a boundary the two
 /// weighted by their share.

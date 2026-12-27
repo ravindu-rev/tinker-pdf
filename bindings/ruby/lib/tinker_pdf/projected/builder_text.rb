@@ -417,10 +417,12 @@ module TinkerPdf
   #
   # Document:: The document index refused it: an offset or length of zero, one past the table, or a gzip-encoded document that does not inflate within its cap.
   # Scene:: `tinker_pdf_svg` refused the document or the element: markup it does not read, past a limit, or no element of the glyph's id.
+  # NotInThisBuild:: This build was made without what reads one, its feature `svg` (`BuildFeature::Svg`).
   SvgGlyphRefusal = Values.arms(
     940, 'SvgGlyphRefusal',
     Document: [0, { value: '#941;' }],
-    Scene: [1, { value: '#354;' }]
+    Scene: [1, { value: '#354;' }],
+    NotInThisBuild: [2, {}]
   )
 
   # Why a glyph's record names no document this reader hands back.

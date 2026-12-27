@@ -1290,7 +1290,7 @@ public enum Status
     /// </summary>
     PathDefectEmpty = 223,
     /// <summary>
-    /// <c>epub::ocf::PathDefect::TooLong</c>: Past <c>super::MAX_OCF_PATH_LEN</c>.
+    /// <c>epub::ocf::PathDefect::TooLong</c>: Past <c>MAX_OCF_PATH_LEN</c>.
     /// </summary>
     PathDefectTooLong = 224,
     /// <summary>

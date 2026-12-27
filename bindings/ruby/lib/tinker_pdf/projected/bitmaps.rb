@@ -294,7 +294,8 @@ module TinkerPdf
 
     # Every colour byte `v` becomes `255 - v`, in every format: light
     # complemented, ink the ink of the complementary light, Lab's `L*` turned
-    # over and `a*` and `b*` reflected.
+    # over and `a*` and `b*` reflected. A sample of sixteen bits becomes
+    # `65 535 - S`.
     def invert
       Crossing.open do |call|
         call.answer('n') { Native.tpdf_bitmap_invert(call.lend(self, 101, 'bitmap')) }
@@ -316,7 +317,8 @@ module TinkerPdf
     # Whether every pixel is opaque black or opaque white: its sRGB `(0, 0,
     # 0)` or `(255, 255, 255)`, read as a canvas reads its format, and its
     # alpha, where the format has one, 255. An ink pixel of all four inks is
-    # black, as one of black ink alone is.
+    # black, as one of black ink alone is. At sixteen bits a white is 65 535 in
+    # each, and one a bit short of that is none.
     def is_monochrome
       Crossing.open do |call|
         call.answer('?b') { |has, out| Native.tpdf_bitmap_is_monochrome(call.lend(self, 101, 'bitmap'), has, out) }
@@ -334,7 +336,7 @@ module TinkerPdf
     # area filter: every pixel the average of the rectangle of this bitmap it
     # covers — `[x · W / width, (x + 1) · W / width)` across, and likewise
     # down — each pixel under it weighted by how much of it the rectangle
-    # covers and each byte rounded half up. That is one rule down and up, at
+    # covers and each component rounded half up. That is one rule down and up, at
     # any ratio: shrunk, a pixel is an exact average; grown, a pixel inside
     # one of this bitmap's is that pixel, and one across a boundary the two
     # weighted by their share.

@@ -1489,7 +1489,7 @@ func readStrikeChoice(r *blockReader) StrikeChoice {
 
 // SvgGlyphRefusal: Why an `SVG ` glyph's document was not read.
 //
-// It is one of SvgGlyphRefusalDocument, SvgGlyphRefusalScene.
+// It is one of SvgGlyphRefusalDocument, SvgGlyphRefusalScene, SvgGlyphRefusalNotInThisBuild.
 type SvgGlyphRefusal interface {
 	Value
 	isSvgGlyphRefusal()
@@ -1515,8 +1515,7 @@ func (v SvgGlyphRefusalDocument) write(w *blockWriter) {
 // SvgGlyphRefusalScene: `tinker_pdf_svg` refused the document or the element: markup it does
 // not read, past a limit, or no element of the glyph's id.
 type SvgGlyphRefusalScene struct {
-	// Value: `tinker_pdf_svg` refused the document or the element: markup it does
-	// not read, past a limit, or no element of the glyph's id.
+	// Value: the facade's value.
 	Value SvgReadRefusal
 }
 
@@ -1525,6 +1524,16 @@ func (SvgGlyphRefusalScene) isSvgGlyphRefusal() {}
 func (v SvgGlyphRefusalScene) write(w *blockWriter) {
 	w.record(940, 1, 1)
 	w.arm(354, int(v.Value))
+}
+
+// SvgGlyphRefusalNotInThisBuild: This build was made without what reads one, its feature `svg`
+// (`BuildFeature::Svg`).
+type SvgGlyphRefusalNotInThisBuild struct{}
+
+func (SvgGlyphRefusalNotInThisBuild) isSvgGlyphRefusal() {}
+
+func (v SvgGlyphRefusalNotInThisBuild) write(w *blockWriter) {
+	w.record(940, 2, 0)
 }
 
 func readSvgGlyphRefusal(r *blockReader) SvgGlyphRefusal {
@@ -1537,6 +1546,10 @@ func readSvgGlyphRefusal(r *blockReader) SvgGlyphRefusal {
 	case 1:
 		v := SvgGlyphRefusalScene{Value: readArm[SvgReadRefusal](r, 354)}
 		r.skip(fields - 1)
+		return v
+	case 2:
+		v := SvgGlyphRefusalNotInThisBuild{}
+		r.skip(fields - 0)
 		return v
 	}
 	panic(r.unknown("SvgGlyphRefusal", arm))

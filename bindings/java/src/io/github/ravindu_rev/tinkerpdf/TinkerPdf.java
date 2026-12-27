@@ -449,7 +449,7 @@ public final class TinkerPdf {
         KEY_DEFECT_IDENTIFIER_IS_NOT_A_UUID,
         /** <code>epub::ocf::PathDefect::Empty</code>: Nothing, or nothing left after resolution. */
         PATH_DEFECT_EMPTY,
-        /** <code>epub::ocf::PathDefect::TooLong</code>: Past <code>super::MAX_OCF_PATH_LEN</code>. */
+        /** <code>epub::ocf::PathDefect::TooLong</code>: Past <code>MAX_OCF_PATH_LEN</code>. */
         PATH_DEFECT_TOO_LONG,
         /** <code>epub::ocf::PathDefect::Absolute</code>: A leading <code>/</code>. §4.2.3's paths are relative to the container root and a container has no absolute one. */
         PATH_DEFECT_ABSOLUTE,

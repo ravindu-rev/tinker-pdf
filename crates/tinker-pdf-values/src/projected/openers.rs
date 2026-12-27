@@ -1623,6 +1623,12 @@ impl Take for tinker_pdf::BuildFeature {
             tinker_pdf::BuildFeature::Mobi => 3,
             tinker_pdf::BuildFeature::Ofd => 4,
             tinker_pdf::BuildFeature::Xps => 5,
+            tinker_pdf::BuildFeature::Fb2 => 6,
+            tinker_pdf::BuildFeature::Mail => 7,
+            tinker_pdf::BuildFeature::Markdown => 8,
+            tinker_pdf::BuildFeature::Text => 9,
+            tinker_pdf::BuildFeature::Html => 10,
+            tinker_pdf::BuildFeature::Svg => 11,
             _ => return Node::Nothing,
         };
         Node::Arm { of: 1545, arm }
@@ -1638,6 +1644,12 @@ impl<'a> Make<'a> for tinker_pdf::BuildFeature {
             3 => tinker_pdf::BuildFeature::Mobi,
             4 => tinker_pdf::BuildFeature::Ofd,
             5 => tinker_pdf::BuildFeature::Xps,
+            6 => tinker_pdf::BuildFeature::Fb2,
+            7 => tinker_pdf::BuildFeature::Mail,
+            8 => tinker_pdf::BuildFeature::Markdown,
+            9 => tinker_pdf::BuildFeature::Text,
+            10 => tinker_pdf::BuildFeature::Html,
+            11 => tinker_pdf::BuildFeature::Svg,
             other => return Err(no_arm(other, "a BuildFeature")),
         })
     }

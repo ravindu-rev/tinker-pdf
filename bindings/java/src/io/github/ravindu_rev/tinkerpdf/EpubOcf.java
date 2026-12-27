@@ -79,8 +79,9 @@ public final class EpubOcf {
     }
 
     /**
-     * RFC 3986 §5.2 for the path-only references a container holds, with §4.2.3's
-     * restrictions applied to the result.
+     * The container path that <code>reference</code> names, written in the document at <code>referring</code>: RFC 3986
+     * §5.2 for the path-only references a container holds, with §4.2.3's restrictions applied to
+     * the result.
      */
     public static String resolveReference(String referring, String reference, EpubLimits limits) {
         try (Crossing call = new Crossing()) {

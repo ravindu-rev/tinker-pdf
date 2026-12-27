@@ -3390,9 +3390,9 @@ func readZipWarning(r *blockReader) ZipWarning {
 
 // BookCost: What one book spent against the caps that bound it (gap 31, milestone 13).
 type BookCost struct {
-	// ManifestItems: Manifest items admitted. See `MAX_EPUB_MANIFEST_ITEMS`.
+	// ManifestItems: Manifest items admitted. See `epub::MAX_EPUB_MANIFEST_ITEMS`.
 	ManifestItems uint64
-	// SpineItems: Spine `<itemref>`s admitted. See `MAX_EPUB_SPINE_ITEMS`.
+	// SpineItems: Spine `<itemref>`s admitted. See `epub::MAX_EPUB_SPINE_ITEMS`.
 	SpineItems uint64
 	// CssTokens: CSS tokens charged across the book. See
 	// `tinker_pdf_css::limits::MAX_CSS_TOKENS`.
@@ -3507,8 +3507,8 @@ const (
 	// page it would be set on.
 	BookOptionDefectFontSize BookOptionDefect = 2
 	// BookOptionDefectMargin: The margin a creation call asked for is not finite, is negative, or
-	// leaves the page no content area (`crate::FromHtml`). A book's margin
-	// is `PAGE_MARGIN` and is never the caller's, so no book reports this.
+	// leaves the page no content area (`FromHtml`). A book's margin
+	// is `epub::PAGE_MARGIN` and is never the caller's, so no book reports this.
 	BookOptionDefectMargin BookOptionDefect = 3
 	// BookOptionDefectAddress: `crate::OpenOptions::address` is neither a path below the root its
 	// provider serves nor an absolute URL a reference can be resolved
@@ -3557,7 +3557,7 @@ func (v SpineDefectResourceMissing) write(w *blockWriter) {
 
 // SpineDefectSvgUnreadable: An SVG content document (§6.2) that would not read at all.
 type SpineDefectSvgUnreadable struct {
-	// Value: An SVG content document (§6.2) that would not read at all.
+	// Value: the facade's value.
 	Value SvgReadRefusal
 }
 

@@ -5,8 +5,8 @@ package io.github.ravindu_rev.tinkerpdf;
 /**
  * What one book spent against the caps that bound it (gap 31, milestone 13).
  *
- * @param manifestItems Manifest items admitted. See <code>MAX_EPUB_MANIFEST_ITEMS</code>.
- * @param spineItems Spine <code>&lt;itemref&gt;</code>s admitted. See <code>MAX_EPUB_SPINE_ITEMS</code>.
+ * @param manifestItems Manifest items admitted. See <code>epub::MAX_EPUB_MANIFEST_ITEMS</code>.
+ * @param spineItems Spine <code>&lt;itemref&gt;</code>s admitted. See <code>epub::MAX_EPUB_SPINE_ITEMS</code>.
  * @param cssTokens CSS tokens charged across the book. See <code>tinker_pdf_css::limits::MAX_CSS_TOKENS</code>.
  * @param cssRules Qualified rules admitted. See <code>tinker_pdf_css::limits::MAX_CSS_RULES</code>.
  * @param cssDeclarations Declarations admitted. See <code>tinker_pdf_css::limits::MAX_CSS_DECLARATIONS</code>.

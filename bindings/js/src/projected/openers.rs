@@ -235,10 +235,6 @@ export type Standalone =
  * reference handed to the provider behind.
  */
 export interface DataUrls {
-  /**
-   * RFC 2397's `data:` URLs, answered from their own bytes; every other
-   * reference handed to the provider behind.
-   */
   value: PdfHostResources;
 }
 /** Why a member, or a file of them, is refused. */
@@ -768,7 +764,7 @@ export type OfdWarning =
    * warning is kept of is not kept either.
    */
   | { kind: "more"; value: number };
-/** How a paragraph is broken into lines. */
+/** How a paragraph is broken into lines (`Typography::line_breaking`). */
 export type LineBreaking =
   /** Line by line, each with as much as it has room for. */
   | "greedy"
@@ -811,7 +807,28 @@ export type BuildFeature =
   /** `ofd`: the reader of OFD files, `ofd`. */
   | "ofd"
   /** `xps`: XPS and OpenXPS documents. */
-  | "xps";
+  | "xps"
+  /** `fb2`: FictionBook 2 books, loose or in a ZIP of the one file. */
+  | "fb2"
+  /** `mail`: mails, by `Document::open_mail`. */
+  | "mail"
+  /**
+   * `markdown`: Markdown, by `Document::open_markdown` and
+   * `FromHtml::from_markdown`.
+   */
+  | "markdown"
+  /** `text`: plain texts, by `Document::open_text`. */
+  | "text"
+  /**
+   * `html`: HTML and CSS, opened and made into documents (`FromHtml`), the
+   * layout API, HTML in a box on a page, and rich text shown in its own style.
+   */
+  | "html"
+  /**
+   * `svg`: SVG, opened, placed on a page (`Artwork`) and drawn as the glyphs
+   * of a colour font.
+   */
+  | "svg";
 "##;
 
 /// An element or a text of an `HtmlTree`, which is the one tree it means anything

@@ -668,7 +668,7 @@ module TinkerPdf
     KEY_DEFECT_IDENTIFIER_IS_NOT_A_UUID = 222
     # `epub::ocf::PathDefect::Empty`: Nothing, or nothing left after resolution.
     PATH_DEFECT_EMPTY = 223
-    # `epub::ocf::PathDefect::TooLong`: Past `super::MAX_OCF_PATH_LEN`.
+    # `epub::ocf::PathDefect::TooLong`: Past `MAX_OCF_PATH_LEN`.
     PATH_DEFECT_TOO_LONG = 224
     # `epub::ocf::PathDefect::Absolute`: A leading `/`. §4.2.3's paths are relative to the container root and a
     # container has no absolute one.

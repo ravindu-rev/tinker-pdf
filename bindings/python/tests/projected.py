@@ -712,7 +712,7 @@ def sources_script(shown):
         pass
         shown.line(tinker_pdf.show_value(the_one, "#93;"))
     shown.line(tinker_pdf.show_value(tinker_pdf.SourceMiss.at((8, 9)), "#93;"))
-    for the_one in [tinker_pdf.OpenError("not_a_pdf"), tinker_pdf.OpenError("empty"), tinker_pdf.OpenError("unsupported_archive", value="encrypted"), tinker_pdf.OpenError("source_unavailable", value=tinker_pdf.SourceMiss(needed=(4, 5))), tinker_pdf.OpenError("needs_repair", value=tinker_pdf.WarningValue(offset=7, object=tinker_pdf.ObjRef(num=10, gen=11), kind=tinker_pdf.WarningKind("page_count_mismatch"))), tinker_pdf.OpenError("gzip", value=tinker_pdf.GzipRefusal("too_large")), tinker_pdf.OpenError("security_handler", value=tinker_pdf.HandlerFault("key_length", cipher="none", bytes=16)), tinker_pdf.OpenError("limit", value=tinker_pdf.LimitRefusal(limit="t18\u00e9", asked=19, ceiling=20)), tinker_pdf.OpenError("not_in_this_build", value="images")]:
+    for the_one in [tinker_pdf.OpenError("not_a_pdf"), tinker_pdf.OpenError("empty"), tinker_pdf.OpenError("unsupported_archive", value="encrypted"), tinker_pdf.OpenError("source_unavailable", value=tinker_pdf.SourceMiss(needed=(4, 5))), tinker_pdf.OpenError("needs_repair", value=tinker_pdf.WarningValue(offset=7, object=tinker_pdf.ObjRef(num=10, gen=11), kind=tinker_pdf.WarningKind("page_count_mismatch"))), tinker_pdf.OpenError("gzip", value=tinker_pdf.GzipRefusal("too_large")), tinker_pdf.OpenError("security_handler", value=tinker_pdf.HandlerFault("key_length", cipher="none", bytes=16)), tinker_pdf.OpenError("limit", value=tinker_pdf.LimitRefusal(limit="t18\u00e9", asked=19, ceiling=20)), tinker_pdf.OpenError("not_in_this_build", value="markdown")]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#80;"))
     for the_one in ["not_a_zip", "damaged", "encrypted", "multi_disk", "zip64_out_of_bounds", "no_images", "too_large", "unreadable_package", "interleaved", "invalid_part_name", "ambiguous_part_names", "no_fixed_pages", "unreadable_container", "rootfile_missing", "encrypted_resources", "unpaginated_book", "unreadable_package_document", "unsupported_package_version", "empty_spine", "not_a_mail"]:
@@ -3381,7 +3381,7 @@ def openers_script(shown):
     for the_one in [tinker_pdf.OfdWarning("unknown_element", place="t1\u00e9", name="t2\u00e9"), tinker_pdf.OfdWarning("repeated_element", place="t3\u00e9", name="t4\u00e9"), tinker_pdf.OfdWarning("unknown_attribute", place="t5\u00e9", name="t6\u00e9", value="t7\u00e9"), tinker_pdf.OfdWarning("unknown_value", place="t8\u00e9", name="t9\u00e9", value="t10\u00e9"), tinker_pdf.OfdWarning("bad_value", place="t11\u00e9", name="t12\u00e9", value="t13\u00e9"), tinker_pdf.OfdWarning("missing", place="t14\u00e9", name="t15\u00e9"), tinker_pdf.OfdWarning("repeated_id", place="t16\u00e9", id=17), tinker_pdf.OfdWarning("more", value=18)]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1417;"))
-    for the_one in ["comics", "epub", "images", "mobi", "ofd", "xps"]:
+    for the_one in ["comics", "epub", "images", "mobi", "ofd", "xps", "fb2", "mail", "markdown", "text", "html", "svg"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1545;"))
         shown.line(tinker_pdf.show_value(tinker_pdf.BuildFeature.is_on(the_one), "b"))

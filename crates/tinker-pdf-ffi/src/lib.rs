@@ -836,7 +836,7 @@ pub enum TpdfStatus {
     KeyDefectIdentifierIsNotAUuid = 222,
     /// `epub::ocf::PathDefect::Empty`: Nothing, or nothing left after resolution.
     PathDefectEmpty = 223,
-    /// `epub::ocf::PathDefect::TooLong`: Past `super::MAX_OCF_PATH_LEN`.
+    /// `epub::ocf::PathDefect::TooLong`: Past `MAX_OCF_PATH_LEN`.
     PathDefectTooLong = 224,
     /// `epub::ocf::PathDefect::Absolute`: A leading `/`. §4.2.3's paths are relative to the container root and a
     /// container has no absolute one.

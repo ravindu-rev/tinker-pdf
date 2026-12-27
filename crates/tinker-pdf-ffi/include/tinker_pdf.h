@@ -753,7 +753,7 @@ typedef enum TpdfStatus {
   TPDF_STATUS_KEY_DEFECT_IDENTIFIER_IS_NOT_A_UUID = 222,
   // `epub::ocf::PathDefect::Empty`: Nothing, or nothing left after resolution.
   TPDF_STATUS_PATH_DEFECT_EMPTY = 223,
-  // `epub::ocf::PathDefect::TooLong`: Past `super::MAX_OCF_PATH_LEN`.
+  // `epub::ocf::PathDefect::TooLong`: Past `MAX_OCF_PATH_LEN`.
   TPDF_STATUS_PATH_DEFECT_TOO_LONG = 224,
   // `epub::ocf::PathDefect::Absolute`: A leading `/`. §4.2.3's paths are relative to the container root and a
   // container has no absolute one.
@@ -15191,7 +15191,8 @@ enum TpdfStatus tpdf_bitmap_greyness(const struct TpdfBitmap *bitmap,
 //
 // Every colour byte `v` becomes `255 - v`, in every format: light
 // complemented, ink the ink of the complementary light, Lab's `L*` turned
-// over and `a*` and `b*` reflected.
+// over and `a*` and `b*` reflected. A sample of sixteen bits becomes
+// `65 535 - S`.
 //
 // # Safety
 //
@@ -15217,7 +15218,8 @@ enum TpdfStatus tpdf_bitmap_invert_luminance(struct TpdfBitmap *bitmap);
 // Whether every pixel is opaque black or opaque white: its sRGB `(0, 0,
 // 0)` or `(255, 255, 255)`, read as a canvas reads its format, and its
 // alpha, where the format has one, 255. An ink pixel of all four inks is
-// black, as one of black ink alone is.
+// black, as one of black ink alone is. At sixteen bits a white is 65 535 in
+// each, and one a bit short of that is none.
 //
 // # Safety
 //
@@ -15239,7 +15241,7 @@ enum TpdfStatus tpdf_bitmap_is_unicolour(const struct TpdfBitmap *bitmap, int *h
 // area filter: every pixel the average of the rectangle of this bitmap it
 // covers — `[x · W / width, (x + 1) · W / width)` across, and likewise
 // down — each pixel under it weighted by how much of it the rectangle
-// covers and each byte rounded half up. That is one rule down and up, at
+// covers and each component rounded half up. That is one rule down and up, at
 // any ratio: shrunk, a pixel is an exact average; grown, a pixel inside
 // one of this bitmap's is that pixel, and one across a boundary the two
 // weighted by their share.
@@ -19144,8 +19146,9 @@ enum TpdfStatus tpdf_epub_ocf_parse_encryption(const uint8_t *bytes,
 
 // `epub::ocf::resolve_reference`.
 //
-// RFC 3986 §5.2 for the path-only references a container holds, with §4.2.3's
-// restrictions applied to the result.
+// The container path that `reference` names, written in the document at `referring`: RFC 3986
+// §5.2 for the path-only references a container holds, with §4.2.3's restrictions applied to
+// the result.
 //
 // # Safety
 //

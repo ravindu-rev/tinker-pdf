@@ -23,7 +23,7 @@ public sealed interface SvgGlyphRefusal extends Value {
      * <code>tinker_pdf_svg</code> refused the document or the element: markup it does
      * not read, past a limit, or no element of the glyph's id.
      *
-     * @param value <code>tinker_pdf_svg</code> refused the document or the element: markup it does not read, past a limit, or no element of the glyph's id.
+     * @param value value
      */
     record Scene(SvgReadRefusal value) implements SvgGlyphRefusal {
         @Override
@@ -33,12 +33,24 @@ public sealed interface SvgGlyphRefusal extends Value {
         }
     }
 
+    /**
+     * This build was made without what reads one, its feature <code>svg</code>
+     * (<code>BuildFeature::Svg</code>).
+     */
+    record NotInThisBuild() implements SvgGlyphRefusal {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(940, 2, 0);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static SvgGlyphRefusal read(BlockReader r) {
         int arm = r.record(940);
         return switch (arm) {
             case 0 -> r.done(r.more(1), new Document(SvgRefusal.read(r)));
             case 1 -> r.done(r.more(1), new Scene(r.arm(354, SvgReadRefusal.values())));
+            case 2 -> r.done(r.more(0), new NotInThisBuild());
             default -> throw BlockReader.unknown("SvgGlyphRefusal", arm);
         };
     }

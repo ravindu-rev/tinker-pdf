@@ -646,8 +646,8 @@ module TinkerPdf
 
   # What one book spent against the caps that bound it (gap 31, milestone 13).
   #
-  # manifest_items:: Manifest items admitted. See `MAX_EPUB_MANIFEST_ITEMS`.
-  # spine_items:: Spine `<itemref>`s admitted. See `MAX_EPUB_SPINE_ITEMS`.
+  # manifest_items:: Manifest items admitted. See `epub::MAX_EPUB_MANIFEST_ITEMS`.
+  # spine_items:: Spine `<itemref>`s admitted. See `epub::MAX_EPUB_SPINE_ITEMS`.
   # css_tokens:: CSS tokens charged across the book. See `tinker_pdf_css::limits::MAX_CSS_TOKENS`.
   # css_rules:: Qualified rules admitted. See `tinker_pdf_css::limits::MAX_CSS_RULES`.
   # css_declarations:: Declarations admitted. See `tinker_pdf_css::limits::MAX_CSS_DECLARATIONS`.
@@ -671,7 +671,7 @@ module TinkerPdf
   # PAGE_WIDTH:: The page width is not finite, is not positive, or is past `MAX_PAGE_SIDE`.
   # PAGE_HEIGHT:: The page height, likewise.
   # FONT_SIZE:: The base font size is not finite, is not positive, or is larger than the page it would be set on.
-  # MARGIN:: The margin a creation call asked for is not finite, is negative, or leaves the page no content area (`crate::FromHtml`). A book's margin is `PAGE_MARGIN` and is never the caller's, so no book reports this.
+  # MARGIN:: The margin a creation call asked for is not finite, is negative, or leaves the page no content area (`FromHtml`). A book's margin is `epub::PAGE_MARGIN` and is never the caller's, so no book reports this.
   # ADDRESS:: `crate::OpenOptions::address` is neither a path below the root its provider serves nor an absolute URL a reference can be resolved against, so the document was read as lying at the root.
   BookOptionDefect = Values.constants(
     PAGE_WIDTH: 0,

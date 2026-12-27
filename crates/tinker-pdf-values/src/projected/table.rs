@@ -9374,6 +9374,7 @@ pub static TYPES: &[Type] = &[
         Shape::Arms(&[
             (a(0, "Document"), &[f("value", "#941;")]),
             (a(1, "Scene"), &[f("value", "#354;")]),
+            (a(2, "NotInThisBuild"), &[]),
         ]),
     ),
     Type::new(
@@ -15142,6 +15143,12 @@ pub static TYPES: &[Type] = &[
             a(3, "Mobi"),
             a(4, "Ofd"),
             a(5, "Xps"),
+            a(6, "Fb2"),
+            a(7, "Mail"),
+            a(8, "Markdown"),
+            a(9, "Text"),
+            a(10, "Html"),
+            a(11, "Svg"),
         ]),
     ),
     Type::new(

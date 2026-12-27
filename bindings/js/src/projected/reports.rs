@@ -1100,9 +1100,9 @@ export type ZipWarning =
   | { kind: "inflate"; value: InflateWarning };
 /** What one book spent against the caps that bound it (gap 31, milestone 13). */
 export interface BookCost {
-  /** Manifest items admitted. See `MAX_EPUB_MANIFEST_ITEMS`. */
+  /** Manifest items admitted. See `epub::MAX_EPUB_MANIFEST_ITEMS`. */
   manifestItems: number;
-  /** Spine `<itemref>`s admitted. See `MAX_EPUB_SPINE_ITEMS`. */
+  /** Spine `<itemref>`s admitted. See `epub::MAX_EPUB_SPINE_ITEMS`. */
   spineItems: number;
   /**
    * CSS tokens charged across the book. See
@@ -1177,8 +1177,8 @@ export type BookOptionDefect =
   | "font_size"
   /**
    * The margin a creation call asked for is not finite, is negative, or
-   * leaves the page no content area (`crate::FromHtml`). A book's margin
-   * is `PAGE_MARGIN` and is never the caller's, so no book reports this.
+   * leaves the page no content area (`FromHtml`). A book's margin
+   * is `epub::PAGE_MARGIN` and is never the caller's, so no book reports this.
    */
   | "margin"
   /**

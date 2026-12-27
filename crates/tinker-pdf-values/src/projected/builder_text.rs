@@ -1010,6 +1010,7 @@ impl Take for tinker_pdf::colour_glyphs::SvgGlyphRefusal {
                 (0, vec![Take::take(a0, cx)])
             }
             tinker_pdf::colour_glyphs::SvgGlyphRefusal::Scene(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::colour_glyphs::SvgGlyphRefusal::NotInThisBuild => (2, vec![]),
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -1035,6 +1036,10 @@ impl<'a> Make<'a> for tinker_pdf::colour_glyphs::SvgGlyphRefusal {
                 tinker_pdf::colour_glyphs::SvgGlyphRefusal::Scene(field(
                     fields, 0, "value", cx, None,
                 )?)
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::colour_glyphs::SvgGlyphRefusal::NotInThisBuild
             }
             other => return Err(no_arm(other, "a SvgGlyphRefusal")),
         })

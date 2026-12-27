@@ -252,7 +252,7 @@ export type OcfWarning =
 export type PathDefect =
   /** Nothing, or nothing left after resolution. */
   | "empty"
-  /** Past `super::MAX_OCF_PATH_LEN`. */
+  /** Past `MAX_OCF_PATH_LEN`. */
   | "too_long"
   /**
    * A leading `/`. §4.2.3's paths are relative to the container root and a
@@ -970,8 +970,9 @@ pub fn epub_ocf_parse_encryption(
     )
 }
 
-/// RFC 3986 §5.2 for the path-only references a container holds, with §4.2.3's
-/// restrictions applied to the result.
+/// The container path that `reference` names, written in the document at `referring`: RFC 3986
+/// §5.2 for the path-only references a container holds, with §4.2.3's restrictions applied to
+/// the result.
 #[wasm_bindgen(js_name = epubOcfResolveReference, unchecked_return_type = "string")]
 pub fn epub_ocf_resolve_reference(
     #[wasm_bindgen(js_name = referring, unchecked_param_type = "string")] referring: &JsValue,
