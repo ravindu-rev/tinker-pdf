@@ -48,6 +48,42 @@ pub fn embedded_stream<R: Resolve + ?Sized>(doc: &R, specification: &Dict) -> Op
 
 /// The encrypted document that an unencrypted one carries
 /// ([`encrypted_payload`]).
+///
+/// A cover that says to who opens it that the document proper is inside, and what it takes to
+/// read that:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile, PayloadEncryption,
+/// # };
+/// use tinker_pdf_cos::{embedded_file_data, encrypted_payload, EncryptedPayload};
+///
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let sealed = b"%PDF-2.0, encrypted".to_vec();
+/// # let file = EmbeddedFile {
+/// #     name: "report.pdf".into(),
+/// #     filename: "report.pdf".into(),
+/// #     description: None,
+/// #     mime_type: Some("application/pdf".into()),
+/// #     created: None,
+/// #     modified: None,
+/// #     data: sealed.clone(),
+/// # };
+/// # editor.attach_encrypted_payload(&file, &PayloadEncryption::new("Vault").version("2"))?;
+/// let payload: EncryptedPayload = encrypted_payload(&editor).ok_or("it is no cover")?;
+/// assert_eq!(payload.filename, "report.pdf");
+/// assert_eq!(
+///     (payload.subtype.as_deref(), payload.version.as_deref()),
+///     (Some("Vault"), Some("2"))
+/// );
+///
+/// let stream = payload.stream.ok_or("it is not in the file")?;
+/// assert_eq!(embedded_file_data(&editor, stream)?.data, sealed);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct EncryptedPayload {
@@ -192,6 +228,36 @@ pub fn follow<R: Resolve + ?Sized>(doc: &R, was: &Dict, now: &mut Dict) {
 
 /// What an embedded file stream says of its file (7.11.4, Tables 44 and 45). An entry
 /// that the stream has not, or that is not what its table says, is `None`.
+///
+/// What there is to know of a file before it is read, and whether what was read is it:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     parse_date, CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile,
+/// # };
+/// use tinker_pdf_cos::{embedded_file_info, EmbeddedFileInfo, FileChecksum};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let stream = editor.attach_file(&EmbeddedFile {
+/// #     name: "sums".into(),
+/// #     filename: "sums.csv".into(),
+/// #     description: None,
+/// #     mime_type: Some("text/csv".into()),
+/// #     created: None,
+/// #     modified: parse_date("D:20260301090000Z"),
+/// #     data: b"a,b\n1,2\n".to_vec(),
+/// # })?;
+/// let info: EmbeddedFileInfo = embedded_file_info(&editor, stream).ok_or("no file")?;
+/// assert_eq!((info.mime_type.as_deref(), info.size), (Some("text/csv"), Some(8)));
+/// assert_eq!(info.modified.map(|date| date.year), Some(2026));
+///
+/// assert_eq!(info.check(b"a,b\n1,2\n"), FileChecksum::Matches);
+/// assert_eq!(info.check(b"a,b\n1,3\n"), FileChecksum::Differs);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct EmbeddedFileInfo {
@@ -224,6 +290,20 @@ impl EmbeddedFileInfo {
 /// How an embedded file's bytes stand to its `/CheckSum` (7.11.4, Table 45). It is there to
 /// find a file that was damaged, and proves nothing of who wrote it: whoever changes the
 /// file can state another.
+///
+/// Whether a file that was read is given to who asked for it:
+///
+/// ```
+/// use tinker_pdf_cos::{EmbeddedFileInfo, FileChecksum};
+///
+/// let is_sound = |found: FileChecksum| match found {
+///     FileChecksum::Matches | FileChecksum::Absent => true,
+///     FileChecksum::Differs => false,
+/// };
+/// let says_nothing = EmbeddedFileInfo::default();
+/// assert_eq!(says_nothing.check(b"any"), FileChecksum::Absent);
+/// assert!(is_sound(says_nothing.check(b"any")) && !is_sound(FileChecksum::Differs));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileChecksum {
     /// The stream states none, which it need not.
@@ -235,6 +315,38 @@ pub enum FileChecksum {
 }
 
 /// An embedded file's bytes, and what [`embedded_file_data`] found of them.
+///
+/// Every file of a document, saved where its checksum bears it out:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile};
+/// use tinker_pdf_cos::{attachments, embedded_file_data, EmbeddedFileData, FileChecksum};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.attach_file(&EmbeddedFile {
+/// #     name: "sums".into(),
+/// #     filename: "sums.csv".into(),
+/// #     description: None,
+/// #     mime_type: None,
+/// #     created: None,
+/// #     modified: None,
+/// #     data: b"a,b\n1,2\n".to_vec(),
+/// # })?;
+/// # let doc = editor.view()?;
+/// let mut saved = Vec::new();
+/// for file in attachments(&doc) {
+///     let Some(stream) = file.stream else { continue };
+///     let read: EmbeddedFileData = embedded_file_data(&*doc, stream)?;
+///     if read.checksum != FileChecksum::Differs {
+///         saved.push((file.filename, read.data));
+///     }
+/// }
+/// assert_eq!(saved, [("sums.csv".to_string(), b"a,b\n1,2\n".to_vec())]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct EmbeddedFileData {

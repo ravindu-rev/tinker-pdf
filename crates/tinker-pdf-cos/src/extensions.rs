@@ -38,6 +38,24 @@ use crate::text_string::{decode_text_string, encode_text_string};
 /// The type [`extensions`] hands back and the writer takes, so a declaration
 /// written and read again is an equality. Every field a file leaves out, or
 /// states as something else, is `None`: nothing is defaulted.
+///
+/// A document that uses what a company added to PDF 1.7, and says so:
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder};
+/// use tinker_pdf_cos::{extensions, DeveloperExtension};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// let third_level = DeveloperExtension::new("ADBE", (1, 7), 3);
+/// assert!(builder.declare_extension(&third_level));
+/// // It extends a version that this document is not of.
+/// assert!(!builder.declare_extension(&DeveloperExtension::new("ACME", (2, 0), 1)));
+///
+/// let doc = CosDocument::open(builder.finish())?;
+/// assert_eq!(extensions(&doc), [third_level]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DeveloperExtension {
@@ -85,6 +103,25 @@ impl DeveloperExtension {
     /// `ISO_`, the specification's number for a level, its page in ISO's
     /// catalogue and the part of its designation after the number, which for
     /// this one are page 45878 and `:2023`.
+    ///
+    /// A formula whose parts are MathML's:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::MATHML_NAMESPACE;
+    /// # use tinker_pdf_cos::{extensions, CosDocument, DeveloperExtension, DocumentBuilder, Tag};
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// let mathml = builder.add_namespace(MATHML_NAMESPACE).ok_or("no namespaces")?;
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.tagged(b"Formula", |page| {
+    ///         page.tagged_with(&Tag::new(b"math").namespace(mathml), |page| {
+    ///             page.raw(b"0 0 9 9 re f")
+    ///         });
+    ///     });
+    /// });
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// assert_eq!(extensions(&doc), [DeveloperExtension::namespace_inclusion()]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn namespace_inclusion() -> DeveloperExtension {
         DeveloperExtension::new("ISO_", (2, 0), 32_005)
@@ -93,6 +130,17 @@ impl DeveloperExtension {
     }
 
     /// The same, documented at `url` (`/URL`, a PDF 2.0 entry).
+    ///
+    /// Where to read about the extension, and which edition of that is meant:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::DeveloperExtension;
+    /// let of_2023 = DeveloperExtension::new("ACME", (2, 0), 7)
+    ///     .with_url("https://example.org/pdf/seals")
+    ///     .with_revision(":2023");
+    /// assert_eq!(of_2023.url.as_deref(), Some("https://example.org/pdf/seals"));
+    /// assert_eq!(of_2023.revision.as_deref(), Some(":2023"));
+    /// ```
     #[must_use]
     pub fn with_url(mut self, url: &str) -> DeveloperExtension {
         self.url = Some(url.to_owned());
@@ -361,6 +409,23 @@ impl DocumentEditor {
     ///
     /// An `/Extensions` that is an object of its own is written back to that
     /// object; one written in the catalog stays in it.
+    ///
+    /// A document of PDF 1.7 has room for one extension of a developer's:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     extensions, CosDocument, DeveloperExtension, DocumentBuilder, DocumentEditor,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let third_level = DeveloperExtension::new("ADBE", (1, 7), 3);
+    /// assert!(editor.declare_extension(&third_level));
+    /// assert!(!editor.declare_extension(&DeveloperExtension::new("ADBE", (1, 7), 8)));
+    /// assert_eq!(extensions(&editor), [third_level]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn declare_extension(&mut self, extension: &DeveloperExtension) -> bool {
         let _entry = self.enter("declare_extension");
         let key = self.intern(b"Extensions");

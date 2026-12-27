@@ -241,7 +241,6 @@ tinker_pdf_cos::build::placed
 tinker_pdf_cos::build::stream
 tinker_pdf_cos::build::text
 tinker_pdf_cos::build_text
-tinker_pdf_cos::collection
 tinker_pdf_cos::compare
 tinker_pdf_cos::decrypt
 tinker_pdf_cos::doc
@@ -286,8 +285,6 @@ tinker_pdf_cos::edit::trees
 tinker_pdf_cos::edit::triggers
 tinker_pdf_cos::edit::unstamp
 tinker_pdf_cos::edit::view
-tinker_pdf_cos::embedded
-tinker_pdf_cos::extensions
 tinker_pdf_cos::font
 tinker_pdf_cos::form
 tinker_pdf_cos::form::flags

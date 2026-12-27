@@ -36,6 +36,32 @@ const MOST_READ: usize = 64 << 20;
 /// [`crate::DocumentEditor::set_portfolio`] writes one, and one that is written reads as it
 /// was handed over. What the document says beyond it, the colours and the navigator of a
 /// processor's own and how the window is split, is neither read nor lost.
+///
+/// The papers of a project, listed by what they are called and when they are due, the first
+/// that is due first:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::collection::{
+///     portfolio, Portfolio, PortfolioField, PortfolioFieldKind, PortfolioSort,
+/// };
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let papers = Portfolio {
+///     fields: vec![
+///         PortfolioField::new("name", "Paper", PortfolioFieldKind::FileName),
+///         PortfolioField::new("due", "Due on", PortfolioFieldKind::Date),
+///     ],
+///     sort: vec![PortfolioSort { field: "due".to_string(), ascending: true }],
+///     ..Portfolio::default()
+/// };
+/// editor.set_portfolio(Some(&papers))?;
+/// assert_eq!(portfolio(&editor), Some(papers));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Portfolio {
     /// `/Schema`: what is listed of each file, in the order it is listed in. Where it is
@@ -55,6 +81,23 @@ pub struct Portfolio {
 }
 
 /// How the files of a portfolio are shown at first (Table 153, `/View`).
+///
+/// A portfolio of photographs, which opens on their pictures:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Object};
+/// use tinker_pdf_cos::collection::{Portfolio, PortfolioView};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let view = PortfolioView::Tiles;
+/// editor.set_portfolio(Some(&Portfolio { view, ..Portfolio::default() }))?;
+/// let written = Object::Name(editor.intern(view.name()));
+/// assert_eq!(editor.object_at("/Root/Collection/View")?, written);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PortfolioView {
@@ -87,6 +130,22 @@ impl PortfolioView {
 }
 
 /// What is listed of each file of a portfolio (Table 155): a column of the list.
+///
+/// Which columns of a list a person may type into, which are none of those that a processor
+/// fills in itself:
+///
+/// ```
+/// use tinker_pdf_cos::collection::{PortfolioField, PortfolioFieldKind};
+///
+/// let size = PortfolioField::new("size", "Size", PortfolioFieldKind::Size);
+/// let mut remarks = PortfolioField::new("remarks", "Remarks", PortfolioFieldKind::Text);
+/// assert!(size.visible && !size.editable);
+/// remarks.editable = true;
+///
+/// let columns = [size, remarks];
+/// let typed = columns.iter().filter(|field| field.editable && field.kind.is_a_detail());
+/// assert_eq!(typed.map(|field| field.name.as_str()).collect::<Vec<_>>(), ["Remarks"]);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortfolioField {
     /// What it is called in the document: the key of the schema that has it, and the one
@@ -123,6 +182,21 @@ impl PortfolioField {
 
 /// What a field of a portfolio lists (Table 155, `/Subtype`): a detail that each file has
 /// for it, or what is known of the file itself.
+///
+/// What has to be said of each file for a list to be full, and what is known of it:
+///
+/// ```
+/// use tinker_pdf_cos::collection::PortfolioFieldKind;
+///
+/// let listed =
+///     [PortfolioFieldKind::FileName, PortfolioFieldKind::Modified, PortfolioFieldKind::Text];
+/// let (said, known): (Vec<_>, Vec<_>) = listed.into_iter().partition(|kind| kind.is_a_detail());
+/// let names = |kinds: Vec<PortfolioFieldKind>| -> Vec<&[u8]> {
+///     kinds.into_iter().map(PortfolioFieldKind::name).collect()
+/// };
+/// assert_eq!(names(said), [&b"S"[..]]);
+/// assert_eq!(names(known), [&b"F"[..], b"ModDate"]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PortfolioFieldKind {
@@ -179,6 +253,29 @@ impl PortfolioFieldKind {
 }
 
 /// One of the fields that the files of a portfolio are sorted by (Table 156).
+///
+/// Files in the order that a portfolio has them in, by the first of its fields that tells two
+/// apart:
+///
+/// ```
+/// use tinker_pdf_cos::collection::PortfolioSort;
+///
+/// let by = |field: &str, ascending| PortfolioSort { field: field.to_string(), ascending };
+/// let sort = [by("year", false), by("title", true)];
+/// let mut rows = vec![("1998", "Tides"), ("2004", "Wrecks"), ("2004", "Lights")];
+/// rows.sort_by(|a, b| {
+///     let compared = sort.iter().map(|by| {
+///         let order = if by.field == "year" { a.0.cmp(b.0) } else { a.1.cmp(b.1) };
+///         if by.ascending {
+///             order
+///         } else {
+///             order.reverse()
+///         }
+///     });
+///     compared.fold(std::cmp::Ordering::Equal, |found, next| found.then(next))
+/// });
+/// assert_eq!(rows, [("2004", "Lights"), ("2004", "Wrecks"), ("1998", "Tides")]);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortfolioSort {
     /// The field, by its [`PortfolioField::key`].
@@ -188,6 +285,41 @@ pub struct PortfolioSort {
 }
 
 /// A folder of a portfolio (12.3.5.4).
+///
+/// Folders for the drawings of a house, and a file that goes into one of them as it is
+/// attached:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile};
+/// use tinker_pdf_cos::collection::{portfolio_files, Portfolio, PortfolioFolder};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let numbered = |id, name| PortfolioFolder { id: Some(id), ..PortfolioFolder::new(name) };
+/// let house = PortfolioFolder {
+///     folders: vec![numbered(1, "Plans"), numbered(2, "Sections")],
+///     ..PortfolioFolder::new("House")
+/// };
+/// let names: Vec<&str> = house.flatten().iter().map(|folder| folder.name.as_str()).collect();
+/// assert_eq!(names, ["House", "Plans", "Sections"]);
+/// editor.set_portfolio(Some(&Portfolio { folders: Some(house), ..Portfolio::default() }))?;
+///
+/// # let cellar = EmbeddedFile {
+/// #     name: String::new(),
+/// #     filename: "cellar.svg".into(),
+/// #     description: None,
+/// #     mime_type: None,
+/// #     created: None,
+/// #     modified: None,
+/// #     data: b"<svg/>".to_vec(),
+/// # };
+/// let name = PortfolioFolder::file_name(2, "cellar.svg");
+/// editor.attach_file(&EmbeddedFile { name, ..cellar })?;
+/// assert_eq!(portfolio_files(&editor)[0].path, ["Sections"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PortfolioFolder {
     /// `/ID`: the number that the name of a file in it begins with
@@ -252,6 +384,38 @@ impl PortfolioFolder {
 
 /// What a portfolio lists of one file, or of one folder, under one field (7.11.6, Tables 47
 /// and 48).
+///
+/// What a list says of a file that the file itself does not:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile};
+/// use tinker_pdf_cos::collection::{
+///     portfolio_files, Portfolio, PortfolioDetail, PortfolioField, PortfolioFieldKind,
+///     PortfolioValue,
+/// };
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.attach_file(&EmbeddedFile {
+/// #     name: "offer.txt".into(),
+/// #     filename: "offer.txt".into(),
+/// #     description: None,
+/// #     mime_type: None,
+/// #     created: None,
+/// #     modified: None,
+/// #     data: b"Three boats".to_vec(),
+/// # })?;
+/// let price = PortfolioField::new("price", "Price", PortfolioFieldKind::Number);
+/// editor.set_portfolio(Some(&Portfolio { fields: vec![price], ..Portfolio::default() }))?;
+///
+/// let mut detail = PortfolioDetail::new("price", PortfolioValue::Number(1800.0));
+/// detail.prefix = Some("£".to_string());
+/// editor.set_portfolio_details("offer.txt", &[detail.clone()])?;
+/// assert_eq!(portfolio_files(&editor)[0].details, [detail]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PortfolioDetail {
     /// The field, by its [`PortfolioField::key`].
@@ -276,6 +440,24 @@ impl PortfolioDetail {
 }
 
 /// What is listed under a field of a portfolio that lists details.
+///
+/// As the cell of a list has it:
+///
+/// ```
+/// use tinker_pdf_cos::collection::PortfolioValue;
+/// use tinker_pdf_cos::parse_date;
+///
+/// let cell = |value: &PortfolioValue| match value {
+///     PortfolioValue::Text(text) => text.clone(),
+///     PortfolioValue::Date(date) => format!("{}-{:02}-{:02}", date.year, date.month, date.day),
+///     PortfolioValue::Number(number) => number.to_string(),
+///     _ => String::new(),
+/// };
+/// let due = parse_date("D:20260301").ok_or("no date")?;
+/// assert_eq!(cell(&PortfolioValue::Date(due)), "2026-03-01");
+/// assert_eq!(cell(&PortfolioValue::Number(12.5)), "12.5");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum PortfolioValue {
@@ -289,6 +471,40 @@ pub enum PortfolioValue {
 
 /// One of the files of a portfolio: a file that is attached to the document, and what the
 /// portfolio says of it.
+///
+/// The files of any document, each with the way to it:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::collection::{Portfolio, PortfolioFolder};
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, EmbeddedFile};
+/// use tinker_pdf_cos::collection::{portfolio_files, PortfolioFile};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let plans = PortfolioFolder { id: Some(1), ..PortfolioFolder::new("Plans") };
+/// # let house = PortfolioFolder { folders: vec![plans], ..PortfolioFolder::new("House") };
+/// # editor.set_portfolio(Some(&Portfolio { folders: Some(house), ..Portfolio::default() }))?;
+/// # for name in [PortfolioFolder::file_name(1, "roof.svg"), "read me.txt".to_string()] {
+/// #     editor.attach_file(&EmbeddedFile {
+/// #         name,
+/// #         filename: "any".into(),
+/// #         description: None,
+/// #         mime_type: None,
+/// #         created: None,
+/// #         modified: None,
+/// #         data: Vec::new(),
+/// #     })?;
+/// # }
+/// let way = |file: &PortfolioFile| {
+///     let folders = file.path.iter().map(String::as_str);
+///     folders.chain([file.name.as_str()]).collect::<Vec<&str>>().join(" › ")
+/// };
+/// let ways: Vec<String> = portfolio_files(&editor).iter().map(way).collect();
+/// assert_eq!(ways, ["Plans › roof.svg", "read me.txt"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct PortfolioFile {
     /// The file, as [`crate::outline::attachments`] has it.
