@@ -155,6 +155,8 @@ use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 use tinker_pdf_svg::document::SVG_NAMESPACE;
 use tinker_pdf_xml::{Doctype, Error as XmlError, Event, Limits as XmlLimits, Source};
 
+use super::read::is_image_button;
+
 /// The XHTML namespace, which is what tells an `<image>` from an `<img>`.
 pub const XHTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 
@@ -330,8 +332,8 @@ impl CssElement for Node {
     /// being numbered upwards with nothing to say so.
     ///
     /// The bidirectional half is [`bidi_hints`]'s, the margins are
-    /// [`page_margins`]', and an `<img>` and an `<object>` are as large as they
-    /// state ([`dimensions`]).
+    /// [`page_margins`]', and an `<img>`, a button that is a picture and an
+    /// `<object>` are as large as they state ([`dimensions`]).
     fn presentational_hints(&self) -> Option<String> {
         if self.is_mathml() {
             return super::mathml::hints(self);
@@ -350,6 +352,7 @@ impl CssElement for Node {
                 .map(|value| format!("counter-set: list-item {value}")),
             "body" if self.is_html() => page_margins(self),
             "img" | "object" if self.is_html() => dimensions(self),
+            "input" if self.is_html() && is_image_button(self) => dimensions(self),
             _ => None,
         };
         match (own, bidi_hints(self)) {

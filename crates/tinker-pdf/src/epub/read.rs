@@ -1053,7 +1053,7 @@ fn has_other_content(dom: &Dom, node: &Node) -> bool {
 }
 
 /// Whether an element is a button that is a picture, `<input type="image">`.
-fn is_image_button(node: &Node) -> bool {
+pub(super) fn is_image_button(node: &Node) -> bool {
     let kind = node.attr("type").unwrap_or_default();
     node.name == "input" && kind.eq_ignore_ascii_case("image")
 }

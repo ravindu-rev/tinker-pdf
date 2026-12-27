@@ -1517,7 +1517,7 @@ draws it as the engine draws a form's fields, dark on white in a grey line.
 | `range` | a line, and a thumb as far along it as the value is between `min` and `max`, at the nearest `step` | 129 × 16 px |
 | `color` | a patch of the colour, which is any that CSS has, on a button | 32 × 17 px and its edges |
 | `submit`, `reset`, `button`, `file`, `<button>` | its label, `Submit` or `Reset` where it has none, or what the element holds; `Choose file` and `No file chosen` | as its label |
-| `image` | the picture, or a button that says its `alt` | as the picture |
+| `image` | the picture, or a button that says its `alt` | as the picture, or as its `width` and `height` state |
 | `hidden` | nothing | |
 | `<select>` of one | the option that is chosen, the last that says it is or the first that can be, and an arrow | as wide as the widest option |
 | `<select multiple>`, or with a `size` of more than 1 | its options in rows, a group's label bold over them and they an em further in; a chosen one on a band a quarter of the way from the ground to the ink | `size` rows high, 4 where it has none |
