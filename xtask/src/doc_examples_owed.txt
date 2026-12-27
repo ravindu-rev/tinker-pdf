@@ -296,7 +296,6 @@ tinker_pdf_cos::pubsec
 tinker_pdf_cos::repair
 tinker_pdf_cos::revisions
 tinker_pdf_cos::security
-tinker_pdf_cos::sign
 tinker_pdf_cos::source
 tinker_pdf_cos::streams
 tinker_pdf_cos::validate

@@ -43,6 +43,21 @@ use crate::write::{ObjectCipher, Speller};
 ///
 /// Every one that a signature read here can name: SHA-1 and the SHA-2 family,
 /// and ISO/TS 32001's SHA-3 and SHAKE256.
+///
+/// What a signer has to be sent, by the digest that it asks for:
+///
+/// ```
+/// use tinker_pdf_cos::{digest_spans, DigestAlgorithm};
+///
+/// let file = b"%PDF-1.7 and all that is in it";
+/// let whole = [0..file.len() as u64];
+/// for algorithm in [DigestAlgorithm::Sha256, DigestAlgorithm::Sha512] {
+///     let digest = digest_spans(file, &whole, algorithm).ok_or("past the end of the file")?;
+///     assert_eq!(digest.len(), algorithm.length());
+/// }
+/// assert_eq!(DigestAlgorithm::Sha512.length(), 64);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DigestAlgorithm {
     /// SHA-1 (FIPS 180-4). Read because real documents use it, and reported as
@@ -241,6 +256,18 @@ impl<'b> SpanDigests<'b> {
 ///
 /// Remedy: ask the host's signer why: the key, its card or its service did not
 /// sign.
+/// What a person reads who took their card out too soon:
+///
+/// ```
+/// use tinker_pdf_cos::{SignError, SignRefused};
+///
+/// let refused = SignRefused::new("the card was taken out");
+/// let told = match SignError::SignerRefused(refused) {
+///     SignError::SignerRefused(refused) => format!("Nothing is signed: {}.", refused.reason),
+///     other => other.to_string(),
+/// };
+/// assert_eq!(told, "Nothing is signed: the card was taken out.");
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignRefused {
     /// What the host wants the caller told.
@@ -263,6 +290,47 @@ impl SignRefused {
 /// content whose `messageDigest` signed attribute is the digest given here.
 /// The engine never sees a private key, never parses one, and never needs a
 /// random number to do its half.
+///
+/// A card that signs once it is unlocked, asked before it is and after:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, WriteMode, WriteOptions};
+/// use tinker_pdf_cos::{DigestAlgorithm, SignError, SignRefused, Signer};
+/// use tinker_pdf_cos::{SigningRequest, SigningTarget};
+///
+/// struct Card {
+///     is_unlocked: bool,
+/// }
+///
+/// impl Signer for Card {
+///     fn digest_algorithm(&self) -> DigestAlgorithm {
+///         DigestAlgorithm::Sha256
+///     }
+///
+///     fn sign(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+///         if !self.is_unlocked {
+///             return Err(SignRefused::new("the card is locked"));
+///         }
+///         Ok(signed_data(digest)) // CMS, which the card's own library makes.
+///     }
+/// }
+/// # fn signed_data(_: &[u8]) -> Vec<u8> {
+/// #     vec![0x30, 0x03, 0x02, 0x01, 0x01]
+/// # }
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// let mut sign = |is_unlocked: bool| {
+///     let target = SigningTarget::NewInvisibleField { name: "Approval".to_string() };
+///     editor.save_signed(&options, &SigningRequest::new(target, &Card { is_unlocked }))
+/// };
+/// assert_eq!(sign(false), Err(SignError::SignerRefused(SignRefused::new("the card is locked"))));
+/// assert!(sign(true)?.starts_with(b"%PDF-1.7"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub trait Signer {
     /// Which digest the host wants the covered bytes reduced with.
     ///
@@ -289,6 +357,49 @@ pub trait Signer {
 /// is the host's, and so is whether the authority deserves trust; the reader
 /// asks that against the anchors its caller supplies, as it does for a
 /// signature.
+///
+/// An authority that a host asks over its own connection, and what it says goes into the file as
+/// it came:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, WriteMode, WriteOptions};
+/// use tinker_pdf_cos::{
+///     DigestAlgorithm, SignRefused, SigningTarget, TimestampRequest, Timestamper,
+/// };
+///
+/// struct Authority {
+///     address: String,
+/// }
+/// # impl Authority {
+/// #     fn post(&self, _digest: &[u8]) -> Option<Vec<u8>> {
+/// #         self.address.starts_with("https://").then(|| b"\x30\x03 a token".to_vec())
+/// #     }
+/// # }
+///
+/// impl Timestamper for Authority {
+///     fn digest_algorithm(&self) -> DigestAlgorithm {
+///         DigestAlgorithm::Sha256
+///     }
+///
+///     fn timestamp(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+///         self.post(digest).ok_or_else(|| SignRefused::new("the authority did not answer"))
+///     }
+/// }
+///
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// let authority = Authority { address: "https://time.example.org/".to_string() };
+/// let target = SigningTarget::NewInvisibleField { name: "Stamp".to_string() };
+/// let file = editor.save_timestamped(&options, &TimestampRequest::new(target, &authority))?;
+///
+/// let stamped = DocumentEditor::new(Arc::new(CosDocument::open(file)?));
+/// let token = stamped.object_at("/Root/AcroForm/Fields/0/V/Contents")?;
+/// assert!(token.as_string().is_some_and(|token| token.bytes.starts_with(b"\x30\x03 a token")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub trait Timestamper {
     /// Which digest the authority is to stamp the covered bytes under: the
     /// `TimeStampReq`'s `messageImprint.hashAlgorithm`.
@@ -307,6 +418,43 @@ pub trait Timestamper {
 ///
 /// `#[non_exhaustive]` so that a field can join it without a break; build one
 /// with [`TimestampRequest::new`] and set what differs.
+///
+/// A time says nothing of who signed, so that it is not drawn on a page:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DigestAlgorithm, DocumentBuilder, DocumentEditor, Rect, SignRefused,
+/// #     SignatureAppearance, Timestamper, WriteMode, WriteOptions,
+/// # };
+/// use tinker_pdf_cos::{SignError, SigningTarget, TimestampRequest};
+///
+/// # struct Authority;
+/// # impl Timestamper for Authority {
+/// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+/// #         DigestAlgorithm::Sha256
+/// #     }
+/// #     fn timestamp(&self, _: &[u8]) -> Result<Vec<u8>, SignRefused> {
+/// #         Ok(vec![0x30, 0x03, 0x02, 0x01, 0x01])
+/// #     }
+/// # }
+/// # let authority = Authority;
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 120.0, y1: 60.0 };
+/// # let (name, appearance) = ("Stamp".to_string(), SignatureAppearance::new());
+/// let seen = SigningTarget::NewVisibleField { name: name.clone(), page: 0, rect, appearance };
+/// let mut request = TimestampRequest::new(seen, &authority);
+/// request.reserve = 32 * 1024;
+/// let refused = editor.save_timestamped(&options, &request);
+/// assert_eq!(refused, Err(SignError::VisibleTimestamp));
+///
+/// request.target = SigningTarget::NewInvisibleField { name };
+/// assert!(editor.save_timestamped(&options, &request).is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[non_exhaustive]
 pub struct TimestampRequest<'a> {
     /// Where the timestamp goes: an existing empty signature field, or a new
@@ -355,6 +503,30 @@ impl Signer for Stamp<'_> {
 /// and asks no responder; it writes what it is handed, and nothing here is
 /// parsed or judged — whether a response is fresh is a question with a clock
 /// in it. [`crate::DocumentEditor::add_validation_data`] writes it.
+///
+/// What a reader needs to check a signature long after its certificate has run out, put beside
+/// the signature it is for:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::{parse_date, ValidationData};
+///
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let (certificate, response) = (b"\x30\x01\x01".to_vec(), b"\x30\x01\x02".to_vec());
+/// # let contents = b"\x30\x01\x03".to_vec();
+/// let mut gathered = ValidationData::new();
+/// gathered.certificates.push(certificate);
+/// gathered.ocsp_responses.push(response);
+/// gathered.signatures.push(contents);
+/// gathered.gathered_at = parse_date("D:20260301090000Z");
+/// assert!(editor.add_validation_data(&gathered));
+/// let responses = editor.object_at("/Root/DSS/OCSPs")?;
+/// assert_eq!(responses.as_array().map(|all| all.len()), Some(1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ValidationData {
@@ -406,6 +578,44 @@ pub fn validation_key(contents: &[u8]) -> String {
 /// call site than what level 2 allows.
 ///
 /// Only one signature in a document may certify it, and it must be the first.
+///
+/// A form that its author signs, and that others may fill in and sign and change in no other way:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DigestAlgorithm, DocumentBuilder, DocumentEditor, SignRefused, Signer,
+/// #     SigningTarget, WriteMode, WriteOptions,
+/// # };
+/// use tinker_pdf_cos::{Certification, SigningRequest};
+///
+/// # struct Card;
+/// # impl Signer for Card {
+/// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+/// #         DigestAlgorithm::Sha256
+/// #     }
+/// #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, SignRefused> {
+/// #         Ok(vec![0x30, 0x03, 0x02, 0x01, 0x01])
+/// #     }
+/// # }
+/// # let card = Card;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// # let target = SigningTarget::NewInvisibleField { name: "Author".to_string() };
+/// let mut request = SigningRequest::new(target, &card);
+/// request.certification = Some(Certification::FormFillAndSigning);
+/// let signed = CosDocument::open(editor.save_signed(&options, &request)?)?;
+///
+/// let signed = DocumentEditor::new(Arc::new(signed));
+/// let permitted = signed.object_at("/Root/Perms/DocMDP/Reference/0/TransformParams/P")?;
+/// let permitted = permitted.as_int().and_then(Certification::from_level);
+/// assert_eq!(permitted, Some(Certification::FormFillAndSigning));
+/// assert_eq!(Certification::FormFillAndSigning.level(), 2);
+/// assert_eq!(Certification::from_level(4), None);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Certification {
     /// `/P 1`: no change at all is permitted after signing.
@@ -442,6 +652,18 @@ impl Certification {
 }
 
 /// Which form fields a signature locks (12.8.2.4, `/FieldMDP`).
+///
+/// Which fields a signature leaves open for whoever signs next:
+///
+/// ```
+/// use tinker_pdf_cos::FieldLock;
+///
+/// let theirs = ["witness.name".to_string(), "witness.date".to_string()];
+/// let lock = FieldLock::Exclude(theirs.to_vec());
+/// let fields = ["tenant.name", "witness.name", "rent"];
+/// let open: Vec<&str> = fields.into_iter().filter(|field| !lock.locks(field)).collect();
+/// assert_eq!(open, ["witness.name"]);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FieldLock {
     /// `/Action /All` — every field in the document.
@@ -470,6 +692,43 @@ impl FieldLock {
 /// `Eq` gone with it: that variant carries a rectangle, which is four `f64`s.
 /// Both are breaks and were taken together, once, rather than the second
 /// waiting for the next variant.
+///
+/// A form that has a place for a signature, which it is signed in once and no more:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DigestAlgorithm, DocumentBuilder, DocumentEditor, NewField, NewFieldKind,
+/// #     Rect, SignRefused, Signer, WriteMode, WriteOptions,
+/// # };
+/// use tinker_pdf_cos::{SignError, SigningRequest, SigningTarget};
+///
+/// # struct Card;
+/// # impl Signer for Card {
+/// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+/// #         DigestAlgorithm::Sha256
+/// #     }
+/// #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, SignRefused> {
+/// #         Ok(vec![0x30, 0x03, 0x02, 0x01, 0x01])
+/// #     }
+/// # }
+/// # let card = Card;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 120.0, y1: 60.0 };
+/// # editor.add_field(&NewField::new("Tenant", NewFieldKind::Signature { page: 0, rect }))?;
+/// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// let place = |name: &str| SigningTarget::Field(name.to_string());
+/// let file = editor.save_signed(&options, &SigningRequest::new(place("Tenant"), &card))?;
+///
+/// let mut signed = DocumentEditor::new(Arc::new(CosDocument::open(file)?));
+/// let mut refused =
+///     |name: &str| signed.save_signed(&options, &SigningRequest::new(place(name), &card)).err();
+/// assert_eq!(refused("Tenant"), Some(SignError::FieldAlreadySigned("Tenant".to_string())));
+/// assert_eq!(refused("Landlord"), Some(SignError::NoSuchField("Landlord".to_string())));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum SigningTarget {
@@ -522,6 +781,49 @@ pub enum SigningTarget {
 /// one, two fifths of the width that is left or half of the height; and what
 /// is written has the rest, at the largest size up to twelve points that holds
 /// all of it. What nothing is written beside has the room to itself.
+///
+/// A seal on the first page: a drawn signature above the name and the day, with nothing before
+/// either that says what it is.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     parse_date, CosDocument, DigestAlgorithm, DocumentBuilder, DocumentEditor, Rect,
+/// #     SignRefused, Signer, SigningRequest, WriteMode, WriteOptions,
+/// # };
+/// use tinker_pdf_cos::SigningTarget;
+/// use tinker_pdf_cos::{SignatureAppearance, SignatureImage, SignatureLine, SignaturePlace};
+///
+/// # struct Card;
+/// # impl Signer for Card {
+/// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+/// #         DigestAlgorithm::Sha256
+/// #     }
+/// #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, SignRefused> {
+/// #         Ok(vec![0x30, 0x03, 0x02, 0x01, 0x01])
+/// #     }
+/// # }
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let ink = SignatureImage::Gray8 { width: 2, height: 1, data: vec![0, 255] };
+/// let mut appearance = SignatureAppearance::with_image(ink);
+/// appearance.image_place = SignaturePlace::Above;
+/// appearance.lines = vec![SignatureLine::Name, SignatureLine::Date];
+/// appearance.labels = false;
+///
+/// let rect = Rect { x0: 20.0, y0: 20.0, x1: 140.0, y1: 70.0 };
+/// let name = "Approval".to_string();
+/// let target = SigningTarget::NewVisibleField { name, page: 0, rect, appearance };
+/// # let mut request = SigningRequest::new(target, &Card);
+/// # request.name = Some("Ada Weaver".to_string());
+/// # request.signed_at = parse_date("D:20260301090000Z");
+/// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// let file = editor.save_signed(&options, &request)?;
+/// let signed = DocumentEditor::new(Arc::new(CosDocument::open(file)?));
+/// assert!(signed.object_at("/Root/AcroForm/Fields/0/AP/N")?.as_stream().is_some());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SignatureAppearance {
@@ -557,6 +859,15 @@ pub struct SignatureAppearance {
 
 impl SignatureAppearance {
     /// Text only.
+    ///
+    /// The name comes first, and no picture is beside it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{SignatureAppearance, SignatureLine};
+    /// let plain = SignatureAppearance::new();
+    /// assert!(plain.image.is_none() && plain.logo.is_none());
+    /// assert_eq!(plain.lines.first(), Some(&SignatureLine::Name));
+    /// ```
     #[must_use]
     pub fn new() -> SignatureAppearance {
         SignatureAppearance {
@@ -593,6 +904,19 @@ impl Default for SignatureAppearance {
 }
 
 /// Where in a visible signature an image stands ([`SignatureAppearance`]).
+///
+/// A signature over a pale emblem, and a portrait at its right:
+///
+/// ```
+/// use tinker_pdf_cos::{SignatureAppearance, SignatureImage, SignaturePlace};
+///
+/// # let (portrait, emblem) = (vec![90; 4], vec![230; 4]);
+/// let gray = |data| SignatureImage::Gray8 { width: 2, height: 2, data };
+/// let mut seal = SignatureAppearance::with_image(gray(portrait));
+/// seal.image_place = SignaturePlace::Right;
+/// seal.logo = Some(gray(emblem));
+/// assert_eq!(seal.logo_place, SignaturePlace::Behind); // Unless it is said otherwise.
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignaturePlace {
     /// To the left of the rest.
@@ -610,6 +934,16 @@ pub enum SignaturePlace {
 
 /// A line that a visible signature writes ([`SignatureAppearance::lines`]),
 /// each of which is an entry of the signature's own dictionary.
+///
+/// What a seal writes, for one that is too small for all of it:
+///
+/// ```
+/// use tinker_pdf_cos::{SignatureAppearance, SignatureLine};
+///
+/// let mut small = SignatureAppearance::new();
+/// small.lines.retain(|line| matches!(line, SignatureLine::Name | SignatureLine::Date));
+/// assert_eq!(small.lines, [SignatureLine::Name, SignatureLine::Date]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SignatureLine {
@@ -633,6 +967,22 @@ pub enum SignatureLine {
 /// is, never re-encoded, and eight-bit samples written as they are. Owned
 /// rather than borrowed because it rides in a [`SigningTarget`], which has no
 /// lifetime.
+///
+/// A picture as a camera made it, which stays the file that it is, or its samples:
+///
+/// ```
+/// use tinker_pdf_cos::{jpeg_shape, SignatureImage};
+///
+/// let image = |file: &[u8], width: u32, samples: Vec<u8>| match jpeg_shape(file) {
+///     Some(_) => SignatureImage::Jpeg(file.to_vec()),
+///     None => {
+///         let height = samples.len() as u32 / 3 / width;
+///         SignatureImage::Rgb8 { width, height, data: samples }
+///     }
+/// };
+/// let drawn = image(b"\x89PNG", 2, vec![0; 18]);
+/// assert_eq!(drawn, SignatureImage::Rgb8 { width: 2, height: 3, data: vec![0; 18] });
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SignatureImage {
@@ -660,6 +1010,44 @@ pub enum SignatureImage {
 }
 
 /// What a caller supplies to sign on save.
+///
+/// An approval that says who gave it, where, and why, and has room for a long chain of
+/// certificates:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DigestAlgorithm, DocumentBuilder, DocumentEditor};
+/// # use tinker_pdf_cos::{Object, PdfString, SignRefused, Signer, WriteMode, WriteOptions};
+/// use tinker_pdf_cos::{parse_date, SigningRequest, SigningTarget};
+///
+/// # struct Card;
+/// # impl Signer for Card {
+/// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+/// #         DigestAlgorithm::Sha256
+/// #     }
+/// #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, SignRefused> {
+/// #         Ok(vec![0x30, 0x03, 0x02, 0x01, 0x01])
+/// #     }
+/// # }
+/// # let card = Card;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let target = SigningTarget::NewInvisibleField { name: "Approval".to_string() };
+/// let mut request = SigningRequest::new(target, &card);
+/// request.name = Some("Ada Weaver".to_string());
+/// request.reason = Some("I have read it".to_string());
+/// request.location = Some("Leeds".to_string());
+/// request.signed_at = parse_date("D:20260301090000Z");
+/// request.reserve = 48 * 1024;
+///
+/// let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// let file = editor.save_signed(&options, &request)?;
+/// let signed = DocumentEditor::new(Arc::new(CosDocument::open(file)?));
+/// let reason = signed.object_at("/Root/AcroForm/Fields/0/V/Reason")?;
+/// assert_eq!(reason, Object::String(PdfString::literal(b"I have read it".to_vec())));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct SigningRequest<'a> {
     /// Where the signature goes.
     pub target: SigningTarget,
@@ -722,6 +1110,43 @@ impl<'a> SigningRequest<'a> {
 ///
 /// `#[non_exhaustive]` from the visible-signature commit on, which added
 /// three variants and took the break once.
+///
+/// A signature that turned out longer than the room kept for it, and is asked for again with
+/// enough:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DigestAlgorithm, DocumentBuilder, DocumentEditor, SignRefused, Signer,
+/// #     WriteMode, WriteOptions,
+/// # };
+/// use tinker_pdf_cos::{SignError, SigningRequest, SigningTarget};
+///
+/// # struct Card;
+/// # impl Signer for Card {
+/// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+/// #         DigestAlgorithm::Sha256
+/// #     }
+/// #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, SignRefused> {
+/// #         Ok(vec![0x30; 20_000])
+/// #     }
+/// # }
+/// # let card = Card;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// let target = SigningTarget::NewInvisibleField { name: "Approval".to_string() };
+/// let mut request = SigningRequest::new(target, &card);
+/// let mut signed = editor.save_signed(&options, &request);
+/// if let Err(SignError::ReserveTooSmall { needed, reserved }) = signed {
+///     assert_eq!((needed, reserved), (20_000, 16 * 1024));
+///     request.reserve = needed;
+///     signed = editor.save_signed(&options, &request);
+/// }
+/// assert!(signed.is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SignError {
