@@ -1694,21 +1694,35 @@ fn the_break_properties_are_the_page_break_longhands_under_their_modern_names() 
     }
 }
 
-/// **`text-transform` at its four casing values, and its two others refused by
-/// value** (`css-text-3` §2.1).
-///
-/// `full-width` and `full-size-kana` are inside the grammar and this build's
-/// gap, so they are `Unsupported` whether alone or beside a casing keyword;
-/// two casing keywords, or `none` beside anything, are outside it and the
-/// author's, so they are discarded.
+/// `text-transform`'s grammar (`css-text-3` §2.1): `none`, or a casing, `full-width` and
+/// `full-size-kana`, one or more of them, each once and in any order. Anything else is the
+/// author's mistake, and discarded.
 #[test]
-fn text_transform_reads_its_casing_values_and_refuses_the_rest_by_value() {
-    use crate::property::TextTransform;
+fn text_transform_reads_a_casing_and_the_two_forms_in_any_order() {
+    use crate::property::{CaseTransform, TextTransform};
+    let of = |case, full_width, full_size_kana| TextTransform {
+        case,
+        full_width,
+        full_size_kana,
+    };
     for (value, expected) in [
-        ("none", TextTransform::None),
-        ("uppercase", TextTransform::Uppercase),
-        ("LOWERCASE", TextTransform::Lowercase),
-        ("capitalize", TextTransform::Capitalize),
+        ("none", TextTransform::NONE),
+        ("uppercase", of(CaseTransform::Uppercase, false, false)),
+        ("LOWERCASE", of(CaseTransform::Lowercase, false, false)),
+        ("capitalize", of(CaseTransform::Capitalize, false, false)),
+        ("full-width", of(CaseTransform::None, true, false)),
+        (
+            "uppercase full-width",
+            of(CaseTransform::Uppercase, true, false),
+        ),
+        (
+            "full-size-kana capitalize",
+            of(CaseTransform::Capitalize, false, true),
+        ),
+        (
+            "full-size-kana Full-Width lowercase",
+            of(CaseTransform::Lowercase, true, true),
+        ),
     ] {
         assert_eq!(
             known(&format!("p {{ text-transform: {value} }}")),
@@ -1717,20 +1731,15 @@ fn text_transform_reads_its_casing_values_and_refuses_the_rest_by_value() {
         );
     }
     for value in [
-        "full-width",
-        "uppercase full-width",
-        "full-size-kana capitalize",
+        "uppercase lowercase",
+        "none uppercase",
+        "full-width none",
+        "full-width full-width",
+        "math-auto full-width",
+        "full-size-kana math-auto",
+        "bold",
+        "3",
     ] {
-        assert_eq!(
-            declarations(&format!("p {{ text-transform: {value} }}"))[0].declaration,
-            Declaration::Unsupported {
-                property: "text-transform",
-                value: value.to_owned(),
-            },
-            "text-transform: {value}"
-        );
-    }
-    for value in ["uppercase lowercase", "none uppercase", "bold", "3"] {
         let parsed = sheet(&format!("p {{ text-transform: {value} }}"));
         assert!(
             parsed.rules.iter().all(|rule| rule.declarations.is_empty()),
@@ -2817,7 +2826,8 @@ fn font_feature_settings_reads_tags_on_and_off_and_refuses_an_alternate_index() 
 #[test]
 fn mathml_cores_values_are_read() {
     use crate::property::{
-        FontFamily, MathDepth, MathShift, MathStyle, Property, SpecifiedFontSize, TextTransform,
+        CaseTransform, FontFamily, MathDepth, MathShift, MathStyle, Property, SpecifiedFontSize,
+        TextTransform,
     };
     for (source, wanted) in [
         ("display: math", Property::Display(Display::Math)),
@@ -2851,7 +2861,7 @@ fn mathml_cores_values_are_read() {
         ),
         (
             "text-transform: math-auto",
-            Property::TextTransform(TextTransform::MathAuto),
+            Property::TextTransform(TextTransform::casing(CaseTransform::MathAuto)),
         ),
         (
             "font-family: math",

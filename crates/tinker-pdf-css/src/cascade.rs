@@ -430,7 +430,7 @@ impl ComputedStyle {
             text_decoration: TextDecoration::None,
             text_shadow: Vec::new(),
             box_shadow: Vec::new(),
-            text_transform: TextTransform::None,
+            text_transform: TextTransform::NONE,
             text_justify: TextJustify::Auto,
             color_scheme: ColorScheme::Normal,
             font_kerning: FontKerning::Auto,
@@ -1406,15 +1406,6 @@ fn cascade_with<E: Element>(
             after,
             first_letter,
         });
-        if !matches!(
-            style.text_transform,
-            TextTransform::None | TextTransform::MathAuto
-        ) {
-            let language = style.language.as_ref().map_or("", Language::as_str);
-            if casing_needs_language(language) {
-                reports.at(index).note_unsupported("text-transform");
-            }
-        }
         styles.push(style);
     }
 
@@ -1431,25 +1422,6 @@ fn cascade_with<E: Element>(
         generated,
         listed: reports.listed,
     })
-}
-
-/// Whether a language is one whose casing `SpecialCasing.txt` conditions on
-/// it: Lithuanian, Turkish and Azeri, by primary subtag.
-///
-/// **`text-transform` is honoured everywhere else and not here**, and this is
-/// what makes the difference a number rather than a silence. `css-text-3` §2.1
-/// requires the language-specific mappings *"if (and only if) the content
-/// language of the element is ... known"*. The layout crate that applies the
-/// transform is told each run's language ([`ComputedStyle::language`]) and
-/// does not apply those mappings, so an element in one of these three with a
-/// casing transform is counted as `text-transform`
-/// unimplemented: a Turkish heading set in capitals with an English `I` is
-/// the plausible wrong page this exists to name.
-fn casing_needs_language(language: &str) -> bool {
-    let primary = language.split('-').next().unwrap_or("");
-    ["lt", "tr", "az"]
-        .iter()
-        .any(|named| primary.eq_ignore_ascii_case(named))
 }
 
 /// Counts every element whose layout a right-to-left `direction` turns where

@@ -72,6 +72,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use tinker_pdf_css::cascade::ComputedStyle;
+use tinker_pdf_css::cascade::Language;
 use tinker_pdf_css::property::{
     AlignItems, BorderCollapse, BorderStyle, BoxSizing, Clear, Color, ColumnCount, ColumnFill,
     ColumnSpan, ColumnWidth, Direction, Display, Float, Hyphens, LengthPercentage,
@@ -3443,7 +3444,9 @@ impl<M: Metrics> Builder<'_, M> {
         let mut collapser = Collapser::new();
         let round = self.decorate_lines(style)?;
         self.lead_with_marker(&mut pieces);
-        let text = collapser.push_transformed(source, style.white_space, style.text_transform);
+        let language = style.language.as_ref().map(Language::as_str);
+        let text =
+            collapser.push_transformed(source, style.white_space, style.text_transform, language);
         pieces.push(Piece {
             text,
             style: style.clone(),
@@ -4001,7 +4004,9 @@ impl<M: Metrics> Builder<'_, M> {
         out: &mut Vec<Piece>,
         collapser: &mut Collapser,
     ) -> Result<(), Refusal> {
-        let text = collapser.push_transformed(source, style.white_space, style.text_transform);
+        let language = style.language.as_ref().map(Language::as_str);
+        let text =
+            collapser.push_transformed(source, style.white_space, style.text_transform, language);
         if text.is_empty() {
             return Ok(());
         }

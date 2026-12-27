@@ -913,8 +913,8 @@ fn anchor(at: usize) -> u32 {
 mod tests {
     use tinker_pdf_css::media::MediaContext;
     use tinker_pdf_css::property::{
-        BorderStyle, Color, LengthPercentage, MathShift, MathStyle, Side, Size, TextAlign,
-        TextTransform, VerticalAlign, Visibility,
+        BorderStyle, CaseTransform, Color, LengthPercentage, MathShift, MathStyle, Side, Size,
+        TextAlign, VerticalAlign, Visibility,
     };
     use tinker_pdf_css::{parser, Budget, NoImports};
 
@@ -1092,8 +1092,8 @@ mod tests {
             rgb(0xFF, 0xFF, 0xE0)
         );
         assert_eq!(
-            style(&reading, "letter").text_transform,
-            TextTransform::MathAuto
+            style(&reading, "letter").text_transform.case,
+            CaseTransform::MathAuto
         );
         let reading = read(
             "* { visibility: visible } merror { background-color: blue } \
@@ -1104,8 +1104,8 @@ mod tests {
         assert_eq!(style(&reading, "note").display, Display::Inline);
         assert_eq!(style(&reading, "error").background_color, rgb(0, 0, 0xFF));
         assert_eq!(
-            style(&reading, "letter").text_transform,
-            TextTransform::None
+            style(&reading, "letter").text_transform.case,
+            CaseTransform::None
         );
         // A document with no formula has no such rule on any element.
         let reading = read("", "<p>x</p>");
@@ -1171,9 +1171,9 @@ mod tests {
              <mstyle mathvariant=\"bold\"><mi id=\"bold\">x</mi></mstyle></mstyle>\
              <mi id=\"after\">x</mi>",
         );
-        let transform = |id: &str| style(&reading, id).text_transform;
-        assert_eq!(transform("plain"), TextTransform::None);
-        assert_eq!(transform("after"), TextTransform::MathAuto);
+        let transform = |id: &str| style(&reading, id).text_transform.case;
+        assert_eq!(transform("plain"), CaseTransform::None);
+        assert_eq!(transform("after"), CaseTransform::MathAuto);
         assert_eq!(
             tokens(&reading),
             ["x", "\u{1D431}", "\u{1D465}"],

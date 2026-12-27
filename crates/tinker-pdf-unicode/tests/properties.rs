@@ -11,11 +11,11 @@
 //! what its file says.
 
 use tinker_pdf_unicode::unicode::{
-    east_asian_width, grapheme_break, indic_conjunct_break, is_case_ignorable, is_cased,
-    is_combining, is_emoji_presentation, is_extended_pictographic, is_final_punctuation,
+    combining_class, east_asian_width, grapheme_break, indic_conjunct_break, is_case_ignorable,
+    is_cased, is_combining, is_emoji_presentation, is_extended_pictographic, is_final_punctuation,
     is_initial_punctuation, is_letter_or_number, is_lowercase, is_mark, is_math,
-    is_math_or_other_symbol, is_other_number, is_punctuation_or_symbol, is_unassigned,
-    line_break_class,
+    is_math_or_other_symbol, is_other_number, is_punctuation_or_symbol, is_soft_dotted,
+    is_unassigned, line_break_class, to_full_width, CaseContext, LanguageCase, LANGUAGE_CASES,
 };
 
 const CODE_POINTS: usize = 0x11_0000;
@@ -245,4 +245,86 @@ fn every_binary_property_is_its_files() {
         lowercase[code]
     }));
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// **What a casing's contexts and a full-width form are read from is the files'**, every code
+/// point: `Soft_Dotted` in `PropList.txt`, and in `UnicodeData.txt` whether a character's
+/// combining class is 0, 230 or another, and the forms that its `<wide>` and `<narrow>`
+/// decompositions make a pair (`css-text-3` §2.1.1).
+#[test]
+fn every_property_that_a_text_is_transformed_by_is_its_files() {
+    let soft_dotted = members("PropList.txt", |fields| fields[0] == "Soft_Dotted");
+    let mut classes = vec!["Starter"; CODE_POINTS];
+    let mut wide: Vec<Option<usize>> = vec![None; CODE_POINTS];
+    let mut pairs = 0;
+    for (code, _, fields) in rows("UnicodeData.txt") {
+        classes[code] = match fields[2].as_str() {
+            "0" => "Starter",
+            "230" => "Above",
+            _ => "Other",
+        };
+        let (tag, other) = fields[4].split_once(' ').unwrap_or_default();
+        let other = || usize::from_str_radix(other, 16).expect("one code point");
+        match tag {
+            "<wide>" => wide[other()] = Some(code),
+            "<narrow>" => wide[code] = Some(other()),
+            _ => continue,
+        }
+        pairs += 1;
+    }
+    assert!(pairs > 200, "{pairs} pairs");
+    let mut wrong = Vec::new();
+    wrong.extend(disagreements("Soft_Dotted", is_soft_dotted, |code| {
+        soft_dotted[code]
+    }));
+    wrong.extend(disagreements(
+        "Canonical_Combining_Class",
+        |c| format!("{:?}", combining_class(c)),
+        |code| classes[code].to_owned(),
+    ));
+    wrong.extend(disagreements(
+        "the full-width form",
+        |c| to_full_width(c).map(|wide| wide as usize),
+        |code| wide[code],
+    ));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// **The rows of a language are the file's**, each with its own context.
+#[test]
+fn every_language_row_is_the_files() {
+    let codes = |field: &str| -> String {
+        let code = |hex| u32::from_str_radix(hex, 16).expect("a code point");
+        let character = |hex| char::from_u32(code(hex)).expect("a character");
+        field.split_whitespace().map(character).collect()
+    };
+    let when = |context: Option<&str>| match context {
+        None => CaseContext::Always,
+        Some("After_Soft_Dotted") => CaseContext::AfterSoftDotted,
+        Some("More_Above") => CaseContext::MoreAbove,
+        Some("After_I") => CaseContext::AfterI,
+        Some("Not_Before_Dot") => CaseContext::NotBeforeDot,
+        Some(other) => panic!("{other}"),
+    };
+    let mut ours = LANGUAGE_CASES.iter();
+    for (code, _, fields) in rows("SpecialCasing.txt") {
+        let mut condition = fields.get(3).map_or("", String::as_str).split_whitespace();
+        let Some(language) = condition.next().filter(|word| word.len() == 2) else {
+            continue;
+        };
+        let LanguageCase {
+            language: named,
+            code: of,
+            when: context,
+            lower,
+            title,
+            upper,
+        } = ours.next().expect("as many rows");
+        assert_eq!((*named, *of as usize), (language, code));
+        assert_eq!(*context, when(condition.next()), "{code:x} {language}");
+        let file = [0, 1, 2].map(|field| codes(&fields[field]));
+        assert_eq!([lower, title, upper].map(|own| (*own).to_owned()), file);
+    }
+    assert_eq!(ours.next(), None);
+    assert_eq!(LANGUAGE_CASES.len(), 15);
 }

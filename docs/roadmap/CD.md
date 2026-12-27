@@ -195,18 +195,6 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 | CD-13.5 | build | Story fragments feeding reading order: the document structure and story-fragment parts mapped to the page's reading order and structure. | `crates/tinker-pdf/src/xps/markup.rs`, `crates/tinker-pdf/src/xps.rs`, `crates/tinker-pdf/tests/xps_markup.rs` | A fixture's extracted reading order follows its story fragments, not its drawing order. | — |
 | CD-13.6 | build | 3D content parts read, each surfaced and named where it is not drawn. | `crates/tinker-pdf/src/xps/opc.rs`, `crates/tinker-pdf/tests/xps_opc.rs`, `docs/features/xps.md` | A package carrying 3D content reads with each part surfaced and named; `xps.md` no longer lists 3D as not read. | — |
 
-## CD-14 — Language-conditional CSS data
-
-**Language-conditional CSS data**: `text-transform` in Lithuanian, Turkish and Azeri, `full-width` and `full-size-kana`
-
-**Exit criterion.** each held to its specification's tables, vendored under an admitted licence
-
-**Doc:** — · **Depends on:** H-116
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| CD-14.2 | build | `text-transform` in Lithuanian, Turkish and Azeri from the special-casing data, and `full-width` and `full-size-kana` from their specification's tables. | `crates/tinker-pdf-layout/src/case.rs`, `crates/tinker-pdf-unicode/src/unicode.rs`, `THIRDPARTY.md`, `crates/tinker-pdf/tests/epub_reftest.rs` | Each mapping equals its table's on reftest pairs; the refusals by value stop firing. | H-116 |
-
 ## CD-15 — Replaced-element and pseudo-element remainder
 
 **Replaced-element and pseudo-element remainder**: `object-fit` and `object-position`; `::first-line` with its second layout pass

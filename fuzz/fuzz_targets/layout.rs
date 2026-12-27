@@ -60,7 +60,7 @@ use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_css::cascade::{ComputedStyle, Language};
 use tinker_pdf_css::property::{
-    BorderStyle, BoxSizing, Clear, Direction, Display, Float, Hyphens, LengthPercentage,
+    BorderStyle, BoxSizing, CaseTransform, Clear, Direction, Display, Float, Hyphens, LengthPercentage,
     LineBreakStrictness,
     LineHeight, ListStyleType, MarginValue, MathShift, MathStyle, Overflow, OverflowWrap,
     PageBreak, PageBreakInside, Sides, Size,
@@ -287,11 +287,15 @@ fn style(bytes: &mut Bytes<'_>, block: bool) -> ComputedStyle {
     // `text-transform` changes how many characters a run has, so every length
     // a line breaker holds about its text can be wrong after it — the reason it
     // is in the generator.
-    style.text_transform = match (a >> 6) & 3 {
-        0 => TextTransform::None,
-        1 => TextTransform::Uppercase,
-        2 => TextTransform::Lowercase,
-        _ => TextTransform::Capitalize,
+    style.text_transform = TextTransform {
+        case: match (a >> 6) & 3 {
+            0 => CaseTransform::None,
+            1 => CaseTransform::Uppercase,
+            2 => CaseTransform::Lowercase,
+            _ => CaseTransform::Capitalize,
+        },
+        full_width: (a ^ d) & 15 == 5,
+        full_size_kana: (b ^ d) & 7 == 5,
     };
     // `overflow` takes what a block-axis clip cuts out of the column and keeps
     // it as runs laid out and not painted, and makes every `hidden` box a
@@ -508,6 +512,17 @@ fn expected(node: &BoxNode, out: &mut String) {
     }
 }
 
+/// The one of the characters that `text-transform` makes of one another which stands for
+/// them all, of those that [`ALPHABET`] has.
+fn folded(c: char) -> char {
+    let narrow = match c {
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c),
+        '\u{3042}' => '\u{3041}',
+        _ => c,
+    };
+    narrow.to_ascii_lowercase()
+}
+
 /// [`expected`] of a formula: its tokens' characters, in the order they are
 /// written, and before what a radical covers its sign. A token holds what
 /// `text-transform` made of them, which is folded back here as it is on the
@@ -517,7 +532,7 @@ fn expected_of(element: &MathNode, out: &mut String) {
         element.element()
     {
         let drawn = text.chars().filter(|c| !c.is_whitespace());
-        out.extend(drawn.map(|c| c.to_ascii_lowercase()));
+        out.extend(drawn.map(folded));
     }
     // An `mroot` that is not a base and an index is a row (MathML Core 3.3.3).
     let radical = match element.element() {
@@ -775,16 +790,18 @@ fuzz_target!(|data: &[u8]| {
     // Gap 31's fourth honesty device, on trees nobody wrote.
     let mut wanted = String::new();
     expected(&tree, &mut wanted);
-    // ASCII-lowercased because `text-transform` is in the generator, and it is
-    // the one legitimate way for a character to change: `a` and `b` are the
-    // only cased letters in `ALPHABET`, so their capitals are the only thing a
-    // transform can produce, and folding them back keeps this an equality.
+    // Folded because `text-transform` is in the generator, and it is the one
+    // legitimate way for a character to change: `a` and `b` are the only cased
+    // letters in `ALPHABET`, so their capitals, the full-width forms of its
+    // ASCII and the full size of its one small kana are the only things a
+    // transform can produce, and folding both sides keeps this an equality.
+    let wanted: String = wanted.chars().map(folded).collect();
     let got: String = laid
         .text()
         .chars()
         .filter(|c| !c.is_whitespace())
-        .collect::<String>()
-        .to_ascii_lowercase();
+        .map(folded)
+        .collect();
     assert!(
         got == wanted,
         "text conservation failed: {} characters in, {} out",

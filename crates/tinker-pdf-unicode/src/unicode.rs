@@ -215,6 +215,53 @@ pub enum Incb {
     Linker,
 }
 
+/// A character's `Canonical_Combining_Class`, as far as Unicode §3.13's contexts ask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CombiningClass {
+    /// 0: a base character, or a mark that is ordered with none.
+    Starter,
+    /// 230, `Above`.
+    Above,
+    /// Any other.
+    Other,
+}
+
+/// Where a language's row of `SpecialCasing.txt` applies, Unicode §3.13 Table 3-17.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaseContext {
+    /// Everywhere.
+    Always,
+    /// *"There is a Soft_Dotted character before C, with no intervening character of
+    /// combining class 0 or 230"*.
+    AfterSoftDotted,
+    /// *"C is followed by a character of combining class 230 with no intervening character
+    /// of combining class 0 or 230"*.
+    MoreAbove,
+    /// *"There is an uppercase I before C, and there is no intervening combining character
+    /// class 230 or 0"*.
+    AfterI,
+    /// Not Before_Dot: *"C is followed by combining dot above (U+0307). Any sequence of
+    /// characters with a combining class that is neither 0 nor 230 may intervene"*.
+    NotBeforeDot,
+}
+
+/// One of `SpecialCasing.txt`'s rows that are a language's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LanguageCase {
+    /// The language, its primary subtag.
+    pub language: &'static str,
+    /// The character.
+    pub code: u32,
+    /// Where it applies.
+    pub when: CaseContext,
+    /// The full mappings there, which may be of no character.
+    pub lower: &'static str,
+    /// To titlecase.
+    pub title: &'static str,
+    /// To uppercase.
+    pub upper: &'static str,
+}
+
 include!(concat!(env!("OUT_DIR"), "/ucd.rs"));
 
 /// An enumerated property, decoded at first use from the runs `build.rs`
@@ -330,6 +377,8 @@ struct Tables {
     cased: Set,
     case_ignorable: Set,
     lowercase: Set,
+    soft_dotted: Set,
+    combining_class: Runs<CombiningClass>,
     emoji_presentation: Set,
     math: Set,
     math_or_other_symbol: Set,
@@ -356,6 +405,12 @@ static TABLES: std::sync::LazyLock<Tables> = std::sync::LazyLock::new(|| Tables 
     cased: Set::decode(CASED_RUNS),
     case_ignorable: Set::decode(CASE_IGNORABLE_RUNS),
     lowercase: Set::decode(LOWERCASE_RUNS),
+    soft_dotted: Set::decode(SOFT_DOTTED_RUNS),
+    combining_class: Runs::decode(
+        COMBINING_CLASS_RUNS,
+        COMBINING_CLASS_VALUES,
+        CombiningClass::Starter,
+    ),
     emoji_presentation: Set::decode(EMOJI_PRESENTATION_RUNS),
     math: Set::decode(MATH_RUNS),
     math_or_other_symbol: Set::decode(MATH_OR_OTHER_SYMBOL_RUNS),
@@ -484,6 +539,34 @@ pub fn to_lower(c: char) -> Option<&'static str> {
 #[must_use]
 pub fn to_title(c: char) -> Option<&'static str> {
     mapped(TITLE_MAP, c as u32)
+}
+
+/// The rows of [`LANGUAGE_CASES`] that a language has for a character, by the
+/// language's primary subtag in lower case.
+pub fn language_cases(language: &str, c: char) -> impl Iterator<Item = &'static LanguageCase> + '_ {
+    let rows = LANGUAGE_CASES.iter();
+    rows.filter(move |row| row.code == c as u32 && row.language == language)
+}
+
+/// The character's full-width form (`css-text-3` §2.1.1), or `None` where it has none.
+#[must_use]
+pub fn to_full_width(c: char) -> Option<char> {
+    let code = u16::try_from(c as u32).ok()?;
+    let at = FULL_WIDTH.binary_search_by_key(&code, |(from, _)| *from);
+    let (_, to) = FULL_WIDTH.get(at.ok()?)?;
+    char::from_u32(u32::from(*to))
+}
+
+/// `Soft_Dotted`: a letter such as `i` whose dot a mark over it takes the place of.
+#[must_use]
+pub fn is_soft_dotted(c: char) -> bool {
+    TABLES.soft_dotted.contains(c as u32)
+}
+
+/// The character's `Canonical_Combining_Class`.
+#[must_use]
+pub fn combining_class(c: char) -> CombiningClass {
+    TABLES.combining_class.get(c as u32)
 }
 
 /// `Cased`, Unicode §3.13 D135.

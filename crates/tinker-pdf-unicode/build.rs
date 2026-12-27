@@ -45,9 +45,13 @@
 //! `text-transform`, which `tinker-pdf-layout` applies before it measures,
 //! because a transformed run is measured as the characters it becomes:
 //!
-//! - `UnicodeData.txt`'s fields 12 to 14 are the simple case mappings;
+//! - `UnicodeData.txt`'s fields 12 to 14 are the simple case mappings, its
+//!   field 3 the combining class that the contexts of a mapping are stated
+//!   over, and its field 5 says which character is another's full-width form;
 //! - `SpecialCasing.txt` is where a full mapping is longer than one character
-//!   (`ß` to `SS`) and the one language-independent conditional, Final_Sigma;
+//!   (`ß` to `SS`), the one language-independent conditional, Final_Sigma, and
+//!   the rows of Lithuanian, Turkish and Azeri;
+//! - `PropList.txt` is `Soft_Dotted`, which one of those rows is about;
 //! - `DerivedCoreProperties.txt` supplies `Cased` and `Case_Ignorable`, which
 //!   are Final_Sigma's definition in Unicode §3.13, and `Lowercase`, which is
 //!   `capitalize`'s *"if lowercase"*.
@@ -70,6 +74,7 @@ fn main() {
         "DerivedGeneralCategory.txt",
         "emoji-data.txt",
         "UnicodeData.txt",
+        "PropList.txt",
         "SpecialCasing.txt",
         "DerivedCoreProperties.txt",
         "GraphemeBreakProperty.txt",
@@ -129,6 +134,14 @@ fn main() {
             &mut out,
         );
     }
+    binary_property(
+        &data.join("PropList.txt"),
+        Some("Soft_Dotted"),
+        "SOFT_DOTTED",
+        &mut out,
+    );
+    combining_class(&data, &mut out);
+    full_width(&data, &mut out);
     letter_or_number(&data, &mut out);
     // The classes the fallback lookup reads (`docs/design/fallback-faces.md`,
     // "The classes, from data the tree vendors"): emoji presentation,
@@ -492,11 +505,11 @@ fn mark(data: &Path, out: &mut String) {
 ///
 /// `SpecialCasing.txt`'s rows with a fifth field are conditional. **One** is
 /// language-independent — `Final_Sigma`, Σ lowercasing to ς at the end of a
-/// word — and `crate::case` implements it, so its row is checked here and not
-/// tabled. Every other conditional row names a language (`lt`, `tr`, `az`),
-/// and `crate::case` does not apply them for a run's language, so they are
-/// counted and not tabled; a conditional row naming a context this file does
-/// not know **fails the build**, for the reason `Class` names its variants.
+/// word — and the layout crate implements it, so its row is checked here and
+/// not tabled. Every other conditional row names a language, and is tabled as it
+/// is, its context as a variant of `CaseContext`: a row naming a context this
+/// crate does not know **fails the build**, for the reason `Class` names its
+/// variants.
 fn case_mappings(data: &Path, out: &mut String) {
     let path = data.join("UnicodeData.txt");
     let text = std::fs::read_to_string(&path)
@@ -528,7 +541,7 @@ fn case_mappings(data: &Path, out: &mut String) {
 
     let special = std::fs::read_to_string(data.join("SpecialCasing.txt"))
         .unwrap_or_else(|e| panic!("the vendored UCD is missing SpecialCasing.txt ({e})"));
-    let mut language_rows = 0usize;
+    let mut languages = String::new();
     let mut final_sigma = false;
     for line in special.lines() {
         let line = line.trim_end_matches('\r');
@@ -554,7 +567,20 @@ fn case_mappings(data: &Path, out: &mut String) {
                     );
                     final_sigma = true;
                 }
-                "lt" | "tr" | "az" => language_rows += 1,
+                "lt" | "tr" | "az" => {
+                    let when = match condition.split_whitespace().nth(1) {
+                        Some(context) => context.replace('_', ""),
+                        None => "Always".to_owned(),
+                    };
+                    let [lower, title, upper] =
+                        [1, 2, 3].map(|field| literal(&mapping(fields[field])));
+                    let _ = writeln!(
+                        languages,
+                        "    LanguageCase {{ language: {first:?}, code: {code:#x}, \
+                         when: CaseContext::{when}, lower: \"{lower}\", title: \"{title}\", \
+                         upper: \"{upper}\" }},"
+                    );
+                }
                 other => {
                     panic!("SpecialCasing.txt names a condition this build does not know: {other}")
                 }
@@ -576,11 +602,7 @@ fn case_mappings(data: &Path, out: &mut String) {
             if mapped.as_slice() == [*code] {
                 continue;
             }
-            let mut literal = String::new();
-            for c in mapped {
-                let _ = write!(literal, "\\u{{{c:x}}}");
-            }
-            let _ = writeln!(body, "    ({code:#x}, \"{literal}\"),");
+            let _ = writeln!(body, "    ({code:#x}, \"{}\"),", literal(mapped));
             rows += 1;
         }
         let _ = writeln!(
@@ -594,8 +616,87 @@ fn case_mappings(data: &Path, out: &mut String) {
     table("TITLE", &title, out);
     let _ = writeln!(
         out,
-        "/// SpecialCasing.txt's language-conditional rows, counted and not applied.\n\
-         pub const LANGUAGE_CASING_ROWS: usize = {language_rows};"
+        "/// SpecialCasing.txt's language-conditional rows, in its order.\n\
+         pub static LANGUAGE_CASES: &[LanguageCase] = &[\n{languages}];"
+    );
+}
+
+/// The inside of a string literal of these characters.
+fn literal(codes: &[u32]) -> String {
+    let mut out = String::new();
+    for code in codes {
+        let _ = write!(out, "\\u{{{code:x}}}");
+    }
+    out
+}
+
+/// Of each character's `Canonical_Combining_Class` the two that the contexts of
+/// Unicode §3.13's Table 3-17 are stated over: 230, `Above`, and any other but 0.
+fn combining_class(data: &Path, out: &mut String) {
+    let path = data.join("UnicodeData.txt");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("the vendored UCD is missing: {} ({e})", path.display()));
+    let mut map: BTreeMap<u32, String> = BTreeMap::new();
+    for line in text.lines() {
+        let mut fields = line.split(';');
+        let (Some(code), Some(class)) = (fields.next(), fields.nth(2)) else {
+            continue;
+        };
+        match class {
+            "0" => {}
+            "230" => _ = map.insert(hex(code), "Above".to_owned()),
+            _ => _ = map.insert(hex(code), "Other".to_owned()),
+        }
+    }
+    emit_runs(
+        out,
+        "COMBINING_CLASS",
+        "CombiningClass",
+        &ranges(&map),
+        ("Starter", "CombiningClass::Starter"),
+        |name| format!("CombiningClass::{name}"),
+    );
+}
+
+/// `css-text-3` §2.1.1's full-width forms: *"for the `<narrow>` tag, the mapping
+/// is from the code point to the decomposition (minus `<narrow>` tag), and for the
+/// `<wide>` tag, the mapping is from the decomposition (minus the `<wide>` tag) back to
+/// the original code point"*.
+///
+/// Sorted pairs. All of them are in the first plane, so each is a `u16`, and one that
+/// is not **fails the build**.
+fn full_width(data: &Path, out: &mut String) {
+    let path = data.join("UnicodeData.txt");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("the vendored UCD is missing: {} ({e})", path.display()));
+    let mut map: BTreeMap<u32, u32> = BTreeMap::new();
+    for line in text.lines() {
+        let mut fields = line.split(';');
+        let (Some(code), Some(decomposed)) = (fields.next(), fields.nth(4)) else {
+            continue;
+        };
+        let code = hex(code);
+        let mut words = decomposed.split_whitespace();
+        let (from, to) = match (words.next(), words.next()) {
+            (Some("<narrow>"), Some(wide)) => (code, hex(wide)),
+            (Some("<wide>"), Some(narrow)) => (hex(narrow), code),
+            _ => continue,
+        };
+        assert!(words.next().is_none(), "a full-width form of two: {line}");
+        assert!(
+            map.insert(from, to).is_none_or(|before| before == to),
+            "two full-width forms of one character: {line}"
+        );
+    }
+    let mut body = String::new();
+    for (from, to) in &map {
+        let _ = writeln!(body, "    ({from:#x}, {to:#x}),");
+    }
+    let _ = writeln!(
+        out,
+        "/// The full-width form of each of {} characters, from UnicodeData.txt.\n\
+         static FULL_WIDTH: &[(u16, u16)] = &[\n{body}];",
+        map.len()
     );
 }
 

@@ -31,7 +31,7 @@
 
 use tinker_pdf_css::property::{TextTransform, WhiteSpace};
 
-use crate::case::{self, CaseContext};
+use crate::case::{self, CaseContext, Written};
 
 /// U+200B ZERO WIDTH SPACE, whose adjacency to a segment break removes the
 /// break entirely (§4.1.1).
@@ -120,9 +120,14 @@ impl Collapser {
         source: &str,
         white_space: WhiteSpace,
         transform: TextTransform,
+        language: Option<&str>,
     ) -> String {
         let collapsed = self.push(source, white_space);
-        case::transform(&collapsed, transform, &mut self.case)
+        let written = Written {
+            language,
+            is_preserved: !collapses(white_space),
+        };
+        case::transform(&collapsed, transform, written, &mut self.case)
     }
 
     /// An atomic inline-level box set between two runs (CSS 2.2 §9.2.2): it

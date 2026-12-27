@@ -20,12 +20,12 @@ pub mod operators;
 
 mod arrange;
 
-use tinker_pdf_css::cascade::ComputedStyle;
+use tinker_pdf_css::cascade::{ComputedStyle, Language};
 use tinker_pdf_css::property::{
     Display, LengthPercentage, MarginValue, MaxSize, MinSize, Side, Size,
 };
 
-use crate::case::{self, CaseContext};
+use crate::case::{self, CaseContext, Written};
 use crate::text::{self, Collapser};
 use crate::BoxNode;
 use letters::Variant;
@@ -478,11 +478,12 @@ impl MathNode {
         {
             let line = Collapser::new().push(text, style.white_space);
             let (start, end) = text::trim_line(&line, style.white_space);
-            *text = case::transform(
-                &line[start..end],
-                style.text_transform,
-                &mut CaseContext::default(),
-            );
+            let written = Written {
+                language: style.language.as_ref().map(Language::as_str),
+                is_preserved: !text::collapses(style.white_space),
+            };
+            let of = &mut CaseContext::default();
+            *text = case::transform(&line[start..end], style.text_transform, written, of);
         }
         let core = core_of(&element, &children);
         let space_like = match &element {

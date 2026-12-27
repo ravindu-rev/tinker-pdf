@@ -9,8 +9,8 @@ mod tables;
 
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::property::{
-    BorderStyle, Color, Direction, Display, Float, Inset, LengthPercentage, MarginValue, MaxSize,
-    MinSize, Position, Side, Sides, Size, TextAlign, TextTransform,
+    BorderStyle, CaseTransform, Color, Direction, Display, Float, Inset, LengthPercentage,
+    MarginValue, MaxSize, MinSize, Position, Side, Sides, Size, TextAlign, TextTransform,
 };
 
 use super::*;
@@ -292,7 +292,7 @@ fn read(name: &str, attributes: &[(&str, &str)], text: &str) -> MathElement {
 fn token(name: &str, attributes: &[(&str, &str)], text: &str) -> MathNode {
     let mut style = style();
     if name == "mi" {
-        style.text_transform = TextTransform::MathAuto;
+        style.text_transform = TextTransform::casing(CaseTransform::MathAuto);
     }
     MathNode::new(read(name, attributes, text), style, Vec::new())
 }
@@ -977,7 +977,7 @@ fn a_token_is_the_characters_its_attributes_make_it() {
             variant,
         );
         let mut style = style();
-        style.text_transform = TextTransform::MathAuto;
+        style.text_transform = TextTransform::casing(CaseTransform::MathAuto);
         let node = MathNode::new(element, style, Vec::new());
         let mut out = String::new();
         node.collect_text(&mut out);

@@ -1124,16 +1124,38 @@ pub enum TextJustify {
     InterCharacter,
 }
 
-/// `text-transform`, `css-text-3` §2.1, at the four values this build sets.
-///
-/// `full-width` and `full-size-kana` are refused by value rather than
-/// approximated: both are mappings to *other characters* (U+FF01 to U+FF5E, and
-/// the small kana to their full-size forms), not casing, and a build that read
-/// `uppercase full-width` as `uppercase` would set a heading half-width that
-/// the author asked to be full-width.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextTransform {
+/// `text-transform`, `css-text-3` §2.1: a casing, and after that the two mappings to
+/// other forms of a character, in the order that §2.1.2 has them applied in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TextTransform {
+    /// The casing.
+    pub case: CaseTransform,
+    /// `full-width`: each character that has a full-width form as that.
+    pub full_width: bool,
+    /// `full-size-kana`: each small kana as the full-size one.
+    pub full_size_kana: bool,
+}
+
+impl TextTransform {
     /// `none`
+    pub const NONE: TextTransform = TextTransform::casing(CaseTransform::None);
+
+    /// A casing and nothing else.
+    #[must_use]
+    pub const fn casing(case: CaseTransform) -> TextTransform {
+        TextTransform {
+            case,
+            full_width: false,
+            full_size_kana: false,
+        }
+    }
+}
+
+/// The casing of a [`TextTransform`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CaseTransform {
+    /// The text's own.
+    #[default]
     None,
     /// `capitalize`: the first letter unit of each word in titlecase.
     Capitalize,
@@ -6329,39 +6351,39 @@ fn math_depth(value: &ComponentValue) -> Option<MathDepth> {
     }
 }
 
-/// `text-transform`'s value, `css-text-3` §2.1.
+/// `text-transform`'s value, `css-text-3` §2.1: `none`, or of a casing, `full-width` and
+/// `full-size-kana` one or more, each once and in any order.
 fn text_transform(significant: &[&ComponentValue]) -> Implemented {
-    let mut casing: Option<TextTransform> = None;
-    let mut other = 0usize;
-    let mut none = false;
+    let mut found = TextTransform::NONE;
     for value in significant {
         let Some(Token::Ident(word)) = value.token() else {
             return Implemented::Malformed;
         };
-        match word.to_ascii_lowercase().as_str() {
-            "none" => none = true,
-            "capitalize" | "uppercase" | "lowercase" if casing.is_some() => {
-                return Implemented::Malformed
-            }
+        let alone = significant.len() == 1;
+        let is_new = match word.to_ascii_lowercase().as_str() {
+            "none" => alone,
             // MathML Core 4.2 adds it as a value that stands alone.
-            "math-auto" if significant.len() == 1 => {
-                return Implemented::Known(vec![Property::TextTransform(TextTransform::MathAuto)])
+            "math-auto" => {
+                found.case = CaseTransform::MathAuto;
+                alone
             }
-            "capitalize" => casing = Some(TextTransform::Capitalize),
-            "uppercase" => casing = Some(TextTransform::Uppercase),
-            "lowercase" => casing = Some(TextTransform::Lowercase),
-            "full-width" | "full-size-kana" => other += 1,
-            _ => return Implemented::Malformed,
+            "full-width" => !std::mem::replace(&mut found.full_width, true),
+            "full-size-kana" => !std::mem::replace(&mut found.full_size_kana, true),
+            word => {
+                let case = match word {
+                    "capitalize" => CaseTransform::Capitalize,
+                    "uppercase" => CaseTransform::Uppercase,
+                    "lowercase" => CaseTransform::Lowercase,
+                    _ => return Implemented::Malformed,
+                };
+                std::mem::replace(&mut found.case, case) == CaseTransform::None
+            }
+        };
+        if !is_new {
+            return Implemented::Malformed;
         }
     }
-    match (none, casing, other) {
-        (true, None, 0) if significant.len() == 1 => {
-            Implemented::Known(vec![Property::TextTransform(TextTransform::None)])
-        }
-        (true, _, _) => Implemented::Malformed,
-        (false, Some(casing), 0) => Implemented::Known(vec![Property::TextTransform(casing)]),
-        _ => Implemented::BadValue,
-    }
+    Implemented::Known(vec![Property::TextTransform(found)])
 }
 
 /// One non-negative `<number>` for `flex-grow` or `flex-shrink`,

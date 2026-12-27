@@ -1914,6 +1914,89 @@ fn a_quotation_has_the_marks_that_its_language_has() {
     same("quotation marks", left, right, other);
 }
 
+// ---- text in other letters ------------------------------------------------------
+
+/// **`text-transform` is the letters that it makes written out** (`css-text-3` §2.1.1): in
+/// Turkish, in Azeri and in Lithuanian by the rows that Unicode's `SpecialCasing.txt` has for
+/// each, `full-width` by its wide and narrow forms, and `full-size-kana` by the table of the
+/// specification's Appendix G, each pair of all three.
+///
+/// The mismatch is the text as it is.
+#[test]
+fn a_transformed_text_is_the_letters_written_out() {
+    let pair = |code: u32, wide: u32| (char::from_u32(code), char::from_u32(wide));
+    // U+0021 to U+007E, whose forms are in the same order.
+    let ascii = (0x21..=0x7eu32).map(|code| pair(code, code + 0xfee0));
+    let ascii = ascii.map(|(narrow, wide)| (narrow.expect("a letter"), wide.expect("a form")));
+    let escaped = |c: char| match c {
+        '<' | '&' => format!("&#{};", c as u32),
+        c => c.to_string(),
+    };
+    let narrow: String = ascii.clone().map(|(narrow, _)| escaped(narrow)).collect();
+    let wide: String = ascii.map(|(_, wide)| wide).collect();
+    let small = "ぁぃぅぇぉゕゖ\u{1b132}っゃゅょゎ\u{1b150}\u{1b151}\u{1b152}\
+                 ァィゥェォヵㇰヶ\u{1b155}ㇱㇲッㇳㇴㇵㇶㇷㇸㇹㇺャュョㇻㇼㇽㇾㇿヮ\
+                 \u{1b164}\u{1b165}\u{1b166}\u{1b167}ｧｨｩｪｫｯｬｭｮ";
+    let large = "あいうえおかけこつやゆよわゐゑを\
+                 アイウエオカクケコシスツトヌハヒフヘホムヤユヨラリルレロワ\
+                 ヰヱヲンｱｲｳｴｵﾂﾔﾕﾖ";
+    for (language, transform, text, written) in [
+        ("tr", "uppercase", "ılık iniş", "ILIK İNİŞ"),
+        ("tr", "lowercase", "ILIK İNİŞ I\u{307}", "ılık iniş i"),
+        ("tr", "capitalize", "istanbul ırmak", "İstanbul Irmak"),
+        ("az", "uppercase", "ılıq iş", "ILIQ İŞ"),
+        ("az-Latn", "lowercase", "ILIQ İŞ", "ılıq iş"),
+        ("az", "capitalize", "iş", "İş"),
+        (
+            "lt",
+            "uppercase",
+            "i\u{307}\u{301} j\u{307}\u{303}",
+            "I\u{301} J\u{303}",
+        ),
+        ("lt", "capitalize", "i\u{307}\u{301}ki", "I\u{301}ki"),
+        (
+            "lt",
+            "lowercase",
+            "I\u{301} J\u{303} Į\u{301} \u{cc} \u{cd} \u{128}",
+            "i\u{307}\u{301} j\u{307}\u{303} į\u{307}\u{301} \
+             i\u{307}\u{300} i\u{307}\u{301} i\u{307}\u{303}",
+        ),
+        ("ja", "full-width", &narrow, &wide),
+        (
+            "ja",
+            "full-width",
+            "¢£¥¦¬¯₩｡ｱｲｬﾡ￩ é",
+            "￠￡￥￤￢￣￦。アイャㄱ← é",
+        ),
+        ("ja", "full-size-kana", small, large),
+        ("ja", "full-width uppercase", "abß", "ＡＢＳＳ"),
+        ("ja", "full-size-kana full-width", "ｷｬ", "キヤ"),
+    ] {
+        let page = |transform: &str, text: &str| {
+            let style = format!("p {{ text-transform: {transform}; overflow-wrap: anywhere }}");
+            says_nothing(
+                &style,
+                &format!(r#"<p lang="{language}">{text}</p>"#),
+                1000.0,
+            );
+            lay(&style, &format!(r#"<p lang="{language}">{text}</p>"#))
+        };
+        let what = format!("{transform} in {language}");
+        let (left, right) = (page(transform, text), page("none", written));
+        same(&what, left, right, page("none", text));
+    }
+    // A space that is kept is as wide as the letters.
+    let style = "p { text-transform: full-width } .k { white-space: pre }";
+    let kept = lay(style, r#"<p class="k">a b</p>"#);
+    let written = lay("p { white-space: pre }", "<p>ａ\u{3000}ｂ</p>");
+    same(
+        "a space that is preserved",
+        kept,
+        written,
+        lay(style, "<p>a b</p>"),
+    );
+}
+
 // ---- positioned boxes written inside a line -------------------------------------
 
 /// [`lay`], its lines in the order they sit on the page rather than the order
