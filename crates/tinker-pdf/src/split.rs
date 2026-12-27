@@ -39,6 +39,30 @@ const LONGEST: usize = 120;
 /// The ways of splitting a document make these, and so may a caller that
 /// parts one at places of its own, for instance those of a
 /// [`crate::page_ranges::PageRanges`].
+///
+/// A piece that a caller parts at a place of its own, by a list of pages that somebody typed:
+///
+/// ```
+/// # use tinker_pdf::page_ranges::PageRanges;
+/// # use tinker_pdf::split::Piece;
+/// # use tinker_pdf::write::SaveOptions;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..9 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let document = Document::open(builder.finish())?;
+/// let pages = PageRanges::parse("1,4-6")?.pages(document.page_count());
+/// let piece = Piece { name: "extract".to_string(), pages };
+/// let saved = piece.save(&document, &SaveOptions::default())?;
+/// assert_eq!(Document::open(saved.bytes)?.page_count(), 4);
+///
+/// // Or changed first, as a document of its own.
+/// let mut editor = piece.editor(&document)?;
+/// editor.rotate_page(0, 90);
+/// assert_eq!((editor.page_count(), editor.page_rotation(0)), (4, Some(90)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
     /// What a file of the piece is named, without its extension: the title of
@@ -52,6 +76,25 @@ pub struct Piece {
 }
 
 /// The pieces a document is split into.
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, OutlineFormat};
+/// # use tinker_pdf::split::{by_outline, Split};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..4 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let outline = "Terms\tpage 1\nAppendix\nPrices\tpage 3\n";
+/// # builder.set_outline(bookmarks::import(outline, OutlineFormat::Text)?);
+/// # let document = Document::open(builder.finish())?;
+/// // Of three items of an outline one goes nowhere, so that there are two pieces.
+/// let Split { pieces, warnings, .. } = by_outline(&document)?;
+/// let files = pieces.iter().map(|piece| format!("{}.pdf", piece.name));
+/// assert_eq!(files.collect::<Vec<_>>(), ["Terms.pdf", "Prices.pdf"]);
+/// assert!(warnings[0].to_string().contains("Appendix"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Split {
@@ -62,6 +105,25 @@ pub struct Split {
 }
 
 /// Something that came out otherwise than was asked, and where.
+///
+/// ```
+/// # use tinker_pdf::split::{by_size, SplitWarning};
+/// # use tinker_pdf::write::SaveOptions;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let many: Vec<String> = (0..4000).map(|at| format!("{} {at} m ", at * 7 % 199)).collect();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(many.concat().as_bytes()));
+/// # let document = Document::open(builder.finish())?;
+/// // No piece is to be over four kilobytes, and the second page is by itself.
+/// let split = by_size(&document, 4096, &SaveOptions::default())?;
+/// let over = split.warnings.iter().filter_map(|warning| match warning {
+///     SplitWarning::PageOverLimit { page, bytes } if *bytes > 4096 => Some(*page),
+///     _ => None,
+/// });
+/// assert_eq!(over.collect::<Vec<_>>(), [1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SplitWarning {
@@ -106,6 +168,21 @@ impl fmt::Display for SplitWarning {
 }
 
 /// Why a document is not split, or a piece of it not made.
+///
+/// ```
+/// # use tinker_pdf::split::{by_count, by_outline, Piece, SplitError};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// assert_eq!(by_outline(&document), Err(SplitError::NoItems));
+/// assert_eq!(by_count(&document, 0), Err(SplitError::Setting("count")));
+/// // The second page of a document that has one.
+/// let piece = Piece { name: "2".to_string(), pages: vec![1] };
+/// let refused = piece.editor(&document).err();
+/// assert_eq!(refused, Some(SplitError::NoPage { page: 1, count: 1 }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SplitError {
@@ -256,6 +333,25 @@ pub fn by_count(document: &Document, count: u32) -> Result<Split, SplitError> {
 /// cut after 120 bytes. One that comes again has a number behind it, `Notes (2)`,
 /// and an item without a title is named by its number among the items.
 ///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, OutlineFormat};
+/// # use tinker_pdf::split::by_outline;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..6 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let outline = "Beginnings\tpage 2\nWhat/then?\tpage 4\nBeginnings\tpage 6\n";
+/// # builder.set_outline(bookmarks::import(outline, OutlineFormat::Text)?);
+/// # let document = Document::open(builder.finish())?;
+/// // A book whose chapters begin on its second, its fourth and its sixth page.
+/// let chapters = by_outline(&document)?.pieces;
+/// let names = chapters.iter().map(|chapter| chapter.name.as_str());
+/// assert_eq!(names.collect::<Vec<_>>(), ["0001", "Beginnings", "What_then_", "Beginnings (2)"]);
+/// assert_eq!(chapters[1].pages, [1, 2]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`SplitError::NoItems`] where no item goes to a page.
@@ -319,6 +415,27 @@ pub fn by_outline(document: &Document) -> Result<Split, SplitError> {
 /// where the pages are much alike, and more often where one piece has many more
 /// of them than the one before.
 ///
+/// ```
+/// # use tinker_pdf::split::by_size;
+/// # use tinker_pdf::write::SaveOptions;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..6 {
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(&b"0 0 m 100 50 l S\n".repeat(60)));
+/// # }
+/// # let document = Document::open(builder.finish())?;
+/// // Six pages of a kilobyte each, for a mailbox that takes three at a time.
+/// let options = SaveOptions::default();
+/// let split = by_size(&document, 3500, &options)?;
+/// assert!(split.pieces.len() > 1 && split.warnings.is_empty());
+/// let pages: Vec<u32> = split.pieces.iter().flat_map(|piece| piece.pages.clone()).collect();
+/// assert_eq!(pages, [0, 1, 2, 3, 4, 5]);
+/// for piece in &split.pieces {
+///     assert!(piece.save(&document, &options)?.bytes.len() <= 3500);
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`SplitError::Setting`] for a `limit` of nothing.
@@ -378,6 +495,25 @@ pub fn by_size(
 /// Blank is a page on which nothing is drawn ([`crate::Page::analysis`]), on a
 /// layer that is not shown either, nothing can be read and no annotation is. A
 /// picture of blank paper is not, nor is a page painted white.
+///
+/// ```
+/// # use tinker_pdf::split::by_blank_pages;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for drawn in [true, true, false, true, false, true, true] {
+/// #     builder.add_page(200.0, 100.0, |page| {
+/// #         if drawn {
+/// #             page.fill_rect(20.0, 20.0, 60.0, 60.0, 0.5);
+/// #         }
+/// #     });
+/// # }
+/// # let scanned = Document::open(builder.finish())?;
+/// // Three letters, with a blank sheet between each two of them.
+/// let letters = by_blank_pages(&scanned).pieces;
+/// let pages = letters.into_iter().map(|letter| letter.pages);
+/// assert_eq!(pages.collect::<Vec<_>>(), [vec![0, 1], vec![3], vec![5, 6]]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn by_blank_pages(document: &Document) -> Split {
     let mut split = Split::default();

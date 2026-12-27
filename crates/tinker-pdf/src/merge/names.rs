@@ -19,6 +19,25 @@ use tinker_pdf_cos::{decode_text_string, encode_text_string, Object, PdfString};
 
 /// What a source's name is called in the joined document where the name is
 /// taken.
+///
+/// ```
+/// # use tinker_pdf::{Dict, Document, DocumentBuilder, DestKind, Merge, MergeOptions, Renaming};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_named_destination(b"intro", 0, DestKind::Fit);
+/// # let document = Document::open(builder.finish())?;
+/// // Two documents with a place that is called `intro`, and what the second one's is then.
+/// let renamed = |renaming: Renaming| -> Result<String, Box<dyn std::error::Error>> {
+///     let mut editor = document.editor();
+///     let options = MergeOptions { renaming, ..MergeOptions::default() };
+///     let mut merge = Merge::new(&mut editor, options);
+///     merge.append(&document, "annex")?;
+///     Ok(merge.finish().renamed[0].new_text())
+/// };
+/// assert_eq!(renamed(Renaming::Numbered)?, "intro_2");
+/// assert_eq!(renamed(Renaming::Named)?, "annex_intro");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Renaming {
@@ -33,6 +52,29 @@ pub enum Renaming {
 }
 
 /// What a name is a name of.
+///
+/// ```
+/// # use tinker_pdf::{DestKind, Document, DocumentBuilder, EmbeddedFile, Merge, NameKind};
+/// # let document = |data: &[u8]| -> Result<Document, Box<dyn std::error::Error>> {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// #     builder.add_named_destination(b"intro", 0, DestKind::Fit);
+/// #     let mut editor = Document::open(builder.finish())?.editor();
+/// #     let (name, filename) = ("data".to_string(), "data.csv".to_string());
+/// #     let data = data.to_vec();
+/// #     editor.attach_file(&EmbeddedFile { name, filename, data, ..EmbeddedFile::default() })?;
+/// #     Ok(Document::open(editor.save(&Default::default()))?)
+/// # };
+/// # let mut editor = document(b"1")?.editor();
+/// # let mut merge = Merge::new(&mut editor, Default::default());
+/// # merge.append(&document(b"2")?, "annex")?;
+/// # let merged = merge.finish();
+/// // Which of the files that a document came with are called something else now.
+/// let files = merged.renamed.iter().filter(|renamed| renamed.kind == NameKind::EmbeddedFile);
+/// assert_eq!(files.map(|file| file.new_text()).collect::<Vec<_>>(), ["data_2"]);
+/// assert!(merged.renamed.iter().any(|renamed| renamed.kind == NameKind::Destination));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum NameKind {
@@ -95,6 +137,24 @@ impl fmt::Display for NameKind {
 
 /// A name of one document that is another in the joined one, because something
 /// else there had it.
+///
+/// ```
+/// # use tinker_pdf::{DestKind, Document, DocumentBuilder, Merge, Renamed};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_named_destination(b"intro", 0, DestKind::Fit);
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// # let mut merge = Merge::new(&mut editor, Default::default());
+/// # merge.append(&document, "annex")?;
+/// # let merged = merge.finish();
+/// // What whoever links to a place of the second document from outside has to say now.
+/// let renamed: &Renamed = &merged.renamed[0];
+/// assert_eq!(renamed.document, 1);
+/// assert_eq!((renamed.old_text().as_str(), renamed.new_text().as_str()), ("intro", "intro_2"));
+/// assert_eq!(renamed.to_string(), "destination \"intro\" is \"intro_2\"");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Renamed {
     /// Whose name it is: 1 for the first document put in, 2 for the second, and

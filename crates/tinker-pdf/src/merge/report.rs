@@ -8,6 +8,24 @@ use super::names::{NameKind, Renamed};
 /// it.
 ///
 /// [`Merge::finish`]: super::Merge::finish
+///
+/// ```
+/// # use tinker_pdf::{DestKind, Document, DocumentBuilder, Merge, Merged};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_named_destination(b"intro", 0, DestKind::Fit);
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// # let mut merge = Merge::new(&mut editor, Default::default());
+/// # merge.append(&document, "annex")?;
+/// let merged: Merged = merge.finish();
+/// // Told to whoever put the documents together.
+/// let renamed = merged.renamed.iter().map(ToString::to_string);
+/// let lost = merged.warnings.iter().map(|warning| warning.kind.to_string());
+/// let told: Vec<String> = renamed.chain(lost).collect();
+/// assert_eq!(told, ["destination \"intro\" is \"intro_2\""]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Merged {
     /// Every name that is another here, because something else had it, in the
@@ -18,6 +36,28 @@ pub struct Merged {
 }
 
 /// Something of one document that the joined one has not, or not as it was.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, Merge, MergeWarning, MergeWarningKind};
+/// # let document = |is_tagged: bool| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(200.0, 100.0, |page| {
+/// #         if is_tagged {
+/// #             page.tagged(b"P", |page| page.fill_rect(20.0, 20.0, 60.0, 60.0, 0.5));
+/// #         }
+/// #     });
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (tagged, plain) = (document(true)?, document(false)?);
+/// // A document that says of all its pages what is on them gets one that says it of none.
+/// let mut editor = tagged.editor();
+/// let mut merge = Merge::new(&mut editor, Default::default());
+/// merge.append(&plain, "")?;
+/// let warnings: Vec<MergeWarning> = merge.finish().warnings;
+/// let kind = MergeWarningKind::Tagging { marked: false };
+/// assert_eq!(warnings, [MergeWarning { document: 1, kind }]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MergeWarning {
     /// Which document: 1 for the first put in, 2 for the second, and 0 for the
@@ -28,6 +68,29 @@ pub struct MergeWarning {
 }
 
 /// What a joined document has not, or not as it was.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, Merge, MergeWarningKind, Object};
+/// # let document = |vendor: i64| -> Result<Document, Box<dyn std::error::Error>> {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// #     let mut editor = Document::open(builder.finish())?.editor();
+/// #     editor.set_entry("/Root/Vendor_Secret", Object::Int(vendor))?;
+/// #     Ok(Document::open(editor.save(&Default::default()))?)
+/// # };
+/// # let (one, two) = (document(1)?, document(2)?);
+/// # let mut editor = one.editor();
+/// # let mut merge = Merge::new(&mut editor, Default::default());
+/// # merge.append(&two, "")?;
+/// # let merged = merge.finish();
+/// // What only one of the documents can say for both of them, and the first one does.
+/// let lost = merged.warnings.iter().filter_map(|warning| match &warning.kind {
+///     MergeWarningKind::NotCarried { entry } => Some(entry.as_str()),
+///     _ => None,
+/// });
+/// assert_eq!(lost.collect::<Vec<_>>(), ["Vendor_Secret"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MergeWarningKind {

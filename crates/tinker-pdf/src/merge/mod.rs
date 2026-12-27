@@ -113,6 +113,32 @@ pub struct Merge<'e> {
 }
 
 /// How documents are put into one.
+///
+/// Chapters that several people wrote, each with an outline and with names of its own:
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, OutlineFormat};
+/// # use tinker_pdf::{Document, DocumentBuilder, Merge, MergeOptions, OutlineMode, Renaming};
+/// # let chapter = |outline: &str| -> Result<Document, Box<dyn std::error::Error>> {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// #     builder.set_outline(bookmarks::import(outline, OutlineFormat::Text)?);
+/// #     Ok(Document::open(builder.finish())?)
+/// # };
+/// # let (first, second) = (chapter("Rivers\tpage 1")?, chapter("Lakes\tpage 1")?);
+/// let options = MergeOptions {
+///     renaming: Renaming::Named,
+///     outline: OutlineMode::PerDocument { first: "Chapter 1".to_string() },
+/// };
+/// let mut editor = first.editor();
+/// let mut merge = Merge::new(&mut editor, options);
+/// merge.append(&second, "Chapter 2")?;
+/// merge.finish();
+/// let book = Document::open(editor.save(&Default::default()))?;
+/// let titles: Vec<String> = book.outline().into_iter().map(|item| item.title).collect();
+/// assert_eq!(titles, ["Chapter 1", "Chapter 2"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MergeOptions {
     /// What a name is called that something else in the joined document has.
@@ -122,6 +148,24 @@ pub struct MergeOptions {
 }
 
 /// Why a document was not put in. Nothing was changed.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, Merge, MergeError, MergeOptions};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let locked = Document::open(std::fs::read(file)?)?;
+/// let mut editor = document.editor();
+/// let mut merge = Merge::new(&mut editor, MergeOptions::default());
+/// let past = merge.insert(&document, "", 2);
+/// assert_eq!(past, Err(MergeError::PastLastPage { index: 2, pages: 1 }));
+/// // A document that no password has opened yet, and then one has.
+/// assert_eq!(merge.append(&locked, ""), Err(MergeError::SourceLocked));
+/// locked.authenticate("open-sesame")?;
+/// assert!(merge.append(&locked, "").is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MergeError {
@@ -207,6 +251,30 @@ impl<'e> Merge<'e> {
 
     /// The editor, with the pages put in so far: for asking
     /// [`DocumentEditor::check_save`] what a save of it would say.
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, Merge, MergeOptions};
+    /// # let document = |pages: u32| {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     for _ in 0..pages {
+    /// #         builder.add_page(200.0, 100.0, |_| {});
+    /// #     }
+    /// #     Document::open(builder.finish())
+    /// # };
+    /// # let (letters, first, second) = (document(1)?, document(3)?, document(4)?);
+    /// // Letters are put together until there are more than five pages, and then no more.
+    /// let mut editor = letters.editor();
+    /// let mut merge = Merge::new(&mut editor, MergeOptions::default());
+    /// for letter in [&first, &second, &first] {
+    ///     if merge.editor().page_count() > 5 {
+    ///         break;
+    ///     }
+    ///     merge.append(letter, "")?;
+    /// }
+    /// merge.finish();
+    /// assert_eq!(editor.page_count(), 8);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn editor(&self) -> &DocumentEditor {
         self.editor
@@ -302,6 +370,28 @@ impl<'e> Merge<'e> {
 }
 
 /// A document that [`merge_documents`] puts into another.
+///
+/// A cover before a report, and what belongs to it after:
+///
+/// ```
+/// # use tinker_pdf::{merge_documents, Document, DocumentBuilder, MergeOptions, MergeSource};
+/// # let document = |pages: u32| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     for _ in 0..pages {
+/// #         builder.add_page(200.0, 100.0, |_| {});
+/// #     }
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (report, cover, annex) = (document(4)?, document(1)?, document(2)?);
+/// let sources = [
+///     MergeSource { document: cover, name: "cover".to_string(), index: Some(0) },
+///     MergeSource { document: annex, name: "annex".to_string(), index: None },
+/// ];
+/// let mut editor = report.editor();
+/// let made = merge_documents(&mut editor, &sources, MergeOptions::default())?;
+/// assert_eq!(made.pages, [0..1, 5..7]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct MergeSource {
     /// The document, read as it was opened.
@@ -315,6 +405,20 @@ pub struct MergeSource {
 }
 
 /// What [`merge_documents`] made.
+///
+/// ```
+/// # use tinker_pdf::{merge_documents, Document, DocumentBuilder, MergeSource, MergedDocuments};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// # let sources = [MergeSource { document, name: String::new(), index: None }];
+/// let made: MergedDocuments = merge_documents(&mut editor, &sources, Default::default())?;
+/// // Where each document is, and what one of them had that the whole has not.
+/// assert_eq!(made.pages.len(), sources.len());
+/// assert!(made.merged.warnings.is_empty() && made.merged.renamed.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MergedDocuments {
     /// The indices the pages of each document had once it was in, before those
@@ -325,6 +429,23 @@ pub struct MergedDocuments {
 }
 
 /// Which document was not put in, and why. None was.
+///
+/// ```
+/// # use tinker_pdf::{merge_documents, Document, DocumentBuilder, MergeError, MergeRefusal};
+/// # use tinker_pdf::MergeSource;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// # let source = MergeSource { document: document.clone(), name: String::new(), index: None };
+/// # let mut editor = document.editor();
+/// // The second is to go before a page that there is not, and then neither is put in.
+/// let sources = [source.clone(), MergeSource { index: Some(9), ..source }];
+/// let refused = merge_documents(&mut editor, &sources, Default::default());
+/// let error = MergeError::PastLastPage { index: 9, pages: 2 };
+/// assert_eq!(refused, Err(MergeRefusal { source: 1, error }));
+/// assert_eq!(editor.page_count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MergeRefusal {
     /// Its place among those given.
@@ -347,6 +468,24 @@ impl std::error::Error for MergeRefusal {
 
 /// Puts each of `sources` into the document `editor` edits, one after another,
 /// in one merge: [`Merge`], for a caller who knows them all.
+///
+/// Everything that a folder has, whatever each file is, as one document:
+///
+/// ```
+/// # use tinker_pdf::{merge_documents, Document, DocumentBuilder, MergeSource};
+/// # let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata");
+/// # let files = ["simple-text.pdf", "formats/picture.png", "formats/drawing.svg"];
+/// # let mut editor = Document::open(DocumentBuilder::new().finish())?.editor();
+/// let mut sources = Vec::new();
+/// for name in files {
+///     let document = Document::open(std::fs::read(format!("{folder}/{name}"))?)?;
+///     sources.push(MergeSource { document, name: name.to_string(), index: None });
+/// }
+/// let made = merge_documents(&mut editor, &sources, Default::default())?;
+/// assert_eq!(made.pages.len(), 3);
+/// assert_eq!(made.pages[2].end, editor.page_count());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///

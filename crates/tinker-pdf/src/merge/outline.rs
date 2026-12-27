@@ -21,6 +21,31 @@ use super::rest::Rest;
 use super::trees::NameTrees;
 
 /// What becomes of the outlines of documents that are put into one.
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, OutlineFormat};
+/// # use tinker_pdf::{Document, DocumentBuilder, Merge, MergeOptions, OutlineMode};
+/// # let document = |outline: &str| -> Result<Document, Box<dyn std::error::Error>> {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// #     builder.set_outline(bookmarks::import(outline, OutlineFormat::Text)?);
+/// #     Ok(Document::open(builder.finish())?)
+/// # };
+/// # let (one, two) = (document("Rivers\tpage 1")?, document("Lakes\tpage 1")?);
+/// let titles = |outline: OutlineMode| -> Result<Vec<String>, Box<dyn std::error::Error>> {
+///     let mut editor = one.editor();
+///     let options = MergeOptions { outline, ..MergeOptions::default() };
+///     let mut merge = Merge::new(&mut editor, options);
+///     merge.append(&two, "Two")?;
+///     merge.finish();
+///     let book = Document::open(editor.save(&Default::default()))?;
+///     Ok(book.outline().into_iter().map(|item| item.title).collect())
+/// };
+/// assert_eq!(titles(OutlineMode::Joined)?, ["Rivers", "Lakes"]);
+/// let apart = OutlineMode::PerDocument { first: "One".to_string() };
+/// assert_eq!(titles(apart)?, ["One", "Two"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum OutlineMode {
     /// They are one outline. The items of a document put in go among the others

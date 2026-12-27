@@ -99,10 +99,6 @@ tinker_pdf::media::movie
 tinker_pdf::media::rendition
 tinker_pdf::media::rich
 tinker_pdf::media::sound
-tinker_pdf::merge
-tinker_pdf::merge::names
-tinker_pdf::merge::outline
-tinker_pdf::merge::report
 tinker_pdf::minify
 tinker_pdf::mobi
 tinker_pdf::netpbm
@@ -158,7 +154,6 @@ tinker_pdf::signature::rights
 tinker_pdf::soft_proof
 tinker_pdf::space_audit
 tinker_pdf::spelling
-tinker_pdf::split
 tinker_pdf::standalone
 tinker_pdf::structure
 tinker_pdf::structure::repair
