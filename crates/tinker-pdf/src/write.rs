@@ -235,6 +235,198 @@
 //! incremental by definition, so what the incremental save's section says
 //! applies to all of it, and a caller who wants a signed document with subset
 //! fonts subsets, rewrites, reopens and signs that.
+//!
+//! # A document, saved
+//!
+//! What came of a document's fonts is said beside its bytes, for a caller who
+//! has to know whether letters that are drawn nowhere any more are out of them
+//! too:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+//! # let program = std::fs::read(path)?;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_embedded_font(b"F1", b"TwoColours-Regular", &program);
+//! # builder.add_page(200.0, 100.0, |page| page.text(b"F1", 24.0, 20.0, 40.0, "AA"));
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::write::{save, SaveOptions, Saved, SubsetOutcome};
+//!
+//! let saved: Saved = save(&mut document.editor(), &SaveOptions::default());
+//! assert!(saved.bytes.starts_with(b"%PDF-"));
+//! let SubsetOutcome::Cut(report) = &saved.fonts else { return Err("the pass ran")? };
+//! // A font that would come out no shorter is left as it was, and may have some.
+//! assert_eq!((report.subsetted.len(), report.untouched.len()), (0, 1));
+//! assert!(!saved.fonts.removed());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One that keeps them whole for somebody who goes on writing in them:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+//! # let program = std::fs::read(path)?;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_embedded_font(b"F1", b"TwoColours-Regular", &program);
+//! # builder.add_page(200.0, 100.0, |page| page.text(b"F1", 24.0, 20.0, 40.0, "AA"));
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::write::{save, FontPolicy, SaveOptions, SubsetOutcome};
+//!
+//! let options = SaveOptions { fonts: FontPolicy::Keep, ..SaveOptions::default() };
+//! let saved = save(&mut document.editor(), &options);
+//! assert_eq!(saved.fonts, SubsetOutcome::Kept);
+//! assert!(saved.fonts.report().is_none() && !saved.fonts.removed());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # In fewer bytes
+//!
+//! What each pass did is told by itself, and one that nobody asked for did
+//! nothing:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.raw(b"q  1.000 0 0 1.000 0 0 cm  0.500 g   20.000 20.00 100.00 60.00 re   f  Q");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::write::{save, ContentOutcome, ContentPolicy, ImageOutcome, SaveOptions};
+//!
+//! let options = SaveOptions { content: ContentPolicy::Minify, ..SaveOptions::default() };
+//! let saved = save(&mut document.editor(), &options);
+//! assert!(matches!(saved.content, ContentOutcome::Minified(_)));
+//! assert_eq!(saved.content.report().map(|report| report.minified.len()), Some(1));
+//! assert_eq!(saved.images, ImageOutcome::Kept);
+//! assert!(saved.images.report().is_none());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! For readers that have the fourteen standard fonts themselves, and with the
+//! fonts of the oldest format in a shorter one:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::write::{
+//!     save, SaveOptions, Standard14Outcome, Standard14Programs, Type1Programs,
+//! };
+//!
+//! let mut options = SaveOptions::default();
+//! options.standard_14 = Standard14Programs::Drop;
+//! options.type1 = Type1Programs::Convert;
+//! let saved = save(&mut document.editor(), &options);
+//! // This document names one and has no program of it, so that there was none to drop.
+//! assert!(matches!(saved.standard_14, Standard14Outcome::Dropped(_)));
+//! assert!(saved.standard_14.report().is_some());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What a document is for, by a name in somebody's settings, and an option of
+//! theirs beside it:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+//! # let picture = std::fs::read(path)?;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_image(b"Im", &tinker_pdf::PictureFile::read(&picture)?.picture(0)?.image());
+//! # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 12.0, 8.0));
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::write::{save, Preset};
+//!
+//! assert_eq!(Preset::ALL.map(Preset::name), ["screen", "ebook", "print", "prepress"]);
+//! let preset = Preset::named("screen").ok_or("there is none of that name")?;
+//! let mut options = preset.options();
+//! options.write.linearize = true;
+//! let saved = save(&mut document.editor(), &options);
+//! // Its picture had three times the samples that a screen shows of it.
+//! let report = saved.images.report().ok_or("a preset looks at the pictures")?;
+//! assert_eq!((report.recoded[0].size, report.recoded[0].resized), ((48, 32), (16, 10)));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # While a document is edited
+//!
+//! What an edit adds to the file, and the document as it is then, without the
+//! file being read again:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::write::{append, AppendOptions, Appended};
+//! use tinker_pdf::{annotate, Annotation, RenderOptions};
+//!
+//! let options = RenderOptions::default();
+//! let mut picture = document.page(0).ok_or("a page")?.render(&options);
+//! let mut editor = document.editor();
+//! let note = Annotation::text((200.0, 150.0, 220.0, 170.0), "Is this right?");
+//! annotate::add(&mut editor, 0, &note)?;
+//! let appended: Appended = append(&document, &editor, &AppendOptions::default())?;
+//! // Behind the file as it is, these bytes are the document with the note.
+//! assert!(appended.update.len() < 2_000);
+//!
+//! // Only the part of the page that changed is drawn again.
+//! let patch = appended.patch(0, &mut picture, &options);
+//! assert!(patch.is_some());
+//! let whole = appended.document.page(0).ok_or("a page")?.render(&options);
+//! assert_eq!(picture.data, whole.data);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! An editor of another document has nothing to add to this one:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::write::{append, AppendError, AppendOptions};
+//!
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(200.0, 100.0, |_| {});
+//! # let other = tinker_pdf::Document::open(builder.finish())?;
+//! let refused = append(&document, &other.editor(), &AppendOptions::default()).err();
+//! assert_eq!(refused, Some(AppendError::NotThisDocument));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What was left as it was
+//!
+//! Of a document whose streams are all to be written anew, those that nobody
+//! here can read:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(200.0, 100.0, |page| page.fill_rect(20.0, 20.0, 60.0, 40.0, 0.5));
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let mut dict = tinker_pdf::Dict::new();
+//! # let filter = tinker_pdf::Object::Name(editor.intern(b"OwnDecode"));
+//! # dict.insert(editor.intern(b"Filter"), filter);
+//! # let seal = editor.allocate();
+//! # editor.put_stream(seal, tinker_pdf::StreamData { dict, data: b"sealed".to_vec() });
+//! # editor.set_entry("/Root/Seal", tinker_pdf::Object::Ref(seal))?;
+//! use tinker_pdf::write::{save, FilterReport, KeptStream, KeptStreamReason, SaveOptions};
+//!
+//! // It holds a stream that a program made with a filter of its own.
+//! let mut options = SaveOptions::default();
+//! options.write.undo_filters = true;
+//! let report: FilterReport = save(&mut editor, &options).filters.ok_or("it was asked for")?;
+//! let unknown = |one: &&KeptStream| matches!(one.reason, KeptStreamReason::UnknownFilter { .. });
+//! assert_eq!(report.kept.iter().filter(unknown).count(), 1);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
@@ -465,19 +657,23 @@ pub struct SaveOptions {
 /// drawn, something between the least and the greatest that the document
 /// showed no further off than three samples at the resolution it is left at.
 ///
-/// ```no_run
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// ```
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+/// # let picture = std::fs::read(path)?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_image(b"Im", &tinker_pdf::PictureFile::read(&picture)?.picture(0)?.image());
+/// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 12.0, 8.0));
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// # let before = document.cos().bytes().len();
 /// use tinker_pdf::write::{save, Preset};
 ///
-/// let doc = tinker_pdf::Document::open(std::fs::read("in.pdf")?)?;
 /// // The preset's options, and one more: every object where a reader of a
 /// // slow connection wants it.
 /// let mut options = Preset::Ebook.options();
 /// options.write.linearize = true;
-/// let saved = save(&mut doc.editor(), &options);
-/// std::fs::write("out.pdf", &saved.bytes)?;
-/// # Ok(())
-/// # }
+/// let saved = save(&mut document.editor(), &options);
+/// assert!(saved.bytes.len() < before);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -785,25 +981,28 @@ pub struct Saved {
 /// what this calls — it writes the bytes, and it does not subset, and it does
 /// not pretend to.
 ///
-/// ```no_run
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// ```
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let program = std::fs::read(path)?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F1", b"TwoColours-Regular", &program);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F1", 24.0, 20.0, 40.0, "AA"));
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
 /// use tinker_pdf::write::{save, SaveOptions};
 ///
-/// let doc = tinker_pdf::Document::open(std::fs::read("in.pdf")?)?;
-/// let mut editor = doc.editor();
+/// let mut editor = document.editor();
 /// // ... edits, a redaction, whatever ...
 /// let saved = save(&mut editor, &SaveOptions::default());
 /// if !saved.fonts.removed() {
 ///     // Not a failure: some program went through whole, and the report says
 ///     // which and why (ruling 10). For a document that must not disclose,
 ///     // this is the list to read.
-///     for whole in saved.fonts.report().into_iter().flat_map(|r| &r.untouched) {
-///         eprintln!("{whole}");
-///     }
+///     let whole = saved.fonts.report().into_iter().flat_map(|report| &report.untouched);
+///     let whole: Vec<String> = whole.map(|one| one.to_string()).collect();
+///     assert_eq!(whole.len(), 1);
 /// }
-/// std::fs::write("out.pdf", &saved.bytes)?;
-/// # Ok(())
-/// # }
+/// # assert!(!saved.fonts.removed());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// **Order.** The pass runs after every edit and before the serializer,
@@ -1292,21 +1491,27 @@ impl std::error::Error for AppendError {}
 /// over [`Appended::document`] makes the update that follows this one, and
 /// its append reads that update alone in turn.
 ///
-/// ```no_run
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+/// # });
+/// # let original = builder.finish();
+/// # let document = tinker_pdf::Document::open(original.clone())?;
 /// use tinker_pdf::write::{append, AppendOptions};
+/// use tinker_pdf::Document;
 ///
-/// let original = std::fs::read("in.pdf")?;
-/// let doc = tinker_pdf::Document::open(original.clone())?;
-/// let mut editor = doc.editor();
-/// if editor.rotate_page(0, 90) {
-///     let appended = append(&doc, &editor, &AppendOptions::default())?;
-///     std::fs::write("out.pdf", [&original[..], &appended.update[..]].concat())?;
-///     // The turned page, read without opening `out.pdf` again.
-///     assert_eq!(appended.document.page(0).map(|page| page.rotation()), Some(90));
-/// }
-/// # Ok(())
-/// # }
+/// let mut editor = document.editor();
+/// assert!(editor.rotate_page(0, 90));
+/// let appended = append(&document, &editor, &AppendOptions::default())?;
+/// // The turned page, read without opening the file again.
+/// assert_eq!(appended.document.page(0).map(|page| page.rotation()), Some(90));
+/// // The file is what it was, with this behind it.
+/// let file = [&original[..], &appended.update[..]].concat();
+/// assert_eq!(Document::open(file)?.page(0).map(|page| page.rotation()), Some(90));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Errors

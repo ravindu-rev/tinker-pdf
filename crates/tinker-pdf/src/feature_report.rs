@@ -58,6 +58,109 @@
 //! [`FeatureReport::incomplete`].
 //!
 //! Feature documentation: `docs/features/document-model.md`.
+//!
+//! # What a document has
+//!
+//! A mail server lets no document through that does something by itself when it
+//! is opened, or that carries a file:
+//!
+//! ```
+//! # let file = br#"%PDF-1.7
+//! # 1 0 obj <</Type/Catalog/Pages 2 0 R/OpenAction<</S/URI/URI(https://a.example/)>>
+//! # /Names<</EmbeddedFiles<</Names[(plan.txt) 4 0 R]>>>>>> endobj
+//! # 2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+//! # 3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Rotate 90>> endobj
+//! # 4 0 obj <</Type/Filespec/F(plan.txt)/EF<</F 5 0 R>>>> endobj
+//! # 5 0 obj <</Type/EmbeddedFile/Length 4>> stream
+//! # Plan
+//! # endstream endobj
+//! # 6 0 obj <</Title(A plan)/Office(Rates)>> endobj
+//! # trailer <</Root 1 0 R/Info 6 0 R>>"#;
+//! # let document = tinker_pdf::Document::open(&file[..])?;
+//! use tinker_pdf::feature_report::{ActionFeature, ActionTrigger, EmbeddedFileFeature};
+//! use tinker_pdf::feature_report::{FeatureReport, FilePlace};
+//!
+//! let report: FeatureReport = document.feature_report();
+//! let opens = |one: &&ActionFeature| one.trigger == ActionTrigger::DocumentOpened;
+//! let opened = report.actions.iter().find(opens).ok_or("nothing happens")?;
+//! assert_eq!(opened.actions.len(), 1);
+//! let file: &EmbeddedFileFeature = &report.embedded_files[0];
+//! assert_eq!(file.places, [FilePlace::Attached("plan.txt".to_owned())]);
+//! // Nothing was left out for being too much.
+//! assert!(report.incomplete.is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! An archive looks at what a document says of itself, and at how large its
+//! pages are:
+//!
+//! ```
+//! # let profile = tinker_pdf::ArchivalProfile {
+//! #     part: tinker_pdf::ArchivalPart::Two,
+//! #     level: Some(tinker_pdf::ArchivalLevel::B),
+//! #     destination_profile: tinker_pdf::SRGB_PROFILE.to_vec(),
+//! #     destination_space: tinker_pdf::DeviceSpace::Rgb,
+//! #     output_condition: "sRGB".to_owned(),
+//! #     language: None,
+//! # };
+//! # let mut builder = tinker_pdf::DocumentBuilder::archival(profile);
+//! # builder.set_info(b"Office", "Rates");
+//! # builder.add_page(300.0, 200.0, |page| page.fill_rect(20.0, 20.0, 100.0, 60.0, 0.4));
+//! # let document = tinker_pdf::Document::open(builder.finish_archival()?)?;
+//! use tinker_pdf::feature_report::{InfoEntry, MetadataFeatures, OutputIntentFeature};
+//! use tinker_pdf::feature_report::{PageFeature, XmpFeatures};
+//!
+//! let report = document.feature_report();
+//! let said: &MetadataFeatures = &report.metadata;
+//! let own: &InfoEntry = &said.other_info[0];
+//! assert_eq!((own.key.as_str(), own.value.as_str()), ("Office", "Rates"));
+//! let packet: &XmpFeatures = said.xmp.as_ref().ok_or("a packet")?;
+//! let part = packet.properties.iter().find(|one| one.name.local == "part");
+//! assert_eq!(part.and_then(|one| one.value.as_text()), Some("2"));
+//! // Its colours are of no page's own, but of one space for all of it.
+//! let colours: &OutputIntentFeature = &report.output_intents[0];
+//! assert_eq!(colours.page, None);
+//! let page: &PageFeature = &report.pages[0];
+//! assert_eq!((page.media_box, page.rotation), ((0.0, 0.0, 300.0, 200.0), 0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A form and a table of contents, for a program that shows either beside the
+//! pages:
+//!
+//! ```
+//! # let open = |name: &str| {
+//! #     let path = format!("{}/../../testdata/{name}", env!("CARGO_MANIFEST_DIR"));
+//! #     let bytes = std::fs::read(path).expect("it is there");
+//! #     tinker_pdf::Document::open(bytes).expect("it opens")
+//! # };
+//! # let (application, book) = (open("form-fields.pdf"), open("outline-3level.pdf"));
+//! use tinker_pdf::feature_report::{FormFeatures, OutlineFeature};
+//!
+//! let report = application.feature_report();
+//! let form: &FormFeatures = report.form.as_ref().ok_or("it has fields")?;
+//! assert_eq!((form.fields.len(), form.has_xfa), (4, false));
+//! let line = |one: &OutlineFeature| format!("{}{}", "  ".repeat(one.depth as usize), one.title);
+//! let lines: Vec<String> = book.feature_report().outline.iter().map(line).collect();
+//! assert_eq!(lines, ["Part One", "  Chapter 1", "    Section 1.1", "Part Two"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Of a document that is locked there is little to say, and the report has what
+//! is missing:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+//! # let document = tinker_pdf::Document::open(std::fs::read(path)?)?;
+//! use tinker_pdf::feature_report::{FeatureCategory, SecurityFeatures};
+//!
+//! let report = document.feature_report();
+//! let security: &SecurityFeatures = &report.security;
+//! assert!(security.encryption.is_some());
+//! assert!(report.incomplete.contains(&FeatureCategory::Pages));
+//! assert!(!report.incomplete.contains(&FeatureCategory::Security));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
@@ -384,6 +487,17 @@ impl Document {
     /// The document is read for it, from its first page to its last. What there is more of than
     /// is read, and all but the first two of a document that is locked, is named in
     /// [`FeatureReport::incomplete`].
+    ///
+    /// ```
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let document = tinker_pdf::Document::open(std::fs::read(path)?)?;
+    /// let report = document.feature_report();
+    /// // A form that is to be filled in, and nothing that does something by itself.
+    /// let form = report.form.as_ref().ok_or("it has a form")?;
+    /// assert!(!form.fields.is_empty() && report.actions.is_empty());
+    /// assert_eq!(report.pages.len() as u32, document.page_count());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn feature_report(&self) -> FeatureReport {
         Reading::of(self).report()

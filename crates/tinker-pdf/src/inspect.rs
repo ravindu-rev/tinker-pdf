@@ -8,6 +8,46 @@
 //! one that may also start at the document's pages, and may have a `*` for every key and every
 //! position there is. [`Labels`] is the other way round: of an object, the way to it from the
 //! trailer.
+//!
+//! # What stands where
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::inspect::{self, Findings, Found};
+//!
+//! let found: Findings = inspect::find(&document, "pages/*/MediaBox")?;
+//! let first: &Found = &found.found[0];
+//! assert_eq!(inspect::spelled(&document, &first.value), "[0 0 300 200]");
+//! assert!(!found.is_cut);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What an object is there for, of which a program says only the number:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::inspect::{self, Labels};
+//!
+//! let content = inspect::find(&document, "pages/1/Contents")?;
+//! let object = content.found[0].object.ok_or("it is an object of its own")?;
+//! let labels = Labels::of(&document);
+//! let path = labels.path(object).ok_or("something leads to it")?;
+//! assert_eq!(path.to_string(), "/Root/Pages/Kids/0/Contents");
+//! assert!(labels.objects().contains(&object));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fmt;

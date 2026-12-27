@@ -31,6 +31,20 @@ use crate::{
 };
 
 /// A format that pages of a document are written in ([`PageWriter::new`]).
+///
+/// The formats that a program offers, by what their files are called:
+///
+/// ```
+/// use tinker_pdf::OutputFormat;
+///
+/// let svg = OutputFormat::named("SVG").ok_or("there is none of that name")?;
+/// assert_eq!((svg.extension.as_str(), svg.media_type.as_str()), ("svg", "image/svg+xml"));
+/// assert!(svg.is_paged);
+/// // Those that all the pages of a document are one file in.
+/// let whole = OutputFormat::all().into_iter().filter(|one| !one.is_paged);
+/// assert!(whole.into_iter().any(|one| one.name == "text-json"));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OutputFormat {
@@ -62,6 +76,25 @@ impl OutputFormat {
 ///
 /// The pages are those that [`PageWriter::page`] is given, whatever an option says of
 /// pages.
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{OutputOptions, PageWriter, RenderOptions};
+///
+/// // Pictures of twice the size, whichever of the formats is asked for.
+/// let mut options = OutputOptions::default();
+/// options.render = RenderOptions::at_dpi(144.0);
+/// let part = PageWriter::new(&document, "png", &options)?.page(0)?;
+/// // The width stands in the header of a PNG, after its signature and the chunk's name.
+/// assert_eq!(part.bytes[16..20], 600u32.to_be_bytes());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct OutputOptions {
@@ -138,6 +171,25 @@ impl Default for OutputOptions {
 }
 
 /// What a page adds to the files that a [`PageWriter`] writes, or their end does.
+///
+/// What a page is by itself, in a format that has a file for each:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{OutputOptions, OutputPart, PageWriter};
+///
+/// let mut writer = PageWriter::new(&document, "svg", &OutputOptions::default())?;
+/// let part: OutputPart = writer.page(0)?;
+/// assert_eq!(part.file, 0);
+/// assert!(String::from_utf8(part.bytes)?.contains("<svg"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 #[must_use]
@@ -155,6 +207,32 @@ pub struct OutputPart {
 }
 
 /// What an [`OutputPart`] is without, or was written with a repair (ruling 10).
+///
+/// A page without tags in a document that has some is read by its look, and
+/// that is said:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.tagged_with(&tinker_pdf::Tag::new(b"H1"), |page| {
+/// #         page.text(b"F1", 20.0, 20.0, 150.0, "Rates");
+/// #     });
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Water is 31.20 a year.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ExportWarning, OutputOptions, OutputWarning, PageWriter};
+///
+/// let mut writer = PageWriter::new(&document, "markdown", &OutputOptions::default())?;
+/// let mut warnings = writer.page(0)?.warnings;
+/// warnings.extend(writer.page(1)?.warnings);
+/// warnings.extend(writer.finish()?.warnings);
+/// let untagged = OutputWarning::Export(ExportWarning::Untagged { page: 1 });
+/// assert!(warnings.contains(&untagged));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum OutputWarning {
@@ -190,6 +268,25 @@ pub enum OutputWarning {
 
 /// Why a [`PageWriter`] did not write. What it wrote before stands, and the next page may
 /// be written.
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{OutputError, OutputOptions, PageWriter};
+///
+/// let why = PageWriter::new(&document, "docx", &OutputOptions::default()).err();
+/// assert_eq!(why, Some(OutputError::UnknownFormat { name: "docx".to_owned() }));
+/// let mut writer = PageWriter::new(&document, "svg", &OutputOptions::default())?;
+/// assert_eq!(writer.page(7).err(), Some(OutputError::NoSuchPage { page: 7 }));
+/// // The writer goes on with the pages that there are.
+/// assert!(writer.page(0).is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum OutputError {
@@ -311,20 +408,26 @@ impl From<PwgError> for OutputError {
 /// Where each page is a file of its own ([`OutputFormat::is_paged`]) the parts say which
 /// ([`OutputPart::file`]), and otherwise all of them are the one file.
 ///
-/// ```no_run
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// use std::io::Write;
-/// use tinker_pdf::{Document, OutputOptions, PageWriter};
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{OutputOptions, PageWriter};
 ///
-/// let document = Document::open(std::fs::read("report.pdf")?)?;
 /// let mut writer = PageWriter::new(&document, "text-json", &OutputOptions::default())?;
-/// let mut file = std::fs::File::create("report.json")?;
+/// assert_eq!(writer.format().media_type, "application/json");
+/// let mut file = Vec::new();
 /// for page in 0..document.page_count() {
-///     file.write_all(&writer.page(page)?.bytes)?;
+///     file.extend(writer.page(page)?.bytes);
 /// }
-/// file.write_all(&writer.finish()?.bytes)?;
-/// # Ok(())
-/// # }
+/// file.extend(writer.finish()?.bytes);
+/// let text = String::from_utf8(file)?;
+/// assert!(text.starts_with('{') && text.contains("Water is 31.20."));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct PageWriter {
     format: &'static Format,

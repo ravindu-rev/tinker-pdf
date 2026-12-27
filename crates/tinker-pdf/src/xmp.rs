@@ -38,6 +38,92 @@
 //!
 //! The clauses that are named here are those of the standard, whose text Adobe publishes as
 //! *XMP Specification Part 1* (April 2012).
+//!
+//! # A packet, read
+//!
+//! ```
+//! # let packet = br#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF
+//! # xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about=""
+//! # xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt>
+//! # <rdf:li xml:lang="x-default">Rates</rdf:li>
+//! # <rdf:li xml:lang="de">Tarife</rdf:li></rdf:Alt></dc:title><dc:creator><rdf:Seq>
+//! # <rdf:li>The board</rdf:li><rdf:li>The office</rdf:li></rdf:Seq></dc:creator>
+//! # </rdf:Description></rdf:RDF></x:xmpmeta>"#;
+//! use tinker_pdf::xmp::{XmpPacket, XmpValue};
+//!
+//! let dublin_core = "http://purl.org/dc/elements/1.1/";
+//! let read = XmpPacket::read(packet);
+//! let title = read.property(dublin_core, "title").ok_or("a title")?;
+//! let german = title.in_language("de-AT").and_then(XmpValue::as_text);
+//! assert_eq!(german, Some("Tarife"));
+//! let authors = read.property(dublin_core, "creator").ok_or("authors")?;
+//! let authors: Vec<&str> = authors.items().iter().filter_map(XmpValue::as_text).collect();
+//! assert_eq!(authors, ["The board", "The office"]);
+//! // It is about the document that it is in, and is as it should be.
+//! assert!(read.about().is_empty() && read.defects().is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # One, written
+//!
+//! ```
+//! use tinker_pdf::xmp::{XmpArrayKind, XmpEntry, XmpName, XmpPacket, XmpValue};
+//!
+//! let (dublin_core, own) = ("http://purl.org/dc/elements/1.1/", "https://a.example/rates/");
+//! let mut packet = XmpPacket::new();
+//! let titles = [("x-default", "Rates"), ("de", "Tarife")];
+//! let titles = titles.map(|(language, text)| (language.to_owned(), text.to_owned()));
+//! packet.set(XmpName::new(dublin_core, "title"), XmpValue::languages(titles.to_vec()))?;
+//! let years = ["2025", "2026"].map(XmpValue::text).to_vec();
+//! packet.set(XmpName::new(own, "years"), XmpValue::array(XmpArrayKind::Seq, years))?;
+//! let office = XmpEntry::new(XmpName::new(own, "site"), XmpValue::uri("https://a.example/"));
+//! packet.set(XmpName::new(own, "office"), XmpValue::structure(vec![office]))?;
+//!
+//! let read = XmpPacket::read(&packet.to_bytes());
+//! let office = read.property(own, "office").ok_or("it was set")?;
+//! let site = office.field(own, "site").and_then(XmpValue::as_text);
+//! assert_eq!((site, office.fields().len()), (Some("https://a.example/"), 1));
+//! assert_eq!(read.properties().len(), 3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A value may have something said of it, and a packet that is changed says so
+//! and has all else that it had:
+//!
+//! ```
+//! use tinker_pdf::xmp::{XmpEntry, XmpForm, XmpName, XmpPacket, XmpValue};
+//!
+//! let own = "https://a.example/rates/";
+//! let mut rate = XmpValue::text("31.20");
+//! rate.qualifiers.push(XmpEntry::new(XmpName::new(own, "unit"), XmpValue::text("a year")));
+//! let mut packet = XmpPacket::new();
+//! packet.set(XmpName::new(own, "rate"), rate)?;
+//! packet.set_about("https://a.example/water.pdf")?;
+//!
+//! let mut read = XmpPacket::read(&packet.to_bytes());
+//! let rate = read.property(own, "rate").ok_or("it was set")?;
+//! assert_eq!(rate.form, XmpForm::Text("31.20".to_owned()));
+//! assert_eq!(rate.qualifier(own, "unit").and_then(XmpValue::as_text), Some("a year"));
+//! assert!(!read.is_edited());
+//! assert!(read.remove(own, "rate") && read.is_edited());
+//! assert_eq!((read.about(), read.properties().len()), ("https://a.example/water.pdf", 0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What is not as it should be
+//!
+//! ```
+//! use tinker_pdf::xmp::{XmpDefect, XmpDefectKind, XmpError, XmpName, XmpPacket, XmpValue};
+//!
+//! let read = XmpPacket::read(b"<html>No packet</html>");
+//! let defect: &XmpDefect = read.defects().first().ok_or("it is none")?;
+//! assert_eq!(defect.kind, XmpDefectKind::NoGraph);
+//! // And what would make a packet that is none is not set.
+//! let mut packet = XmpPacket::new();
+//! let refused = packet.set(XmpName::new("", "rate"), XmpValue::text("31.20"));
+//! assert!(matches!(refused, Err(XmpError::NoNamespace { .. })));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 mod encoding;
 pub(crate) mod markup;

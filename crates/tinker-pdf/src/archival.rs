@@ -37,6 +37,34 @@ use crate::Document;
 /// its clause.
 ///
 /// [`save_archival`]: crate::write::save_archival
+///
+/// A document whose fonts are not in it cannot be made one for an archive by a
+/// save:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::write::{save_archival, NotArchival, SaveOptions};
+/// use tinker_pdf::ArchivalRefusal;
+/// # use tinker_pdf::{ArchivalLevel, ArchivalPart, ArchivalProfile, DeviceSpace, SRGB_PROFILE};
+/// # let profile = ArchivalProfile {
+/// #     part: ArchivalPart::Two,
+/// #     level: Some(ArchivalLevel::B),
+/// #     destination_profile: SRGB_PROFILE.to_vec(),
+/// #     destination_space: DeviceSpace::Rgb,
+/// #     output_condition: "sRGB".to_owned(),
+/// #     language: None,
+/// # };
+///
+/// let saved = save_archival(&mut document.editor(), &SaveOptions::default(), &profile);
+/// let why: NotArchival = saved.err().ok_or("it was saved")?;
+/// assert!(matches!(why.refusals[..], [ArchivalRefusal::UnembeddedFont { .. }]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NotArchival {
     /// What the builder refuses to write under the profile ([`ArchivalRefusal`]), and what it

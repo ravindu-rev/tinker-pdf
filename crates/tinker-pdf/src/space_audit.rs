@@ -8,6 +8,28 @@
 //! one too. What an object is for is told by what it says it is, and where it does not say by what
 //! leads to it in the fewest steps: a stream that a page names as its `/Contents` is content, and
 //! a number that a font names as its program's length is the font's.
+//!
+//! # Where the bytes of a file go
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+//! # let picture = std::fs::read(path)?;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_image(b"Im", &tinker_pdf::PictureFile::read(&picture)?.picture(0)?.image());
+//! # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 12.0, 8.0));
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::space_audit::{audit, ObjectSpace, SpaceAudit, SpaceTaken, SpaceUse};
+//!
+//! let audited: SpaceAudit = audit(&document, 1);
+//! let all: u64 = audited.uses.iter().map(|one: &SpaceTaken| one.bytes).sum();
+//! assert_eq!(all, audited.length);
+//! // The picture is the most of it, and there is no font.
+//! let largest: &ObjectSpace = &audited.largest[0];
+//! assert_eq!(largest.of, SpaceUse::Images);
+//! assert!(audited.bytes(SpaceUse::Images) > audited.length / 2);
+//! assert_eq!(audited.bytes(SpaceUse::Fonts), 0);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, VecDeque};

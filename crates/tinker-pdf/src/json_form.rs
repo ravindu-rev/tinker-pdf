@@ -21,6 +21,38 @@
 //!
 //! A stream is no value but an object of its own (7.3.8), whose data stands beside its dictionary.
 //! Each number has the digits it takes to be read back as the very one.
+//!
+//! # A document, as JSON
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "Water is 31.20.");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::json_form::{to_json, JSON_FORM_VERSION, MAX_JSON_MULTIPLE};
+//!
+//! let json = to_json(&document)?;
+//! // A program that reads it looks at the version of the form first.
+//! assert!(json.contains(&format!("\"version\": {},", JSON_FORM_VERSION)));
+//! assert!(json.contains("\"trailer\""));
+//! // It is no longer than this for each byte of a file, which counts as a megabyte at the least.
+//! assert!((json.len() as u64) < MAX_JSON_MULTIPLE << 20);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One that is locked has none:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+//! # let document = tinker_pdf::Document::open(std::fs::read(path)?)?;
+//! use tinker_pdf::json_form::{to_json, JsonFormError};
+//!
+//! assert!(matches!(to_json(&document), Err(JsonFormError::Unreadable(_))));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::fmt;
 
