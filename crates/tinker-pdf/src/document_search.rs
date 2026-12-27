@@ -80,6 +80,27 @@ use crate::{Document, DocumentError, OpenOptions, Stats, TextOptions};
 /// keep their answers; with [`DocumentSearchOptions::keep_lines`] and
 /// [`DocumentSearchOptions::keep_hyphens`] both on, the hits a document
 /// search reports on a page are `search_with`'s there.
+///
+/// A word that the end of a line broke, for a reader who has it whole, and for
+/// one who marks what stands on the lines:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "It is a matter of admin-");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "istration.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::DocumentSearchOptions;
+///
+/// let found = |keep_lines: bool| {
+///     let options = DocumentSearchOptions { keep_lines, ..DocumentSearchOptions::default() };
+///     document.search("administration", &options).count()
+/// };
+/// assert_eq!((found(false), found(true)), (1, 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocumentSearchOptions {
     /// Case, whole word and diacritics, as a page's search reads them.
@@ -103,6 +124,36 @@ pub struct DocumentSearchOptions {
 ///
 /// `Default` is [`SearchSources::ALL`]; [`SearchSources::PAGES`] is the page
 /// text alone.
+///
+/// A word in the text and in the outline, to a reader who goes through the
+/// pages alone, and to one who goes through all of it:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals go to the office.");
+/// # });
+/// # let entry = tinker_pdf::OutlineEntry {
+/// #     title: "Appeals and refunds".to_owned(),
+/// #     target: Some(tinker_pdf::Target::Page { index: 0, view: tinker_pdf::DestKind::Fit }),
+/// #     ..Default::default()
+/// # };
+/// # builder.set_outline(vec![entry]);
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{DocumentSearchOptions, SearchSources};
+///
+/// let found = |sources: SearchSources| {
+///     let options = DocumentSearchOptions { sources, ..DocumentSearchOptions::default() };
+///     document.search("appeals", &options).count()
+/// };
+/// assert_eq!(found(SearchSources::PAGES), 1);
+/// assert_eq!(found(SearchSources::ALL), 2);
+/// // And to one who looks for a chapter by its title.
+/// let outline = SearchSources { outline: true, pages: false, ..SearchSources::PAGES };
+/// assert_eq!(found(outline), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SearchSources {
     /// The page text.
@@ -165,6 +216,49 @@ impl SearchSources {
 ///
 /// The three zeros are facts about what those paths write: none of them
 /// attaches a file.
+///
+/// ```
+/// # let innermost = {
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     builder.add_page(300.0, 200.0, |page| page.text(b"F1", 12.0, 20.0, 170.0, "Paid"));
+/// #     builder.finish()
+/// # };
+/// # let with_file = |host: Vec<u8>, name: &str, data: Vec<u8>| {
+/// #     let mut editor = tinker_pdf::Document::open(host).expect("it opens").editor();
+/// #     let file = tinker_pdf::EmbeddedFile {
+/// #         name: name.to_owned(),
+/// #         filename: name.to_owned(),
+/// #         data,
+/// #         ..tinker_pdf::EmbeddedFile::default()
+/// #     };
+/// #     editor.attach_file(&file).expect("it is attached");
+/// #     editor.save(&tinker_pdf::WriteOptions::default())
+/// # };
+/// # let cover = {
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     builder.add_page(300.0, 200.0, |page| page.text(b"F1", 12.0, 20.0, 170.0, "A file"));
+/// #     builder.finish()
+/// # };
+/// # let letter_in = |others: usize| {
+/// #     let others = (0..others)
+/// #         .fold(innermost.clone(), |file, _| with_file(cover.clone(), "a.pdf", file));
+/// #     tinker_pdf::Document::open(others).expect("it opens")
+/// # };
+/// use tinker_pdf::{DocumentSearchOptions, UnsearchedReason, MAX_ATTACHMENT_DEPTH};
+///
+/// // `letter_in` is a letter in as many others, each a file of the next one.
+/// let found = |others: usize| {
+///     let document = letter_in(others);
+///     let mut search = document.search("paid", &DocumentSearchOptions::default());
+///     let count = search.by_ref().count();
+///     (count, search.unsearched().first().map(|one| one.reason))
+/// };
+/// assert_eq!(found(MAX_ATTACHMENT_DEPTH), (1, None));
+/// assert_eq!(found(MAX_ATTACHMENT_DEPTH + 1), (0, Some(UnsearchedReason::TooDeep)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_ATTACHMENT_DEPTH: usize = 4;
 
 /// How many decoded bytes an attachment may hold for a search to open it: an
@@ -183,6 +277,37 @@ pub const MAX_ATTACHMENT_DEPTH: usize = 4;
 /// | A 200-page fixed document | 0 |
 /// | A 300-page reflowable book | 0 |
 /// | **This cap** | **32 MiB** |
+///
+/// Which files a search leaves unread, for a caller to say before there is one:
+///
+/// ```
+/// # let letter = {
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     builder.add_page(300.0, 200.0, |page| page.text(b"F1", 12.0, 20.0, 170.0, "Paid"));
+/// #     builder.finish()
+/// # };
+/// # let with_file = |host: Vec<u8>, name: &str, data: Vec<u8>| {
+/// #     let mut editor = tinker_pdf::Document::open(host).expect("it opens").editor();
+/// #     let file = tinker_pdf::EmbeddedFile {
+/// #         name: name.to_owned(),
+/// #         filename: name.to_owned(),
+/// #         data,
+/// #         ..tinker_pdf::EmbeddedFile::default()
+/// #     };
+/// #     editor.attach_file(&file).expect("it is attached");
+/// #     editor.save(&tinker_pdf::WriteOptions::default())
+/// # };
+/// # let document =
+/// #     tinker_pdf::Document::open(with_file(letter.clone(), "receipt.pdf", letter))?;
+/// use tinker_pdf::MAX_ATTACHMENT_BYTES;
+///
+/// let most = i64::try_from(MAX_ATTACHMENT_BYTES)?;
+/// let files = document.attachments();
+/// let is_too_long = |file: &&tinker_pdf::Attachment| file.size.is_some_and(|size| size > most);
+/// assert_eq!((files.len(), files.iter().filter(is_too_long).count()), (1, 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_ATTACHMENT_BYTES: usize = 32 << 20;
 
 /// How many attachments one search reads, at every level together: past it
@@ -201,6 +326,33 @@ pub const MAX_ATTACHMENT_BYTES: usize = 32 << 20;
 /// | A 200-page fixed document | 0 |
 /// | A 300-page reflowable book | 0 |
 /// | **This cap** | **256** |
+///
+/// ```
+/// # let letter = {
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     builder.add_page(300.0, 200.0, |page| page.text(b"F1", 12.0, 20.0, 170.0, "Paid"));
+/// #     builder.finish()
+/// # };
+/// # let mut editor = tinker_pdf::Document::open(letter)?.editor();
+/// # for number in 0..=tinker_pdf::MAX_SEARCHED_ATTACHMENTS {
+/// #     let name = format!("{number:03}.txt");
+/// #     let file =
+/// #         tinker_pdf::EmbeddedFile { name, data: b"Paid".to_vec(), ..Default::default() };
+/// #     editor.attach_file(&file)?;
+/// # }
+/// # let document =
+/// #     tinker_pdf::Document::open(editor.save(&tinker_pdf::WriteOptions::default()))?;
+/// use tinker_pdf::{DocumentSearchOptions, UnsearchedReason, MAX_SEARCHED_ATTACHMENTS};
+///
+/// // A document with a file more than that.
+/// assert_eq!(document.attachments().len(), MAX_SEARCHED_ATTACHMENTS + 1);
+/// let mut search = document.search("paid", &DocumentSearchOptions::default());
+/// assert_eq!(search.by_ref().count(), 1);
+/// assert_eq!(search.unsearched()[0].reason, UnsearchedReason::TooMany);
+/// assert_eq!(search.unsearched()[0].attachment_path, ["256.txt"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_SEARCHED_ATTACHMENTS: usize = 256;
 
 impl Default for SearchSources {
@@ -210,6 +362,36 @@ impl Default for SearchSources {
 }
 
 /// Which of an annotation's strings a hit was found in.
+///
+/// What somebody wrote about a person, and not all that the person wrote:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates are due on 9 March.");
+/// # });
+/// # let plain = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut editor = plain.editor();
+/// # let mut note = tinker_pdf::Annotation::text((250.0, 150.0, 270.0, 170.0), "Ask Mills.");
+/// # note.title = Some("Mills".to_owned());
+/// # tinker_pdf::annotate::add(&mut editor, 0, &note)?;
+/// # let document =
+/// #     tinker_pdf::Document::open(editor.save(&tinker_pdf::WriteOptions::default()))?;
+/// use tinker_pdf::{AnnotationText, DocumentSearchOptions, HitPlace};
+///
+/// let hits = document.search("mills", &DocumentSearchOptions::default());
+/// let is_said = |place: &HitPlace| {
+///     matches!(place, HitPlace::Annotation { text: AnnotationText::Contents, .. })
+/// };
+/// let (said, others): (Vec<_>, Vec<_>) = hits.partition(|hit| is_said(&hit.place));
+/// assert_eq!((said.len(), said[0].before.as_str()), (1, "Ask "));
+/// let by = |hit: &&tinker_pdf::SearchHit| {
+///     matches!(hit.place, HitPlace::Annotation { text: AnnotationText::Author, .. })
+/// };
+/// assert_eq!(others.iter().filter(by).count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnnotationText {
     /// `/Contents` (Table 164).
@@ -223,6 +405,36 @@ pub enum AnnotationText {
 }
 
 /// Which of an attachment's strings a hit was found in.
+///
+/// ```
+/// # let letter = {
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     builder.add_page(300.0, 200.0, |page| page.text(b"F1", 12.0, 20.0, 170.0, "Paid"));
+/// #     builder.finish()
+/// # };
+/// # let mut editor = tinker_pdf::Document::open(letter)?.editor();
+/// # let file = tinker_pdf::EmbeddedFile {
+/// #     name: "plan.txt".to_owned(),
+/// #     description: Some("The plan of the new mains".to_owned()),
+/// #     data: b"To be drawn".to_vec(),
+/// #     ..Default::default()
+/// # };
+/// # editor.attach_file(&file)?;
+/// # let document =
+/// #     tinker_pdf::Document::open(editor.save(&tinker_pdf::WriteOptions::default()))?;
+/// use tinker_pdf::{AttachmentText, DocumentSearchOptions, HitPlace};
+///
+/// let hits = document.search("plan", &DocumentSearchOptions::default());
+/// let texts = hits.filter_map(|hit| match hit.place {
+///     HitPlace::Attachment { name, text, .. } => Some((name, text)),
+///     _ => None,
+/// });
+/// let name = "plan.txt".to_owned();
+/// let both = [(name.clone(), AttachmentText::Name), (name, AttachmentText::Description)];
+/// assert_eq!(texts.collect::<Vec<_>>(), both);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachmentText {
     /// The name it is filed under in `/Names /EmbeddedFiles`.
@@ -235,9 +447,54 @@ pub enum AttachmentText {
 
 /// How many characters of a hit's first line before it, and of its last line
 /// after it, [`SearchHit::before`] and [`SearchHit::after`] hold at most.
+///
+/// What stands before a find in its line, which may begin within a word:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(
+/// #         b"F1",
+/// #         9.0,
+/// #         20.0,
+/// #         170.0,
+/// #         "The board has fixed the rates for water on the 9th",
+/// #     );
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{DocumentSearchOptions, HIT_CONTEXT};
+///
+/// let mut hits = document.search("9th", &DocumentSearchOptions::default());
+/// let hit = hits.next().ok_or("it is there")?;
+/// assert_eq!(hit.before, "rd has fixed the rates for water on the ");
+/// assert_eq!((hit.before.chars().count(), hit.after.len()), (HIT_CONTEXT, 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const HIT_CONTEXT: usize = 40;
 
 /// One page a hit covers, with a quad for each of its lines the hit covers.
+///
+/// A hit over the end of a line is marked on both, each with a rectangle of its
+/// own:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Write to the");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "water board.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{DocumentSearchOptions, HitPlace, PageQuads};
+///
+/// let mut hits = document.search("the water", &DocumentSearchOptions::default());
+/// let hit = hits.next().ok_or("it is there")?;
+/// let HitPlace::Pages(pages) = hit.place else { return Err("it is in the text")? };
+/// let on_page: &PageQuads = &pages[0];
+/// assert_eq!((on_page.page, on_page.quads.len()), (0, 2));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageQuads {
     /// The page, zero-based.
@@ -252,6 +509,34 @@ pub struct PageQuads {
 ///
 /// Each source beside the page text names the string it was found in and
 /// `range`, the bytes of that string the hit covers as the string states it.
+///
+/// What to show of each find in a list of them:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals go to the office.");
+/// # });
+/// # let entry = tinker_pdf::OutlineEntry {
+/// #     title: "Appeals and refunds".to_owned(),
+/// #     target: Some(tinker_pdf::Target::Page { index: 0, view: tinker_pdf::DestKind::Fit }),
+/// #     ..Default::default()
+/// # };
+/// # builder.set_outline(vec![entry]);
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{DocumentSearchOptions, HitPlace};
+///
+/// let hits = document.search("appeals", &DocumentSearchOptions::default());
+/// let listed = hits.map(|hit| match hit.place {
+///     HitPlace::Pages(pages) => format!("page {}", pages[0].page + 1),
+///     HitPlace::Outline { titles, .. } => format!("chapter {:?}", titles.join(", ")),
+///     other => format!("{other:?}"),
+/// });
+/// let listed: Vec<String> = listed.collect();
+/// assert_eq!(listed, ["page 1", "chapter \"Appeals and refunds\""]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum HitPlace {
@@ -305,6 +590,37 @@ pub enum HitPlace {
 }
 
 /// One hit of a [`DocumentSearch`].
+///
+/// A search that is gone on with from where the last find ended, or gives it
+/// again:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates are due on 9 March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "Appeals go to the office.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "An appeal is heard in April.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "The office is closed in May.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{DocumentSearchOptions, SearchHit};
+///
+/// let options = DocumentSearchOptions::default();
+/// let first: SearchHit = document.search("office", &options).next().ok_or("it is there")?;
+/// assert_eq!((first.before.as_str(), first.text.as_str()), ("Appeals go to the ", "office"));
+///
+/// let mut again = document.search("office", &options);
+/// again.seek(first.start().clone());
+/// assert_eq!(again.next().as_ref(), Some(&first));
+/// again.seek(first.end().clone());
+/// assert_eq!(again.next().map(|hit| hit.before), Some("The ".to_owned()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct SearchHit {
     /// Where it was found.
@@ -351,6 +667,36 @@ impl SearchHit {
 /// stands before a byte of one glyph's folded piece, or at the end of a line,
 /// so a hit that ends inside a ligature is followed by the one that starts
 /// there.
+///
+/// What is found from the page on that a reader looks at, and the last find of
+/// all:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates are due on 9 March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "Appeals go to the office.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "An appeal is heard in April.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "The office is closed in May.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{DocumentSearchOptions, SearchPosition};
+///
+/// let mut search = document.search("appeal", &DocumentSearchOptions::default());
+/// search.seek(SearchPosition::page(1));
+/// assert_eq!(search.next().map(|hit| hit.before), Some("An ".to_owned()));
+/// search.seek(SearchPosition::end());
+/// assert_eq!(search.previous().map(|hit| hit.before), Some("An ".to_owned()));
+/// search.seek(SearchPosition::start());
+/// assert_eq!(search.count(), 2);
+/// assert!(SearchPosition::start() < SearchPosition::page(1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SearchPosition(Spot);
 
@@ -383,6 +729,41 @@ impl SearchPosition {
 /// Something a [`DocumentSearch`] reached and could not read (ruling 10): a
 /// document not searched, or not all of it, is named, never counted as having
 /// no hit.
+///
+/// What has to be said beside "nothing was found":
+///
+/// ```
+/// # let letter = {
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     builder.add_page(300.0, 200.0, |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 170.0, "See the file.")
+/// #     });
+/// #     builder.finish()
+/// # };
+/// # let with_file = |host: Vec<u8>, name: &str, data: Vec<u8>| {
+/// #     let mut editor = tinker_pdf::Document::open(host).expect("it opens").editor();
+/// #     let file = tinker_pdf::EmbeddedFile {
+/// #         name: name.to_owned(),
+/// #         filename: name.to_owned(),
+/// #         data,
+/// #         ..tinker_pdf::EmbeddedFile::default()
+/// #     };
+/// #     editor.attach_file(&file).expect("it is attached");
+/// #     editor.save(&tinker_pdf::WriteOptions::default())
+/// # };
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let locked = std::fs::read(path)?;
+/// # let document = tinker_pdf::Document::open(with_file(letter, "terms.pdf", locked))?;
+/// use tinker_pdf::{DocumentSearchOptions, Unsearched, UnsearchedReason};
+///
+/// let mut search = document.search("interest", &DocumentSearchOptions::default());
+/// assert_eq!(search.next(), None);
+/// let left: &Unsearched = search.unsearched().first().ok_or("all of it was read")?;
+/// assert_eq!(left.attachment_path, ["terms.pdf"]);
+/// assert_eq!(left.reason, UnsearchedReason::PasswordRequired);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsearched {
     /// The attachments the document is filed under, outermost first; empty for
@@ -393,6 +774,19 @@ pub struct Unsearched {
 }
 
 /// Why a document, or some of it, was not searched.
+///
+/// ```
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let document = tinker_pdf::Document::open(std::fs::read(path)?)?;
+/// use tinker_pdf::{DocumentSearchOptions, UnsearchedReason};
+///
+/// // Nobody has given the password of this one, so that nothing says what is in it.
+/// let mut search = document.search("the", &DocumentSearchOptions::default());
+/// assert_eq!(search.next(), None);
+/// let reasons: Vec<UnsearchedReason> = search.unsearched().iter().map(|one| one.reason).collect();
+/// assert_eq!(reasons, [UnsearchedReason::PasswordRequired]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum UnsearchedReason {
@@ -448,6 +842,59 @@ pub enum UnsearchedReason {
 /// finds from the end are the hits `next` finds from the start, in reverse.
 /// A page is extracted only when the search reaches it, and the cursor keeps
 /// the few pages it stands on.
+///
+/// The two buttons of a reader, "next" and "back":
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates are due on 9 March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "Appeals go to the office.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "An appeal is heard in April.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "The office is closed in May.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{DocumentSearch, DocumentSearchOptions};
+///
+/// let mut search: DocumentSearch = document.search("appeal", &DocumentSearchOptions::default());
+/// let first = search.next().ok_or("it is there")?;
+/// let second = search.next().ok_or("it is there again")?;
+/// assert_eq!(&search.position(), second.end());
+/// // Back is the one that was shown last, and then the one before it.
+/// assert_eq!(search.previous(), Some(second));
+/// assert_eq!(search.previous().as_ref(), Some(&first));
+/// search.seek(first.end().clone());
+/// assert_eq!(search.count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// And whether that was all there is to go through:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates are due on 9 March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "Appeals go to the office.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "An appeal is heard in April.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "The office is closed in May.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::DocumentSearchOptions;
+///
+/// let mut search = document.search("refund", &DocumentSearchOptions::default());
+/// assert!(search.next().is_none() && search.unsearched().is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct DocumentSearch {
     doc: Document,
     /// The needle as the caller gave it, for the searches of attached
@@ -499,6 +946,28 @@ impl Document {
     /// document that is encrypted and that no password has opened is not
     /// read: the search finds nothing in it and names it in
     /// [`DocumentSearch::unsearched`].
+    ///
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates are due on 9 March.");
+    /// #     page.text(b"F1", 12.0, 20.0, 150.0, "Appeals go to the office.");
+    /// # });
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 20.0, 170.0, "An appeal is heard in April.");
+    /// # });
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 20.0, 170.0, "The office is closed in May.");
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::DocumentSearchOptions;
+    ///
+    /// let hits = document.search("Office", &DocumentSearchOptions::default());
+    /// let around: Vec<String> = hits.map(|hit| hit.before + &hit.text + &hit.after).collect();
+    /// assert_eq!(around, ["Appeals go to the office.", "The office is closed in May."]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn search(&self, needle: &str, options: &DocumentSearchOptions) -> DocumentSearch {
         DocumentSearch::new(

@@ -4,7 +4,6 @@
 tinker_pdf::accessible_html
 tinker_pdf::archival
 tinker_pdf::clean
-tinker_pdf::document_search
 tinker_pdf::export
 tinker_pdf::export::chunks
 tinker_pdf::export::markdown
@@ -38,13 +37,7 @@ tinker_pdf::structure_edit
 tinker_pdf::tables
 tinker_pdf::tables::across
 tinker_pdf::tables::export
-tinker_pdf::text_index
-tinker_pdf::text_index::fuzzy
-tinker_pdf::text_index::query
-tinker_pdf::text_model
-tinker_pdf::text_order
 tinker_pdf::verdict
-tinker_pdf::word_boxes
 tinker_pdf::write
 tinker_pdf::writers
 tinker_pdf::xmp

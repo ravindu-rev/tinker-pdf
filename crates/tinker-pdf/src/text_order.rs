@@ -154,6 +154,24 @@ use paragraph::{Paragraphs, Round};
 /// a `bool` or an enum whose default is that behaviour, so the type stays
 /// `Copy` and `Eq`, and a caller names a base for the fields it does not set
 /// (`..TextOptions::default()`).
+///
+/// A line whose producer moved to each word and wrote no space between them:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.raw(b"BT /F1 12 Tf 20 160 Td [(Pay)-300(by)-300(9)-300(March)] TJ ET");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::TextOptions;
+///
+/// let page = document.page(0).ok_or("a page")?;
+/// assert_eq!(page.text().plain_text(), "Payby9March\n");
+/// let options = TextOptions { insert_spaces: true, ..TextOptions::default() };
+/// assert_eq!(page.text_with(&options).plain_text(), "Pay by 9 March\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TextOptions {
     /// Report every line's characters in the order the content stream showed
@@ -253,6 +271,26 @@ pub struct TextOptions {
 }
 
 /// Which characters [`TextOptions::clip`] keeps.
+///
+/// What a printer wrote beside the page that is seen, left out:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.set_crop_box(0.0, 0.0, 300.0, 180.0);
+/// #     page.text(b"F1", 12.0, 20.0, 186.0, "proof 3 cyan");
+/// #     page.text(b"F1", 12.0, 20.0, 160.0, "Rates for 2026");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{TextClip, TextOptions};
+///
+/// let page = document.page(0).ok_or("a page")?;
+/// assert_eq!(page.text().plain_text(), "proof 3 cyan\nRates for 2026\n");
+/// let options = TextOptions { clip: TextClip::CropBox, ..TextOptions::default() };
+/// assert_eq!(page.text_with(&options).plain_text(), "Rates for 2026\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TextClip {
     /// Every one: the default.
@@ -270,6 +308,26 @@ pub enum TextClip {
 /// coordinate is the same number, by its bits — `0` and `-0` apart, a NaN
 /// equal to itself — so the type is `Copy` and `Eq`; no character is inside
 /// a rectangle with a coordinate that is not a number.
+///
+/// The text in a corner of a page, whichever two of its corners a caller has:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 160.0, "Water board");
+/// #     page.text(b"F1", 12.0, 220.0, 160.0, "No. 4711");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{TextClip, TextOptions, TextRect};
+///
+/// let corner = TextRect::new(300.0, 200.0, 200.0, 150.0);
+/// assert_eq!(corner.bounds(), (200.0, 150.0, 300.0, 200.0));
+/// let options = TextOptions { clip: TextClip::Rectangle(corner), ..TextOptions::default() };
+/// let text = document.page(0).ok_or("a page")?.text_with(&options);
+/// assert_eq!(text.plain_text(), "No. 4711\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextRect {
     /// `x0`, `y0`, `x1` and `y1`, by their bits.
@@ -343,6 +401,41 @@ impl TextOptions {
 /// field's rectangle ([`TextClip::Rectangle`]): the characters the rectangle
 /// rule keeps — the centre of each one's box inside the rectangle, edges
 /// included — read as the page reads them, into a value ([`TemplateValue`]).
+///
+/// Every invoice of one office has its number in one corner and its sums in one
+/// column, and what it comes to a little to the right of a word:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 200.0, 170.0, "No. 4711");
+/// #     page.text(b"F1", 12.0, 20.0, 130.0, "Water");
+/// #     page.text(b"F1", 12.0, 200.0, 130.0, "31.20");
+/// #     page.text(b"F1", 12.0, 20.0, 112.0, "Waste");
+/// #     page.text(b"F1", 12.0, 200.0, 112.0, "12.00");
+/// #     page.text(b"F1", 12.0, 20.0, 60.0, "Total");
+/// #     page.text(b"F1", 12.0, 200.0, 60.0, "43.20");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{Template, TextOptions, TextRect};
+///
+/// let template = Template::new()
+///     .region("number", TextRect::new(190.0, 160.0, 300.0, 190.0))
+///     .columns("items", TextRect::new(10.0, 100.0, 290.0, 145.0), &[150.0])
+///     .anchored("total", "Total", TextRect::new(100.0, -5.0, 260.0, 15.0));
+/// let read = template.apply(&document.page(0).ok_or("a page")?);
+/// assert_eq!(read.get("number"), Some("No. 4711"));
+/// assert_eq!(read.get("total"), Some("43.20"));
+/// assert_eq!(read.values[1].rows, [["Water", "31.20"], ["Waste", "12.00"]]);
+///
+/// // One whose words were written without spaces is read with them.
+/// let options = TextOptions { insert_spaces: true, ..TextOptions::default() };
+/// let template =
+///     Template::with_options(options).region("all", TextRect::new(0.0, 0.0, 300.0, 200.0));
+/// assert_eq!(template.apply(&document.page(0).ok_or("a page")?).values.len(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Template {
     /// How each field's region is read, its clip the field's rectangle.
@@ -511,6 +604,26 @@ fn placed_against(region: TextRect, label: &Quad) -> TextRect {
 }
 
 /// What a [`Template`] read from a page.
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 200.0, 170.0, "No. 4711");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 200.0, 170.0, "No. 4712");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{Template, TemplateValues, TextRect};
+///
+/// let template = Template::new().region("number", TextRect::new(190.0, 160.0, 300.0, 190.0));
+/// let read = document.pages().into_iter().map(|page| template.apply(&page));
+/// let read: Vec<TemplateValues> = read.collect();
+/// let numbers: Vec<Option<&str>> = read.iter().map(|values| values.get("number")).collect();
+/// assert_eq!(numbers, [Some("No. 4711"), Some("No. 4712")]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TemplateValues {
     /// Each field's value, in the order the template's fields were added;
@@ -535,6 +648,29 @@ impl TemplateValues {
 }
 
 /// One field's value, as [`Template::apply`] read it.
+///
+/// A table that no line is drawn round, as rows of a file of commas:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 130.0, "Water");
+/// #     page.text(b"F1", 12.0, 200.0, 130.0, "31.20");
+/// #     page.text(b"F1", 12.0, 20.0, 112.0, "Waste");
+/// #     page.text(b"F1", 12.0, 200.0, 112.0, "12.00");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{Template, TemplateValue, TextRect};
+///
+/// let area = TextRect::new(10.0, 100.0, 290.0, 145.0);
+/// let template = Template::new().columns("items", area, &[150.0]);
+/// let read = template.apply(&document.page(0).ok_or("a page")?);
+/// let items: &TemplateValue = &read.values[0];
+/// let rows: Vec<String> = items.rows.iter().map(|row| row.join(",")).collect();
+/// assert_eq!(rows, ["Water,31.20", "Waste,12.00"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct TemplateValue {
     /// The field's name.
@@ -557,6 +693,26 @@ pub struct TemplateValue {
 }
 
 /// Something [`Template::apply`] reports beside the values it read.
+///
+/// A page of another kind among those that a template is for:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 160.0, "Dear reader");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{Template, TemplateWarning, TextRect};
+///
+/// let beside = TextRect::new(100.0, -5.0, 260.0, 15.0);
+/// let read = Template::new().anchored("total", "Total", beside);
+/// let read = read.apply(&document.page(0).ok_or("a page")?);
+/// let (field, label) = ("total".to_owned(), "Total".to_owned());
+/// assert_eq!(read.warnings, [TemplateWarning::LabelNotFound { field, label }]);
+/// assert_eq!(read.get("total"), None);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum TemplateWarning {
     /// A value a column guide passes through, read whole into the column

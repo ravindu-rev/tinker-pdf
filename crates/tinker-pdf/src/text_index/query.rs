@@ -65,6 +65,37 @@ use crate::{PageQuads, Stats};
 ///
 /// The three zeros are facts about what those paths do: none of them builds
 /// or asks an index, which only a caller does.
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, Query, QueryError, TextIndex, MAX_PROXIMITY};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// index.add(&rates)?;
+/// let near = |within: u32| {
+///     let word = |word: &str| Box::new(Query::Term(word.to_owned()));
+///     index.query(&Query::Near { left: word("rates"), right: word("due"), within })
+/// };
+/// assert_eq!(near(MAX_PROXIMITY)?.len(), 1);
+/// let (asked, cap) = (MAX_PROXIMITY + 1, MAX_PROXIMITY);
+/// assert_eq!(near(asked), Err(QueryError::OverCap { asked, cap }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_PROXIMITY: u32 = 1_000;
 
 /// A question a [`TextIndex`] answers ([`TextIndex::query`]): a typed value,
@@ -73,6 +104,42 @@ pub const MAX_PROXIMITY: u32 = 1_000;
 /// Each string is folded as the index folded its terms and must be one word:
 /// one that folds to no word or to more than one is
 /// [`QueryError::NotOneWord`].
+///
+/// A phrase, or either of two words that stand near a third:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, Query, TextIndex};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// index.add(&rates)?;
+/// index.add(&appeals)?;
+/// let term = |word: &str| Query::Term(word.to_owned());
+/// let phrase = Query::Phrase(["due", "in", "March"].map(str::to_owned).to_vec());
+/// let near = Query::Near {
+///     left: Box::new(Query::Or(vec![term("rates"), term("heard")])),
+///     right: Box::new(term("March")),
+///     within: 2,
+/// };
+/// assert_eq!((index.query(&phrase)?.len(), index.query(&near)?.len()), (1, 1));
+/// assert_eq!(index.query(&Query::And(vec![term("water"), term("late")]))?.len(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Query {
@@ -116,6 +183,38 @@ pub enum Query {
 }
 
 /// Why [`TextIndex::query`] refused a query; a refused query reads nothing.
+///
+/// What somebody typed may be no question, and is no answer of nothing then:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, Query, QueryError, TextIndex};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// index.add(&rates)?;
+/// let typed = "water rates".to_owned();
+/// let refused = index.query(&Query::Term(typed.clone()));
+/// assert_eq!(refused, Err(QueryError::NotOneWord(typed.clone())));
+/// // Its words are one each, and make a phrase.
+/// let words = typed.split(' ').map(str::to_owned).collect();
+/// assert_eq!(index.query(&Query::Phrase(words))?.len(), 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum QueryError {
@@ -158,6 +257,40 @@ impl fmt::Display for QueryError {
 impl std::error::Error for QueryError {}
 
 /// One hit of a query: its words, on the page its first word stands on.
+///
+/// A line of a list of finds:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexHit, IndexOptions, Query, TextIndex};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// index.add(&rates)?;
+/// index.add(&appeals)?;
+/// let line = |hit: &IndexHit| {
+///     let words: Vec<&str> = hit.words.iter().map(|word| word.text.as_str()).collect();
+///     format!("document {}, page {}: {}", hit.document.0 + 1, hit.page + 1, words.join(" "))
+/// };
+/// let phrase = Query::Phrase(["in", "march"].map(str::to_owned).to_vec());
+/// let listed: Vec<String> = index.query(&phrase)?.iter().map(line).collect();
+/// assert_eq!(listed, ["document 1, page 1: in March", "document 2, page 1: in March"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct IndexHit {
     /// The document.
@@ -169,6 +302,37 @@ pub struct IndexHit {
 }
 
 /// One word of an [`IndexHit`], as the index's word table keeps it.
+///
+/// Where each word of a find is to be marked on its page:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{HitWord, IndexOptions, Query, TextIndex};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// index.add(&rates)?;
+/// let hits = index.query(&Query::Phrase(["due", "in"].map(str::to_owned).to_vec()))?;
+/// let left = |word: &HitWord| word.quads[0].quads[0].ll.0;
+/// let (due, preposition) = (&hits[0].words[0], &hits[0].words[1]);
+/// assert_eq!(preposition.position, due.position + 1);
+/// assert!(left(due) < left(preposition));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct HitWord {
     /// Its ordinal in the document, from 0.

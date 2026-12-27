@@ -95,6 +95,27 @@ pub use query::{HitWord, IndexHit, Query, QueryError, MAX_PROXIMITY};
 ///
 /// The three zeros are facts about what those paths do: none of them builds
 /// an index, which only a caller adds a document to.
+///
+/// How much of that a document is, for a caller who decides what goes into an
+/// index:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, TextIndex, MAX_DOCUMENT_WORDS};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// let added = index.add(&rates)?;
+/// let words = index.word_count(added).ok_or("it was added")?;
+/// assert_eq!(words, 7);
+/// // More than half a million documents of this length are as long as one may be.
+/// assert!(MAX_DOCUMENT_WORDS / 7 > 500_000);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_DOCUMENT_WORDS: usize = 1 << 22;
 
 /// How a [`TextIndex`] reads its documents: the fold its terms are in, and how
@@ -102,6 +123,27 @@ pub const MAX_DOCUMENT_WORDS: usize = 1 << 22;
 /// that decide a document search's text, read exactly as a search reads them.
 ///
 /// [`SearchOptions::whole_word`] is ignored: every term is a whole word.
+///
+/// An index that tells a name from a word reads its documents as a search with
+/// the same options does:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "May the board write to May?");
+/// # });
+/// # let letter = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, SearchOptions, TextIndex};
+///
+/// let search = SearchOptions { case_sensitive: true, ..SearchOptions::default() };
+/// let options = IndexOptions { search, ..IndexOptions::default() };
+/// let mut index = TextIndex::new(&options);
+/// index.add(&letter)?;
+/// assert_eq!((index.postings("May").len(), index.postings("may").len()), (2, 0));
+/// assert_eq!(letter.search("May", &options.search_options()).count(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IndexOptions {
     /// The fold: case and diacritics, as a search reads them.
@@ -135,11 +177,63 @@ impl IndexOptions {
 
 /// A document's place in a [`TextIndex`]: its ordinal among the documents
 /// added, from 0.
+///
+/// A caller has its own list of the documents, in the order that they went in:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{DocumentId, IndexOptions, TextIndex};
+///
+/// let names = ["rates.pdf", "appeals.pdf"];
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// index.add(&rates)?;
+/// let last: DocumentId = index.add(&appeals)?;
+/// assert_eq!(last, DocumentId(1));
+/// let of = |word: &str| index.postings(word).first().map(|one| names[one.document.0 as usize]);
+/// assert_eq!(of("heard"), Some("appeals.pdf"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DocumentId(pub u32);
 
 /// Why [`TextIndex::add`] refused a document. A refused document leaves the
 /// index as it was.
+///
+/// A document that is locked goes into no index, and what is in one stays:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let locked = tinker_pdf::Document::open(std::fs::read(path)?)?;
+/// use tinker_pdf::{IndexError, IndexOptions, TextIndex, UnsearchedReason};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// index.add(&rates)?;
+/// let why = UnsearchedReason::PasswordRequired;
+/// assert_eq!(index.add(&locked), Err(IndexError::Unreadable(why)));
+/// assert_eq!(index.documents(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum IndexError {
@@ -172,6 +266,37 @@ impl std::error::Error for IndexError {}
 
 /// One posting: a word of a document, by the page it stands on and its
 /// position.
+///
+/// Which pages have a word, each once:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, Posting, TextIndex};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// index.add(&rates)?;
+/// index.add(&appeals)?;
+/// let place = |one: &Posting| (one.document.0, one.page);
+/// let mut pages: Vec<(u32, u32)> = index.postings("March").iter().map(place).collect();
+/// pages.dedup();
+/// assert_eq!(pages, [(0, 0), (1, 0)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Posting {
     /// The document.
@@ -183,6 +308,36 @@ pub struct Posting {
 }
 
 /// One word of a document as its index keeps it.
+///
+/// What stands round a word that was found, without a look at the document:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, IndexedWord, TextIndex};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// let rates = index.add(&rates)?;
+/// let at = index.postings("due").first().ok_or("it is there")?.position;
+/// let around = (at - 1..=at + 2).filter_map(|position| index.word(rates, position));
+/// let text: Vec<String> = around.map(|word: IndexedWord| word.text).collect();
+/// assert_eq!(text, ["are", "due", "in", "March"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct IndexedWord {
     /// Its ordinal in the document, from 0.
@@ -208,6 +363,106 @@ pub struct IndexedWord {
 /// Plain vectors, ordered throughout and never hashed, so an index built from
 /// the same documents is the same on every target; `Send` and `Sync`, so one
 /// built index answers from several threads.
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, TextIndex};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// let (first, second) = (index.add(&rates)?, index.add(&appeals)?);
+/// assert_eq!((index.documents(), index.word_count(first)), (2, Some(12)));
+/// // Capitals and small letters are one word, unless the options say otherwise.
+/// assert!(!index.options().search.case_sensitive);
+/// let hits: Vec<_> = index.postings("march").iter().map(|one| one.document).collect();
+/// assert_eq!(hits, [first, second]);
+/// let word = index.word(second, 0).ok_or("its first word")?;
+/// assert_eq!((word.text.as_str(), word.page), ("Appeals", 0));
+/// // What there is to ask for, for a reader who has typed two letters.
+/// let begun: Vec<String> =
+///     index.terms().into_iter().filter(|term| term.starts_with("ap")).collect();
+/// assert_eq!(begun, ["appeal", "appeals", "april"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A question about more than one word, and one that forgives a slip:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, Query, TextIndex};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// let (first, second) = (index.add(&rates)?, index.add(&appeals)?);
+/// let word = |word: &str| Query::Term(word.to_owned());
+/// let not_there =
+///     Query::Not { include: Box::new(word("March")), exclude: Box::new(word("water")) };
+/// let hits = index.query(&not_there)?;
+/// assert_eq!((hits.len(), hits[0].document), (1, second));
+/// let slip = Query::Fuzzy { term: "watre".to_owned(), distance: 2 };
+/// assert_eq!(index.query(&slip)?[0].document, first);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// And what it took, for a caller who measures it:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, Query, TextIndex};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// let (added, stats) = index.add_counted(&rates);
+/// assert!(added.is_ok());
+/// assert_eq!((stats.index_words, stats.index_postings), (12, 12));
+/// let slip = Query::Fuzzy { term: "charegd".to_owned(), distance: 2 };
+/// let (hits, stats) = index.query_counted(&slip);
+/// assert_eq!(hits?.len(), 1);
+/// assert!(stats.fuzzy_prefixes > 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextIndex {
     options: IndexOptions,

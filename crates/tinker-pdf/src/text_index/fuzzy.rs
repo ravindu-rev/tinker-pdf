@@ -43,6 +43,36 @@ use super::postings::{Dictionary, Entry};
 ///
 /// The three zeros are facts about what those paths do: none of them builds
 /// or asks an index, which only a caller does.
+///
+/// Two letters that changed places are two edits, and no more of them are
+/// looked for:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates for water are due in March.");
+/// #     page.text(b"F1", 12.0, 20.0, 150.0, "A late rate is charged.");
+/// # });
+/// # let rates = tinker_pdf::Document::open(builder.finish())?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Appeals are heard in March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "No appeal after the first of April.");
+/// # });
+/// # let appeals = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{IndexOptions, Query, QueryError, TextIndex, MAX_EDIT_DISTANCE};
+///
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// index.add(&rates)?;
+/// let slip = |distance: u8| index.query(&Query::Fuzzy { term: "charegd".to_owned(), distance });
+/// assert_eq!(slip(MAX_EDIT_DISTANCE)?.len(), 1);
+/// assert!(matches!(slip(MAX_EDIT_DISTANCE + 1), Err(QueryError::OverCap { .. })));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_EDIT_DISTANCE: u8 = 2;
 
 /// The postings of every term of `dictionary` within `distance` edits of

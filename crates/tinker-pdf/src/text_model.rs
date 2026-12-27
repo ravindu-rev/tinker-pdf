@@ -195,6 +195,28 @@ use crate::{Document, Page, Parallelism, TextOptions};
 /// table bordered cell by cell, each border four filled rectangles, rounded
 /// up — a path a rule. At the cap the merging sweep compares at most 2^27
 /// pairs of boxes, a fraction of a second.
+///
+/// ```
+/// # let stars = (0..=tinker_pdf::MAX_VECTOR_BLOCKS).map(|n| (n % 200 * 3, n / 200 * 3));
+/// # let stars: String = stars.map(|(x, y)| format!("{x} {y} 1 1 re f ")).collect();
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(600.0, 300.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 270.0, "The sky in March");
+/// #     page.raw(stars.as_bytes());
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ModelOptions, VectorOptions, MAX_VECTOR_BLOCKS};
+///
+/// // A chart of the sky with a star more than that, each a path of its own.
+/// let page = document.page(0).ok_or("a page")?.text_model(&ModelOptions::default());
+/// assert_eq!(page.vectors.len(), 0);
+/// assert_eq!(page.text.plain_text(), "The sky in March\n");
+/// // All of them are there for a caller who asks for the paths themselves.
+/// let drawn = document.page(0).ok_or("a page")?.vector_data(&VectorOptions::default());
+/// assert_eq!(drawn.items.len(), MAX_VECTOR_BLOCKS + 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_VECTOR_BLOCKS: usize = 1 << 14;
 
 /// How far along two rules' ends may stand apart and still abut, in points.
@@ -249,6 +271,30 @@ const HIGHLIGHT_ENDS: f64 = 1.0;
 ///
 /// `Default` reads the page's text as [`Page::text`] reads it, and cuts spans
 /// as the writers do by default.
+///
+/// Where one operator drew what another did not, for a text whose font and size
+/// are the same:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 160.0, "Total ");
+/// #     page.text(b"F1", 12.0, 51.35, 160.0, "31.20");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ModelOptions, TextSpan};
+///
+/// // The sum in this line was drawn after the rest, by itself.
+/// let spans = |unmerged_spans: bool| {
+///     let model =
+///         document.text_model(0..1, &ModelOptions { unmerged_spans, ..ModelOptions::default() });
+///     let line = &model.pages[0].text.blocks()[0].lines[0];
+///     TextSpan::of(line, model.options.unmerged_spans).len()
+/// };
+/// assert_eq!((spans(false), spans(true)), (1, 2));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ModelOptions {
     /// How the page's text is read: the model's text is
@@ -265,6 +311,41 @@ pub struct ModelOptions {
 /// The model of a range of a document's pages, in document order
 /// ([`Document::text_model`]), and what a walk of it reads
 /// ([`TextModel::walk`]).
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 20.0, 20.0, 170.0, "Rates");
+/// #     page.text(b"F1", 12.0, 20.0, 140.0, "Water is 31.20.");
+/// #     page.text(b"F1", 12.0, 20.0, 120.0, "It is due on 9 March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 20.0, 20.0, 170.0, "Appeals");
+/// #     page.text(b"F1", 12.0, 20.0, 140.0, "Write to the office.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ModelOptions, TextFormat, TextModel, TextWalker, Walk};
+///
+/// /// How many lines there are, counted without a look at what is in one.
+/// struct Lines(usize);
+///
+/// impl TextWalker for Lines {
+///     fn begin_line(&mut self, _: &tinker_pdf::TextLine) -> Walk {
+///         self.0 += 1;
+///         Walk::SkipChildren
+///     }
+/// }
+///
+/// let model: TextModel = document.text_model(0..2, &ModelOptions::default());
+/// let mut lines = Lines(0);
+/// model.walk(&mut lines);
+/// assert_eq!(lines.0, 5);
+/// // The same is written for a program that is no part of this one.
+/// let xml = model.write(TextFormat::Xml);
+/// assert_eq!(xml.matches("<line ").count(), 5);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct TextModel {
     /// Each page's model, [`Page::text_model`]'s, in document order.
@@ -274,6 +355,46 @@ pub struct TextModel {
 }
 
 /// What a walk does after a node's begun call ([`TextWalker`]).
+///
+/// A search that ends where it has found something:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 20.0, 20.0, 170.0, "Rates");
+/// #     page.text(b"F1", 12.0, 20.0, 140.0, "Water is 31.20.");
+/// #     page.text(b"F1", 12.0, 20.0, 120.0, "It is due on 9 March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 20.0, 20.0, 170.0, "Appeals");
+/// #     page.text(b"F1", 12.0, 20.0, 140.0, "Write to the office.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ModelOptions, TextLine, TextWalker, Walk};
+///
+/// struct Find {
+///     looked_at: usize,
+///     found: Option<String>,
+/// }
+///
+/// impl TextWalker for Find {
+///     fn begin_line(&mut self, line: &TextLine) -> Walk {
+///         self.looked_at += 1;
+///         if line.text.contains("due") {
+///             self.found = Some(line.text.clone());
+///             return Walk::Stop;
+///         }
+///         Walk::SkipChildren
+///     }
+/// }
+///
+/// let mut find = Find { looked_at: 0, found: None };
+/// document.text_model(0..2, &ModelOptions::default()).walk(&mut find);
+/// assert_eq!(find.found.as_deref(), Some("It is due on 9 March."));
+/// assert_eq!(find.looked_at, 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Walk {
     /// Visits the node's children, then makes its ended call.
@@ -290,6 +411,35 @@ pub enum Walk {
 /// writers cut a line into spans ([`tinker_pdf_content::serialize::span_ranges`]),
 /// handed to a [`TextWalker`], and by [`TextSpan::of`] to whoever goes through
 /// a model in loops of its own.
+///
+/// A line as HTML, with its bold words marked:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_base_font(b"F2", b"Helvetica-Bold");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 160.0, "Pay by ");
+/// #     page.text(b"F2", 12.0, 59.35, 160.0, "9 March");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{TextLine, TextSpan};
+///
+/// fn marked(line: &TextLine) -> String {
+///     let part = |span: &TextSpan<'_>| {
+///         let text: String = span.chars.iter().map(|c| c.text.as_str()).collect();
+///         match span.font.is_some_and(|font| font.contains("Bold")) {
+///             true => format!("<b>{text}</b>"),
+///             false => text,
+///         }
+///     };
+///     TextSpan::of(line, false).iter().map(part).collect()
+/// }
+///
+/// let text = document.page(0).ok_or("a page")?.text();
+/// assert_eq!(marked(&text.blocks()[0].lines[0]), "Pay by <b>9 March</b>");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct TextSpan<'a> {
     /// The font its characters were shown in, [`TextChar::font`].
@@ -331,6 +481,50 @@ fn spans_of<'a>(line: &'a TextLine, options: &WriterOptions) -> impl Iterator<It
 /// ends, in the order the model holds them. Each begun call answers with what
 /// the walk does next ([`Walk`]); every call has a default that does nothing
 /// and continues, so a walker implements the ones it reads.
+///
+/// The headings of a document, by how large their letters are:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 20.0, 20.0, 170.0, "Rates");
+/// #     page.text(b"F1", 12.0, 20.0, 140.0, "Water is 31.20.");
+/// #     page.text(b"F1", 12.0, 20.0, 120.0, "It is due on 9 March.");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 20.0, 20.0, 170.0, "Appeals");
+/// #     page.text(b"F1", 12.0, 20.0, 140.0, "Write to the office.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ModelOptions, ModelPage, TextLine, TextWalker, Walk};
+///
+/// /// Each large line with the page that it is on, from 1.
+/// #[derive(Default)]
+/// struct Headings {
+///     page: u32,
+///     found: Vec<(u32, String)>,
+/// }
+///
+/// impl TextWalker for Headings {
+///     fn begin_page(&mut self, page: &ModelPage) -> Walk {
+///         self.page = page.index + 1;
+///         Walk::Continue
+///     }
+///
+///     fn begin_line(&mut self, line: &TextLine) -> Walk {
+///         if line.chars.iter().any(|c| c.size >= 18.0) {
+///             self.found.push((self.page, line.text.clone()));
+///         }
+///         Walk::SkipChildren
+///     }
+/// }
+///
+/// let mut headings = Headings::default();
+/// document.text_model(0..2, &ModelOptions::default()).walk(&mut headings);
+/// assert_eq!(headings.found, [(1, "Rates".to_owned()), (2, "Appeals".to_owned())]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub trait TextWalker {
     /// A page begins.
     fn begin_page(&mut self, page: &ModelPage) -> Walk {
@@ -403,6 +597,30 @@ pub trait TextWalker {
 
 /// One page's model (`docs/design/structured-text.md`): its text and the
 /// vector graphics it paints, as [`Page::text_model`] builds them.
+///
+/// What stands over a rule that crosses a page, and what under it:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 160.0, "The rate is 31.20.");
+/// #     page.raw(b"0.5 w 20 120 m 280 120 l S");
+/// #     page.text(b"F1", 12.0, 20.0, 80.0, "Paid at the office.");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ModelOptions, ModelPage, VectorFlags};
+///
+/// let page: ModelPage = document.page(0).ok_or("a page")?.text_model(&ModelOptions::default());
+/// let is_rule = |block: &&tinker_pdf::VectorBlock| block.flags.contains(VectorFlags::RULE);
+/// let rule = page.vectors.iter().find(is_rule).ok_or("a rule")?;
+/// // It was drawn after this block of the text, and before the next one.
+/// let over = rule.after.ok_or("text over it")?;
+/// let first_line = |block: usize| page.text.blocks()[block].lines[0].text.as_str();
+/// assert_eq!(first_line(over), "The rate is 31.20.");
+/// assert_eq!(first_line(over + 1), "Paid at the office.");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct ModelPage {
     /// The page's zero-based index in its document.
@@ -423,6 +641,24 @@ pub struct ModelPage {
 
 /// One path a page paints, or rules it paints end to end
 /// (`docs/design/structured-text.md`, "Vector blocks").
+///
+/// How high the bars of a chart are:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.raw(b"0.4 g 40 40 30 60 re f 90 40 30 105 re f 140 40 30 85 re f");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ModelOptions, VectorBlock};
+///
+/// let page = document.page(0).ok_or("a page")?.text_model(&ModelOptions::default());
+/// let height = |bar: &VectorBlock| bar.bbox.3 - bar.bbox.1;
+/// let heights: Vec<f64> = page.vectors.iter().map(height).collect();
+/// assert_eq!(heights, [60.0, 105.0, 85.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VectorBlock {
     /// The enclosing rectangle of the path's points, `(x0, y0, x1, y1)` in
@@ -441,6 +677,75 @@ pub struct VectorBlock {
 
 /// What a vector block is and how it was painted, a bit a flag
 /// (`docs/design/structured-text.md`, "Vector blocks").
+///
+/// What a reader of a page's text wants to know of what is drawn round it:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 160.0, "Pay by 9 March");
+/// #     page.raw(b"0.6 w 20 158 m 104 158 l S");
+/// #     page.text(b"F1", 12.0, 20.0, 130.0, "Not in cash");
+/// #     page.raw(b"0.6 w 20 133.6 m 82 133.6 l S");
+/// #     page.raw(b"1 1 0 rg 20 97 80 12 re f 0 g");
+/// #     page.text(b"F1", 12.0, 20.0, 100.0, "Keep this note");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ModelOptions, VectorFlags};
+///
+/// let page = document.page(0).ok_or("a page")?.text_model(&ModelOptions::default());
+/// let of =
+///     |flag: VectorFlags| page.vectors.iter().filter(|block| block.flags.contains(flag)).count();
+/// assert_eq!(of(VectorFlags::UNDERLINE), 1);
+/// assert_eq!(of(VectorFlags::STRIKE_OUT), 1);
+/// assert_eq!(of(VectorFlags::HIGHLIGHT), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// What of the page's drawing is its own, for a chart that is taken out of it:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.raw(b"40 40 60 60 re f");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.raw(b"2 w 120 40 60 60 re S");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.raw(b"/Artifact BMC 0.5 w 20 20 m 280 20 l S EMC");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.raw(b"q 240 70 m 270 100 l 240 130 l h W n 200 60 80 80 re f Q");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ModelOptions, VectorFlags};
+///
+/// // Each page has one of them: a square, the same in outline, the rule over a page's foot, and
+/// // a square that shows through a triangle.
+/// let flags = document.text_model(0..4, &ModelOptions::default());
+/// let flags: Vec<VectorFlags> = flags.pages.iter().map(|page| page.vectors[0].flags).collect();
+/// let square = VectorFlags::RECTANGLE;
+/// assert_eq!(flags[0], square.union(VectorFlags::FILLED));
+/// assert_eq!(flags[1], square.union(VectorFlags::STROKED));
+/// assert!(flags[2].contains(VectorFlags::ARTIFACT.union(VectorFlags::RULE)));
+/// assert!(flags[3].contains(VectorFlags::CLIP_UNKNOWN));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// They are kept beside a drawing as one number:
+///
+/// ```
+/// use tinker_pdf::VectorFlags;
+///
+/// let mut wanted = VectorFlags::UNDERLINE;
+/// wanted.insert(VectorFlags::HIGHLIGHT);
+/// let kept: u16 = wanted.bits();
+/// assert_eq!(VectorFlags::from_bits(kept), wanted);
+/// assert!(wanted.contains(VectorFlags::UNDERLINE) && !wanted.contains(VectorFlags::STRIKE_OUT));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct VectorFlags(u16);
 
@@ -532,6 +837,25 @@ const VECTOR_FLAG_NAMES: [(VectorFlags, &str); 9] = [
 
 /// Something building a page's model could not do exactly.
 ///
+/// ```
+/// # let stars = (0..=tinker_pdf::MAX_VECTOR_BLOCKS).map(|n| (n % 200 * 3, n / 200 * 3));
+/// # let stars: String = stars.map(|(x, y)| format!("{x} {y} 1 1 re f ")).collect();
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(600.0, 300.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 270.0, "The sky in March");
+/// #     page.raw(stars.as_bytes());
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{ModelOptions, ModelWarning};
+///
+/// // A chart of the sky, each star of which is a path of its own.
+/// let page = document.page(0).ok_or("a page")?.text_model(&ModelOptions::default());
+/// let ModelWarning::TooManyVectorBlocks { drawn } = page.warnings[0];
+/// assert_eq!(drawn, 16_385);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// Remedy: read the paths by themselves with `Page::vector_data`. The text is
 /// whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -556,6 +880,31 @@ impl Page {
     /// The page is interpreted once, into a tee that hands the text device
     /// what it reads and keeps the paths beside it; [`Page::text`] keeps
     /// none.
+    ///
+    /// The words of a page that are underlined:
+    ///
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 20.0, 160.0, "Pay by 9 March");
+    /// #     page.raw(b"0.6 w 20 158 m 104 158 l S");
+    /// #     page.text(b"F1", 12.0, 20.0, 130.0, "Not in cash");
+    /// #     page.raw(b"0.6 w 20 133.6 m 82 133.6 l S");
+    /// #     page.raw(b"1 1 0 rg 20 97 80 12 re f 0 g");
+    /// #     page.text(b"F1", 12.0, 20.0, 100.0, "Keep this note");
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::{CharFlags, ModelOptions};
+    ///
+    /// let page = document.page(0).ok_or("a page")?.text_model(&ModelOptions::default());
+    /// let lines = page.text.blocks().iter().flat_map(|block| &block.lines);
+    /// let chars = lines.flat_map(|line| &line.chars);
+    /// let is_underlined = |c: &&tinker_pdf::TextChar| c.flags.contains(CharFlags::UNDERLINE);
+    /// let text: String = chars.filter(is_underlined).map(|c| c.text.as_str()).collect();
+    /// assert_eq!(text, "Pay by 9 March");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn text_model(&self, options: &ModelOptions) -> ModelPage {
         let (text, held, painted) = observe::read_model(self, &options.text);
@@ -585,6 +934,28 @@ impl Document {
     /// are read on the threads `options.text.parallelism` names, each on its
     /// thread as it is read alone, as [`Document::text_pages`] reads them, and
     /// handed back in page order, so the model is the serial one.
+    ///
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 20.0, 20.0, 170.0, "Rates");
+    /// #     page.text(b"F1", 12.0, 20.0, 140.0, "Water is 31.20.");
+    /// #     page.text(b"F1", 12.0, 20.0, 120.0, "It is due on 9 March.");
+    /// # });
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 20.0, 20.0, 170.0, "Appeals");
+    /// #     page.text(b"F1", 12.0, 20.0, 140.0, "Write to the office.");
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::ModelOptions;
+    ///
+    /// // What there is of these pages, which is one.
+    /// let model = document.text_model(1..10, &ModelOptions::default());
+    /// assert_eq!(model.pages.len(), 1);
+    /// assert_eq!((model.pages[0].index, model.pages[0].text.lines().len()), (1, 2));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn text_model(&self, pages: Range<u32>, options: &ModelOptions) -> TextModel {
         let end = pages.end.min(self.page_count());

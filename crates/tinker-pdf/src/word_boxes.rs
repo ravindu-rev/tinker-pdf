@@ -37,6 +37,27 @@ use tinker_pdf_cos::{parse_date, Date};
 use crate::{Document, Page, RenderOptions};
 
 /// How word boxes are measured.
+///
+/// Where the words are on a picture of the page that is as fine as a scan:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 30.0, 150.0, "Rates");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{RenderOptions, WordBoxOptions};
+///
+/// let page = document.page(0).ok_or("a page")?;
+/// let picture = page.render(&RenderOptions::at_dpi(144.0));
+/// let words = page.word_boxes(&WordBoxOptions::at_dpi(144.0));
+/// assert_eq!((words.width, words.height), (picture.width, picture.height));
+/// let word = &words.blocks[0].paragraphs[0].lines[0].words[0];
+/// // Two pixels to a point, from the left side and from the top.
+/// assert_eq!((word.text.as_str(), word.quad.ll.0), ("Rates", 60.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct WordBoxOptions {
@@ -69,6 +90,22 @@ impl Page {
     /// [`crate::TextLine::words`] with the punctuation it touches. Write it with
     /// [`WordBoxes::tsv`] through [`Document::word_boxes`], or build a
     /// [`WordBoxes`] of the pages wanted.
+    ///
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 30.0, 150.0, "Rates for water");
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::WordBoxOptions;
+    ///
+    /// let page = document.page(0).ok_or("a page")?.word_boxes(&WordBoxOptions::default());
+    /// let line = &page.blocks[0].paragraphs[0].lines[0];
+    /// let words: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
+    /// assert_eq!(words, ["Rates", "for", "water"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn word_boxes(&self, options: &WordBoxOptions) -> WordPage {
         let asked = if options.resolution.is_finite() && options.resolution > 0.0 {
@@ -144,6 +181,27 @@ impl Document {
     /// them, and the document's dates for PAGE XML's metadata: the
     /// information dictionary's `/CreationDate` and `/ModDate` (14.3.3), each
     /// standing for the other where only one reads as a date.
+    ///
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 30.0, 150.0, "Rates for water");
+    /// # });
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 30.0, 150.0, "Appeals");
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::WordBoxOptions;
+    ///
+    /// let words = document.word_boxes(&WordBoxOptions::at_dpi(300.0));
+    /// assert_eq!(words.pages.len(), 2);
+    /// // A line for each word, with its place, for a program that reads tables.
+    /// let table = words.tsv();
+    /// let last = table.lines().last().and_then(|line| line.rsplit('\t').next());
+    /// assert_eq!(last, Some("Appeals"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn word_boxes(&self, options: &WordBoxOptions) -> WordBoxes {
         let pages = self.pages();
