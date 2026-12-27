@@ -2902,7 +2902,7 @@ impl Written {
             let (page_width, page_height) = chapter.frame.page;
             let placement = svg::Placement {
                 page: (page_width, page_height),
-                entry_limit: self.limits.images.png(self.limits.max_entry_bytes),
+                entry_limit: self.limits.max_entry_bytes,
             };
             let source = chapter.path.clone().unwrap_or_default();
             let metrics = BookMetrics::with(fonts.faces());
@@ -2915,10 +2915,15 @@ impl Written {
             // stroke still draws. `svg::Registry` is that ordering as a type,
             // and since §14.5's groups it holds the page's operators whole.
             let limits = &self.limits;
-            let registry =
-                svg::register(builder, scene, placement, fonts, &metrics, |href: &str| {
-                    svg_image(resources, &source, href, limits)
-                });
+            let registry = svg::register_within(
+                builder,
+                scene,
+                placement,
+                &limits.images,
+                fonts,
+                &metrics,
+                |href: &str| svg_image(resources, &source, href, limits),
+            );
             let mut page = builder.begin_page(page_width, page_height);
             let drawn = svg::draw(&mut page, &registry);
             self.unwritable_runs += drawn.refused;

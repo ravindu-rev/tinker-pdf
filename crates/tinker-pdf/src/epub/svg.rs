@@ -175,6 +175,20 @@ pub fn register(
     placement: Placement,
     fonts: &Fonts<'_>,
     metrics: &BookMetrics<'_>,
+    resolve: impl FnMut(&str) -> Option<Vec<u8>>,
+) -> Registry {
+    let images = &crate::ImageLimits::DEFAULT;
+    register_within(builder, scene, placement, images, fonts, metrics, resolve)
+}
+
+/// [`register`], each `<image>` decoded within `images` besides.
+pub(crate) fn register_within(
+    builder: &mut DocumentBuilder,
+    scene: &Scene,
+    placement: Placement,
+    images: &crate::ImageLimits,
+    fonts: &Fonts<'_>,
+    metrics: &BookMetrics<'_>,
     mut resolve: impl FnMut(&str) -> Option<Vec<u8>>,
 ) -> Registry {
     let space = Space {
@@ -187,7 +201,7 @@ pub fn register(
         fonts,
         metrics,
         resolve: &mut resolve,
-        entry_limit: placement.entry_limit,
+        entry_limit: images.png(placement.entry_limit),
         prefix: b"Svg".to_vec(),
         next: 0,
         alphas: HashMap::new(),
@@ -262,7 +276,7 @@ pub struct Placement {
     /// posture: a raster bigger than the biggest file the container may hold
     /// is not a picture, and a host that lowered the ceiling can tell its own
     /// decision from `MAX_PNG_SAMPLES`.
-    pub entry_limit: FilterLimits,
+    pub entry_limit: usize,
 }
 
 impl Placement {
