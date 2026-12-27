@@ -58,6 +58,238 @@
 //! and the `/ByteRange` spans are this repository's own on both sides.
 //! `crates/tinker-pdf/tests/signature_shapes.rs` makes the same split for PSS,
 //! whose arithmetic is CAVP's and RSA Laboratories'.
+//!
+//! # A signature that proves nothing
+//!
+//! Somebody cut the signature of the board out of another document and put it
+//! into this one. It is the board's, by a certificate that this caller trusts,
+//! and it is of something else:
+//!
+//! ```
+//! # let cms = concat!(
+//! #     "3082027706092a864886f70d010702a082026830820264020101310d300b06096086480165030402",
+//! #     "01300b06092a864886f70d010701a0820134308201303081d702143ea3dfbeec7176a95ae859dfb3",
+//! #     "1c91bcadc374ab300a06082a8648ce3d040302301a3118301606035504030c0f5468652057617465",
+//! #     "7220426f6172643020170d3236313232373134323832305a180f3231323631323033313432383230",
+//! #     "5a301a3118301606035504030c0f54686520576174657220426f6172643059301306072a8648ce3d",
+//! #     "020106082a8648ce3d030107034200040ffc081a5203b5f4120ce93968ba6abbd538c257b53b2fc6",
+//! #     "351e2dba810564b23d62d8716b7657c33bc272ff0f4acea4be701c645a5a70768b5db39ededc9a9e",
+//! #     "300a06082a8648ce3d0403020348003045022100c6db055927517dd9fea0114b52c8a41c3ebbcad8",
+//! #     "4a677b75098c1a010d99b8720220489c7adc04f18698323e2e37185158dc1ef2f0c6fdb0256d3bed",
+//! #     "72acc684285931820109308201050201013032301a3118301606035504030c0f5468652057617465",
+//! #     "7220426f61726402143ea3dfbeec7176a95ae859dfb31c91bcadc374ab300b060960864801650304",
+//! #     "0201a069301806092a864886f70d010903310b06092a864886f70d010701301c06092a864886f70d",
+//! #     "010905310f170d3236313232373134323832305a302f06092a864886f70d010904312204204b44c8",
+//! #     "0811fdcc87bef40e4b9d003e29a1885a136f4a49256dbbc2ddfaa5a456300a06082a8648ce3d0403",
+//! #     "02044830460221008cb33dc8ebc7b24e75021c8eda413a5afa2ede313ab5faf9cb74d2133de87004",
+//! #     "022100f6de899b095179e4a7227c2fa10f16a9a91b11ed0570622587814a8e0abd1e26",
+//! # );
+//! # let cms = cms.as_bytes().chunks(2).map(|pair| std::str::from_utf8(pair).expect("ASCII"));
+//! # let cms = cms
+//! #     .map(|pair| u8::from_str_radix(pair, 16).expect("two digits"))
+//! #     .collect::<Vec<u8>>();
+//! # let certificate = cms[58..366].to_vec();
+//! # struct Card(Vec<u8>);
+//! # impl tinker_pdf::Signer for Card {
+//! #     fn digest_algorithm(&self) -> tinker_pdf::DigestAlgorithm {
+//! #         tinker_pdf::DigestAlgorithm::Sha256
+//! #     }
+//! #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, tinker_pdf::SignRefused> {
+//! #         Ok(self.0.clone())
+//! #     }
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(300.0, 200.0, |_| {});
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let rect = tinker_pdf::Rect { x0: 20.0, y0: 100.0, x1: 200.0, y1: 120.0 };
+//! # let kind = tinker_pdf::NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! # editor.add_field(&tinker_pdf::NewField::new("Name", kind))?;
+//! # let form = editor.save(&tinker_pdf::WriteOptions::default());
+//! # let after = tinker_pdf::WriteOptions {
+//! #     mode: tinker_pdf::WriteMode::Incremental,
+//! #     ..Default::default()
+//! # };
+//! # let card = Card(cms);
+//! # let target = tinker_pdf::SigningTarget::NewInvisibleField { name: "Approval".to_owned() };
+//! # let request = tinker_pdf::SigningRequest::new(target, &card);
+//! # let signed = tinker_pdf::Document::open(form)?.editor().save_signed(&after, &request)?;
+//! # let document = tinker_pdf::Document::open(signed.clone())?;
+//! use tinker_pdf::verdict::{Chain, CmsState, DocumentDigest, SignatureCheck};
+//! use tinker_pdf::verdict::{SignerDescription, TrustAnchors, Verdict};
+//!
+//! let mut anchors = TrustAnchors::new();
+//! anchors.add(certificate)?;
+//! assert_eq!((anchors.len(), anchors.is_empty()), (1, false));
+//! // `document` is the one that it was put into.
+//! let verdicts: Vec<Verdict> = document.verify_signatures(&anchors, None);
+//! let verdict = &verdicts[0];
+//! assert_eq!(verdict.cms, CmsState::Read { signers: 1 });
+//! assert_eq!(verdict.signature, SignatureCheck::Verified);
+//! assert!(matches!(verdict.chain, Chain::AnchoredTo { .. }));
+//! let signer: &SignerDescription = verdict.signer.as_ref().ok_or("a signer")?;
+//! assert!(signer.subject.contains("The Water Board"));
+//! // All that says it is of something else is this answer, and so no answer stands alone.
+//! assert_eq!(verdict.document_digest, DocumentDigest::Differs);
+//! assert!(!verdict.is_trusted());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What was accepted and has to be said besides, such as a certificate that was
+//! not valid at the time that is asked about:
+//!
+//! ```
+//! # let cms = concat!(
+//! #     "3082027706092a864886f70d010702a082026830820264020101310d300b06096086480165030402",
+//! #     "01300b06092a864886f70d010701a0820134308201303081d702143ea3dfbeec7176a95ae859dfb3",
+//! #     "1c91bcadc374ab300a06082a8648ce3d040302301a3118301606035504030c0f5468652057617465",
+//! #     "7220426f6172643020170d3236313232373134323832305a180f3231323631323033313432383230",
+//! #     "5a301a3118301606035504030c0f54686520576174657220426f6172643059301306072a8648ce3d",
+//! #     "020106082a8648ce3d030107034200040ffc081a5203b5f4120ce93968ba6abbd538c257b53b2fc6",
+//! #     "351e2dba810564b23d62d8716b7657c33bc272ff0f4acea4be701c645a5a70768b5db39ededc9a9e",
+//! #     "300a06082a8648ce3d0403020348003045022100c6db055927517dd9fea0114b52c8a41c3ebbcad8",
+//! #     "4a677b75098c1a010d99b8720220489c7adc04f18698323e2e37185158dc1ef2f0c6fdb0256d3bed",
+//! #     "72acc684285931820109308201050201013032301a3118301606035504030c0f5468652057617465",
+//! #     "7220426f61726402143ea3dfbeec7176a95ae859dfb31c91bcadc374ab300b060960864801650304",
+//! #     "0201a069301806092a864886f70d010903310b06092a864886f70d010701301c06092a864886f70d",
+//! #     "010905310f170d3236313232373134323832305a302f06092a864886f70d010904312204204b44c8",
+//! #     "0811fdcc87bef40e4b9d003e29a1885a136f4a49256dbbc2ddfaa5a456300a06082a8648ce3d0403",
+//! #     "02044830460221008cb33dc8ebc7b24e75021c8eda413a5afa2ede313ab5faf9cb74d2133de87004",
+//! #     "022100f6de899b095179e4a7227c2fa10f16a9a91b11ed0570622587814a8e0abd1e26",
+//! # );
+//! # let cms = cms.as_bytes().chunks(2).map(|pair| std::str::from_utf8(pair).expect("ASCII"));
+//! # let cms = cms
+//! #     .map(|pair| u8::from_str_radix(pair, 16).expect("two digits"))
+//! #     .collect::<Vec<u8>>();
+//! # let certificate = cms[58..366].to_vec();
+//! # struct Card(Vec<u8>);
+//! # impl tinker_pdf::Signer for Card {
+//! #     fn digest_algorithm(&self) -> tinker_pdf::DigestAlgorithm {
+//! #         tinker_pdf::DigestAlgorithm::Sha256
+//! #     }
+//! #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, tinker_pdf::SignRefused> {
+//! #         Ok(self.0.clone())
+//! #     }
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(300.0, 200.0, |_| {});
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let rect = tinker_pdf::Rect { x0: 20.0, y0: 100.0, x1: 200.0, y1: 120.0 };
+//! # let kind = tinker_pdf::NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! # editor.add_field(&tinker_pdf::NewField::new("Name", kind))?;
+//! # let form = editor.save(&tinker_pdf::WriteOptions::default());
+//! # let after = tinker_pdf::WriteOptions {
+//! #     mode: tinker_pdf::WriteMode::Incremental,
+//! #     ..Default::default()
+//! # };
+//! # let card = Card(cms);
+//! # let target = tinker_pdf::SigningTarget::NewInvisibleField { name: "Approval".to_owned() };
+//! # let request = tinker_pdf::SigningRequest::new(target, &card);
+//! # let signed = tinker_pdf::Document::open(form)?.editor().save_signed(&after, &request)?;
+//! # let document = tinker_pdf::Document::open(signed.clone())?;
+//! use tinker_pdf::verdict::{TrustAnchors, Weakness};
+//!
+//! // The first second of the year 1970.
+//! let verdicts = document.verify_signatures(&TrustAnchors::new(), Some(0));
+//! let weaknesses = &verdicts[0].weaknesses;
+//! let is_too_early = |one: &Weakness| matches!(one, Weakness::OutsideValidity { .. });
+//! assert!(weaknesses.iter().any(is_too_early));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What is no answer
+//!
+//! What could not be looked at is told from what was looked at and is wrong:
+//!
+//! ```
+//! # struct Card(Vec<u8>);
+//! # impl tinker_pdf::Signer for Card {
+//! #     fn digest_algorithm(&self) -> tinker_pdf::DigestAlgorithm {
+//! #         tinker_pdf::DigestAlgorithm::Sha256
+//! #     }
+//! #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, tinker_pdf::SignRefused> {
+//! #         Ok(self.0.clone())
+//! #     }
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(300.0, 200.0, |_| {});
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let rect = tinker_pdf::Rect { x0: 20.0, y0: 100.0, x1: 200.0, y1: 120.0 };
+//! # let kind = tinker_pdf::NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! # editor.add_field(&tinker_pdf::NewField::new("Name", kind))?;
+//! # let form = editor.save(&tinker_pdf::WriteOptions::default());
+//! # let after = tinker_pdf::WriteOptions {
+//! #     mode: tinker_pdf::WriteMode::Incremental,
+//! #     ..Default::default()
+//! # };
+//! # let card = Card(vec![0x30, 0x03, 0x02, 0x01, 0x01]);
+//! # let target = tinker_pdf::SigningTarget::NewInvisibleField { name: "Approval".to_owned() };
+//! # let request = tinker_pdf::SigningRequest::new(target, &card);
+//! # let signed = tinker_pdf::Document::open(form)?.editor().save_signed(&after, &request)?;
+//! # let document = tinker_pdf::Document::open(signed.clone())?;
+//! use tinker_pdf::verdict::{DocumentDigest, SignatureCheck, TrustAnchors, Unchecked};
+//!
+//! // What this one has for a signature is nothing that can be read.
+//! let verdict = document.verify_signatures(&TrustAnchors::new(), None).remove(0);
+//! let said = match verdict.signature {
+//!     SignatureCheck::Verified => "it is the signer's",
+//!     SignatureCheck::Failed => "it is not",
+//!     SignatureCheck::NotChecked(Unchecked::NoSigner) => "nobody signed it",
+//!     SignatureCheck::NotChecked(_) => "nobody can say",
+//! };
+//! assert_eq!(said, "nobody can say");
+//! assert!(matches!(verdict.document_digest, DocumentDigest::NotChecked(_)));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Of a timestamp that is not there nothing is said that could be taken for a
+//! yes:
+//!
+//! ```
+//! use tinker_pdf::verdict::{AuthorityCertificate, Stamped, TimestampVerdict};
+//!
+//! let none = TimestampVerdict::new(Stamped::Signature);
+//! assert!(!none.is_trusted() && none.time.is_none());
+//! assert_eq!(none.authority_certificate, AuthorityCertificate::Missing);
+//! ```
+//!
+//! # What it may take
+//!
+//! A host that verifies what strangers send it knows how long that is at the
+//! most:
+//!
+//! ```
+//! # struct Card(Vec<u8>);
+//! # impl tinker_pdf::Signer for Card {
+//! #     fn digest_algorithm(&self) -> tinker_pdf::DigestAlgorithm {
+//! #         tinker_pdf::DigestAlgorithm::Sha256
+//! #     }
+//! #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, tinker_pdf::SignRefused> {
+//! #         Ok(self.0.clone())
+//! #     }
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(300.0, 200.0, |_| {});
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let rect = tinker_pdf::Rect { x0: 20.0, y0: 100.0, x1: 200.0, y1: 120.0 };
+//! # let kind = tinker_pdf::NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! # editor.add_field(&tinker_pdf::NewField::new("Name", kind))?;
+//! # let form = editor.save(&tinker_pdf::WriteOptions::default());
+//! # let after = tinker_pdf::WriteOptions {
+//! #     mode: tinker_pdf::WriteMode::Incremental,
+//! #     ..Default::default()
+//! # };
+//! # let card = Card(vec![0x30, 0x03, 0x02, 0x01, 0x01]);
+//! # let target = tinker_pdf::SigningTarget::NewInvisibleField { name: "Approval".to_owned() };
+//! # let request = tinker_pdf::SigningRequest::new(target, &card);
+//! # let signed = tinker_pdf::Document::open(form)?.editor().save_signed(&after, &request)?;
+//! # let document = tinker_pdf::Document::open(signed.clone())?;
+//! use tinker_pdf::verdict::MAX_SIGNATURE_WORK_MULTIPLE;
+//!
+//! // On a machine that digests two hundred million bytes in a second.
+//! let most = signed.len() as u64 * MAX_SIGNATURE_WORK_MULTIPLE;
+//! assert!(most / 200_000_000 < 1);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::cell::{Cell, RefCell};
 

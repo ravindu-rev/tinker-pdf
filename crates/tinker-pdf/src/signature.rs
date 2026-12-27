@@ -58,6 +58,299 @@
 //! reports no signatures. Two corpus files behave that way, and the first
 //! reading of one of them made it look as though its producer merged the
 //! signature dictionary into the field. It does not; it was simply unread.
+//!
+//! # The signatures of a document
+//!
+//! Which there are, what each covers, and what it is written in:
+//!
+//! ```
+//! # struct Card(Vec<u8>);
+//! # impl tinker_pdf::Signer for Card {
+//! #     fn digest_algorithm(&self) -> tinker_pdf::DigestAlgorithm {
+//! #         tinker_pdf::DigestAlgorithm::Sha256
+//! #     }
+//! #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, tinker_pdf::SignRefused> {
+//! #         Ok(self.0.clone())
+//! #     }
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(300.0, 200.0, |_| {});
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let rect = tinker_pdf::Rect { x0: 20.0, y0: 100.0, x1: 200.0, y1: 120.0 };
+//! # let kind = tinker_pdf::NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! # editor.add_field(&tinker_pdf::NewField::new("Name", kind))?;
+//! # let form = editor.save(&tinker_pdf::WriteOptions::default());
+//! # let after = tinker_pdf::WriteOptions {
+//! #     mode: tinker_pdf::WriteMode::Incremental,
+//! #     ..Default::default()
+//! # };
+//! # let card = Card(vec![0x30, 0x03, 0x02, 0x01, 0x01]);
+//! # let target = tinker_pdf::SigningTarget::NewInvisibleField { name: "Approval".to_owned() };
+//! # let request = tinker_pdf::SigningRequest::new(target, &card);
+//! # let signed = tinker_pdf::Document::open(form)?.editor().save_signed(&after, &request)?;
+//! # let document = tinker_pdf::Document::open(signed.clone())?;
+//! use tinker_pdf::signature::{Coverage, Signature, SubFilter};
+//! use tinker_pdf::DigestAlgorithm;
+//!
+//! let signatures: Vec<Signature> = document.signatures();
+//! let one = &signatures[0];
+//! assert_eq!(one.field.as_deref(), Some("Approval"));
+//! assert!(one.covers_whole_file() && one.coverage == Coverage::WholeFile);
+//! assert_eq!(one.sub_filter.map(SubFilter::name), Some("adbe.pkcs7.detached"));
+//! // Another program checks it by these: what it covers, digested, and what the signer made.
+//! let digest = one.digest(&document, DigestAlgorithm::Sha256).ok_or("it covers what is there")?;
+//! assert_eq!((digest.len(), one.cms()), (32, &[0x30, 0x03, 0x02, 0x01, 0x01][..]));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One that covers nothing that can be told is there all the same, and says
+//! why:
+//!
+//! ```
+//! # let file = br#"%PDF-1.7
+//! # 1 0 obj <</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R]>>>> endobj
+//! # 2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+//! # 3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>> endobj
+//! # 4 0 obj <</FT/Sig/T(Approval)/V<</Type/Sig/Filter/Adobe.PPKLite
+//! # /Contents<3003020101>>>>> endobj
+//! # trailer <</Root 1 0 R>>"#;
+//! # let document = tinker_pdf::Document::open(&file[..])?;
+//! use tinker_pdf::signature::{Coverage, CoverageDefect, SignatureWarning};
+//!
+//! let signatures = document.signatures();
+//! let one = &signatures[0];
+//! assert_eq!(one.coverage, Coverage::Suspicious(CoverageDefect::Missing));
+//! assert_eq!(one.warnings, [SignatureWarning::SubFilterMissing]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What came after one, held to what its signer permitted:
+//!
+//! ```
+//! # struct Card(Vec<u8>);
+//! # impl tinker_pdf::Signer for Card {
+//! #     fn digest_algorithm(&self) -> tinker_pdf::DigestAlgorithm {
+//! #         tinker_pdf::DigestAlgorithm::Sha256
+//! #     }
+//! #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, tinker_pdf::SignRefused> {
+//! #         Ok(self.0.clone())
+//! #     }
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(300.0, 200.0, |_| {});
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let rect = tinker_pdf::Rect { x0: 20.0, y0: 100.0, x1: 200.0, y1: 120.0 };
+//! # let kind = tinker_pdf::NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! # editor.add_field(&tinker_pdf::NewField::new("Name", kind))?;
+//! # let form = editor.save(&tinker_pdf::WriteOptions::default());
+//! # let after = tinker_pdf::WriteOptions {
+//! #     mode: tinker_pdf::WriteMode::Incremental,
+//! #     ..Default::default()
+//! # };
+//! # let card = Card(vec![0x30, 0x03, 0x02, 0x01, 0x01]);
+//! # let target = tinker_pdf::SigningTarget::NewInvisibleField { name: "Approval".to_owned() };
+//! # let mut request = tinker_pdf::SigningRequest::new(target, &card);
+//! # request.certification = Some(tinker_pdf::Certification::FormFillAndSigning);
+//! # let signed = tinker_pdf::Document::open(form)?.editor().save_signed(&after, &request)?;
+//! # let signed = tinker_pdf::Document::open(signed.clone())?;
+//! # let filled = |value: &str| {
+//! #     let mut editor = signed.editor();
+//! #     assert!(editor.set_field_value("Name", value));
+//! #     tinker_pdf::Document::open(editor.save(&after)).expect("it opens")
+//! # };
+//! // The form, filled in after it was signed.
+//! let document = filled("Mills");
+//! let signatures = document.signatures();
+//! let since = signatures[0].modifications(&document);
+//! assert!(!signatures[0].covers_whole_file());
+//! assert!(!since.is_unmodified());
+//! assert_eq!(since.disallowed().count(), 0);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # A signature that grants something
+//!
+//! Some are of no person: the maker of a program grants the reader of a file
+//! more than that program would let them do:
+//!
+//! ```
+//! # let file = br#"%PDF-1.7
+//! # 1 0 obj <</Type/Catalog/Pages 2 0 R/Perms<</UR3 4 0 R>>>> endobj
+//! # 2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+//! # 3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>> endobj
+//! # 4 0 obj <</Type/Sig/Filter/Adobe.PPKLite/SubFilter/adbe.pkcs7.detached/Contents<3003020101>
+//! # /ByteRange[0 1 2 3]/Reference[<</Type/SigRef/TransformMethod/UR3/TransformParams<<
+//! # /Type/TransformParams/V/2.2/P true/Annots[/Create/Print]/Form[/FillIn]>>>>]>> endobj
+//! # trailer <</Root 1 0 R>>"#;
+//! # let document = tinker_pdf::Document::open(&file[..])?;
+//! use tinker_pdf::signature::{Anchor, IgnoredRight, UsageRight, UsageRights};
+//!
+//! let signatures = document.signatures();
+//! let one = &signatures[0];
+//! assert!(one.is_usage_rights());
+//! assert_eq!(one.anchor, Anchor::Permissions("UR3".to_owned()));
+//! let rights: &UsageRights = one.usage_rights.as_ref().ok_or("its rights")?;
+//! let names =
+//!     rights.granted.iter().map(|one: &UsageRight| format!("{} {}", one.entry(), one.name()));
+//! // To save what was done by them comes with the others.
+//! assert_eq!(names.collect::<Vec<_>>(), ["Document FullSave", "Annots Create", "Form FillIn"]);
+//! // What is no right of the standard's is none here.
+//! let ignored: &IgnoredRight = &rights.ignored[0];
+//! assert_eq!((ignored.entry.as_str(), ignored.name.as_deref()), ("Annots", Some("Print")));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What proves a signature later on
+//!
+//! The certificates and the answers that it was checked by, kept in the
+//! document under a name that is made of the signature:
+//!
+//! ```
+//! # struct Card(Vec<u8>);
+//! # impl tinker_pdf::Signer for Card {
+//! #     fn digest_algorithm(&self) -> tinker_pdf::DigestAlgorithm {
+//! #         tinker_pdf::DigestAlgorithm::Sha256
+//! #     }
+//! #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, tinker_pdf::SignRefused> {
+//! #         Ok(self.0.clone())
+//! #     }
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(300.0, 200.0, |_| {});
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let rect = tinker_pdf::Rect { x0: 20.0, y0: 100.0, x1: 200.0, y1: 120.0 };
+//! # let kind = tinker_pdf::NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! # editor.add_field(&tinker_pdf::NewField::new("Name", kind))?;
+//! # let form = editor.save(&tinker_pdf::WriteOptions::default());
+//! # let after = tinker_pdf::WriteOptions {
+//! #     mode: tinker_pdf::WriteMode::Incremental,
+//! #     ..Default::default()
+//! # };
+//! # let card = Card(vec![0x30, 0x03, 0x02, 0x01, 0x01]);
+//! # let target = tinker_pdf::SigningTarget::NewInvisibleField { name: "Approval".to_owned() };
+//! # let request = tinker_pdf::SigningRequest::new(target, &card);
+//! # let signed = tinker_pdf::Document::open(form)?.editor().save_signed(&after, &request)?;
+//! # let document = tinker_pdf::Document::open(signed.clone())?;
+//! use tinker_pdf::signature::{SecurityStore, ValidationEntry};
+//! use tinker_pdf::{Document, ValidationData, WriteMode, WriteOptions};
+//!
+//! let own = document.signatures().remove(0);
+//! let mut data = ValidationData::new();
+//! data.certificates.push(b"a certificate".to_vec());
+//! data.signatures.push(own.contents.clone());
+//! let mut editor = document.editor();
+//! assert!(editor.add_validation_data(&data));
+//! // What is saved comes after the file as it is, so that what was signed is there as it was.
+//! let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+//! let kept = Document::open(editor.save(&update))?;
+//! let store: SecurityStore = kept.security_store().ok_or("a store")?;
+//! let entry: &ValidationEntry = store.entry_for(&own).ok_or("the signature's own")?;
+//! assert_eq!((entry.key == own.validation_key(), entry.certificates.len()), (true, 1));
+//! assert!(store.warnings.is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! And what is no part of such a store is passed over and named:
+//!
+//! ```
+//! # let file = br#"%PDF-1.7
+//! # 1 0 obj <</Type/Catalog/Pages 2 0 R/DSS<</Certs(none)>>>> endobj
+//! # 2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+//! # 3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>> endobj
+//! # trailer <</Root 1 0 R>>"#;
+//! # let document = tinker_pdf::Document::open(&file[..])?;
+//! use tinker_pdf::signature::SecurityStoreWarning;
+//!
+//! let store = document.security_store().ok_or("a store")?;
+//! let array = "Certs".to_owned();
+//! assert_eq!(store.warnings, [SecurityStoreWarning::NotAnArray { store: None, array }]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # A signature, taken back
+//!
+//! Its field is a place to sign again:
+//!
+//! ```
+//! # struct Card(Vec<u8>);
+//! # impl tinker_pdf::Signer for Card {
+//! #     fn digest_algorithm(&self) -> tinker_pdf::DigestAlgorithm {
+//! #         tinker_pdf::DigestAlgorithm::Sha256
+//! #     }
+//! #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, tinker_pdf::SignRefused> {
+//! #         Ok(self.0.clone())
+//! #     }
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(300.0, 200.0, |_| {});
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let rect = tinker_pdf::Rect { x0: 20.0, y0: 100.0, x1: 200.0, y1: 120.0 };
+//! # let kind = tinker_pdf::NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! # editor.add_field(&tinker_pdf::NewField::new("Name", kind))?;
+//! # let form = editor.save(&tinker_pdf::WriteOptions::default());
+//! # let after = tinker_pdf::WriteOptions {
+//! #     mode: tinker_pdf::WriteMode::Incremental,
+//! #     ..Default::default()
+//! # };
+//! # let card = Card(vec![0x30, 0x03, 0x02, 0x01, 0x01]);
+//! # let target = tinker_pdf::SigningTarget::NewInvisibleField { name: "Approval".to_owned() };
+//! # let request = tinker_pdf::SigningRequest::new(target, &card);
+//! # let signed = tinker_pdf::Document::open(form)?.editor().save_signed(&after, &request)?;
+//! # let document = tinker_pdf::Document::open(signed.clone())?;
+//! use tinker_pdf::signature::{self, ClearedSignature};
+//! use tinker_pdf::{Document, WriteOptions};
+//!
+//! let mut editor = document.editor();
+//! let cleared: ClearedSignature = signature::clear(&mut editor, "Approval")?;
+//! // No other signature is of a file that has this one.
+//! assert!(cleared.covered_by.is_empty());
+//! let document = Document::open(editor.save(&WriteOptions::default()))?;
+//! assert!(document.signatures().is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What certifies the document, and says what may be done to it, is taken away
+//! by a call of its own:
+//!
+//! ```
+//! # struct Card(Vec<u8>);
+//! # impl tinker_pdf::Signer for Card {
+//! #     fn digest_algorithm(&self) -> tinker_pdf::DigestAlgorithm {
+//! #         tinker_pdf::DigestAlgorithm::Sha256
+//! #     }
+//! #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, tinker_pdf::SignRefused> {
+//! #         Ok(self.0.clone())
+//! #     }
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(300.0, 200.0, |_| {});
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let rect = tinker_pdf::Rect { x0: 20.0, y0: 100.0, x1: 200.0, y1: 120.0 };
+//! # let kind = tinker_pdf::NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! # editor.add_field(&tinker_pdf::NewField::new("Name", kind))?;
+//! # let form = editor.save(&tinker_pdf::WriteOptions::default());
+//! # let after = tinker_pdf::WriteOptions {
+//! #     mode: tinker_pdf::WriteMode::Incremental,
+//! #     ..Default::default()
+//! # };
+//! # let card = Card(vec![0x30, 0x03, 0x02, 0x01, 0x01]);
+//! # let target = tinker_pdf::SigningTarget::NewInvisibleField { name: "Author".to_owned() };
+//! # let mut request = tinker_pdf::SigningRequest::new(target, &card);
+//! # request.certification = Some(tinker_pdf::Certification::NoChanges);
+//! # let signed = tinker_pdf::Document::open(form)?.editor().save_signed(&after, &request)?;
+//! # let document = tinker_pdf::Document::open(signed.clone())?;
+//! use tinker_pdf::signature::{self, ClearSignatureError};
+//! use tinker_pdf::{Certification, Document, WriteOptions};
+//!
+//! let mut editor = document.editor();
+//! let refused = signature::clear(&mut editor, "Author").err();
+//! let why = ClearSignatureError::IsCertification(Certification::NoChanges);
+//! assert_eq!(refused, Some(why));
+//! signature::clear_certification(&mut editor, "Author")?;
+//! let document = Document::open(editor.save(&WriteOptions::default()))?;
+//! assert!(document.signatures().is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::collections::{BTreeSet, HashMap};
 use std::mem::size_of;

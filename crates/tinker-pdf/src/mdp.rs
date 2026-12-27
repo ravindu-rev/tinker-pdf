@@ -58,6 +58,66 @@
 //! list. Where the classification is uncertain the entry says
 //! [`Touched::Other`] and is not permitted at any level, which errs toward
 //! reporting a change rather than toward excusing one.
+//!
+//! # What was done to a signed form
+//!
+//! Its author lets others fill it in and nothing else:
+//!
+//! ```
+//! # struct Card(Vec<u8>);
+//! # impl tinker_pdf::Signer for Card {
+//! #     fn digest_algorithm(&self) -> tinker_pdf::DigestAlgorithm {
+//! #         tinker_pdf::DigestAlgorithm::Sha256
+//! #     }
+//! #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, tinker_pdf::SignRefused> {
+//! #         Ok(self.0.clone())
+//! #     }
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_page(300.0, 200.0, |_| {});
+//! # let mut editor = tinker_pdf::Document::open(builder.finish())?.editor();
+//! # let rect = tinker_pdf::Rect { x0: 20.0, y0: 100.0, x1: 200.0, y1: 120.0 };
+//! # let kind = tinker_pdf::NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! # editor.add_field(&tinker_pdf::NewField::new("Name", kind))?;
+//! # let form = editor.save(&tinker_pdf::WriteOptions::default());
+//! # let after = tinker_pdf::WriteOptions {
+//! #     mode: tinker_pdf::WriteMode::Incremental,
+//! #     ..Default::default()
+//! # };
+//! # let card = Card(vec![0x30, 0x03, 0x02, 0x01, 0x01]);
+//! # let target = tinker_pdf::SigningTarget::NewInvisibleField { name: "Approval".to_owned() };
+//! # let mut request = tinker_pdf::SigningRequest::new(target, &card);
+//! # request.certification = Some(tinker_pdf::Certification::FormFillAndSigning);
+//! # let signed = tinker_pdf::Document::open(form)?.editor().save_signed(&after, &request)?;
+//! # let signed = tinker_pdf::Document::open(signed.clone())?;
+//! # let filled = |value: &str| {
+//! #     let mut editor = signed.editor();
+//! #     assert!(editor.set_field_value("Name", value));
+//! #     tinker_pdf::Document::open(editor.save(&after)).expect("it opens")
+//! # };
+//! use tinker_pdf::mdp::{Change, Modification, Modifications, Touched};
+//! use tinker_pdf::{Document, WriteMode, WriteOptions};
+//!
+//! let document = filled("Mills");
+//! let since: Modifications = document.signatures()[0].modifications(&document);
+//! let is_the_field = |one: &&Modification| match &one.what {
+//!     Touched::FormField { name, .. } => name.as_deref() == Some("Name"),
+//!     _ => false,
+//! };
+//! let field = since.changes.iter().find(is_the_field).ok_or("it was filled in")?;
+//! assert_eq!((field.change, field.permitted), (Change::Altered, true));
+//! assert!(!since.is_unmodified() && since.disallowed().next().is_none());
+//!
+//! // A page that was turned is no form that was filled in.
+//! let mut editor = document.editor();
+//! editor.rotate_page(0, 90);
+//! let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+//! let turned = Document::open(editor.save(&update))?;
+//! let since = turned.signatures()[0].modifications(&turned);
+//! let found: Vec<&Touched> = since.disallowed().map(|one| &one.what).collect();
+//! assert_eq!(found, [&Touched::Page]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::collections::{BTreeMap, BTreeSet};
 
