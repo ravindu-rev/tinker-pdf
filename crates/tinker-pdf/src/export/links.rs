@@ -65,7 +65,7 @@ struct Place {
 
 /// The links of the pages read.
 #[derive(Default)]
-pub(super) struct Links {
+pub(crate) struct Links {
     /// Where they go, each place once, and the number each is known by.
     places: Vec<Place>,
     numbers: BTreeMap<LinkTarget, u32>,
@@ -285,7 +285,7 @@ impl Links {
 
     /// Where the links of the number `link` go, for one part of a text to say, which is on
     /// `page`; `None` where there is no room for that ([`MAX_COPIED`]).
-    pub(super) fn goes(&self, link: u32, page: Option<u32>) -> Option<LinkTarget> {
+    pub(crate) fn goes(&self, link: u32, page: Option<u32>) -> Option<LinkTarget> {
         let place = self.places.get(usize::try_from(link).ok()?)?;
         let within = self.copies(place.bytes, page.unwrap_or(place.page));
         within.then(|| place.target.clone())
@@ -338,13 +338,22 @@ impl Links {
 
     /// Where the link that `element` holds goes: the first that goes somewhere, of
     /// the several that one over a line's end may be.
-    pub(super) fn of_element(&self, element: &StructElement) -> Option<u32> {
+    pub(crate) fn of_element(&self, element: &StructElement) -> Option<u32> {
         objects(element).find_map(|own| self.read.get(&own).copied().flatten())
+    }
+
+    /// The pages of the document that any of them goes to.
+    pub(crate) fn pages(&self) -> BTreeSet<u32> {
+        let pages = self.places.iter().filter_map(|place| match place.target {
+            LinkTarget::Page { page, .. } => Some(page),
+            _ => None,
+        });
+        crate::sort::set(pages)
     }
 
     /// Says that the elements which hold the annotations `own` are round something
     /// the export has.
-    pub(super) fn hold(&mut self, own: &BTreeSet<ObjRef>) {
+    pub(crate) fn hold(&mut self, own: &BTreeSet<ObjRef>) {
         for link in &mut self.links {
             link.held |= link.of_element.is_some_and(|link| own.contains(&link));
         }
@@ -352,7 +361,7 @@ impl Links {
 
     /// What is wrong with the links of the pages that `read` says were read for
     /// good.
-    pub(super) fn warnings(&self, read: impl Fn(u32) -> bool) -> Vec<ExportWarning> {
+    pub(crate) fn warnings(&self, read: impl Fn(u32) -> bool) -> Vec<ExportWarning> {
         let past = self.past.borrow();
         let past = past.iter().copied().filter(|page| read(*page));
         let mut out: Vec<ExportWarning> = past
@@ -373,7 +382,7 @@ impl Links {
 
 /// The objects that `element` holds whole by an `/OBJR` (14.7.4.3), an annotation
 /// among them where it is a link.
-pub(super) fn objects(element: &StructElement) -> impl Iterator<Item = ObjRef> + '_ {
+pub(crate) fn objects(element: &StructElement) -> impl Iterator<Item = ObjRef> + '_ {
     element.kids.iter().filter_map(|kid| match kid {
         StructKid::Object(own) => Some(*own),
         _ => None,

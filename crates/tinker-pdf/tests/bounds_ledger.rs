@@ -8,6 +8,16 @@
 //! call that a caller has. Its `fixtures` is the most that one of the suite's documents
 //! takes, and its yardsticks are zeros for `MAX_RSA_MODULUS_BITS`'s reason.
 //!
+//! *Amended, a tagged document as semantic HTML (FO-15b.1).* **One more row,
+//! `MAX_ACCESSIBLE_PICTURE_BYTES`, what the pictures of its figures come to**, output
+//! again, beside `MAX_SVG_BYTES`: a figure states its box, so a file asks for as many
+//! pictures as large as its pages as it has elements. Past the cap a figure has none and is
+//! said in words, and `AccessibleHtmlWarning::PicturesLeftOut` counts them; the firing test
+//! lowers `AccessibleHtmlOptions::max_picture_bytes`, the one parameter the cap has, which
+//! lowers it and never raises it. Its `fixtures` is the document whose figures a test draws
+//! at the most pixels an inch there are, its comic and its fixed document zeros, since
+//! neither has a structure tree, and its book two photographs on every page.
+//!
 //! *Amended, a mail as a document (FI-21.2).* **Two more rows, how many parts of one are
 //! read and how deep.** `MAX_MAIL_PARTS` counts those of every depth, each a block on a
 //! page or a file in a tree that is written again for each; past it they are left out and
@@ -866,6 +876,7 @@ use tinker_pdf::xps::{
     MAX_XPS_ELEMENTS, MAX_XPS_GLYPHS, MAX_XPS_PAGES, MAX_XPS_PARTS, MAX_XPS_RESOURCE_DEPTH,
     MAX_XPS_SEGMENTS,
 };
+use tinker_pdf::MAX_ACCESSIBLE_PICTURE_BYTES;
 use tinker_pdf::MAX_DOCUMENT_WORDS;
 use tinker_pdf::MAX_EDIT_DISTANCE;
 use tinker_pdf::MAX_JUDGED_MULTIPLE;
@@ -985,6 +996,10 @@ const FORM_DATA_TESTS: &str = include_str!("form_data.rs");
 /// the retained page's recording, declared beside the recorder.
 const SVG_OUT: &str = include_str!("../src/svg_out.rs");
 const SVG_OUTPUT_TESTS: &str = include_str!("svg_output.rs");
+/// A tagged document as semantic HTML: what its pictures come to, declared beside what
+/// writes them and fired by its suite.
+const ACCESSIBLE_HTML: &str = include_str!("../src/accessible_html.rs");
+const ACCESSIBLE_HTML_TESTS: &str = include_str!("accessible_html.rs");
 const RENDER_DISPLAY: &str = include_str!("../../tinker-pdf-render/src/display.rs");
 /// Page objects, which keep their cap and the test that fires it in the module
 /// that spends it.
@@ -4286,6 +4301,30 @@ fn ledger() -> Vec<Bound> {
                 JSON_FORM,
             ),
         },
+        Bound {
+            name: "MAX_ACCESSIBLE_PICTURE_BYTES",
+            cap: MAX_ACCESSIBLE_PICTURE_BYTES as u128,
+            published: "512 MiB",
+            // Two figures at 600 pixels an inch, 334 by 251 and 1667 by 1667 of them, which
+            // compress to less than the byte that every four of their pixels cost.
+            fixtures: 334 * 251 / 4 + 1667 * 1667 / 4,
+            // Zero, measured rather than absent: neither of the two has a structure tree.
+            comic: 0,
+            document: 0,
+            // Two photographs on each of 300 pages, 600 by 450 pixels at the default
+            // resolution and half a byte a pixel as a JPEG, in base64.
+            book: 300 * 2 * (600 * 450 / 2) * 4 / 3,
+            // As many figures as a structure tree has elements, `MAX_STRUCTURE_ELEMENTS`,
+            // each as large as a page of A4 that is white.
+            reachable: (1 << 18) * 544_050,
+            reachable_because: "262 144 figures, each stating the box of its page of A4, at \
+                                the default resolution",
+            declared_in: ACCESSIBLE_HTML,
+            fires_in: (
+                "the_pictures_of_a_document_have_a_budget",
+                ACCESSIBLE_HTML_TESTS,
+            ),
+        },
     ]
 }
 
@@ -4425,8 +4464,9 @@ fn segment_size() -> u128 {
 /// `MAX_MAIL_NESTING` and `MAX_MAIL_PARTS`; and the frames of an animated
 /// picture add `MAX_ANIMATION_SAMPLES`; and the signatures of a document add
 /// `MAX_SIGNATURE_WORK_MULTIPLE`; and the validators add
-/// `MAX_JUDGED_MULTIPLE`, and a document as JSON `MAX_JSON_MULTIPLE`. All
-/// **one hundred and eighteen** are here, and a bound added without a row
+/// `MAX_JUDGED_MULTIPLE`, and a document as JSON `MAX_JSON_MULTIPLE`; and the
+/// pictures of a document's semantic HTML `MAX_ACCESSIBLE_PICTURE_BYTES`. All
+/// **one hundred and nineteen** are here, and a bound added without a row
 /// fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
@@ -4552,6 +4592,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_MAIL_PARTS",
             "MAX_JUDGED_MULTIPLE",
             "MAX_JSON_MULTIPLE",
+            "MAX_ACCESSIBLE_PICTURE_BYTES",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4657,7 +4698,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 118, "the ledger is one hundred and eighteen rows");
+    assert_eq!(measured, 119, "the ledger is one hundred and nineteen rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4691,8 +4732,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        118,
-        "the ledger is one hundred and eighteen rows"
+        119,
+        "the ledger is one hundred and nineteen rows"
     );
 }
 
@@ -5032,6 +5073,7 @@ fn every_bound_names_a_test_that_exists() {
         MAIL_TESTS,
         JUDGED,
         JSON_FORM,
+        ACCESSIBLE_HTML_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),
@@ -6432,6 +6474,12 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                      the page has",
                 ),
                 buffer(Row("MAX_SVG_BYTES"), 1, 1, "the SVG markup"),
+                buffer(
+                    Value(1 << 20),
+                    1,
+                    2,
+                    "the pictures of the document's semantic HTML, and the markup that has them",
+                ),
                 buffer(
                     Row("MAX_PLATE_BYTES"),
                     1,

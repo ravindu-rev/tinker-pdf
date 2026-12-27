@@ -34,6 +34,7 @@
 //! state — each read at the paints. The design doc says what a mark is and why each box is
 //! taken as it is; the comments here cite where each rule comes from.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tinker_pdf_content::{
@@ -41,7 +42,7 @@ use tinker_pdf_content::{
     LineCap as ContentCap, LineJoin as ContentJoin, MarkedProps, MaskGroup, Matrix, PathSegment,
     TextObjects, TextRenderMode,
 };
-use tinker_pdf_cos::pages as cos_pages;
+use tinker_pdf_cos::{pages as cos_pages, ObjRef};
 use tinker_pdf_font::{Outline, Segment};
 use tinker_pdf_raster::canvas::Color;
 use tinker_pdf_raster::fill::FillScratch;
@@ -174,6 +175,63 @@ pub(crate) fn drawn_box(page: &Page, options: &RenderOptions) -> Option<[f64; 4]
     drawn.map(<[f64; 4]>::from)
 }
 
+/// A part of what a page draws that the structure tree may name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PagePart {
+    /// The marked-content sequence of this number, of the content stream it is numbered
+    /// in as [`MarkedProps::stream`] says it (14.7.4.2).
+    Sequence(u64, u32),
+    /// A form XObject, wherever the page draws it (14.7.4.3).
+    Form(ObjRef),
+}
+
+/// The box of the marks of each part of `page` that has any, a mark being of the
+/// innermost sequence round it, and of the forms among `forms` that it is drawn in.
+pub(crate) fn part_boxes(
+    page: &Page,
+    options: &RenderOptions,
+    forms: &Arc<BTreeSet<ObjRef>>,
+) -> BTreeMap<PagePart, [f64; 4]> {
+    let mut parts = Some(Parts::of(Arc::clone(forms)));
+    read_with(&list_for(page, options), options, &mut parts);
+    let boxes = parts.map(|parts| parts.boxes).unwrap_or_default();
+    boxes
+        .into_iter()
+        .map(|(part, rect)| (part, rect.into()))
+        .collect()
+}
+
+/// The parts that a page's marks are of, as they are made.
+struct Parts {
+    forms: Arc<BTreeSet<ObjRef>>,
+    /// The sequence of each open marked-content scope, or the one round that, and the
+    /// form of each open form that is asked for, innermost last.
+    sequences: Vec<Option<(u64, u32)>>,
+    open: Vec<Option<ObjRef>>,
+    boxes: BTreeMap<PagePart, Rect>,
+}
+
+impl Parts {
+    fn of(forms: Arc<BTreeSet<ObjRef>>) -> Parts {
+        Parts {
+            forms,
+            sequences: Vec::new(),
+            open: Vec::new(),
+            boxes: BTreeMap::new(),
+        }
+    }
+
+    fn mark(&mut self, rect: Rect) {
+        let sequence = self.sequences.last().copied().flatten();
+        let sequence = sequence.map(|(stream, mcid)| PagePart::Sequence(stream, mcid));
+        let forms = self.open.iter().flatten().map(|form| PagePart::Form(*form));
+        for part in sequence.into_iter().chain(forms) {
+            let own = self.boxes.entry(part).or_insert(rect);
+            *own = own.union(rect);
+        }
+    }
+}
+
 /// [`DisplayList::analysis`]: the list's events replayed into one
 /// [`Analyser`], or, for a list that is not retained, the page interpreted
 /// into it, its annotations drawn through it as a render draws them.
@@ -188,16 +246,26 @@ pub(crate) fn analyse(list: &DisplayList, options: &RenderOptions) -> PageAnalys
 
 /// [`analyse`], and the box of the glyphs that no face is found for ([`drawn_box`]).
 fn read(list: &DisplayList, options: &RenderOptions) -> (PageAnalysis, Option<Rect>) {
+    read_with(list, options, &mut None)
+}
+
+/// [`read`], with the boxes of the page's parts where `parts` asks for them.
+fn read_with(
+    list: &DisplayList,
+    options: &RenderOptions,
+    parts: &mut Option<Parts>,
+) -> (PageAnalysis, Option<Rect>) {
     if options.usage != list.usage()
         || options.layers != *list.layers()
         || list.magnification_moves(options)
     {
-        return read(&list_for(list.page(), options), options);
+        return read_with(&list_for(list.page(), options), options, parts);
     }
     let page = list.page();
     let anew = (!list.is_retained()).then(|| list.resources_anew());
     let resources = anew.as_ref().unwrap_or(list.resources());
     let mut analyser = Analyser::new(resources, page.crop_box());
+    analyser.parts = parts.take();
     // The page's own pixels, for what is an image with a sample on each.
     let view = page.view(options, None);
     let whole = (view.full_width, view.full_height);
@@ -247,6 +315,7 @@ fn read(list: &DisplayList, options: &RenderOptions) -> (PageAnalysis, Option<Re
         }
     }
     let unseen = analyser.unseen;
+    *parts = analyser.parts.take();
     (analyser.finish(page, options), unseen)
 }
 
@@ -841,6 +910,8 @@ pub(crate) struct Analyser<'r> {
     text_clips: TextObjects<TextClip>,
     scratch: FillScratch,
     marks: Option<Rect>,
+    /// The boxes of the parts of the page, where they are asked for ([`part_boxes`]).
+    parts: Option<Parts>,
     /// Where the glyphs show, were they painted, that no face is found for.
     unseen: Option<Rect>,
     transparency: bool,
@@ -872,6 +943,7 @@ impl<'r> Analyser<'r> {
             text_clips: TextObjects::default(),
             scratch: FillScratch::new(),
             marks: None,
+            parts: None,
             unseen: None,
             transparency: false,
             overprint: Overprint::default(),
@@ -969,6 +1041,9 @@ impl<'r> Analyser<'r> {
             return;
         }
         self.marks = Some(self.marks.map_or(landed, |marks| marks.union(landed)));
+        if let Some(parts) = &mut self.parts {
+            parts.mark(landed);
+        }
     }
 
     /// A stroke's mark: its outline's box, an area unless its pen has none.
@@ -1012,7 +1087,7 @@ impl<'r> Analyser<'r> {
 /// `rect` in the pixels of the bitmap `Page::render` returns for `options`:
 /// carried by the transform the renderer draws the page through, rounded
 /// outward, at least a pixel a side and inside the page's pixels.
-fn pixel_box(page: &Page, options: &RenderOptions, rect: Rect) -> PixelRegion {
+pub(crate) fn pixel_box(page: &Page, options: &RenderOptions, rect: Rect) -> PixelRegion {
     let (_, applied) = page.scales(options);
     let (full_width, full_height) = page.pixel_size(options);
     let view = page.base_at(applied);
@@ -1200,13 +1275,21 @@ impl Device for Analyser<'_> {
         _tag: &[u8],
         visible: bool,
         _hidden_layer: Option<&str>,
-        _props: Option<&MarkedProps>,
+        props: Option<&MarkedProps>,
     ) {
         self.admission.begin_marked_content(visible);
+        if let Some(parts) = &mut self.parts {
+            let own = props.and_then(|props| Some((props.stream, props.mcid?)));
+            let round = parts.sequences.last().copied().flatten();
+            parts.sequences.push(own.or(round));
+        }
     }
 
     fn end_marked_content(&mut self) {
         self.admission.end_marked_content();
+        if let Some(parts) = &mut self.parts {
+            parts.sequences.pop();
+        }
     }
 
     fn begin_form(&mut self, _id: u64, name: &[u8]) -> bool {
@@ -1215,6 +1298,12 @@ impl Device for Analyser<'_> {
             self.transparency = true;
         }
         self.text_clips.enter();
+        if let Some(parts) = self.parts.as_mut().filter(|parts| !parts.forms.is_empty()) {
+            let form = self.scope.xobject_reference(name);
+            parts
+                .open
+                .push(form.filter(|form| parts.forms.contains(form)));
+        }
         self.saved.push(Held {
             clip: self.clip,
             soft: self.soft,
@@ -1228,6 +1317,9 @@ impl Device for Analyser<'_> {
 
     fn end_form(&mut self, _id: u64) {
         self.text_clips.leave();
+        if let Some(parts) = &mut self.parts {
+            parts.open.pop();
+        }
         if let Some(Some(outer)) = self.forms.pop() {
             self.scope = outer;
         }

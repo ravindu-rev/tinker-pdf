@@ -53,15 +53,15 @@ use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
     annotate, clean, field_flags, impose, inspect, outline_text, redact, structure, trim, write,
-    Action, AnnotationKind, ArchivalLevel, ArchivalPart, ArchivalProfile, BilevelCodec, Bitmap,
-    CacheLimits, ContinuousCodec, Date, Dict, Document, DocumentEditor, ExportOptions, Field,
-    FieldEvent, FieldKind, FileHolder, FileRelationship, FlattenPolicy, HostResources, HtmlBox,
-    ImagePolicy, ImageRecoding, InferenceOptions, LayerBase, LayerEntry, LayerMembership,
-    LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name, NewAssociatedFile, NewField,
-    NewFieldKind, NewLayerConfiguration, ObjRef, Object, OpenOptions, PageArrangement, PageMode,
-    PageTransition, Rect, RenderOptions, ResourceName, ResourceProvider, Sanitise, SaveOptions,
-    Script, StampPlacement, SvgOptions, TableOptions, TableSource, TransitionStyle, VisualOptions,
-    WriteMode, WriteOptions,
+    AccessibleHtmlOptions, Action, AnnotationKind, ArchivalLevel, ArchivalPart, ArchivalProfile,
+    BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, Dict, Document, DocumentEditor,
+    ExportOptions, Field, FieldEvent, FieldKind, FileHolder, FileRelationship, FlattenPolicy,
+    HostResources, HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions, LayerBase, LayerEntry,
+    LayerMembership, LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name,
+    NewAssociatedFile, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object, OpenOptions,
+    PageArrangement, PageMode, PageTransition, Rect, RenderOptions, ResourceName, ResourceProvider,
+    Sanitise, SaveOptions, Script, StampPlacement, SvgOptions, TableOptions, TableSource,
+    TransitionStyle, VisualOptions, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use tinker_pdf_cos::WarningKind;
@@ -302,6 +302,8 @@ fn readings(document: &Document) -> Readings {
     }
     say("configurations", told(&document.layer_configurations()));
     say("layer tree", told(&document.layer_tree(None)));
+    let html = document.accessible_html(&AccessibleHtmlOptions::default());
+    say("semantic HTML", told(&html));
     say("fields", told(&document.form_fields()));
     for widget in document
         .form_fields()
@@ -774,7 +776,10 @@ fn of_everything() -> Vec<u8> {
         (26, "<< /S /TR /P 25 0 R /K [27 0 R 28 0 R] >>"),
         (
             27,
-            "<< /S /TH /P 26 0 R /ID (x1) /A << /O /Table /Scope /Column /ColSpan 1 >> >>",
+            "<< /S /TH /P 26 0 R /ID (x1) /A [<< /O /Table /Scope /Column /ColSpan 1 \
+             /Short (one) >> << /O /Layout /BorderStyle [/Solid null /None /Dashed] \
+             /BorderThickness [1 2 3 4] /BorderColor [[1 0 0] null [0 1 0] [0 0 1]] \
+             /Padding 2 /Width 40 >> 0 << /O /CSS-2.00 /font-size (small) >>] >>",
         ),
         (
             28,

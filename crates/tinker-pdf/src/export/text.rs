@@ -89,11 +89,13 @@ struct Style {
     /// What how they are drawn marks them with: bold is strong, an italic is
     /// emphasis, and the link they are of is the one drawn round them.
     marks: Marks,
+    /// The language they are in, in [`Drawn::languages`].
+    language: Option<u32>,
 }
 
 /// A run of characters a sentence is cut before or after and never inside.
 #[derive(Clone, Debug)]
-pub(super) struct Piece {
+pub(crate) struct Piece {
     /// Where its text is in [`Drawn::text`].
     text: Range<usize>,
     style: Style,
@@ -106,14 +108,14 @@ pub(super) struct Piece {
     /// Where it is drawn, in [`Drawn::marks`].
     marks: Range<usize>,
     /// The page's block of lines it is in, by a number no other has.
-    pub(super) block: u32,
+    pub(crate) block: u32,
     /// The formula it is part of, in [`Drawn::formulas`].
     pub(super) zone: Option<usize>,
 }
 
 /// A part of what a sequence of marked content draws, or a block of a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Atom {
+pub(crate) enum Atom {
     /// A piece, in [`Drawn::pieces`].
     Piece(usize),
     /// A drawing of an image, in [`Drawn::images`].
@@ -122,18 +124,18 @@ pub(super) enum Atom {
 
 /// The drawing of an image a page's content makes.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct DrawnImage {
-    pub(super) at: super::ImagePlacement,
+pub(crate) struct DrawnImage {
+    pub(crate) at: super::ImagePlacement,
     line: u32,
     quad: Quad,
     /// The link that is round it, by the number of where that goes ([`Links::goes`]).
-    pub(super) link: Option<u32>,
+    pub(crate) link: Option<u32>,
 }
 
 /// A formula with a reading, on a page.
 #[derive(Clone, Debug)]
-pub(super) struct DrawnFormula {
-    pub(super) formula: ExportFormula,
+pub(crate) struct DrawnFormula {
+    pub(crate) formula: ExportFormula,
     line: u32,
     /// Where it starts and where it ends on the line of text it is written in.
     from: Stand,
@@ -167,21 +169,21 @@ struct Replaced {
 
 /// The pages of a document as far as they were read.
 #[derive(Default)]
-pub(super) struct Drawn {
+pub(crate) struct Drawn {
     text: String,
-    pub(super) pieces: Vec<Piece>,
+    pub(crate) pieces: Vec<Piece>,
     marks: Vec<Mark>,
     /// The page of each line, by its number.
     lines: Vec<u32>,
-    pub(super) formulas: Vec<DrawnFormula>,
+    pub(crate) formulas: Vec<DrawnFormula>,
     /// Those the structure tree states, by their page and the number the tree's
     /// walk gave them ([`Place::formula`]).
     elements: BTreeMap<(u32, u32), usize>,
-    pub(super) images: Vec<DrawnImage>,
+    pub(crate) images: Vec<DrawnImage>,
     /// What the pages draw at each place, in the pages' order: a place of the
     /// structure tree's walk ([`crate::structure::Places`]), or a block of a
     /// page.
-    pub(super) at: BTreeMap<u32, Vec<Atom>>,
+    pub(crate) at: BTreeMap<u32, Vec<Atom>>,
     /// The characters each stated text replaces, by its number.
     replaced: BTreeMap<u32, Replaced>,
     /// How many blocks of lines were read.
@@ -192,7 +194,11 @@ pub(super) struct Drawn {
     face_numbers: BTreeMap<Arc<str>, u32>,
     /// Which of those of the page read last lean.
     leaning: marks::Faces,
-    pub(super) links: Links,
+    /// The languages the text is in, each as the document writes it, and the number each
+    /// is known by.
+    languages: Vec<Arc<str>>,
+    language_numbers: BTreeMap<Arc<str>, u32>,
+    pub(crate) links: Links,
 }
 
 /// A word of a row of text, or what stands in the row as one: an image or a
@@ -224,6 +230,8 @@ pub(super) struct Reader<'d> {
     face: Option<u32>,
     leans: bool,
     slanted: bool,
+    /// The language of the last character that is in any.
+    language: Option<u32>,
     read: Counted,
 }
 
@@ -278,6 +286,7 @@ impl Drawn {
             face: None,
             leans: false,
             slanted: false,
+            language: None,
             read: Counted::default(),
         }
     }
@@ -452,9 +461,35 @@ impl Drawn {
         piece.map_or(0, |piece| self.text_of(piece).chars().count())
     }
 
+    /// The page that the piece `at` is drawn on.
+    pub(crate) fn page_of_piece(&self, at: usize) -> Option<u32> {
+        self.page_of(self.line_of_piece(at)?)
+    }
+
+    /// The line that the piece `at` starts on, by a number no other line of any page has.
+    pub(crate) fn line_of_piece(&self, at: usize) -> Option<u32> {
+        self.pieces.get(at).map(|piece| piece.from.line)
+    }
+
+    /// The language that the piece `at` is in, as the document writes it (14.9.2).
+    pub(crate) fn language_of(&self, at: usize) -> Option<&Arc<str>> {
+        let language = self.pieces.get(at)?.style.language?;
+        self.languages.get(language as usize)
+    }
+
+    /// The link that is drawn round the piece `at`, by the number of where it goes.
+    pub(crate) fn link_of(&self, at: usize) -> Option<u32> {
+        self.drawn_as(at).link
+    }
+
+    /// All the characters of the pages, one after another.
+    pub(crate) fn characters(&self) -> &str {
+        &self.text
+    }
+
     /// The formula the piece `at` is part of, in [`Drawn::formulas`], and whether
     /// it stands on the line of text that is written in.
-    pub(super) fn formula_of(&self, at: usize) -> Option<(usize, bool)> {
+    pub(crate) fn formula_of(&self, at: usize) -> Option<(usize, bool)> {
         let piece = self.pieces.get(at)?;
         let number = piece.zone?;
         let formula = self.formulas.get(number)?;
@@ -561,7 +596,7 @@ impl Drawn {
     }
 
     /// The rectangle round where `atom` is drawn, where it is drawn anywhere.
-    pub(super) fn bounds(&self, atom: Atom) -> Option<(f64, f64, f64, f64)> {
+    pub(crate) fn bounds(&self, atom: Atom) -> Option<(f64, f64, f64, f64)> {
         let quad = match atom {
             Atom::Image(at) => self.images.get(at).map(|image| image.quad),
             Atom::Piece(at) => {
@@ -901,6 +936,7 @@ impl Reader<'_> {
         }
         // A mark over a letter, whose box may have no width, leans as that does.
         self.slanted = marks::is_slanted(&c.quad).unwrap_or(self.slanted);
+        let language = c.lang.as_ref().map(|own| self.language(own));
         let has = |flag: CharFlags| c.flags.contains(flag);
         Style {
             size: tenths(c.size),
@@ -910,7 +946,31 @@ impl Reader<'_> {
                 emphasis: self.leans || self.slanted,
                 link: None,
             },
+            language,
         }
+    }
+
+    /// The number that the language `own` is known by.
+    fn language(&mut self, own: &Arc<str>) -> u32 {
+        let Drawn {
+            languages,
+            language_numbers,
+            ..
+        } = &mut *self.drawn;
+        let known = self
+            .language
+            .and_then(|at| Some((at, languages.get(at as usize)?)));
+        if let Some((at, _)) = known.filter(|(_, last)| Arc::ptr_eq(last, own) || *last == own) {
+            return at;
+        }
+        let number = language_numbers.get(own).copied().unwrap_or_else(|| {
+            languages.push(own.clone());
+            let number = u32::try_from(languages.len() - 1).unwrap_or(u32::MAX);
+            language_numbers.insert(own.clone(), number);
+            number
+        });
+        self.language = Some(number);
+        number
     }
 
     /// Puts the piece being read where it belongs.
@@ -1035,10 +1095,24 @@ enum Part {
 
 /// A block's parts, in the order they are read.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Composer {
+pub(crate) struct Composer {
     parts: Vec<Part>,
     /// The page's block of lines the last piece is in.
-    pub(super) block: Option<u32>,
+    pub(crate) block: Option<u32>,
+}
+
+/// What one part of a block is in the text that they make together
+/// ([`Composer::laid`]), and whether a space sets it apart from what is before it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Laid {
+    /// Nothing: it says nothing, or is read in the formula that it is a part of.
+    Nothing,
+    /// The characters it has there.
+    Text { space: bool, text: String },
+    /// The formula of this number, in [`Drawn::formulas`].
+    Formula { space: bool, number: usize },
+    /// The image it is.
+    Image { space: bool },
 }
 
 /// A block's text put together.
@@ -1087,13 +1161,18 @@ impl Composer {
         }
     }
 
+    /// Adds the piece `at` of `drawn`, for a reader who marks it with what is round it.
+    pub(crate) fn plain(&mut self, drawn: &Drawn, at: usize) {
+        self.piece(drawn, at, Marks::default());
+    }
+
     /// Adds an image, of which `drawings` are the drawings and which `link` is round.
-    pub(super) fn image(&mut self, image: ExportImage, drawings: &[usize], link: Option<u32>) {
+    pub(crate) fn image(&mut self, image: ExportImage, drawings: &[usize], link: Option<u32>) {
         self.parts.push(Part::Image(image, drawings.to_vec(), link));
     }
 
     /// Sets what comes next apart from what the block has.
-    pub(super) fn apart(&mut self) {
+    pub(crate) fn apart(&mut self) {
         self.parts.push(Part::Apart);
     }
 
@@ -1103,6 +1182,56 @@ impl Composer {
     /// first of that on its line. One a part of which is another's is no formula
     /// to a document that says the two are apart, and is its characters in each.
     pub(super) fn finish(self, drawn: &Drawn, inferred: bool) -> Option<Composed> {
+        let (joined, formulas) = self.join(drawn, &|_| true, &mut |_, _, _| {});
+        let (content, provenance) = joined.finish(drawn, inferred)?;
+        Some(Composed {
+            content,
+            provenance,
+            formulas,
+        })
+    }
+
+    /// What each part is in the block's text, in their order and but for what sets them
+    /// apart, for a writer that has something of its own to put between them. A formula
+    /// is written as [`Composer::finish`] has it, and where `reads` it says so.
+    pub(crate) fn laid(self, drawn: &Drawn, reads: &dyn Fn(usize) -> bool) -> Vec<Laid> {
+        let mut parts: Vec<(Added, bool, Range<usize>)> = Vec::with_capacity(self.parts.len());
+        let (joined, _) = self.join(drawn, reads, &mut |joined, from, added| {
+            let own = joined.start.min(joined.text.len())..joined.text.len();
+            parts.push((added, own.start > from, own));
+        });
+        // The hyphen that cuts a word is taken back once what goes on with it is met, so
+        // a part ends where the next starts at the latest.
+        let mut end = joined.text.trim_end().len();
+        for (_, _, own) in parts
+            .iter_mut()
+            .rev()
+            .filter(|(added, ..)| *added != Added::Nothing)
+        {
+            own.end = own.end.min(end);
+            end = own.start;
+        }
+        let laid = parts.into_iter().map(|(added, space, own)| match added {
+            Added::Nothing => Laid::Nothing,
+            Added::Text => Laid::Text {
+                space,
+                text: joined.text.get(own).unwrap_or_default().to_owned(),
+            },
+            Added::Formula(number) => Laid::Formula { space, number },
+            Added::Image => Laid::Image { space },
+        });
+        laid.collect()
+    }
+
+    /// The block's parts put together, and the formulas written in it: those of its own
+    /// that `reads` lets be one. `each` is told of every part, what it added and how long
+    /// the text was before it.
+    fn join(
+        self,
+        drawn: &Drawn,
+        reads: &dyn Fn(usize) -> bool,
+        each: &mut dyn FnMut(&Joined, usize, Added),
+    ) -> (Joined, Vec<usize>) {
         /// The parts of a formula the block has.
         #[derive(Clone, Copy)]
         struct Held {
@@ -1128,14 +1257,21 @@ impl Composer {
         }
         held.retain(|number, held| {
             let formula = drawn.formulas.get(*number);
-            formula.is_some_and(|formula| formula.pieces == held.count)
+            formula.is_some_and(|formula| formula.pieces == held.count) && reads(*number)
         });
 
         let mut out = Joined::default();
         for (at, part) in self.parts.into_iter().enumerate() {
-            match part {
-                Part::Apart => out.apart = true,
-                Part::Image(image, drawings, link) => out.image(drawn, image, &drawings, link),
+            let from = out.text.len();
+            let added = match part {
+                Part::Apart => {
+                    out.apart = true;
+                    continue;
+                }
+                Part::Image(image, drawings, link) => {
+                    out.image(drawn, image, &drawings, link);
+                    Added::Image
+                }
                 Part::Piece(piece, marks) => {
                     let Some(piece) = drawn.pieces.get(piece) else {
                         continue;
@@ -1146,27 +1282,36 @@ impl Composer {
                     match whole {
                         Some((number, held)) if held.at == at => {
                             out.formula(drawn, number, marks.link);
+                            Added::Formula(number)
                         }
                         // It is read in the formula.
-                        Some(_) => {}
-                        None => out.piece(drawn, piece, marks),
+                        Some(_) => Added::Nothing,
+                        None if out.piece(drawn, piece, marks) => Added::Text,
+                        None => Added::Nothing,
                     }
                 }
-            }
+            };
+            each(&out, from, added);
         }
-        let (content, provenance) = out.finish(drawn, inferred)?;
-        Some(Composed {
-            content,
-            provenance,
-            formulas: held.into_keys().collect(),
-        })
+        (out, held.into_keys().collect())
     }
+}
+
+/// What a part of a block added to its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Added {
+    Nothing,
+    Text,
+    Formula(usize),
+    Image,
 }
 
 /// A block's text as its parts are joined.
 #[derive(Default)]
 struct Joined {
     text: String,
+    /// Where the last part of it starts.
+    start: usize,
     /// Where each part of the text is drawn.
     spans: Vec<(Range<usize>, Mark)>,
     /// What each part of it is marked with, those that go on from one another alike
@@ -1179,7 +1324,8 @@ struct Joined {
 }
 
 impl Joined {
-    fn piece(&mut self, drawn: &Drawn, piece: &Piece, marked: Marks) {
+    /// Adds a piece, and says whether it has any text.
+    fn piece(&mut self, drawn: &Drawn, piece: &Piece, marked: Marks) -> bool {
         let text = drawn.text_of(piece);
         let text = if self.text.is_empty() {
             text.trim_start()
@@ -1187,7 +1333,7 @@ impl Joined {
             text
         };
         if text.is_empty() {
-            return;
+            return false;
         }
         let marks = drawn.marks.get(piece.marks.clone()).unwrap_or_default();
         let quad = marks.first().map(|mark| mark.quad);
@@ -1200,6 +1346,7 @@ impl Joined {
             }
         }
         let start = self.text.len();
+        self.start = start;
         self.text.push_str(text);
         for mark in marks {
             self.spans.push((start..self.text.len(), *mark));
@@ -1214,6 +1361,7 @@ impl Joined {
             }),
         }
         self.last = Some(piece.to);
+        true
     }
 
     /// Adds the formula `number`, with the link that is round it: it stands on its
@@ -1273,6 +1421,7 @@ impl Joined {
 
     fn object(&mut self, inline: Inline, marks: &[Mark], link: Option<u32>) {
         let start = self.text.len();
+        self.start = start;
         self.text.push(OBJECT);
         for mark in marks {
             self.spans.push((start..self.text.len(), *mark));

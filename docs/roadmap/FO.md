@@ -386,8 +386,7 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-15b.1 | build | Accessible HTML from tagged PDF: standard structure types mapped to HTML, attributes to CSS, alternate text, MathML and table headers. *Note:* Its own module beside FO-15a's `html_out.rs`: this writes the structure tree as semantic HTML, that positioned runs in embedded fonts, and the two share only HTML escaping, which whichever lands second takes from the other rather than writing its own. | `crates/tinker-pdf/src/accessible_html.rs` (new), `crates/tinker-pdf/tests/accessible_html.rs` (new), `docs/features/writing.md` | `accessible_html.rs` (new): each committed tagged document's HTML re-read yields the structure tree's order, headings, lists and tables. | — |
-| FO-15b.2 | build | `tpdf convert --to html --accessible`. | `tools/tpdf/src/main.rs` | A CLI test writes a tagged fixture's HTML equal to the facade's. | FO-15b.1, FO-17.3 |
+| FO-15b.2 | build | `tpdf convert --to html --accessible`. | `tools/tpdf/src/main.rs` | A CLI test writes a tagged fixture's HTML equal to the facade's. | FO-17.3 |
 
 ## FO-15c — Hybrid HTML
 

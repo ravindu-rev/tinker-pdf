@@ -36,11 +36,11 @@ use crate::Document;
 mod chunks;
 pub(crate) mod classify;
 mod inferred;
-mod links;
+pub(crate) mod links;
 mod markdown;
 mod marks;
-mod tagged;
-mod text;
+pub(crate) mod tagged;
+pub(crate) mod text;
 
 pub use chunks::{Chunk, ChunkOptions, Chunks, CHUNK_FORMAT_VERSION};
 

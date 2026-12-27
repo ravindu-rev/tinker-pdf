@@ -43,6 +43,7 @@ macro_rules! through_controls {
     }};
 }
 
+mod accessible_html;
 mod analysis;
 pub mod annotate;
 mod annotations;
@@ -196,6 +197,11 @@ use arriving::Inner;
 use cbz::{Refused, Routed};
 use gunzip::Unwrapping;
 
+/// A tagged document as semantic HTML ([`Document::accessible_html`]).
+pub use accessible_html::{
+    AccessibleHtml, AccessibleHtmlError, AccessibleHtmlOptions, AccessibleHtmlWarning,
+    MAX_ACCESSIBLE_PICTURE_BYTES,
+};
 /// The read surface's own projections (ruling 11), and the argument for them.
 ///
 /// Three questions a *document* answers about itself — what fonts it carries,

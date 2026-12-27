@@ -87,6 +87,11 @@ fuzz_target!(|data: &[u8]| {
         let options = tinker_pdf::export::ChunkOptions { budget: 200 };
         let _ = export.chunks(&options).to_json();
     }
+    // And the whole of it as semantic HTML, where it is tagged: elements nested as the input
+    // nests them, what they say written into markup, and the pictures of its figures.
+    let mut accessible = tinker_pdf::AccessibleHtmlOptions::default();
+    accessible.max_picture_bytes = 1 << 20;
+    let _ = doc.accessible_html(&accessible);
     // ISO 32000-2's listings on the catalog and the page: arrays the input
     // sizes, each entry copying strings within its listing's budget.
     let _ = doc.associated_files();

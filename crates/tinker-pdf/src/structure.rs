@@ -574,6 +574,12 @@ impl StructureTree {
         (self.page_count <= 1).then_some(0)
     }
 
+    /// Whether the document says which elements its content is of (14.7.4.4), which is
+    /// what a reader of one page finds them by.
+    pub(crate) fn has_parents(&self) -> bool {
+        !self.parent_tree.is_empty()
+    }
+
     /// Every element in the tree, depth-first — which 14.8 makes reading
     /// order.
     #[must_use]
@@ -992,6 +998,17 @@ pub(crate) fn bind_counted(
     doc: &Arc<CosDocument>,
     work: Option<&Arc<crate::stats::Work>>,
 ) -> Option<StructureTree> {
+    bind_reading(doc, work, &mut |_, _| {})
+}
+
+/// [`bind_counted`], handing `each` the dictionary of every element of the tree, with
+/// how many come before it in the tree's order, for a reader of what the tree keeps
+/// nothing of.
+pub(crate) fn bind_reading(
+    doc: &Arc<CosDocument>,
+    work: Option<&Arc<crate::stats::Work>>,
+    each: &mut dyn FnMut(usize, &Dict),
+) -> Option<StructureTree> {
     let catalog = doc.catalog()?;
     let root = doc.resolve_key(&catalog, doc.intern(b"StructTreeRoot"));
     let root = root.as_dict()?;
@@ -1013,6 +1030,7 @@ pub(crate) fn bind_counted(
         role_map: &role_map,
         path: HashSet::new(),
         budget: MAX_STRUCTURE_ELEMENTS,
+        elements: 0,
         entries: MAX_STRUCTURE_ENTRIES,
         values: MAX_STRUCTURE_VALUES,
         values_capped: false,
@@ -1024,6 +1042,7 @@ pub(crate) fn bind_counted(
         listed: BTreeSet::new(),
         is_cut: false,
         contents: HashMap::new(),
+        each,
     };
     // `get`, not `resolve_key`: an indirect `/K` must arrive at the walk
     // **still a reference**, or the element it names has no object number and
@@ -1859,8 +1878,9 @@ struct Walk<'a> {
     /// on exit, so a subtree named twice from different places is read twice
     /// and a subtree containing itself is cut.
     path: HashSet<u32>,
-    /// Elements left before the walk stops.
+    /// Elements left before the walk stops, and how many there are so far.
     budget: usize,
+    elements: usize,
     /// Entries of `/K` left before it does; see [`MAX_STRUCTURE_ENTRIES`].
     entries: usize,
     /// Array entries left to read from `/A`, `/Headers` and `/AF`; see
@@ -1894,6 +1914,8 @@ struct Walk<'a> {
     /// The streams that the content of each page asked about so far is in, by the object
     /// that lists them: any number of pages may share one.
     contents: HashMap<ObjRef, HashSet<ObjRef>>,
+    /// Who else reads the elements ([`bind_reading`]).
+    each: &'a mut dyn FnMut(usize, &Dict),
 }
 
 impl Walk<'_> {
@@ -2039,6 +2061,10 @@ impl Walk<'_> {
                 return None;
             }
         }
+
+        // Every element from here on is one of the tree.
+        (self.each)(self.elements, dict);
+        self.elements += 1;
 
         let raw = self.name_at(dict, b"S").map(|name| name.to_vec());
         if raw.is_none() {

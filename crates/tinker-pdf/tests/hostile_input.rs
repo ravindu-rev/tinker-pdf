@@ -243,6 +243,33 @@ fn hold_exports(doc: &Document) {
     }
 }
 
+/// The document as semantic HTML, where it is tagged: whatever the file nests, names and
+/// says, a browser's parser finds nothing wrong with it, and nothing in it that runs.
+fn hold_accessible_html(doc: &Document) {
+    let mut options = tinker_pdf::AccessibleHtmlOptions::default();
+    (options.figure_dpi, options.max_picture_bytes) = (36.0, 1 << 16);
+    let Ok(html) = doc.accessible_html(&options) else {
+        return;
+    };
+    let read = tinker_pdf_xml::html::parse(&html.markup, &tinker_pdf_xml::Limits::DEFAULT);
+    assert_eq!(read.errors(), 0, "{}", html.markup);
+    for element in read.nodes().iter().filter_map(|node| node.element()) {
+        let is_run = matches!(
+            &*element.name,
+            "script" | "iframe" | "object" | "embed" | "link"
+        );
+        assert!(!is_run, "<{}>", element.name);
+        for own in &element.attributes {
+            assert!(
+                !own.name.starts_with("on"),
+                "{} of <{}>",
+                own.name,
+                element.name
+            );
+        }
+    }
+}
+
 /// Everything a caller can reach, run over one input.
 ///
 /// A document that opens and then panics on use is no better than one that
@@ -387,6 +414,7 @@ fn exercise(bytes: Vec<u8>) {
     let _ = doc.authenticate("open-sesame");
     let _ = doc.authenticate("\u{0}\u{FFFD}");
     hold_exports(&doc);
+    hold_accessible_html(&doc);
 
     for index in 0..doc.page_count().min(4) {
         let Some(page) = doc.page(index) else {

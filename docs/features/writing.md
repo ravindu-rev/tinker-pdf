@@ -618,6 +618,112 @@ that would say nothing, an effort where nothing is compressed, is refused
 filters it came with is printed with its reason
 (`a_stream_that_keeps_its_filters_is_named`).
 
+**A tagged document as semantic HTML.** `Document::accessible_html(&AccessibleHtmlOptions)`
+writes a document from its structure tree (14.7, 14.8), as one HTML file with its pictures
+in it (`crates/tinker-pdf/src/accessible_html.rs`). The tree is walked once, whole, and
+its order is the order of the HTML: where the pages draw anything plays no part. What an
+element holds is read as `Document::export` reads it, so a line's end is a space, or none
+between two characters of a script that sets none, a word cut at a hyphen is one word, and
+what a sequence or an element states for its text (14.9.4) stands for that
+([content and text](content-and-text.md)). A document with no structure tree has nothing
+to write, and is `AccessibleHtmlError::NotTagged`.
+
+Each element is what says in HTML what its standard structure type does, after the role
+map (`each_standard_structure_type_is_the_element_that_says_it`):
+
+| Structure type | HTML |
+| --- | --- |
+| `Document`, `DocumentFragment`, `Part`, `Div` | `div` |
+| `Art`, `Sect`, `Aside`, `BlockQuote`, `Index` | `article`, `section`, `aside`, `blockquote`, `section role="doc-index"` |
+| `P`, `Title` | `p`, and `p class="Title"` |
+| `H1` to `H6`, `H` | `h1` to `h6`; an `H` by the `Sect` elements round it |
+| `H7` and further | `h6` with its level in `aria-level` |
+| `TOC`, `TOCI` | `ul` in a `nav role="doc-toc"`, `li` |
+| `L`, `LI`, `Lbl`, `LBody` | `ul`, `ol` or `dl` by its `ListNumbering`; `li`, `span class="Lbl"`, `div class="LBody"`, or `div`, `dt` and `dd` of a list of terms |
+| `Table`, `THead`, `TBody`, `TFoot`, `TR`, `TH`, `TD`, `Caption` | `table`, `thead`, `tbody`, `tfoot`, `tr`, `th`, `td`, `caption` |
+| `Figure` | `figure` with its picture, or an `img` in a text; its `Caption` is a `figcaption` |
+| `Formula` | `math`, in a `span class="Formula"` |
+| `Span`, `Quote`, `Code`, `Em`, `Strong` | `span`, `q`, `code`, `em`, `strong` |
+| `Link` | `a` |
+| `Ruby`, `RB`, `RT`, `RP` | `ruby`, its text, `rt`, `rp` |
+| `Note`, `FENote` | `role="note"`, `role="doc-footnote"` |
+| `Form` | a field that takes nothing: its role, its name and its state |
+| `NonStruct` | none: what it holds is |
+| `Private`, `Artifact` | left out |
+| any other | a `div`, or a `span` in a text, with the type for its class |
+
+An HTML parser ends a paragraph where a block begins, a heading where another does and a
+link where another is, and takes what stands in a table and in no cell of it out of there.
+So a paragraph that holds a list is a `div role="paragraph"`, a heading that holds
+paragraphs a `div role="heading"` with its level, and so for whatever else holds a block; of
+links in links the outer one is a link; and what is in a table or a list and in no cell or
+item of it stands beside it (`an_element_that_holds_blocks_is_one_that_may`,
+`a_table_has_its_header_cells_and_what_they_head`, `a_list_has_its_items_and_their_labels`).
+Rows in no group and cells in no row have the ones that HTML wants. A list directly in a
+list is of the item before it. Text that stands in no element of its own is a `div` for each
+block of lines that it is drawn in.
+
+A cell has its spans, a header cell what it heads (`Scope`) and its contents in short
+(`Short`), and any cell the cells that it says head it, by identifiers of this writer's own.
+A list whose items have labels has them as the document does and no marks of a reader's
+own; one that has none is numbered as it says. The caption of a list is what the list is
+called.
+
+**A figure is the part of its page that it is on**, rendered at
+`AccessibleHtmlOptions::figure_dpi`, whatever draws it: images, lines and letters together.
+That is the box it states (`BBox`), or else what its sequences, the forms, the images and the
+annotations that it holds draw there. It is a PNG, or a JPEG where a PNG makes it no smaller,
+as with a photograph, and as large in the HTML as on the page
+(`a_figure_is_the_part_of_its_page_that_it_is_on`). Its `alt` is the element's `Alt`, that of
+a sequence in it, or its `ActualText`. With one, the letters in the figure are in its picture
+and nowhere else; without, they are written after it, and
+`AccessibleHtmlWarning::Undescribed` names the page. The texts of a figure that are elements
+of their own, its caption first of all, are written in either case, and are in no picture of
+it but one that they are all of. A figure that says nothing of itself and holds figures is
+a group of them; an image that is in no figure is a picture by itself; a formula with no
+letters is a picture as well. All the pictures together are held to
+`AccessibleHtmlOptions::max_picture_bytes`, `MAX_ACCESSIBLE_PICTURE_BYTES` (512 MiB) or
+less: past it, and where a figure is drawn nowhere, its words are there and no picture
+(`the_pictures_of_a_document_have_a_budget`).
+
+**What is said of an element is said in HTML**: its language as `lang`, and that of a part of
+a text which says another as a `span` round it; what it is short for as an `abbr` with its
+`title`; what it shows as `alt`, `aria-label` or `title`; the summary of a table as its
+`title`. What an annotation says in words is the title of what it is on, or the text of a
+`Link` or an `Annot` that nothing is drawn of. A field of the form has its alternate name and
+its value, or whether it is marked, for its widget draws them and no content of the page does;
+what a password field holds is not told; and an element of a form that is printed is told by
+its `PrintField` attributes. A text of right-to-left letters among others says `dir="auto"`,
+and a document of mostly those is read from the right (`dir="rtl"`), unless a `WritingMode`
+says how. A `Code` that stands on lines of its own keeps them.
+
+The place where each page's content begins is marked by an empty `span role="doc-pagebreak"`
+with the page's label (12.4.2), which is where a link to that page goes.
+`AccessibleHtmlOptions::page_marks` leaves out those that no link goes to.
+
+**The layout attributes are CSS** (`accessible_html/styles.rs`), unless
+`AccessibleHtmlOptions::styles` is off: every one of 14.8.5.4 that CSS has a property for,
+stated by the element or by a class of the class map, and handed down as 14.8.5.3 has it. An
+indent is from the area that the text is laid out in and a margin from the element round it,
+so what is written is the difference. How a table says its cells are set is written on each
+cell. Properties of CSS that an attribute object owned by `CSS-1.00`, `CSS-2.00` or the like
+states by their own names come last, and so count
+(`the_layout_attributes_are_the_style`).
+
+**A document's text is never markup.** All of it is escaped, in elements and in attributes. A
+style is made of this writer's own words and numbers; of CSS that a document states, only
+properties that say how a text or a box looks are taken, with values of a few characters that
+can neither end the attribute nor name anything. An address is written where its scheme is
+`http`, `https`, `mailto`, `tel` or `ftp`, or where it has none: one that would be run is
+`AccessibleHtmlWarning::AddressLeftOut`, and its text goes nowhere. A formula has the names of
+MathML alone. And the file states a Content Security Policy by which nothing is fetched or run
+for it (`a_documents_text_is_never_markup`, `a_link_goes_where_a_reader_may`).
+
+What the pages draw and no element claims, and is no artifact, is not in the HTML, and
+`UntaggedPage` and `Unclaimed` say so by page. Elements more than a hundred deep in one
+another are written as their texts, for a reader of HTML goes no deeper than some hundreds
+(`a_tree_as_deep_as_one_is_read_is_written`).
+
 ## API
 
 Everything goes through the facade (ruling 11, [rulings](../rulings.md)):
@@ -1276,10 +1382,20 @@ parses no object, where a full open reads every row the file has.
 of the page before the edit, by the rectangle the edit changed
 ([rendering](rendering.md)).
 
+`Document::accessible_html(&AccessibleHtmlOptions) -> Result<AccessibleHtml,
+AccessibleHtmlError>` writes a tagged document as semantic HTML, as above.
+`AccessibleHtmlOptions` carries `styles` and `page_marks` (both on), `figure_dpi` (150,
+held between 36 and 600) and `max_picture_bytes`; `AccessibleHtml` is the `markup` and its
+`warnings`, each an `AccessibleHtmlWarning`.
+
 ## Refused by name
 
 | What | Typed variant | Why (one line) | See |
 | --- | --- | --- | --- |
+| Semantic HTML of a document with no structure tree | `AccessibleHtmlError::NotTagged` | nothing says what its text is; `Document::export` infers what it can of one | 14.7 |
+| The expansion and the description that a marked-content sequence with no `/MCID` states, in semantic HTML | none — the text of the sequence is written without them; its language and its `/ActualText` are read | the text of a page knows what each character reads as and its language, and not which such sequence it is in | 14.9.3, 14.9.5 |
+| Attributes that are owned by HTML, XML, RTF or another format, in semantic HTML, but for `start` and `value` of a list | none — they are not read | what they name is markup of a version the document chose, and the elements and attributes written are this writer's own | 14.8.5.2 |
+| The indents of a program's lines, in semantic HTML | none — each line starts at its first character | a page sets a line where it is to be, and draws no white space for that | 14.8.2.5 |
 | Linearizing an incremental update | none — `linearize` is quietly dropped, documented on the field | an update appends to whatever layout the original had; claiming `/Linearized` over it would be a lie a reader believes | 7.5.6, Annex F |
 | Linearizing a document with no catalog or no pages | none — `linearize` returns no layout and the ordinary rewrite is emitted; `tpdf linearize`, which is asked for nothing else, refuses the document (`a_document_with_no_page_is_not_linearized`) | there is no first page to put first, and a file claiming `/Linearized` falsely is worse than an ordinary one | Annex F |
 | Linearizing a document that lists its pages again at more than 1 024 places, or pages with more on them than 16 MiB for all of the copies | none — the ordinary rewrite is emitted, as for a document without pages, and `tpdf linearize` refuses the document (`a_page_listed_too_often_is_written_plainly`) | each place takes a page of its own, and a few bytes of a file list one as often as they like | F.4.1 |
@@ -1318,6 +1434,14 @@ of the page before the edit, by the rectangle the edit changed
 | Writing a file as it is made with an option that takes a document that is all there | `SinkRefusal::{ObjectStreams, Linearized, GarbageCollection, Deduplication, Roles, Brotli, UndoneFilters, VerbatimMetadata, LegacyEncryption, Update}`, before a byte is written (`what_takes_a_whole_document_is_refused`) | each needs an object that is written already, or one that is not there yet; the file opened again is saved with any of them | [design/streaming-open.md](../design/streaming-open.md), *What cannot be streamed* |
 
 ## Verified
+
+`crates/tinker-pdf/tests/accessible_html.rs` parses the semantic HTML of every tagged
+document that the tree commits as a browser parses it, and walks the structure tree with the
+text of its pages, and holds the two to the same list of what a reader is told: the texts in
+their order, the headings with their levels, the items of each list with their labels, the
+cells of each table with what they span and head, the figures with their words, and the
+formulas (`every_committed_tagged_document_reads_back_as_its_structure_tree`). Whatever it
+writes there and in `hostile_input.rs`, the parser finds no error in.
 
 In-module tests in `crates/tinker-pdf-cos/src/write/` pin the load-bearing
 invariants by name: `an_incremental_update_preserves_the_original_bytes_exactly`,

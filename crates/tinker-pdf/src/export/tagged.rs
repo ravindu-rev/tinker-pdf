@@ -22,7 +22,9 @@ use super::{
     ExportItem, ExportWarning, Inline,
 };
 use crate::math::Formulas;
-use crate::structure::{self, heading_level, Places, StructElement, StructKid, Within};
+use crate::structure::{
+    self, heading_level, Places, StructElement, StructKid, StructureTree, Within,
+};
 use crate::tables::StatedIndex;
 use crate::{Document, Page};
 
@@ -30,23 +32,9 @@ use crate::{Document, Page};
 pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>) -> Export {
     let start = Within::FORMULAS;
     let places = index.tree().places(start);
-    let mut says = Says::default();
-    says.read(&index.tree().kids);
-    let mut sheets = Sheets {
-        places: &places,
-        formulas: Formulas::of(Some(index.tree())),
-        drawn: Drawn::with(Links::of(says.linked)),
-        objects: BTreeMap::new(),
-        alts: BTreeMap::new(),
-        warnings: Vec::new(),
-        untagged: Vec::new(),
-    };
-    for number in pages.clone() {
-        if let Some(page) = document.page(number) {
-            sheets.read(&page);
-        }
-    }
-    sheets.drawn.state(&places.stated, pages);
+    let says = Says::of(index.tree());
+    let marked = says.marks;
+    let mut sheets = Sheets::of(document, index.tree(), &places, says, pages);
     let mut walk = Walk {
         index,
         places: &places,
@@ -54,9 +42,9 @@ pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>)
         drawn: &sheets.drawn,
         objects: sheets.objects,
         shown: BTreeSet::new(),
-        alts: &sheets.alts,
+        sequences: &sheets.sequences,
         pages,
-        marked: says.marks,
+        marked,
         said: 0,
         linked: BTreeSet::new(),
         elements: 0,
@@ -101,7 +89,7 @@ pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>)
 
 /// What a structure tree says of a document's text beside what each part of it is.
 #[derive(Default)]
-struct Says {
+pub(crate) struct Says {
     /// Whether any element marks its text as strong or as emphasised.
     marks: bool,
     /// The annotations that `Link` elements hold beside what they are round. One held
@@ -110,6 +98,12 @@ struct Says {
 }
 
 impl Says {
+    pub(crate) fn of(tree: &StructureTree) -> Says {
+        let mut says = Says::default();
+        says.read(&tree.kids);
+        says
+    }
+
     /// Reads the elements under `kids`, and says whether they hold any content.
     fn read(&mut self, kids: &[StructKid]) -> bool {
         let mut any = false;
@@ -157,22 +151,83 @@ fn among(blocks: Vec<ExportBlock>, mut pages: BTreeMap<u32, Vec<ExportBlock>>) -
 }
 
 /// The pages as they are read.
-struct Sheets<'a> {
+pub(crate) struct Sheets<'a> {
     places: &'a Places,
     formulas: Formulas<'a>,
-    drawn: Drawn,
-    /// The drawings of each image XObject some element holds whole, by its
-    /// reference and their page.
-    objects: BTreeMap<(ObjRef, u32), Vec<usize>>,
-    /// The alternate text a sequence's own property list states (14.9.3), by
-    /// the sequence's place.
-    alts: BTreeMap<u32, String>,
-    warnings: Vec<ExportWarning>,
+    pub(crate) drawn: Drawn,
+    pub(crate) objects: Objects,
+    /// What the property lists of the sequences state of them, by their places.
+    pub(crate) sequences: BTreeMap<u32, SequenceSays>,
+    pub(crate) warnings: Vec<ExportWarning>,
     /// The pages nothing of which the tree claims, in order.
     untagged: Vec<u32>,
 }
 
-impl Sheets<'_> {
+/// What the property list of a sequence states of it (14.9).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SequenceSays {
+    /// What it shows (14.9.3).
+    pub(crate) alt: Option<String>,
+    /// What it is short for (14.9.5).
+    pub(crate) expansion: Option<String>,
+}
+
+/// The drawings of each image XObject some element holds whole (14.7.4.3), by its
+/// reference and their page.
+#[derive(Default)]
+pub(crate) struct Objects(BTreeMap<(ObjRef, u32), Vec<usize>>);
+
+impl Objects {
+    /// The drawings of the image XObject `reference` on `page`, or on any where that is
+    /// `None`, but for those that were taken already.
+    pub(crate) fn take(&mut self, reference: ObjRef, page: Option<u32>) -> Vec<usize> {
+        match page {
+            Some(page) => self.0.remove(&(reference, page)).unwrap_or_default(),
+            None => {
+                let pages = self.0.range((reference, 0)..=(reference, u32::MAX));
+                let pages: Vec<(ObjRef, u32)> = pages.map(|(at, _)| *at).collect();
+                let drawings = pages.iter().filter_map(|at| self.0.remove(at));
+                drawings.flatten().collect()
+            }
+        }
+    }
+
+    /// The drawings that [`Objects::take`] would take.
+    pub(crate) fn of(&self, reference: ObjRef, page: Option<u32>) -> Vec<usize> {
+        let (first, last) = page.map_or((0, u32::MAX), |page| (page, page));
+        let on = self.0.range((reference, first)..=(reference, last));
+        on.flat_map(|(_, drawings)| drawings).copied().collect()
+    }
+}
+
+impl<'a> Sheets<'a> {
+    /// Reads the pages `pages` of `document`, whose structure tree is `tree`: that has
+    /// `places`, and `says` this of the text.
+    pub(crate) fn of(
+        document: &Document,
+        tree: &'a StructureTree,
+        places: &'a Places,
+        says: Says,
+        pages: &Range<u32>,
+    ) -> Sheets<'a> {
+        let mut sheets = Sheets {
+            places,
+            formulas: Formulas::of(Some(tree)),
+            drawn: Drawn::with(Links::of(says.linked)),
+            objects: Objects::default(),
+            sequences: BTreeMap::new(),
+            warnings: Vec::new(),
+            untagged: Vec::new(),
+        };
+        for number in pages.clone() {
+            if let Some(page) = document.page(number) {
+                sheets.read(&page);
+            }
+        }
+        sheets.drawn.state(&places.stated, pages);
+        sheets
+    }
+
     fn read(&mut self, page: &Page) {
         let number = page.index();
         let text = page.text();
@@ -207,7 +262,7 @@ impl Sheets<'_> {
                 atoms.push(Atom::Image(drawing));
             }
             if let Some(reference) = whole {
-                let whole = self.objects.entry((reference, number));
+                let whole = self.objects.0.entry((reference, number));
                 whole.or_default().push(drawing);
             }
         }
@@ -234,8 +289,12 @@ impl Sheets<'_> {
             let Some(place) = of(*stream, *mcid) else {
                 continue;
             };
-            if let Some(alt) = &props.alt {
-                self.alts.entry(place.at).or_insert_with(|| alt.clone());
+            if props.alt.is_some() || props.expansion.is_some() {
+                let says = self.sequences.entry(place.at);
+                says.or_insert_with(|| SequenceSays {
+                    alt: props.alt.clone(),
+                    expansion: props.expansion.clone(),
+                });
             }
             let Some(stated) = props
                 .actual_text
@@ -286,7 +345,7 @@ impl Sheets<'_> {
 
 /// What an element is to the export.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Class {
+pub(crate) enum Class {
     /// It groups the blocks it holds (14.8.4.2).
     Group,
     /// It holds what its parent does.
@@ -319,7 +378,7 @@ enum Class {
 impl Class {
     /// What an element of the standard type `kind` is, `sects` `Sect` elements
     /// enclosing it.
-    fn of(kind: &str, sects: u8) -> Class {
+    pub(crate) fn of(kind: &str, sects: u8) -> Class {
         match kind {
             "Document" | "DocumentFragment" | "Part" | "Art" | "Sect" | "Div" | "BlockQuote"
             | "Index" | "TOC" | "Aside" => Class::Group,
@@ -421,10 +480,10 @@ struct Walk<'a> {
     places: &'a Places,
     drawn: &'a Drawn,
     /// The images no element has claimed whole yet ([`Sheets::objects`]).
-    objects: BTreeMap<(ObjRef, u32), Vec<usize>>,
+    objects: Objects,
     /// The drawings of images some element has, in [`Drawn::images`].
     shown: BTreeSet<usize>,
-    alts: &'a BTreeMap<u32, String>,
+    sequences: &'a BTreeMap<u32, SequenceSays>,
     pages: &'a Range<u32>,
     /// Whether the tree marks any text: one that marks none says nothing of what is
     /// drawn as marked.
@@ -498,15 +557,7 @@ impl Walk<'_> {
     /// The drawings of the image XObject `reference`, which an element holds
     /// as a whole object (14.7.4.3): those on the element's page.
     fn object(&mut self, reference: ObjRef, page: Option<u32>) -> Vec<usize> {
-        match page.or(self.places.unpaged()) {
-            Some(page) => self.objects.remove(&(reference, page)).unwrap_or_default(),
-            None => {
-                let pages = self.objects.range((reference, 0)..=(reference, u32::MAX));
-                let pages: Vec<(ObjRef, u32)> = pages.map(|(at, _)| *at).collect();
-                let drawings = pages.iter().filter_map(|at| self.objects.remove(at));
-                drawings.flatten().collect()
-            }
-        }
+        self.objects.take(reference, page.or(self.places.unpaged()))
     }
 
     /// Shows the image `drawings` are the drawings of, but for those some
@@ -531,7 +582,10 @@ impl Walk<'_> {
         };
         if let Some(figure) = &mut flow.figure {
             if figure.alt.is_none() {
-                figure.alt = self.alts.get(&place.at).cloned();
+                figure.alt = self
+                    .sequences
+                    .get(&place.at)
+                    .and_then(|own| own.alt.clone());
             }
         }
         self.left.remove(&place.at).unwrap_or_default()

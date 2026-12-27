@@ -4421,6 +4421,14 @@ impl PageResources {
         )
     }
 
+    /// The XObject that `name` selects in this scope.
+    pub(crate) fn xobject_reference(&self, name: &[u8]) -> Option<tinker_pdf_cos::ObjRef> {
+        let value = self
+            .doc
+            .resolve_key(self.resources.as_deref()?, Name::XOBJECT);
+        value.as_dict()?.get_ref(self.name(name))
+    }
+
     /// Whether the XObject `name` selects in this scope carries an `/SMask`
     /// key at all — `pdfa/colour.rs`'s reading of a mask on an XObject, the
     /// key and not its value, since an XObject's has no `/None` spelling.
