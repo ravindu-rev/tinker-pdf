@@ -122,7 +122,8 @@ pub(crate) fn central_directory(
             start,
             from,
             &tail,
-            count.min(limits.max_entries as u64),
+            // And the one past them that says there are too many.
+            count.min((limits.max_entries as u64).saturating_add(1)),
         ),
     };
     let Some(records) = records else {
@@ -133,12 +134,16 @@ pub(crate) fn central_directory(
     let mut entries = Vec::new();
     // The declared count bounds the walk, but so do the caller's cap and the
     // buffer: whichever runs out first wins. `count` is the file's claim.
-    while entries.len() < limits.max_entries {
-        if u64::try_from(entries.len()).unwrap_or(u64::MAX) >= count {
-            break;
-        }
+    while u64::try_from(entries.len()).unwrap_or(u64::MAX) < count {
         if records.get(at..at + 4) != Some(&CENTRAL_SIG[..]) {
             break;
+        }
+        // The cap refuses rather than warns. A directory naming more entries
+        // than the caller will hold is not a document with some pages missing
+        // -- it is an archive this build declines, and gap 29's rule is that a
+        // page count is either right or refused, never quietly short.
+        if entries.len() >= limits.max_entries {
+            return Err(crate::ArchiveError::TooManyEntries);
         }
         warnings.step(1);
         match parse_central(&records, at, entries.len(), limits, warnings) {
@@ -155,13 +160,6 @@ pub(crate) fn central_directory(
         }
     }
 
-    // The cap refuses rather than warns. A directory naming more entries than
-    // the caller will hold is not a document with some pages missing -- it is
-    // an archive this build declines, and gap 29's rule is that a page count
-    // is either right or refused, never quietly short.
-    if entries.len() >= limits.max_entries {
-        return Err(crate::ArchiveError::TooManyEntries);
-    }
     // Fewer records than the count promised is a truncated directory, and the
     // difference is worth saying: a reader that sees 40 of 200 pages should
     // be told the archive claimed 200.

@@ -700,12 +700,16 @@ fn an_archive_with_more_entries_than_the_cap_is_refused_by_name() {
     let files: Vec<File> = (0..MAX_ZIP_ENTRIES + 1)
         .map(|i| File::stored(format!("{i:05}").as_bytes(), b""))
         .collect();
-    let zip = archive(&files, Damage::None);
-    assert_eq!(open(&zip).unwrap_err(), ArchiveError::TooManyEntries);
+    // By its directory, and by its local headers where it has none.
+    for damage in [Damage::None, Damage::NoDirectory] {
+        let zip = archive(&files, damage);
+        assert_eq!(open(&zip).unwrap_err(), ArchiveError::TooManyEntries);
 
-    // And one below it opens, so the cap is a cap and not an off-by-one.
-    let zip = archive(&files[..MAX_ZIP_ENTRIES - 1], Damage::None);
-    assert_eq!(open(&zip).unwrap().entries().len(), MAX_ZIP_ENTRIES - 1);
+        // And one of as many as the cap opens, so the cap is a cap and not an
+        // off-by-one.
+        let zip = archive(&files[..MAX_ZIP_ENTRIES], damage);
+        assert_eq!(open(&zip).unwrap().entries().len(), MAX_ZIP_ENTRIES);
+    }
 }
 
 #[test]

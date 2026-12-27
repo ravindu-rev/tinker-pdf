@@ -44,7 +44,7 @@ pub(crate) fn local_headers(
     let mut entries = Vec::new();
     let mut at = 0usize;
 
-    while entries.len() < limits.max_entries {
+    loop {
         let search = le::find(bytes, at, &LOCAL_SIG);
         warnings.step(le::searched(bytes.len(), at, search));
         let Some(found) = search else {
@@ -63,6 +63,10 @@ pub(crate) fn local_headers(
         let data_at = header.data_offset;
         if data_at > bytes.len() {
             break;
+        }
+        // One more than may be held.
+        if entries.len() >= limits.max_entries {
+            return Err(crate::ArchiveError::TooManyEntries);
         }
 
         // Where the entry's data ends decides where the next header can be.
@@ -125,9 +129,6 @@ pub(crate) fn local_headers(
         };
     }
 
-    if entries.len() >= limits.max_entries {
-        return Err(crate::ArchiveError::TooManyEntries);
-    }
     Ok(entries)
 }
 

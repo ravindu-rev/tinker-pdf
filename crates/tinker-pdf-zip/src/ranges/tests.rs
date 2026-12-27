@@ -340,6 +340,17 @@ fn an_archive_that_is_refused_is_refused_by_its_ranges() {
     let bytes = archive(1, 10, Zip64::WhenNeeded);
     let refused = Archive::open_ranges(Counted::new(&bytes), &limits).err();
     assert_eq!(refused, Some(ArchiveError::TooManyEntries));
+    // It has six: as many as may be are read, and one more is refused.
+    let entries = |max_entries| {
+        let limits = Limits {
+            max_entries,
+            ..Limits::DEFAULT
+        };
+        let apart = Archive::open_ranges(Counted::new(&bytes), &limits)?;
+        Ok(apart.map(|apart| apart.entries().len()))
+    };
+    assert_eq!(entries(6), Ok(Some(6)));
+    assert_eq!(entries(5), Err(ArchiveError::TooManyEntries));
     let mut spanned = bytes;
     let end = spanned.len() - 22;
     spanned[end + 4] = 1;
