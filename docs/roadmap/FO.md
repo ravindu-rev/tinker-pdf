@@ -410,10 +410,9 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-17.1 | build | One page-by-page writer chosen by format, beside each output's own call, with the formats that exist registered. | `crates/tinker-pdf/src/writers.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/writers.rs` (new), `docs/features/writing.md` | `writers.rs` (new): each registered format writes through the one writer to the bytes its own call gives. | — |
-| FO-17.2 | build | Typed options per format and an option-string grammar for the CLI and bindings. | `crates/tinker-pdf/src/writers.rs` (new), `crates/tinker-pdf/tests/writers.rs` (new) | Option strings round-trip to typed options; an unknown option is a typed error naming it. | FO-17.1 |
+| FO-17.2 | build | Typed options per format and an option-string grammar for the CLI and bindings. | `crates/tinker-pdf/src/writers.rs`, `crates/tinker-pdf/tests/writers.rs` | Option strings round-trip to typed options; an unknown option is a typed error naming it. | — |
 | FO-17.3 | build | `tpdf convert` through the writer. | `tools/tpdf/src/main.rs` | `tpdf convert` writes `testdata/` fixtures in each registered format to the facade's output. | FO-17.2 |
-| FO-17.4 | test | Every output format registered once each format row has landed. | `crates/tinker-pdf/tests/writers.rs` (new) | A table test reaches every output format through the one writer. | FO-17.3, FO-01, FO-02, FO-03, FO-04, FO-05, FO-06, FO-07a, FO-07b, FO-07c, FO-08b, FO-09a, FO-09b, FO-09c, FO-09d, FO-09e, FO-11, FO-12a, FO-12b, FO-14a, FO-15a, FO-19, FO-20 |
+| FO-17.4 | test | Every output format registered once each format row has landed. | `crates/tinker-pdf/tests/writers.rs` | A table test reaches every output format through the one writer. | FO-17.3, FO-01, FO-02, FO-03, FO-04, FO-05, FO-06, FO-07a, FO-07b, FO-07c, FO-08b, FO-09a, FO-09b, FO-09c, FO-09d, FO-09e, FO-11, FO-12a, FO-12b, FO-14a, FO-15a, FO-19, FO-20 |
 
 ## FO-18 — A Brotli encoder
 

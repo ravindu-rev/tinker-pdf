@@ -134,6 +134,14 @@ pub struct TraceWriter<W: Write> {
     is_begun: bool,
 }
 
+impl TraceWriter<Vec<u8>> {
+    /// What was written since this was last asked, for whoever hands a trace on as it is
+    /// made. The rest is what [`TraceWriter::finish`] hands back.
+    pub(crate) fn take(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.out)
+    }
+}
+
 impl<W: Write> TraceWriter<W> {
     /// A writer that has written nothing yet.
     pub fn new(options: TraceOptions, out: W) -> TraceWriter<W> {

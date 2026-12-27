@@ -184,6 +184,7 @@ pub mod watermark;
 mod word_boxes;
 pub mod wrapper;
 pub mod write;
+mod writers;
 pub mod xmp;
 pub mod xps;
 
@@ -1168,6 +1169,11 @@ pub use write::{
     ImagePolicy, ImageRecoding, ImageReport, JpegHuffman, JpegPreset, JpegProcess, JpegTables,
     LeftFont, LeftReason, MeasuredAt, Recoded, Resampling, SaveOptions, Saved, SubsetOutcome,
     UntouchedImage, UntouchedImageReason,
+};
+/// Pages of a document written in any format there is, by its name
+/// (`docs/features/writing.md`, "Every format through one writer").
+pub use writers::{
+    OutputError, OutputFormat, OutputOptions, OutputPart, OutputWarning, PageWriter,
 };
 /// Fixed documents: the other thing a `PK\x03\x04` can be (gap 30).
 pub use xps::{Dialect, XpsElementDefect, XpsPageDefect};

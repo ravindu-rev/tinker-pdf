@@ -17,7 +17,7 @@ Forward-looking work lives only in the [roadmap](ROADMAP.md) and its
 | [features/content-and-text.md](features/content-and-text.md) | interpreter, the `Device` seam, text extraction and search |
 | [features/rasterizer.md](features/rasterizer.md) | deterministic AA fill, stroking, clipping, sampling, cancellation |
 | [features/rendering.md](features/rendering.md) | colour, functions, shadings, patterns, transparency, optional content |
-| [features/writing.md](features/writing.md) | rewrite, incremental update, object streams, encrypt-on-save, linearization, a tagged document as semantic HTML |
+| [features/writing.md](features/writing.md) | rewrite, incremental update, object streams, encrypt-on-save, linearization, a tagged document as semantic HTML, every output format through one writer |
 | [features/editing.md](features/editing.md) | page surgery, annotations, flattening, redaction |
 | [features/forms.md](features/forms.md) | field tree, creation, fill, form data, batches, submission, transactions, calculations |
 | [features/creation.md](features/creation.md) | `DocumentBuilder`: pages, text, images, patterns, barcodes, outlines |

@@ -177,11 +177,16 @@ impl Piece {
     /// Those of [`Piece::editor`].
     pub fn save(&self, document: &Document, options: &SaveOptions) -> Result<Saved, SplitError> {
         let mut editor = self.editor(document)?;
-        let mut options = options.clone();
-        options.write.mode = WriteMode::Rewrite;
-        options.write.garbage_collect = true;
-        Ok(write::save(&mut editor, &options))
+        Ok(write::save(&mut editor, &alone(options)))
     }
+}
+
+/// `options` for a file that is to have nothing of a document but a piece of it.
+pub(crate) fn alone(options: &SaveOptions) -> SaveOptions {
+    let mut options = options.clone();
+    options.write.mode = WriteMode::Rewrite;
+    options.write.garbage_collect = true;
+    options
 }
 
 /// Splits `document` into pieces of `count` pages each, the last of them of

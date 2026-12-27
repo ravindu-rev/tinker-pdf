@@ -724,6 +724,60 @@ What the pages draw and no element claims, and is no artifact, is not in the HTM
 another are written as their texts, for a reader of HTML goes no deeper than some hundreds
 (`a_tree_as_deep_as_one_is_read_is_written`).
 
+**Every format through one writer.** `PageWriter` (`crates/tinker-pdf/src/writers.rs`) writes
+pages of a document in the format that it is asked for by name, and each format is driven in
+the same way. `page(index)` is given the pages that are wanted, in the order they are wanted
+in and as often as they are, and hands over what each adds to the files: bytes, and which
+file they go to the end of. `finish` hands over the rest. The bytes are those of the format's
+own call, which stays beside it (`each_format_writes_what_its_own_call_does`):
+
+| Name | Its own call | Its files |
+| --- | --- | --- |
+| `png` | `Page::render`, `Bitmap::to_png` | one a page |
+| `pbm` | `Page::render_bilevel`, `Bilevel::to_pbm` | one a page |
+| `pgm`, `ppm`, `pam`, `pkm` | `Page::render`, `Bitmap::to_netpbm` | one a page |
+| `svg` | `Page::to_svg` | one a page |
+| `command-stream` | `Page::command_stream` | one a page |
+| `page-xml` | `WordBoxes::page_xml` | one a page |
+| `pwg` | `PwgRaster` | one, written as the pages come |
+| `trace` | `TraceWriter` | one, as they come |
+| `text` | `TextPage::plain_text` | one, as they come |
+| `text-json`, `text-xml`, `text-html` | `TextWriter` | one, as they come |
+| `layout-text` | `Document::layout_text_ranges` | one, once all have come |
+| `markdown`, `chunks` | `Document::export`, with `Export::markdown` or `Chunks::to_json` | one, once all have come |
+| `tables-csv`, `tables-json`, `tables-markdown`, `tables-html` | `Document::tables`, `TableWriter` | one, once all have come |
+| `tsv`, `bbox-html`, `hocr`, `alto` | the call of that name of `WordBoxes` | one, once all have come |
+| `accessible-html` | `Document::accessible_html` | one, once all have come |
+| `pdf` | `write::save`, `Piece::save` or `write::save_archival` | one, once all have come |
+
+`OutputFormat::all` lists them, each with the extension and the media type of its files and
+whether each page is one, and `OutputFormat::named` finds one by its name, in capitals or not.
+A format is a line of one table, `FORMATS`, which says what makes it: one that is written from
+the picture of a page is that line, and the row of its own call in the tests.
+
+`OutputOptions` holds the options of each of those calls. What a format says itself is not
+read there: a page is drawn in grey for a `pgm` and in ink for a `pkm`, and the pages of
+`ExportOptions` are those that are written. What is read of several pages together, the
+tables and the text that go on over a page break, is read of each run of pages that follow on
+one another in the document as they are written (`a_run_of_pages_is_read_as_one`). The
+semantic HTML is of a whole document, and is refused for any other pages than all of them in
+their order (`what_is_not_written_is_said_by_name`).
+
+A `pdf` of all the pages in their order is the document as `write::save` writes it, and one of
+other pages is a document of those alone, with nothing in it of the rest, as `Piece::save`
+writes one ([editing](editing.md)). With `OutputOptions::archival` it is a PDF/A of that
+profile, or it is not written (`a_document_is_an_archival_one_where_it_is_asked_for`).
+
+A page of a `pwg` is drawn as `OutputOptions::pwg` has its header say: at its resolution, in
+its samples, one bit by its screening as the page is drawn, and the plates of a device where
+it has the type of one. Every second page is the back of a sheet, where there are two sides
+(`a_page_of_pwg_raster_is_what_its_header_says`).
+
+What a call says of its output comes with it, as `OutputPart::warnings`, and what a save did
+as `OutputPart::saved` (`what_is_said_of_an_output_comes_through`). A page that is refused
+leaves the file as it was, and the next one may be written
+(`a_page_that_is_refused_changes_nothing`).
+
 ## API
 
 Everything goes through the facade (ruling 11, [rulings](../rulings.md)):
@@ -1388,6 +1442,26 @@ AccessibleHtmlError>` writes a tagged document as semantic HTML, as above.
 held between 36 and 600) and `max_picture_bytes`; `AccessibleHtml` is the `markup` and its
 `warnings`, each an `AccessibleHtmlWarning`.
 
+`PageWriter` writes pages in any of the formats there are, as above:
+
+```rust
+use tinker_pdf::{OutputOptions, PageWriter};
+
+let mut options = OutputOptions::default();
+options.render.scale = 2.0;
+let mut writer = PageWriter::new(&document, "png", &options)?;
+for page in 0..document.page_count() {
+    let part = writer.page(page)?;
+    // `part.bytes` go to the end of the file `part.file`.
+}
+let rest = writer.finish()?;
+```
+
+`PageWriter::new(&Document, &str, &OutputOptions) -> Result<PageWriter, OutputError>`,
+`page(u32)` and `finish()`, each a `Result<OutputPart, OutputError>`, and `format()`, the
+`OutputFormat` that it writes. The error of a call that has one of its own is in
+`OutputError`: `AccessibleHtml`, `NotArchival` and `Pwg`.
+
 ## Refused by name
 
 | What | Typed variant | Why (one line) | See |
@@ -1396,6 +1470,11 @@ held between 36 and 600) and `max_picture_bytes`; `AccessibleHtml` is the `marku
 | The expansion and the description that a marked-content sequence with no `/MCID` states, in semantic HTML | none — the text of the sequence is written without them; its language and its `/ActualText` are read | the text of a page knows what each character reads as and its language, and not which such sequence it is in | 14.9.3, 14.9.5 |
 | Attributes that are owned by HTML, XML, RTF or another format, in semantic HTML, but for `start` and `value` of a list | none — they are not read | what they name is markup of a version the document chose, and the elements and attributes written are this writer's own | 14.8.5.2 |
 | The indents of a program's lines, in semantic HTML | none — each line starts at its first character | a page sets a line where it is to be, and draws no white space for that | 14.8.2.5 |
+| A name that no format has, to `PageWriter` | `OutputError::UnknownFormat { name }` | a name is not guessed at, nor told from an extension that several formats share | — |
+| Semantic HTML of other pages than all of a document's, in their order, from `PageWriter` | `OutputError::NotTheWhole` | an element goes over pages, and is what it is by the elements round it | 14.7.2 |
+| A page twice in an hOCR or an ALTO file, from `PageWriter` | `OutputError::PageAgain { page }` | every part of the file has an identifier made of its page's number, and no two may be alike | — |
+| A PDF or an ALTO file of no pages, from `PageWriter` | `OutputError::NoPages` | neither has a file of none | 7.7.3.2 |
+| PWG Raster of pixels that are not square, from `PageWriter` | `OutputError::Resolutions { cross_feed, feed }` | a page is rendered at one scale; `PwgRaster` takes a bitmap that was made at two | — |
 | Linearizing an incremental update | none — `linearize` is quietly dropped, documented on the field | an update appends to whatever layout the original had; claiming `/Linearized` over it would be a lie a reader believes | 7.5.6, Annex F |
 | Linearizing a document with no catalog or no pages | none — `linearize` returns no layout and the ordinary rewrite is emitted; `tpdf linearize`, which is asked for nothing else, refuses the document (`a_document_with_no_page_is_not_linearized`) | there is no first page to put first, and a file claiming `/Linearized` falsely is worse than an ordinary one | Annex F |
 | Linearizing a document that lists its pages again at more than 1 024 places, or pages with more on them than 16 MiB for all of the copies | none — the ordinary rewrite is emitted, as for a document without pages, and `tpdf linearize` refuses the document (`a_page_listed_too_often_is_written_plainly`) | each place takes a page of its own, and a few bytes of a file list one as often as they like | F.4.1 |
@@ -1442,6 +1521,12 @@ their order, the headings with their levels, the items of each list with their l
 cells of each table with what they span and head, the figures with their words, and the
 formulas (`every_committed_tagged_document_reads_back_as_its_structure_tree`). Whatever it
 writes there and in `hostile_input.rs`, the parser finds no error in.
+
+`crates/tinker-pdf/tests/writers.rs` has the own call of every format by its name, and holds
+the one writer to its bytes for documents that the tree commits and one that is made, under
+the defaults at few pixels a page and under options that are none of them, for all of their
+pages and for some, in order and out of it. A format that is registered and has no own call
+there fails it.
 
 In-module tests in `crates/tinker-pdf-cos/src/write/` pin the load-bearing
 invariants by name: `an_incremental_update_preserves_the_original_bytes_exactly`,

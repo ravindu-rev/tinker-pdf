@@ -146,15 +146,18 @@ impl Document {
     /// standing for the other where only one reads as a date.
     #[must_use]
     pub fn word_boxes(&self, options: &WordBoxOptions) -> WordBoxes {
+        let pages = self.pages();
+        let words = pages.iter().map(|page| page.word_boxes(options));
+        self.boxes_of(words.collect())
+    }
+
+    /// `pages`, which are some of this document's, with its dates.
+    pub(crate) fn boxes_of(&self, pages: Vec<WordPage>) -> WordBoxes {
         let metadata = self.metadata();
         let created = metadata.creation_date.as_deref().and_then(date_time);
         let modified = metadata.modification_date.as_deref().and_then(date_time);
         WordBoxes {
-            pages: self
-                .pages()
-                .iter()
-                .map(|page| page.word_boxes(options))
-                .collect(),
+            pages,
             created: created.clone().or_else(|| modified.clone()),
             modified: modified.or(created),
         }
