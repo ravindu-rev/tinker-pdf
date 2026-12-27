@@ -43,6 +43,19 @@ include!(concat!(env!("OUT_DIR"), "/single_byte.rs"));
 include!(concat!(env!("OUT_DIR"), "/multi_byte.rs"));
 
 /// One of the Encoding Standard's single-byte encodings.
+///
+/// ```
+/// use tinker_pdf_xml::encoding::SingleByte;
+///
+/// let found = SingleByte::ALL.into_iter().find(|encoding| encoding.name() == "KOI8-R");
+/// let koi8 = found.ok_or("it is one of them")?;
+/// assert_eq!(koi8, SingleByte::Koi8R);
+/// // "Привет", a byte to a letter, and none of them without one.
+/// assert_eq!(koi8.decode(b"\xF0\xD2\xC9\xD7\xC5\xD4"), ("Привет".to_owned(), 0));
+/// assert_eq!((koi8.char(0xF0), koi8.encode('П')), (Some('П'), Some(0xF0)));
+/// assert_eq!(koi8.encode('é'), None);
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SingleByte {
@@ -215,6 +228,20 @@ static EMPTY: [u16; 128] = [0; 128];
 /// labels [`Label::Unsupported`] with the name [`MultiByte::name`] gives,
 /// [`MultiByte::encode`] is the standard's encoder for it, and
 /// [`MultiByte::decode`] its decoder, of all but EUC-JP and ISO-2022-JP.
+///
+/// ```
+/// use tinker_pdf_xml::encoding::MultiByte;
+///
+/// let names = MultiByte::ALL.map(|encoding| encoding.name());
+/// assert_eq!(names[..3], ["GBK", "gb18030", "Big5"]);
+/// let shift_jis = MultiByte::named("Shift_JIS").ok_or("it is one of them")?;
+/// assert_eq!(shift_jis.encode("日本"), (b"\x93\xFA\x96\x7B".to_vec(), 0));
+/// assert_eq!(shift_jis.decode(b"\x93\xFA\x96\x7B"), Some(("日本".to_owned(), 0)));
+/// // A letter that it has no bytes for is written as a question mark, and counted.
+/// assert!(!shift_jis.holds('é'));
+/// assert_eq!(shift_jis.encode("é"), (b"?".to_vec(), 1));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MultiByte {

@@ -183,6 +183,18 @@ pub const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 /// whole part and never refunded, and the other three bound one element, one
 /// name or one nesting. Reading a per-item cap as the total is the mistake
 /// `MAX_SCRIPT_TOTAL` and `MAX_TILE_WORK` each exist to name.
+///
+/// ```
+/// use tinker_pdf_xml::{Error, Limits, Source};
+///
+/// // What stops a reader that takes elements two deep and no deeper.
+/// let limits = Limits { max_depth: 2, ..Limits::DEFAULT };
+/// let stops = |text: &'static str| {
+///     Source::new(text.as_bytes()).map(|source| source.reader(&limits).find_map(Result::err))
+/// };
+/// assert_eq!(stops("<page><text/></page>"), Ok(None));
+/// assert_eq!(stops("<page><text><b/></text></page>"), Ok(Some(Error::DepthCap)));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Element nesting. See [`limits::MAX_XML_DEPTH`].
@@ -403,6 +415,17 @@ pub enum Encoding {
 /// which: an unclosed comment swallows the rest of a page, an unclosed
 /// attribute value swallows the rest of a tag, and an unclosed element means
 /// the file simply stopped.
+///
+/// ```
+/// use tinker_pdf_xml::{Construct, Error, Limits, Source};
+///
+/// // A comment that nothing closes. It is what is named, and not the end that it runs into.
+/// let source = Source::new(b"<page><!-- Paid</page>")?;
+/// let error = source.reader(&Limits::DEFAULT).find_map(Result::err);
+/// assert_eq!(error, Some(Error::Unterminated(Construct::Comment)));
+/// assert_eq!(Construct::Comment.to_string(), "a comment");
+/// # Ok::<(), Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Construct {
     Comment,
@@ -452,6 +475,16 @@ impl fmt::Display for Construct {
 ///
 /// Remedy: correct the text at the place that the error names, with the program
 /// that wrote it.
+/// ```
+/// use tinker_pdf_xml::{Error, Limits, Source};
+///
+/// let stops = |text: &'static str| {
+///     Source::new(text.as_bytes())?.reader(&Limits::DEFAULT).try_for_each(|event| event.map(drop))
+/// };
+/// assert_eq!(stops("<page>Paid</page>"), Ok(()));
+/// assert_eq!(stops("<page>Paid</text>"), Err(Error::MismatchedEndTag));
+/// assert_eq!(stops("<page>&paid;</page>"), Err(Error::UnknownEntity));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Error {
     /// The bytes are not UTF-8, and nothing said they were anything else.
@@ -672,6 +705,16 @@ impl std::error::Error for Error {}
 /// a format whose element count is chosen by the file.
 ///
 /// Remedy: none is needed: the text is read as it was meant.
+/// ```
+/// use tinker_pdf_xml::{Limits, Source, Warning};
+///
+/// // Two hyphens are not allowed within a comment, and nothing is lost by them.
+/// let source = Source::new(b"<page><!-- Paid -- by Ada --></page>")?;
+/// let mut reader = source.reader(&Limits::DEFAULT);
+/// assert!(reader.by_ref().all(|event| event.is_ok()));
+/// assert_eq!(reader.warnings(), [Warning::DoubleHyphenInComment]);
+/// # Ok::<(), tinker_pdf_xml::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Warning {
     /// UTF-16 with no byte order mark, recognised from Appendix F's `3C 00` /
