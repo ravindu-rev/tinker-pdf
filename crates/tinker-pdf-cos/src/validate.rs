@@ -59,6 +59,26 @@ use crate::warn::{WarningKind, WarningSink};
 /// Which half of the verdict a rule belongs to.
 ///
 /// The split is a claim about *whose* defect it is, not about severity.
+///
+/// A program that writes files answers for how they are written, and not for what it was given:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     validate, CosDocument, DocumentBuilder, DocumentEditor, Object, Tier, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.set_entry("/Root/Pages/Count", Object::Int(7))?;
+/// # let document = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// let defects = validate(&document);
+/// // The document says that it has seven pages, and is written as it should be.
+/// let of = |tier: Tier| defects.iter().filter(|defect| defect.kind.tier() == tier).count();
+/// assert_eq!((of(Tier::Structure), of(Tier::Semantics)), (0, 1));
+/// assert_eq!(Tier::Semantics.as_str(), "semantics");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tier {
     /// File structure the writer owns whatever it was handed.
@@ -84,6 +104,25 @@ impl Tier {
 /// They are in the order in which one explains the next: where the objects are cannot be told of
 /// a file of a broken table, and what the document says is read last. `tpdf check --strict` exits
 /// by the first of them that has a defect.
+///
+/// ```
+/// # use tinker_pdf_cos::{validate, CosDocument, DefectCategory, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # let file = builder.finish();
+/// # let at = file.windows(10).position(|bytes| bytes == b"/Length 16").ok_or("no length")?;
+/// # let mut file = file.clone();
+/// # file[at..at + 10].copy_from_slice(b"/Length 99");
+/// # let document = CosDocument::open(file)?;
+/// // A line for each part of a file, of one whose content is not as long as it says.
+/// let defects = validate(&document);
+/// let lines: Vec<String> = DefectCategory::ALL.into_iter().map(|category| {
+///     let is_sound = defects.iter().all(|defect| defect.kind.category() != category);
+///     format!("{}: {}", category.as_str(), if is_sound { "sound" } else { "broken" })
+/// }).collect();
+/// assert_eq!(lines[..2], ["cross-reference: sound", "stream-lengths: broken"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DefectCategory {
     /// Where the objects are: `startxref`, the cross-reference tables and streams and the chain
@@ -145,6 +184,26 @@ impl DefectCategory {
 }
 
 /// One finding, addressed to the object or the byte that caused it.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     validate, CosDocument, Defect, DocumentBuilder, DocumentEditor, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.remove_entry("/Root/Pages/Kids/0/MediaBox")?;
+/// # let document = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// // A page that says of no size what it is.
+/// let defects: Vec<Defect> = validate(&document);
+/// let page = tinker_pdf_cos::pages::references(&document)[0];
+/// assert_eq!(defects.len(), 1);
+/// assert_eq!(defects[0].object, Some(page));
+/// // As a line of a report, which begins with the object.
+/// assert!(defects[0].to_string().contains(&page.to_string()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Defect {
     /// The indirect object it was found in, when the rule has one.
@@ -171,6 +230,25 @@ impl core::fmt::Display for Defect {
 /// Closed for the reason [`WarningKind`] is: a new rule is a deliberate change
 /// to what "valid" means here, and every consumer that matches exhaustively —
 /// the corpus report's per-kind counts among them — should be made to notice.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     validate, CosDocument, DefectCategory, DefectKind, DocumentBuilder, DocumentEditor,
+/// #     Object, Tier, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.set_entry("/Root/Pages/Count", Object::Int(7))?;
+/// # let document = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// let kind: DefectKind = validate(&document).first().ok_or("it is sound")?.kind;
+/// assert!(matches!(kind, DefectKind::PageCountWrong { .. }));
+/// // What it is called, for a report to be searched by, and what it is about.
+/// assert_eq!(kind.as_str(), "page-count-wrong");
+/// assert_eq!((kind.category(), kind.tier()), (DefectCategory::PageTree, Tier::Semantics));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DefectKind {
     // ---- the ladder itself, which is the first rule -----------------------
@@ -1125,6 +1203,17 @@ impl core::fmt::Display for DefectKind {
 }
 
 /// How many defects of each tier a verdict holds.
+///
+/// ```
+/// # use tinker_pdf_cos::{tier_counts, validate, CosDocument, DocumentBuilder, Tier};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = CosDocument::open(builder.finish())?;
+/// let counts = tier_counts(&validate(&document));
+/// // A sound file has none of either, and each is told all the same.
+/// assert_eq!((counts[&Tier::Structure], counts[&Tier::Semantics]), (0, 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn tier_counts(defects: &[Defect]) -> BTreeMap<Tier, usize> {
     let mut out = BTreeMap::new();
@@ -1137,6 +1226,19 @@ pub fn tier_counts(defects: &[Defect]) -> BTreeMap<Tier, usize> {
 }
 
 /// How many defects of each category a verdict holds, those with none among them.
+///
+/// ```
+/// # use tinker_pdf_cos::{category_counts, validate, CosDocument, DefectCategory, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let file = builder.finish();
+/// // Without its end a file says nothing of where its objects are.
+/// let cut = CosDocument::open(&file[..file.len() - 60])?;
+/// let counts = category_counts(&validate(&cut));
+/// assert!(counts[&DefectCategory::CrossReference] > 0);
+/// assert_eq!(counts[&DefectCategory::PageTree], 0, "its page is there");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn category_counts(defects: &[Defect]) -> BTreeMap<DefectCategory, usize> {
     let mut out = BTreeMap::from(DefectCategory::ALL.map(|category| (category, 0)));
@@ -1147,6 +1249,26 @@ pub fn category_counts(defects: &[Defect]) -> BTreeMap<DefectCategory, usize> {
 }
 
 /// How many defects of each kind a verdict holds, by label.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     kind_counts, validate, CosDocument, DocumentBuilder, DocumentEditor, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # for page in 0..2 {
+/// #     editor.remove_entry(&format!("/Root/Pages/Kids/{page}/MediaBox"))?;
+/// # }
+/// # let document = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// // Two of three pages do not say how large they are.
+/// let counts = kind_counts(&validate(&document));
+/// assert_eq!(counts.into_iter().collect::<Vec<_>>(), [("media-box-absent", 2)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn kind_counts(defects: &[Defect]) -> BTreeMap<&'static str, usize> {
     let mut out = BTreeMap::new();

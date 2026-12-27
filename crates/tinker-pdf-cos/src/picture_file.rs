@@ -33,6 +33,18 @@ use crate::tiff_embed::{
 use crate::webp_embed::webp_image;
 
 /// The format of a picture file.
+///
+/// ```
+/// # use tinker_pdf_cos::PictureFormat;
+/// # let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats");
+/// // Which files of a folder are pictures, by how they begin and not by what they are called.
+/// let format = |name: &str| -> std::io::Result<Option<PictureFormat>> {
+///     Ok(PictureFormat::of(&std::fs::read(format!("{folder}/{name}"))?))
+/// };
+/// assert_eq!(format("picture.png")?, Some(PictureFormat::Png));
+/// assert_eq!(format("notes.md")?, None);
+/// # Ok::<(), std::io::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PictureFormat {
@@ -85,6 +97,19 @@ impl PictureFormat {
 }
 
 /// Why a file, or a picture of one, is none a document holds whole.
+///
+/// ```
+/// # use tinker_pdf_cos::{PictureError, PictureFile};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+/// # let bytes = std::fs::read(file)?;
+/// assert_eq!(PictureFile::read(b"GPS").err(), Some(PictureError::UnknownFormat));
+/// let file = PictureFile::read(&bytes)?;
+/// assert_eq!(file.picture(1).err(), Some(PictureError::NoPicture));
+/// // The same file with its second half missing: it opens, and its picture does not.
+/// let half = PictureFile::read(&bytes[..bytes.len() / 2])?;
+/// assert!(half.picture(0).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PictureError {
@@ -166,6 +191,20 @@ impl<'a> PictureFile<'a> {
 
     /// The same of a file it holds itself, for one that is to outlive whoever
     /// read it.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{PictureFile, PictureFormat};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// /// A picture for as long as it is needed, from wherever the bytes came.
+    /// fn taken(bytes: Vec<u8>) -> Result<PictureFile<'static>, Box<dyn std::error::Error>> {
+    ///     // No more of it than a megabyte is ever decoded.
+    ///     Ok(PictureFile::read_owned(bytes)?.within(1 << 20))
+    /// }
+    /// let file = taken(std::fs::read(file)?)?;
+    /// assert_eq!((file.format(), file.pictures()), (PictureFormat::Png, 1));
+    /// assert_eq!(file.picture(0)?.size(), (48, 32));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// As [`PictureFile::read`].
@@ -318,6 +357,26 @@ fn raster(raster: RasterImageData) -> (Held, bool) {
 
 /// One picture of a [`PictureFile`], whole, as [`crate::DocumentBuilder::add_image`]
 /// takes one.
+///
+/// ```
+/// # use tinker_pdf_cos::{DocumentBuilder, Picture, PictureFile};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+/// # let bytes = std::fs::read(file)?;
+/// let picture: Picture = PictureFile::read(&bytes)?.picture(0)?;
+/// let mut builder = DocumentBuilder::new();
+/// assert!(builder.add_image(b"Im", &picture.image()));
+/// // The way up it is to be shown, where its file says one.
+/// if let Some(orientation) = picture.shown().orientation {
+///     builder.orient_image(b"Im", orientation);
+/// }
+/// let (width, height) = picture.size();
+/// let (width, height) = (f64::from(width), f64::from(height));
+/// builder.add_page(width, height, |page| page.image(b"Im", 0.0, 0.0, width, height));
+/// // It is in the document as the file has it, and nothing of it was coded again.
+/// assert!(picture.passed_through());
+/// # assert!(!builder.finish().is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct Picture {
     held: Held,
     shown: PictureShown,

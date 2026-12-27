@@ -59,6 +59,29 @@ fn lowest(one: Option<ObjRef>, other: Option<ObjRef>) -> Option<ObjRef> {
 /// A count is what the operation did, not what it was worth: a cache lookup
 /// counts whether or not the entry it found held anything, and a glyph shown
 /// counts whether or not anything could be drawn for it.
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, Stats, Work};
+/// # let file = |pages: u32| {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     for _ in 0..pages {
+/// #         builder.add_page(200.0, 100.0, |_| {});
+/// #     }
+/// #     builder.finish()
+/// # };
+/// let opened = |file: Vec<u8>| -> Result<Stats, Box<dyn std::error::Error>> {
+///     let work = Work::new();
+///     CosDocument::open_counted(file, &work)?;
+///     Ok(work.stats())
+/// };
+/// let (one, ten) = (opened(file(1))?, opened(file(10))?);
+/// // Nine pages more are eighteen objects more, and as many entries of the table.
+/// assert_eq!(ten.xref_entries_read - one.xref_entries_read, 18);
+/// // Of both together, and how many steps it was in all.
+/// let both = one + ten;
+/// assert_eq!(both.work(), one.work() + ten.work());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Stats {
@@ -1069,6 +1092,25 @@ impl AddAssign for Stats {
 ///
 /// One `Work` an operation, never one a document: a document is read by many
 /// threads at once, and a count kept on it would mix their operations.
+///
+/// ```
+/// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, Work};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # }
+/// # let file = builder.finish();
+/// // One tally for all that is done to open a document and to read what its pages draw.
+/// let work = Work::new();
+/// let document = CosDocument::open_counted(file, &work)?;
+/// for page in pages::collect(&document) {
+///     pages::content_bytes_counted(&document, &page, Some(&work));
+/// }
+/// let stats = work.stats();
+/// assert_eq!(stats.streams_decoded, 3);
+/// assert!(stats.tokens_lexed > 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Default)]
 pub struct Work {
     counts: Mutex<Tally>,

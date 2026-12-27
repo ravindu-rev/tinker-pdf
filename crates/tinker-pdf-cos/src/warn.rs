@@ -16,6 +16,25 @@ use crate::object::ObjRef;
 use crate::work::{Counter, Work};
 
 /// One leniency action, addressed to the byte that caused it.
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, Warning};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # let file = builder.finish();
+/// # let at = file.windows(10).position(|bytes| bytes == b"/Length 16").ok_or("no length")?;
+/// # let mut file = file.clone();
+/// # file[at..at + 10].copy_from_slice(b"/Length 99");
+/// # let document = CosDocument::open(file)?;
+/// // A content stream is shorter than it says, and is read as far as it goes.
+/// let page = tinker_pdf_cos::pages::at(&document, 0).ok_or("no page")?;
+/// let content = tinker_pdf_cos::pages::contents(&document, &page)[0];
+/// assert!(document.stream_decoded(content)?.starts_with(b"0 0 100 50 re f"));
+/// let warnings: Vec<Warning> = document.warnings();
+/// let told = warnings.iter().find(|warning| warning.object == Some(content));
+/// assert!(told.is_some_and(|warning| warning.to_string().contains("length")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Warning {
     /// Offset into the document buffer of the byte that triggered the repair.
@@ -40,6 +59,23 @@ impl fmt::Display for Warning {
 ///
 /// Closed on purpose: a new leniency rule is a deliberate change to documented
 /// behaviour, and callers that match exhaustively should be forced to notice.
+///
+/// ```
+/// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, WarningKind};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut file = builder.finish();
+/// # let at = file.windows(13).position(|bytes| bytes == b"[0 0 200 100]").ok_or("no box")?;
+/// # file[at..at + 13].copy_from_slice(b"[0 0 000 000]");
+/// # let document = CosDocument::open(file)?;
+/// // A page of no size is taken to be a letter's, which is no repair of how it is written.
+/// assert_eq!(pages::at(&document, 0).map(|page| page.size()), Some((612.0, 792.0)));
+/// let kinds: Vec<WarningKind> = document.warnings().iter().map(|warning| warning.kind).collect();
+/// assert!(kinds.contains(&WarningKind::MediaBoxMissing));
+/// assert_eq!(WarningKind::MediaBoxMissing.as_str(), "media-box-missing");
+/// assert!(!WarningKind::MediaBoxMissing.is_a_repair());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WarningKind {
     /// 7.6: something the security handler tolerated reaching its answer.
@@ -716,6 +752,27 @@ pub enum WarningKind {
 
 /// What kind of token made a type 4 function's program unreadable
 /// ([`WarningKind::CalculatorTokenRefused`]), by 7.10.5.1's subset.
+///
+/// What the maker of a document is told, one of whose colours a program works out that does not
+/// read:
+///
+/// ```
+/// # use tinker_pdf_cos::{CalculatorToken, CosDocument, DocumentBuilder, WarningKind};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = CosDocument::open(builder.finish())?;
+/// # let word = document.intern(b"min");
+/// # document.warn(WarningKind::CalculatorTokenRefused(CalculatorToken::Operator, word));
+/// let mut told = Vec::new();
+/// for warning in document.warnings() {
+///     if let WarningKind::CalculatorTokenRefused(token, word) = warning.kind {
+///         let word = document.name_bytes(word).ok_or("a name of another document")?;
+///         told.push(format!("{} {}", token.as_str(), String::from_utf8_lossy(&word)));
+///     }
+/// }
+/// assert_eq!(told, ["operator min"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CalculatorToken {
     /// An executable name Table 42 does not list — `min`, `def`, a
@@ -751,6 +808,24 @@ impl CalculatorToken {
 
 /// Which instance of an embedded multiple-master program a font was drawn
 /// at ([`WarningKind::MultipleMasterInstance`]).
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, MultipleMasterInstance, WarningKind};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = CosDocument::open(builder.finish())?;
+/// # let drawn = MultipleMasterInstance::DefaultNoCoordinates;
+/// # document.warn(WarningKind::MultipleMasterInstance(drawn));
+/// // Whether a font was drawn as heavy and as wide as its document asks for.
+/// let drawn = document.warnings().into_iter().find_map(|warning| match warning.kind {
+///     WarningKind::MultipleMasterInstance(instance) => Some(instance),
+///     _ => None,
+/// });
+/// let drawn: MultipleMasterInstance = drawn.ok_or("no such font")?;
+/// assert_ne!(drawn, MultipleMasterInstance::Design);
+/// assert_eq!(drawn.as_str(), "default-no-coordinates");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MultipleMasterInstance {
     /// The design coordinates the font's `/BaseFont` carries, by the

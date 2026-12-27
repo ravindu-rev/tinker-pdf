@@ -224,10 +224,6 @@ tinker_pdf_3d::shown
 tinker_pdf_3d::texture
 tinker_pdf_3d::u3d
 tinker_pdf_cos::doc
-tinker_pdf_cos::picture_file
 tinker_pdf_cos::source
 tinker_pdf_cos::streams
-tinker_pdf_cos::validate
-tinker_pdf_cos::warn
-tinker_pdf_cos::work
 tinker_pdf_cos::xref
