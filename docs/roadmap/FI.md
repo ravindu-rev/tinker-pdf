@@ -298,7 +298,7 @@ it.
 | --- | --- | --- | --- | --- | --- |
 | FI-12.1 | build | JPEG XR's fixed-point, half-float and float formats, converted to the pipeline's precision. | `crates/tinker-pdf-filters/src/jxr/container.rs`, `crates/tinker-pdf-filters/src/jxr/colour.rs` | Fixtures from a real encoder decode within the lossless identity or the bound computed in the test. | H-106 |
 | FI-12.2 | build | Packed sub-byte depths, CMYK, CMYKDIRECT, NCOMPONENT and RGBE, and every pixel-format GUID the specification lists. | `crates/tinker-pdf-filters/src/jxr/container.rs`, `crates/tinker-pdf-filters/src/jxr/colour.rs`, `crates/tinker-pdf-filters/src/jxr/headers.rs` | Fixtures from a real encoder decode within the identity or the bound. | FI-12.1 |
-| FI-12.3 | build | The interleaved alpha plane, YUV420, YUV422 and YUVK, and a windowed origin. | `crates/tinker-pdf-filters/src/jxr/mod.rs`, `crates/tinker-pdf-filters/src/jxr/colour.rs`, `crates/tinker-pdf-filters/src/jxr/tests/refusals.rs`, `docs/features/filters.md` | Fixtures from a real encoder decode within the identity or the bound; the refusal tests keep only what the specification leaves undefined. | FI-12.2 |
+| FI-12.3 | build | The interleaved alpha plane, YUV420, YUV422 and YUVK, and a windowed origin. An alpha image of its own that sets `ALPHA_IMAGE_PLANE_FLAG` (T.832 A.7.29) as well, which is refused now, so that its file opens opaque. | `crates/tinker-pdf-filters/src/jxr/mod.rs`, `crates/tinker-pdf-filters/src/jxr/colour.rs`, `crates/tinker-pdf-filters/src/jxr/tests/refusals.rs`, `docs/features/filters.md` | Fixtures from a real encoder decode within the identity or the bound; the refusal tests keep only what the specification leaves undefined. | FI-12.2 |
 
 ## FI-13 — JPEG 2000 Part 2
 
