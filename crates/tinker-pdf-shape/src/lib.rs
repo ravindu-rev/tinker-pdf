@@ -59,19 +59,39 @@
 //!
 //! # Worked example
 //!
-//! ```no_run
+//! ```
+//! # // A face of four glyphs, 500 units wide each. Its `GSUB` joins 1 and 2 into 3, by
+//! # // `liga`; its `GPOS` draws a 2 that follows a 3 fifty units closer, by `kern`.
+//! # let bytes = |words: &[u16]| Vec::from_iter(words.iter().flat_map(|word| word.to_be_bytes()));
+//! # let layout = |feature: [u16; 2], kind: u16, subtable: [u16; 12]| {
+//! #     let scripts = [1, 0x6C61, 0x746E, 8, 4, 0, 0, 0xFFFF, 1, 0];
+//! #     let features = [1, feature[0], feature[1], 8, 0, 1, 0];
+//! #     let lookups = [1, 4, kind, 0, 1, 8];
+//! #     bytes(&[&[1, 0, 10, 30, 44][..], &scripts, &features, &lookups, &subtable].concat())
+//! # };
+//! # let tables: [(&[u8; 4], Vec<u8>); 4] = [
+//! #     (b"GPOS", layout([0x6B65, 0x726E], 2, [1, 18, 4, 0, 1, 12, 1, 2, 0xFFCE, 1, 1, 3])),
+//! #     (b"GSUB", layout([0x6C69, 0x6761], 4, [1, 18, 1, 8, 1, 4, 3, 2, 2, 1, 1, 1])),
+//! #     (b"hhea", bytes(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])),
+//! #     (b"hmtx", bytes(&[500, 0, 0, 0, 0])),
+//! # ];
+//! # let (mut face_bytes, mut data) = (bytes(&[1, 0, 4, 0, 0, 0]), vec![0; 0]);
+//! # for (tag, table) in &tables {
+//! #     let (at, length) = ((12 + 16 * tables.len() + data.len()) as u32, table.len() as u32);
+//! #     face_bytes.extend([**tag, [0; 4], at.to_be_bytes(), length.to_be_bytes()].concat());
+//! #     data.extend(table);
+//! # }
+//! # face_bytes.extend(data);
 //! use tinker_pdf_font::Sfnt;
 //! use tinker_pdf_shape::{Buffer, Layout, Limits, MarkWidths, Tag};
 //!
-//! # fn shape(face_bytes: &[u8]) -> Option<()> {
-//! let face = Sfnt::parse(face_bytes)?;
+//! let face = Sfnt::parse(&face_bytes).ok_or("it is a face")?;
 //! let layout = Layout::parse(&face);
 //!
-//! let mut buffer = Buffer::from_glyphs(&[24, 25, 26]);
+//! let mut buffer = Buffer::from_glyphs(&[1, 2, 2]);
 //! for at in 0..buffer.len() {
-//!     let glyph = buffer.glyph(at)?.glyph;
-//!     let advance = i32::from(face.advance(glyph).unwrap_or(0));
-//!     buffer.glyph_mut(at)?.x_advance = advance;
+//!     let glyph = buffer.glyph_mut(at).ok_or("it is there")?;
+//!     glyph.x_advance = i32::from(face.advance(glyph.glyph).unwrap_or(0));
 //! }
 //!
 //! let limits = Limits::for_glyphs(buffer.len());
@@ -83,8 +103,10 @@
 //!     let lookups = gpos.lookups_for(Tag::new(b"latn"), None, &[Tag::new(b"kern")]);
 //!     layout.position(&mut buffer, &lookups, limits, MarkWidths::default());
 //! }
-//! # Some(())
-//! # }
+//! // The face's ligature of 1 and 2, drawn closer to the 2 after it.
+//! let drawn = buffer.glyphs().iter().map(|glyph| (glyph.glyph, glyph.x_advance));
+//! assert_eq!(drawn.collect::<Vec<_>>(), [(3, 450), (2, 500)]);
+//! # Ok::<(), &str>(())
 //! ```
 
 #![forbid(unsafe_code)]

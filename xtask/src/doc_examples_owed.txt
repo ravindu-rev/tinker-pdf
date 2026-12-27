@@ -329,4 +329,3 @@ tinker_pdf_cos::write::roles
 tinker_pdf_cos::write::sink
 tinker_pdf_cos::write::syntax
 tinker_pdf_cos::xref
-tinker_pdf_shape::bidi

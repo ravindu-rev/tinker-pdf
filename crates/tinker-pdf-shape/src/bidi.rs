@@ -121,6 +121,17 @@ impl Level {
 }
 
 /// What paragraph direction the caller wants.
+///
+/// ```
+/// use tinker_pdf_shape::bidi::{order_units, BaseDirection};
+///
+/// // A number and a word of Hebrew, and the order they are drawn in from the left.
+/// let units = ["9", " ", "\u{5D0}", "\u{5D1}"];
+/// assert_eq!(order_units(&units, BaseDirection::LeftToRight), [0, 1, 3, 2]);
+/// assert_eq!(order_units(&units, BaseDirection::RightToLeft), [3, 2, 1, 0]);
+/// // The first letter decides, and that is a Hebrew one.
+/// assert_eq!(order_units(&units, BaseDirection::Auto), [3, 2, 1, 0]);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BaseDirection {
     /// Rules P2 and P3: the direction of the first strong character, and left
