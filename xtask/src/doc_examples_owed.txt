@@ -8,8 +8,6 @@ tinker_pdf::artwork
 tinker_pdf::barcode
 tinker_pdf::bilevel
 tinker_pdf::cache
-tinker_pdf::cbz
-tinker_pdf::cbz::comic_info
 tinker_pdf::clean
 tinker_pdf::colour_glyphs
 tinker_pdf::command_stream

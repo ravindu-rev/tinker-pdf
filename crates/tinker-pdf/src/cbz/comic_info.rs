@@ -4,6 +4,42 @@
 //! Feature documentation: `docs/features/cbz.md`; the design is
 //! `docs/design/comic-archives.md`.
 //!
+//! # The file, read
+//!
+//! What a comic's file says, and what its document is given of it:
+//!
+//! ```
+//! use tinker_pdf::cbz::comic_info::{is_comic_info, parse};
+//! use tinker_pdf::ComicInfo;
+//!
+//! let file = "<ComicInfo><Series>The Mill</Series><Number>3</Number><Writer>J. Marsh</Writer>\
+//! <Penciller>A. Reed</Penciller><Summary>The river takes it.</Summary></ComicInfo>";
+//! assert!(is_comic_info("comicinfo.XML") && !is_comic_info("extras/ComicInfo.xml"));
+//! let info: ComicInfo =
+//!     parse(file.as_bytes(), &tinker_pdf::XmlLimits::DEFAULT).unwrap_or_default();
+//! assert_eq!((info.series(), info.number()), (Some("The Mill"), Some("3")));
+//! assert_eq!((info.writer(), info.penciller()), (Some("J. Marsh"), Some("A. Reed")));
+//! assert_eq!((info.title(), info.summary()), (None, Some("The river takes it.")));
+//! // It has no title of its own, so the document is called by the series.
+//! let entries = info.info_entries();
+//! assert_eq!(entries[0], (&b"Title"[..], "The Mill #3".to_owned()));
+//! assert_eq!(entries[1], (&b"Author"[..], "J. Marsh, A. Reed".to_owned()));
+//! ```
+//!
+//! Whatever is wrong with it is named, and one that says nothing is not wrong:
+//!
+//! ```
+//! use tinker_pdf::cbz::comic_info::{parse, MAX_COMIC_INFO_BYTES};
+//! use tinker_pdf::{ComicInfoDefect, XmlLimits};
+//!
+//! let read = |file: &str| parse(file.as_bytes(), &XmlLimits::DEFAULT);
+//! assert_eq!(read("<html/>"), Err(ComicInfoDefect::NotComicInfo));
+//! assert_eq!(read("<ComicInfo><Title>The Mill"), Err(ComicInfoDefect::Unreadable));
+//! let long = "<ComicInfo/>".to_owned() + &" ".repeat(MAX_COMIC_INFO_BYTES);
+//! assert_eq!(read(&long), Err(ComicInfoDefect::TooLarge));
+//! assert!(read("<ComicInfo/>").is_ok_and(|info| info.is_empty()));
+//! ```
+//!
 //! # What changed, and what deliberately did not
 //!
 //! Gap 29 skipped this file by name and was right to, three times over: an

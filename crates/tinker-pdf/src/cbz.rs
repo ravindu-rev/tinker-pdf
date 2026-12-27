@@ -5,6 +5,146 @@
 //! are pages, in what order, at what size, and what a page that cannot be
 //! built looks like.
 //!
+//! # A comic, read
+//!
+//! An archive of pictures opens as any document does, and says what it was:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/comic.cbz");
+//! # let file = std::fs::read(path).expect("the comic is there");
+//! use tinker_pdf::{ArchiveReport, ComicInfo, Document, PageOrigin};
+//!
+//! let comic = Document::open(file)?;
+//! let report: &ArchiveReport = comic.archive().ok_or("it was an archive")?;
+//! let names = report.pages().iter().map(|page: &PageOrigin| page.name.as_str());
+//! assert_eq!(names.collect::<Vec<_>>(), ["panel 1.png", "panel 2.png"]);
+//! let info: &ComicInfo = report.comic_info().ok_or("it says what it is called")?;
+//! assert_eq!(info.title(), Some("Two Panels"));
+//! assert!(report.warnings().is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! The report has more of a document that was no comic, which tells what each
+//! was:
+//!
+//! ```
+//! # let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata");
+//! # let read = |name| std::fs::read(format!("{data}/{name}"));
+//! use tinker_pdf::Document;
+//!
+//! let kind = |document: &Document| match document.archive() {
+//!     None => "a PDF".to_owned(),
+//!     Some(report) => match (report.xps_dialect(), report.layout(), report.book_cost()) {
+//!         (Some(_), ..) => format!("a fixed document, of {} parts", report.parsed_parts()),
+//!         (_, Some(laid), Some(cost)) => {
+//!             format!(
+//!                 "a book, of {} chapters on pages {} points wide",
+//!                 cost.spine_items, laid.page.0
+//!             )
+//!         }
+//!         _ => format!("a comic, and {} bytes as a PDF", report.synthesised_bytes()),
+//!     },
+//! };
+//! assert_eq!(kind(&Document::open(read("simple-text.pdf")?)?), "a PDF");
+//! assert_eq!(kind(&Document::open(read("formats/pages.xps")?)?), "a fixed document, of 4 parts");
+//! let book = Document::open(read("formats/book.epub")?)?;
+//! assert_eq!(kind(&book), "a book, of 2 chapters on pages 432 points wide");
+//! let comic = Document::open(read("formats/comic.cbz")?)?;
+//! assert_eq!(kind(&comic), format!("a comic, and {} bytes as a PDF", comic.cos().bytes().len()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! An archive may also be opened by itself, looked into, and then made into
+//! pages:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/comic.cbz");
+//! # let file = std::fs::read(path).expect("the comic is there");
+//! use tinker_pdf::cbz::{
+//!     image_format, open_archive, pages_from_archive, read_entry, ImageFormat, Limits,
+//! };
+//!
+//! let limits = Limits::DEFAULT;
+//! let mut archive = open_archive(&file[..], &limits.zip)?;
+//! let mut pictures = Vec::new();
+//! for index in 0..archive.entries().len() {
+//!     let Ok(bytes) = read_entry(&mut archive, index) else {
+//!         continue; // It is encrypted, or damaged: its page says so.
+//!     };
+//!     pictures.extend(image_format(&bytes));
+//! }
+//! // By what they begin with, and not by their names: there is one entry more, of text.
+//! assert_eq!(pictures, [ImageFormat::Png, ImageFormat::Png]);
+//! let (pdf, report) = pages_from_archive(archive, &limits)?;
+//! assert!(pdf.starts_with(b"%PDF-") && report.pages().len() == 2);
+//! # Ok::<(), tinker_pdf::ArchiveRefusal>(())
+//! ```
+//!
+//! The other three containers have a door each. Here is a comic of one picture
+//! in each of them:
+//!
+//! ```
+//! # let gif = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xFF\xFF\xFF,\0\0\0\0\x01\0\x01\0\0\x02\x02D\
+//! #     \x01\0;";
+//! # let sevenz = b"7z\xBC\xAF'\x1C\0\x04\x01\xDC\xCF.#\0\0\0\0\0\0\0,\0\0\0\0\0\0\0\x0B\x1D\
+//! #     \xF6MGIF89a\x01\0\x01\0\x80\0\0\0\0\0\xFF\xFF\xFF,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\
+//! #     \0;\x01\x04\x06\0\x01\t#\0\x07\x0B\x01\0\x01\x01\0\x0C#\n\x01}\x01%(\0\0\x05\x01\x11\
+//! #     \r\01\0.\0g\0i\0f\0\0\0\0\0";
+//! # let rar = b"Rar!\x1A\x07\x01\0\xC5\x1A32\x03\x01\0\0%\x1E\xB0F\x12\x02\x02#\x04# }\x01%(\
+//! #     \0\x01\x051.gifGIF89a\x01\0\x01\0\x80\0\0\0\0\0\xFF\xFF\xFF,\0\0\0\0\x01\0\x01\0\0\
+//! #     \x02\x02D\x01\0;\x19\xB2:5\x03\x05\0\0";
+//! # let mut tar = vec![0; 512];
+//! # tar[..5].copy_from_slice(b"1.gif");
+//! # tar[124..135].copy_from_slice(format!("{:011o}", gif.len()).as_bytes());
+//! # tar[156] = b'0';
+//! # tar[257..265].copy_from_slice(b"ustar\x0000");
+//! # tar[148..156].copy_from_slice(b"        ");
+//! # let sum: u32 = tar.iter().map(|&byte| u32::from(byte)).sum();
+//! # tar[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+//! # tar.extend_from_slice(gif);
+//! # tar.resize(2048, 0);
+//! use tinker_pdf::cbz::{container, open_rar, open_sevenz, open_tar, Limits};
+//! use tinker_pdf::cbz::{pages_from_rar, pages_from_sevenz, pages_from_tar};
+//! use tinker_pdf::{ArchiveRefusal, Container};
+//!
+//! let limits = Limits::DEFAULT;
+//! for file in [&tar[..], sevenz, rar] {
+//!     let (_, report) = match container(file) {
+//!         Some(Container::Tar) => pages_from_tar(open_tar(file, &limits.tar)?, &limits)?,
+//!         Some(Container::SevenZip) => {
+//!             pages_from_sevenz(open_sevenz(file, &limits.sevenz)?, &limits)?
+//!         }
+//!         Some(Container::Rar) => pages_from_rar(open_rar(file, &limits.rar)?, &limits)?,
+//!         _ => return Err(ArchiveRefusal::NotAZip),
+//!     };
+//!     assert_eq!(report.pages()[0].name, "1.gif");
+//! }
+//! # Ok::<(), ArchiveRefusal>(())
+//! ```
+//!
+//! What is made of an archive is bounded, and a caller may hold it to less. A
+//! page costs its picture and a little beside it, and so does the document:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/comic.cbz");
+//! # let file = std::fs::read(path).expect("the comic is there");
+//! use tinker_pdf::cbz::{
+//!     synthesise, Limits, DOCUMENT_OVERHEAD, MAX_SYNTHESISED_PDF, PAGE_OVERHEAD,
+//! };
+//! use tinker_pdf::{ArchiveRefusal, Container};
+//!
+//! // Two pages without their pictures, which come to less than the file that they are in.
+//! let pages = DOCUMENT_OVERHEAD + 2 * PAGE_OVERHEAD;
+//! let made = |max_synthesised: usize| {
+//!     let limits = Limits { max_synthesised, ..Limits::DEFAULT };
+//!     synthesise(Container::Zip, &file, &limits).map(|(pdf, _)| pdf.len())
+//! };
+//! assert_eq!(made(pages), Err(ArchiveRefusal::TooLarge));
+//! assert!(made(pages + file.len())? <= pages + file.len());
+//! assert!(pages + file.len() < MAX_SYNTHESISED_PDF);
+//! # Ok::<(), ArchiveRefusal>(())
+//! ```
+//!
 //! # Why this is in the facade and not below it
 //!
 //! Ruling 8 keeps the leaves PDF-free — `tinker-pdf-zip` turns bytes into
@@ -154,6 +294,17 @@ pub use comic_info::{ComicInfo, ComicInfoDefect, MAX_COMIC_INFO_BYTES};
 /// Reachable: `a_page_count_past_the_cap_is_refused_by_name` builds the real
 /// 4 097-entry archive rather than lowering the constant, because a cap proved
 /// only against a lowered copy of itself has not been proved to fire.
+///
+/// How many comics a series of scans has to be packed into, for each of them to
+/// open:
+///
+/// ```
+/// use tinker_pdf::cbz::MAX_CBZ_PAGES;
+///
+/// let scans: Vec<String> = (1..=10_000).map(|scan| format!("{scan}.png")).collect();
+/// let comics: Vec<&[String]> = scans.chunks(MAX_CBZ_PAGES).collect();
+/// assert_eq!(comics.len(), 3);
+/// ```
 pub const MAX_CBZ_PAGES: usize = 4_096;
 
 /// The most bytes the synthesiser may hand [`tinker_pdf_cos::CosDocument`].
@@ -339,6 +490,23 @@ pub fn container(bytes: &[u8]) -> Option<Container> {
 // ---- Refusals and reports ---------------------------------------------------
 
 /// Why a container this build recognises could not be opened as a document.
+///
+/// An archive with nothing in it that could be a page is no document of none:
+///
+/// ```
+/// # use tinker_pdf_zip::write::{EntryOptions, Writer};
+/// # let mut zip = Writer::new(Vec::new());
+/// # zip.add("notes.txt", b"Paid on 9 March", &EntryOptions::STORED)?;
+/// # let file = zip.finish()?;
+/// use tinker_pdf::{ArchiveRefusal, Document, OpenError};
+///
+/// let Some(OpenError::UnsupportedArchive(why)) = Document::open(file).err() else {
+///     return Err("it is an archive".into());
+/// };
+/// assert_eq!(why, ArchiveRefusal::NoImages);
+/// assert_eq!(why.to_string(), "a valid archive with no image entries");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ArchiveRefusal {
@@ -557,6 +725,44 @@ pub enum ArchiveRefusal {
 
 /// A total that the pages of a container come to together, and that one document of them may
 /// not pass ([`ArchiveWarning::PagesApart`]).
+///
+/// A comic of files with many pages each, which are more together than a
+/// document may have. It is refused as a whole, and read by ranges it has each
+/// page by itself:
+///
+/// ```
+/// # use tinker_pdf_zip::write::{EntryOptions, Writer};
+/// # // A TIFF of 64 pages, each a dot.
+/// # let mut tiff = [&b"II*\0"[..], &12u32.to_le_bytes(), &[0xFF, 0, 0, 0]].concat();
+/// # for page in 1..=64 {
+/// #     tiff.extend(7u16.to_le_bytes());
+/// #     for (tag, value) in
+/// #         [(256, 1), (257, 1), (259, 1), (262, 1), (273, 8), (278, 1), (279, 1u32)]
+/// #     {
+/// #         tiff.extend(u16::to_le_bytes(tag));
+/// #         tiff.extend([4, 0, 1, 0, 0, 0]);
+/// #         tiff.extend(value.to_le_bytes());
+/// #     }
+/// #     let next = if page == 64 { 0 } else { tiff.len() as u32 + 4 };
+/// #     tiff.extend(next.to_le_bytes());
+/// # }
+/// # let mut zip = Writer::new(Vec::new());
+/// # for chapter in 0..=tinker_pdf::cbz::MAX_CBZ_PAGES / 64 {
+/// #     zip.add(&format!("{chapter}.tif"), &tiff, &EntryOptions::DEFLATED)?;
+/// # }
+/// # let file = zip.finish()?;
+/// use std::sync::Arc;
+/// use tinker_pdf::cbz::MAX_CBZ_PAGES;
+/// use tinker_pdf::{ArchiveTotal, ArchiveWarning, Document, SliceSource};
+///
+/// assert!(Document::open(file.clone()).is_err());
+/// let comic = Document::open_streaming(Arc::new(SliceSource::new(file)))?;
+/// assert!(comic.page_count() as usize > MAX_CBZ_PAGES);
+/// assert_eq!(comic.page(MAX_CBZ_PAGES as u32).ok_or("a page")?.size(), (1.0, 1.0));
+/// let warnings = comic.archive().ok_or("a report")?.warnings();
+/// assert_eq!(warnings, [ArchiveWarning::PagesApart(ArchiveTotal::Pages)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ArchiveTotal {
@@ -700,6 +906,24 @@ pub enum ImageFormat {
 /// fault and a host acts on them differently: the book is wrong in the first,
 /// the book is beyond this build in the second and third, and this build is
 /// wrong -- or the bytes are -- in the fourth.
+///
+/// A picture in a format that a page of the web need not have, and is not given
+/// here either:
+///
+/// ```
+/// use tinker_pdf::cbz::{ImageDefect, ImageFormat};
+/// use tinker_pdf::{ArchiveWarning, DocumentBuilder, FromHtml, PageBox};
+///
+/// // The first bytes of a TIFF, which say what it is.
+/// let markup = r#"<div>Seal: <img src="data:image/tiff;base64,SUkqAA=="/></div>"#;
+/// let (_, report) = DocumentBuilder::from_html(markup, "", PageBox::default())?;
+/// let Some(ArchiveWarning::ImageNotDrawn { defect, images, .. }) = report.warnings().first()
+/// else {
+///     return Err("the picture is named".into());
+/// };
+/// assert_eq!((*defect, *images), (ImageDefect::UnsupportedFormat(ImageFormat::Tiff), 1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ImageDefect {
@@ -744,6 +968,29 @@ pub enum ImageDefect {
 }
 
 /// Why a page is a placeholder rather than the picture the archive holds.
+///
+/// A comic whose second page is cut off has as many pages as it had:
+///
+/// ```
+/// # let gif = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xFF\xFF\xFF,\0\0\0\0\x01\0\x01\0\0\x02\x02D\
+/// #     \x01\0;";
+/// # use tinker_pdf_zip::write::{EntryOptions, Writer};
+/// # let mut zip = Writer::new(Vec::new());
+/// # for (name, picture) in [("1.gif", &gif[..]), ("2.gif", &gif[..10]), ("3.gif", &gif[..])] {
+/// #     zip.add(name, picture, &EntryOptions::STORED)?;
+/// # }
+/// # let file = zip.finish()?;
+/// use tinker_pdf::{ArchiveWarning, Document, PageDefect};
+///
+/// let comic = Document::open(file)?;
+/// assert_eq!(comic.page_count(), 3);
+/// let report = comic.archive().ok_or("a report")?;
+/// let defect = PageDefect::Undecodable;
+/// assert_eq!(report.warnings(), [ArchiveWarning::PlaceholderPage { page: 1, defect }]);
+/// let defects = report.pages().iter().map(|page| page.defect);
+/// assert_eq!(defects.collect::<Vec<_>>(), [None, Some(defect), None]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PageDefect {
@@ -801,6 +1048,24 @@ pub enum PageDefect {
 ///
 /// Recorded at open, because open is where the knowledge is: by the time a page
 /// is rendered the entry it came from is gone.
+///
+/// A page of the web that names a style sheet, which nobody has here, and is
+/// set without it:
+///
+/// ```
+/// use tinker_pdf::{ArchiveWarning, Document};
+///
+/// let markup = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head>
+///   <link rel="stylesheet" href="note.css"/></head><body><p>A note.</p></body></html>"#;
+/// let document = Document::open(markup.as_bytes())?;
+/// let report = document.archive().ok_or("a report")?;
+/// let missing = report.warnings().iter().map(|warning| match warning {
+///     ArchiveWarning::StylesheetUnresolved { sheets, .. } => *sheets,
+///     _ => 0,
+/// });
+/// assert_eq!(missing.sum::<usize>(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ArchiveWarning {
@@ -1587,6 +1852,23 @@ impl ArchiveReport {
     /// What came of the resources a book or a loose document named outside
     /// itself, or `None` where it was opened with no
     /// [`crate::OpenOptions::resources`] to ask, or has none to name.
+    ///
+    /// Whether a host that serves a folder had all that a page asked it for:
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use tinker_pdf::{Document, OpenOptions, ResourceName};
+    ///
+    /// let folder = |name: &ResourceName| (name.as_str() == "note.css").then(Vec::new);
+    /// let options = OpenOptions::default().with_resources(Arc::new(folder));
+    /// let markup =
+    ///     "<!DOCTYPE html><link rel=stylesheet href=note.css><p>A note. <img src=seal.png>";
+    /// let document = Document::open_with(markup.as_bytes(), &options)?;
+    /// let tally =
+    ///     document.archive().and_then(|report| report.host_tally()).ok_or("it was asked")?;
+    /// assert_eq!((tally.answered, tally.unanswered), (1, 1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn host_tally(&self) -> Option<crate::HostTally> {
         self.host
