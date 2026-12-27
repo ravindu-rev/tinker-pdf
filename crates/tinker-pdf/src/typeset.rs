@@ -15,6 +15,91 @@
 //! [`TextStyle::fill`], and drawn by [`TextBox::draw`], or the two in
 //! [`SetText::set_text_box`].
 //!
+//! A title is measured, and then drawn against the right margin. Its font is
+//! one that the document names and leaves to its reader:
+//!
+//! ```
+//! use tinker_pdf::typeset::{Line, TextFont, TextStyle};
+//! use tinker_pdf::{CharacterCollection, CjkFont, Document, DocumentBuilder};
+//!
+//! # let japanese = CharacterCollection {
+//! #     registry: "Adobe".to_owned(),
+//! #     ordering: "Japan1".to_owned(),
+//! #     supplement: Some(6),
+//! # };
+//! let font = TextFont::cjk(CjkFont::new("Ryumin-Light", &japanese)?);
+//! let title: Line = TextStyle::new(&font, 24.0).line("請求書");
+//! // Three letters, each an em wide.
+//! assert_eq!(title.width(), 72.0);
+//!
+//! let mut builder = DocumentBuilder::new();
+//! let mut page = builder.begin_page(200.0, 100.0);
+//! let (x, y) = (200.0 - 20.0 - title.width(), 100.0 - 20.0 - title.ascent());
+//! assert!(title.draw(&mut builder, &mut page, [1.0, 0.0, 0.0, 1.0, x, y]));
+//! builder.push_page(page);
+//! let document = Document::open(builder.finish())?;
+//! let read = document.page(0).ok_or("a page")?.text().plain_text();
+//! assert_eq!(read.trim_end(), title.text());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A number that is the same on every page is written once, and each page has
+//! what was written:
+//!
+//! ```
+//! # use tinker_pdf::typeset::TextFont;
+//! # let japanese = tinker_pdf::CharacterCollection {
+//! #     registry: "Adobe".to_owned(),
+//! #     ordering: "Japan1".to_owned(),
+//! #     supplement: Some(6),
+//! # };
+//! # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+//! use tinker_pdf::typeset::TextStyle;
+//! use tinker_pdf::{Document, DocumentBuilder};
+//!
+//! let mut builder = DocumentBuilder::new();
+//! let number = TextStyle::new(&font, 9.0).line("No. 1047");
+//! let mut content = Vec::new();
+//! assert!(number.write(&mut builder, &mut content, [1.0, 0.0, 0.0, 1.0, 20.0, 12.0]));
+//! for _ in 0..2 {
+//!     builder.add_page(200.0, 100.0, |page| page.raw(&content));
+//! }
+//! let document = Document::open(builder.finish())?;
+//! let texts: Vec<String> = document.pages().iter().map(|page| page.text().plain_text()).collect();
+//! assert_eq!(texts, ["No. 1047\n", "No. 1047\n"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A text in two columns of three lines, the second going on where the first
+//! ends:
+//!
+//! ```
+//! # use tinker_pdf::typeset::TextFont;
+//! # let japanese = tinker_pdf::CharacterCollection {
+//! #     registry: "Adobe".to_owned(),
+//! #     ordering: "Japan1".to_owned(),
+//! #     supplement: Some(6),
+//! # };
+//! # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+//! use tinker_pdf::typeset::TextStyle;
+//! use tinker_pdf::{Alignment, DocumentBuilder};
+//!
+//! let text = "三月九日までにお支払いください。\nありがとうございます。";
+//! let style = TextStyle::new(&font, 10.0).with_leading(15.0);
+//! let first = style.fill(text, 60.0, 45.0, Alignment::Justify);
+//! let rest = first.overflow().ok_or("more than one column has")?;
+//! let second = style.fill_from(text, rest, 60.0, 45.0, Alignment::Justify);
+//! assert_eq!((first.lines().len(), second.lines().len()), (3, 2));
+//! assert_eq!(second.lines()[0].line().text(), "ありがとうご");
+//!
+//! let (mut builder, mut content) = (DocumentBuilder::new(), Vec::new());
+//! for (column, x) in [(&first, 20.0), (&second, 100.0)] {
+//!     assert!(column.write(&mut builder, &mut content, [1.0, 0.0, 0.0, 1.0, x, 80.0]));
+//! }
+//! builder.add_page(180.0, 100.0, |page| page.raw(&content));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # What is embedded
 //!
 //! Nothing is registered by hand. What a line draws in one font is drawn in a
@@ -108,6 +193,22 @@ const SOFT_HYPHEN: char = '\u{AD}';
 ///
 /// Cheap to clone, and its clones share what shaping a run in it resolves
 /// ([`Plans`]), so one is made for a face and kept for every line set in it.
+///
+/// What a font file says of itself, and whether a text can be set in it:
+///
+/// ```
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let file = std::fs::read(path)?;
+/// use tinker_pdf::typeset::TextFont;
+///
+/// // `file` is a font of one letter, an A.
+/// let font = TextFont::new(file)?;
+/// assert_eq!(font.name(), "TwoColours-Regular");
+/// assert!(font.covers("A A") && !font.covers("A B"));
+/// // How far two lines of it are apart where nothing else is asked for, in ems.
+/// assert_eq!(font.ascent() + font.descent() + font.line_gap(), 1.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct TextFont {
     face: Arc<Face>,
@@ -167,6 +268,24 @@ impl fmt::Debug for TextFont {
 }
 
 /// Why bytes are no font text can be set in.
+///
+/// Of three files that a caller may choose, only one is a font, and it does not
+/// vary:
+///
+/// ```
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let file = std::fs::read(path)?;
+/// use tinker_pdf::typeset::{TextFont, TextFontError};
+/// use tinker_pdf::FontInstance;
+///
+/// let why = |file: &[u8]| TextFont::new(file.to_vec()).err();
+/// assert_eq!(why(b"%PDF-1.7"), Some(TextFontError::NotAFont));
+/// assert_eq!(why(b"wOF2, and cut off there"), Some(TextFontError::Container));
+/// assert_eq!(why(&file), None);
+/// let bold = TextFont::at(file, 0, &FontInstance::Named(1)).err();
+/// assert_eq!(bold, Some(TextFontError::Instance));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TextFontError {
@@ -242,6 +361,30 @@ impl TextFont {
     /// face at `instance`, whose static instance is what a line is shaped
     /// against and a document embeds. A coordinate on an axis the face does
     /// not have is ignored.
+    ///
+    /// The names of all the faces that a file has, which is one unless it is a
+    /// collection:
+    ///
+    /// ```
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let file = std::fs::read(path)?;
+    /// use tinker_pdf::typeset::{TextFont, TextFontError};
+    /// use tinker_pdf::FontInstance;
+    ///
+    /// let mut names = Vec::new();
+    /// for face in 0.. {
+    ///     match TextFont::at(file.clone(), face, &FontInstance::default()) {
+    ///         Ok(font) => names.push(font.name().into_owned()),
+    ///         Err(TextFontError::NoSuchFace { faces }) => {
+    ///             assert_eq!(faces, face);
+    ///             break;
+    ///         }
+    ///         Err(error) => return Err(error.into()),
+    ///     }
+    /// }
+    /// assert_eq!(names, ["TwoColours-Regular"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -563,6 +706,30 @@ fn place_named(
 }
 
 /// What text is set in: its fonts, its size and its direction.
+///
+/// A text in two fonts, each letter in the first of them that has it:
+///
+/// ```
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let house = tinker_pdf::typeset::TextFont::new(std::fs::read(path)?)?;
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let japanese = tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?;
+/// # let japanese = tinker_pdf::typeset::TextFont::cjk(japanese);
+/// use tinker_pdf::typeset::TextStyle;
+///
+/// // `house` has an A and nothing else, eight tenths of an em wide.
+/// let style = TextStyle::new(&house, 10.0).or(&japanese);
+/// let line = style.line("A請求書");
+/// assert_eq!((line.width(), line.missing()), (38.0, &[][..]));
+/// // The other way round the A is the second font's as well.
+/// let style = TextStyle::of(vec![japanese, house], 10.0);
+/// assert_ne!(style.line("A請求書").width(), 38.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct TextStyle {
@@ -608,6 +775,34 @@ impl TextStyle {
     }
 
     /// The same, with every paragraph's direction `direction`.
+    ///
+    /// A price at the end of a paragraph that is read from the right, whose
+    /// full stop is at the left of it:
+    ///
+    /// ```
+    /// # use tinker_pdf::typeset::TextFont;
+    /// # let japanese = tinker_pdf::CharacterCollection {
+    /// #     registry: "Adobe".to_owned(),
+    /// #     ordering: "Japan1".to_owned(),
+    /// #     supplement: Some(6),
+    /// # };
+    /// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+    /// use tinker_pdf::typeset::{BaseDirection, SetText, TextStyle};
+    /// use tinker_pdf::{Document, DocumentBuilder};
+    ///
+    /// let style = TextStyle::new(&font, 10.0).with_direction(BaseDirection::RightToLeft);
+    /// let mut builder = DocumentBuilder::new();
+    /// let mut page = builder.begin_page(200.0, 100.0);
+    /// let line = builder.set_text(&mut page, &style, 20.0, 60.0, "12.").ok_or("it is drawn")?;
+    /// builder.push_page(page);
+    /// let document = Document::open(builder.finish())?;
+    /// let text = document.page(0).ok_or("a page")?.text();
+    /// let read = text.lines()[0];
+    /// assert_eq!(read.text, line.text());
+    /// let stop = read.chars.iter().find(|letter| letter.text == ".").ok_or("a full stop")?;
+    /// assert_eq!(stop.origin.0, 20.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn with_direction(mut self, direction: BaseDirection) -> TextStyle {
         self.direction = direction;
@@ -1076,6 +1271,20 @@ impl Line {
     /// The characters none of the style's fonts has a glyph for, each once,
     /// in the order they are drawn: each is drawn as its font's `.notdef`
     /// glyph.
+    ///
+    /// A name with a letter in it that its font does not have:
+    ///
+    /// ```
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let font = tinker_pdf::typeset::TextFont::new(std::fs::read(path)?)?;
+    /// use tinker_pdf::typeset::TextStyle;
+    ///
+    /// // `font` has an A and nothing else.
+    /// let name = TextStyle::new(&font, 12.0).line("ANNA");
+    /// assert_eq!(name.missing(), ['N']);
+    /// assert_eq!(name.descent(), 12.0 * font.descent());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn missing(&self) -> &[char] {
         &self.missing
@@ -1245,6 +1454,34 @@ impl FontSource for Reads {
 /// A trait, because the builder's own crate sees no shaper (ruling 8,
 /// `docs/architecture.md`): the join of the two is this facade, as it is for
 /// [`crate::FromHtml`].
+///
+/// A heading and a text under it, as far as the page has room:
+///
+/// ```
+/// # use tinker_pdf::typeset::TextFont;
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// use tinker_pdf::typeset::{SetText, TextStyle};
+/// use tinker_pdf::{Alignment, Document, DocumentBuilder};
+///
+/// let text = "三月九日までにお支払いください。ありがとうございます。";
+/// let (heading, body) = (TextStyle::new(&font, 18.0), TextStyle::new(&font, 10.0));
+/// let mut builder = DocumentBuilder::new();
+/// let mut page = builder.begin_page(140.0, 100.0);
+/// builder.set_text(&mut page, &heading, 20.0, 70.0, "請求書").ok_or("it is drawn")?;
+/// let set =
+///     builder.set_text_box(&mut page, &body, [20.0, 20.0, 120.0, 60.0], Alignment::Left, text);
+/// builder.push_page(page);
+/// assert_eq!(set.ok_or("it is drawn")?.overflow(), None);
+/// let document = Document::open(builder.finish())?;
+/// let read = document.page(0).ok_or("a page")?.text().plain_text();
+/// assert_eq!(read.split_whitespace().collect::<String>(), format!("請求書{text}"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub trait SetText {
     /// Sets `text` on one line of `page`, its baseline starting at `(x, y)`:
     /// shaped in `style`'s fonts, each embedded and subset, and read back as

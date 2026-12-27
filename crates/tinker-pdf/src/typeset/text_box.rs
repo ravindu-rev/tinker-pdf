@@ -40,6 +40,35 @@ const ROUNDING: f64 = 1e-6;
 ///
 /// The box hangs from its top left corner: a line's place is how far right of
 /// that corner it starts and how far below it its baseline is.
+///
+/// How high a text comes to is found first, and then it is drawn on a ground of
+/// that size:
+///
+/// ```
+/// # use tinker_pdf::typeset::TextFont;
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// use tinker_pdf::typeset::{TextBox, TextStyle};
+/// use tinker_pdf::{Alignment, DocumentBuilder};
+///
+/// let style = TextStyle::new(&font, 10.0);
+/// let text: TextBox =
+///     style.fill("三月九日までにお支払いください。", 80.0, f64::INFINITY, Alignment::Center);
+/// assert_eq!((text.lines().len(), text.width(), text.height()), (2, 80.0, 25.0));
+/// assert!(text.missing().is_empty());
+///
+/// let mut builder = DocumentBuilder::new();
+/// let mut page = builder.begin_page(200.0, 100.0);
+/// let (left, top) = (20.0, 80.0);
+/// page.fill_rect(left, top - text.height(), text.width(), text.height(), 0.9);
+/// assert!(text.draw(&mut builder, &mut page, [1.0, 0.0, 0.0, 1.0, left, top]));
+/// builder.push_page(page);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct TextBox {
     lines: Vec<BoxLine>,
@@ -47,6 +76,32 @@ pub struct TextBox {
 }
 
 /// One line of a [`TextBox`].
+///
+/// A mark to the left of each line, and which part of the text the line has:
+///
+/// ```
+/// # use tinker_pdf::typeset::TextFont;
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// use tinker_pdf::typeset::{BoxLine, TextStyle};
+/// use tinker_pdf::Alignment;
+///
+/// let text = "三月九日まで\nお支払い";
+/// let set = TextStyle::new(&font, 10.0).fill(text, 80.0, 60.0, Alignment::Right);
+/// let mut marks = Vec::new();
+/// for line in set.lines() {
+///     let line: &BoxLine = line;
+///     assert_eq!(&text[line.range()], line.line().text());
+///     assert_eq!(line.x() + line.width(), 80.0);
+///     marks.push((line.x() - 8.0, line.baseline()));
+/// }
+/// assert_eq!(marks, [(12.0, 8.8), (32.0, 23.8)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct BoxLine {
     line: Line,

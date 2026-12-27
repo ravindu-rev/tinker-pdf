@@ -148,8 +148,6 @@ tinker_pdf::three_d
 tinker_pdf::three_d::on_page
 tinker_pdf::thumbnails
 tinker_pdf::trace_out
-tinker_pdf::typeset
-tinker_pdf::typeset::text_box
 tinker_pdf::vector
 tinker_pdf::verdict
 tinker_pdf::word_boxes
