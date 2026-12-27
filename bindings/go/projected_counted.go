@@ -295,9 +295,12 @@ type Stats struct {
 	ObjectsParsed uint64
 	// BytesScanned: Bytes looked through rather than lexed, one step a byte: those the repair
 	// scan's keyword searches examined, where a search that remembered its
-	// answer examines nothing again, and those gone over between where a
-	// cross-reference entry leads and a header that is not among the next few,
-	// where one look goes by what another remembered.
+	// answer examines nothing again; those gone over between where a
+	// cross-reference entry leads and a header that is not among the next few;
+	// and those gone through for the end of a stream whose length does not say
+	// it (7.3.8.2). In both of these one look goes by what another remembered.
+	// So are the numbers in an object stream, one step each, which are looked
+	// through once for the objects that are not where their entries have them.
 	BytesScanned uint64
 	// ContentTokensRead: Tokens the content interpreter took from its tokenizer: each operand
 	// and each operator of the stream it was handed, and of every form, soft
@@ -881,7 +884,8 @@ func BrotliLevelAll() (answer []BrotliLevel, err error) {
 // tokens lexed and the objects parsed, an object stream's prologue and
 // the member read out of it, and a repair scan the read had to build. A
 // read the store answers parses nothing and counts nothing
-// (`docs/design/resource-exhaustion.md`, "The counters").
+// (`docs/design/resource-exhaustion.md`, "The counters"), but what the
+// store holds then (`Stats::cache_bytes_held`).
 func (v *CosDocument) GetCounted(r_ ObjRef, work *Work) (answer PdfObject, err error) {
 	c := new(crossing)
 	defer c.free()

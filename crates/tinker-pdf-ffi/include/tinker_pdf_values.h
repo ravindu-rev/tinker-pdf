@@ -9782,7 +9782,7 @@ static inline uint64_t tpdf_stats_xref_entries_read(const TpdfStats *of) { retur
 /* Indirect objects parsed: each `N G obj` header a parse read through to its object, from the file, from a window of it or in the repair scan, and each object read out of an object stream. */
 static inline uint64_t tpdf_stats_objects_parsed(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 38)); }
 
-/* Bytes looked through rather than lexed, one step a byte: those the repair scan's keyword searches examined, where a search that remembered its answer examines nothing again, and those gone over between where a cross-reference entry leads and a header that is not among the next few, where one look goes by what another remembered. */
+/* Bytes looked through rather than lexed, one step a byte: those the repair scan's keyword searches examined, where a search that remembered its answer examines nothing again; those gone over between where a cross-reference entry leads and a header that is not among the next few; and those gone through for the end of a stream whose length does not say it (7.3.8.2). In both of these one look goes by what another remembered. So are the numbers in an object stream, one step each, which are looked through once for the objects that are not where their entries have them. */
 static inline uint64_t tpdf_stats_bytes_scanned(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 39)); }
 
 /* Tokens the content interpreter took from its tokenizer: each operand and each operator of the stream it was handed, and of every form, soft mask's group and Type 3 glyph procedure that stream runs. */

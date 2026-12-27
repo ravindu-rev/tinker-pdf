@@ -198,7 +198,8 @@ pub unsafe extern "C" fn tpdf_brotli_level_all(out: *mut *mut TpdfValue) -> Tpdf
 /// tokens lexed and the objects parsed, an object stream's prologue and
 /// the member read out of it, and a repair scan the read had to build. A
 /// read the store answers parses nothing and counts nothing
-/// (`docs/design/resource-exhaustion.md`, "The counters").
+/// (`docs/design/resource-exhaustion.md`, "The counters"), but what the
+/// store holds then (`Stats::cache_bytes_held`).
 ///
 /// # Safety
 ///

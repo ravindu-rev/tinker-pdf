@@ -138,7 +138,7 @@ module TinkerPdf
   # tokens_lexed:: Tokens this crate's lexer produced: each call that read one, the end of the input included, for the objects, sections and trailers a parse reads, the object stream prologues and the repair scan's parses. A token lexed twice — a window grown and read again, a run given back and re-read — is two.
   # xref_entries_read:: Cross-reference entries read: each row of a table's subsections and each row of a cross-reference stream, on every section of the `/Prev` chain, whether or not a newer section had already defined its object.
   # objects_parsed:: Indirect objects parsed: each `N G obj` header a parse read through to its object, from the file, from a window of it or in the repair scan, and each object read out of an object stream.
-  # bytes_scanned:: Bytes looked through rather than lexed, one step a byte: those the repair scan's keyword searches examined, where a search that remembered its answer examines nothing again, and those gone over between where a cross-reference entry leads and a header that is not among the next few, where one look goes by what another remembered.
+  # bytes_scanned:: Bytes looked through rather than lexed, one step a byte: those the repair scan's keyword searches examined, where a search that remembered its answer examines nothing again; those gone over between where a cross-reference entry leads and a header that is not among the next few; and those gone through for the end of a stream whose length does not say it (7.3.8.2). In both of these one look goes by what another remembered. So are the numbers in an object stream, one step each, which are looked through once for the objects that are not where their entries have them.
   # content_tokens_read:: Tokens the content interpreter took from its tokenizer: each operand and each operator of the stream it was handed, and of every form, soft mask's group and Type 3 glyph procedure that stream runs.
   # operators_run:: Operators the content interpreter ran, nested content included, an inline image's `BI` among them.
   # shading_functions_evaluated:: A shading's function evaluated for a colour: once a table entry where a sweep reads the function through a table (P-14.5), and once a colour asked of it otherwise — each pixel of a sweep no table stands in for, and each input a table does not vouch for.
@@ -258,7 +258,8 @@ module TinkerPdf
     # tokens lexed and the objects parsed, an object stream's prologue and
     # the member read out of it, and a repair scan the read had to build. A
     # read the store answers parses nothing and counts nothing
-    # (`docs/design/resource-exhaustion.md`, "The counters").
+    # (`docs/design/resource-exhaustion.md`, "The counters"), but what the
+    # store holds then (`Stats::cache_bytes_held`).
     def get_counted(r, work)
       Crossing.open do |call|
         call.answer('#75;') { |out| Native.tpdf_cos_document_get_counted(call.lend(self, 59, 'cos_document'), call.value(r, '#31;', 'r'), call.lend(work, 195, 'work'), out) }

@@ -509,7 +509,8 @@ public final class CosDocument extends Live {
      * tokens lexed and the objects parsed, an object stream's prologue and
      * the member read out of it, and a repair scan the read had to build. A
      * read the store answers parses nothing and counts nothing
-     * (<code>docs/design/resource-exhaustion.md</code>, "The counters").
+     * (<code>docs/design/resource-exhaustion.md</code>, "The counters"), but what the
+     * store holds then (<code>Stats::cache_bytes_held</code>).
      */
     public PdfObject getCounted(ObjRef r_, Work work) {
         try (Crossing call = new Crossing()) {

@@ -55,7 +55,8 @@ fn brotli_level_all(py: Python<'_>) -> PyResult<Py<PyAny>> {
 /// tokens lexed and the objects parsed, an object stream's prologue and
 /// the member read out of it, and a repair scan the read had to build. A
 /// read the store answers parses nothing and counts nothing
-/// (`docs/design/resource-exhaustion.md`, "The counters").
+/// (`docs/design/resource-exhaustion.md`, "The counters"), but what the
+/// store holds then (`Stats::cache_bytes_held`).
 #[pyfunction]
 #[pyo3(name = "get_counted", signature = (this, r, work))]
 fn cos_document_get_counted(

@@ -178,7 +178,7 @@ public enum ObjectSyntax
 /// <param name="TokensLexed">Tokens this crate's lexer produced: each call that read one, the end of the input included, for the objects, sections and trailers a parse reads, the object stream prologues and the repair scan's parses. A token lexed twice — a window grown and read again, a run given back and re-read — is two.</param>
 /// <param name="XrefEntriesRead">Cross-reference entries read: each row of a table's subsections and each row of a cross-reference stream, on every section of the <c>/Prev</c> chain, whether or not a newer section had already defined its object.</param>
 /// <param name="ObjectsParsed">Indirect objects parsed: each <c>N G obj</c> header a parse read through to its object, from the file, from a window of it or in the repair scan, and each object read out of an object stream.</param>
-/// <param name="BytesScanned">Bytes looked through rather than lexed, one step a byte: those the repair scan's keyword searches examined, where a search that remembered its answer examines nothing again, and those gone over between where a cross-reference entry leads and a header that is not among the next few, where one look goes by what another remembered.</param>
+/// <param name="BytesScanned">Bytes looked through rather than lexed, one step a byte: those the repair scan's keyword searches examined, where a search that remembered its answer examines nothing again; those gone over between where a cross-reference entry leads and a header that is not among the next few; and those gone through for the end of a stream whose length does not say it (7.3.8.2). In both of these one look goes by what another remembered. So are the numbers in an object stream, one step each, which are looked through once for the objects that are not where their entries have them.</param>
 /// <param name="ContentTokensRead">Tokens the content interpreter took from its tokenizer: each operand and each operator of the stream it was handed, and of every form, soft mask's group and Type 3 glyph procedure that stream runs.</param>
 /// <param name="OperatorsRun">Operators the content interpreter ran, nested content included, an inline image's <c>BI</c> among them.</param>
 /// <param name="ShadingFunctionsEvaluated">A shading's function evaluated for a colour: once a table entry where a sweep reads the function through a table (P-14.5), and once a colour asked of it otherwise — each pixel of a sweep no table stands in for, and each input a table does not vouch for.</param>
@@ -413,7 +413,8 @@ public sealed partial class CosDocument
     /// tokens lexed and the objects parsed, an object stream's prologue and
     /// the member read out of it, and a repair scan the read had to build. A
     /// read the store answers parses nothing and counts nothing
-    /// (<c>docs/design/resource-exhaustion.md</c>, "The counters").
+    /// (<c>docs/design/resource-exhaustion.md</c>, "The counters"), but what the
+    /// store holds then (<c>Stats::cache_bytes_held</c>).
     /// </summary>
     public PdfObject GetCounted(ObjRef r, Work work)
     {
