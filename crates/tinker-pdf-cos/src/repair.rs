@@ -481,6 +481,16 @@ enum Hit {
 }
 
 /// Why a document is not repaired ([`CosDocument::repaired`]).
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, RepairError};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// assert_eq!(document.repaired().err(), Some(RepairError::Locked));
+/// document.authenticate("open-sesame")?;
+/// assert!(document.repaired().is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RepairError {
@@ -523,6 +533,27 @@ impl CosDocument {
     /// table of a revision frees (7.5.4), and whose bytes the file still has, is one of
     /// the document again.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, DocumentBuilder, DocumentEditor, LadderLevel, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut file = builder.finish();
+    /// # file.splice(15..15, *b"% a line that somebody put in\n");
+    /// // A file whose table of objects says where they were before it was edited by hand.
+    /// let document = CosDocument::open(file)?;
+    /// assert_ne!(document.ladder_level(), LadderLevel::Trust);
+    ///
+    /// let repaired = Arc::new(document.repaired()?);
+    /// let saved = DocumentEditor::new(repaired).save(&WriteOptions::default());
+    /// let saved = CosDocument::open(saved)?;
+    /// assert_eq!(saved.ladder_level(), LadderLevel::Trust);
+    /// assert_eq!(pages::count(&saved), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// [`RepairError`]. A streamed document is fetched whole.
     pub fn repaired(&self) -> Result<CosDocument, RepairError> {
@@ -545,6 +576,21 @@ impl CosDocument {
     /// nothing has read yet is read here, by its number. What is in the object streams of
     /// an encrypted document is read once a password has opened that, and is told of when
     /// this is asked after it.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let file = builder.finish();
+    /// let sound = CosDocument::open(file.clone())?;
+    /// assert_eq!(sound.first_repair()?, None);
+    ///
+    /// // The end of the file did not come through, and with it where its objects are.
+    /// let cut = CosDocument::open(&file[..file.len() - 60])?;
+    /// let repair = cut.first_repair()?.ok_or("it reads as it is written")?;
+    /// assert!(repair.kind.is_a_repair());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// What a streamed document's source could not supply, which is fetched whole.

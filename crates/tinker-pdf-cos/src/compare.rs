@@ -39,6 +39,27 @@ use crate::source::Missed;
 use crate::warn::WarningSink;
 
 /// Where two values part, as [`CosDocument::difference`] finds it.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, Difference, DocumentBuilder, DocumentEditor, EntryHolder, Object,
+/// #     ObjectPath,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = Arc::new(CosDocument::open(builder.finish())?);
+/// # let mut editor = DocumentEditor::new(Arc::clone(&document));
+/// # let page = editor.page_ref(0).ok_or("no page")?;
+/// # editor.set_crop_box(0, 0.0, 0.0, 100.0, 100.0);
+/// // A page as an editor has it and as the file does.
+/// let page = Object::Ref(page);
+/// let found: Difference = editor.difference(&page, &document, &page).ok_or("they are alike")?;
+/// let holder = found.left.map_or(EntryHolder::Trailer, EntryHolder::Object);
+/// let steps = found.path;
+/// assert!(ObjectPath { holder, steps }.text().ends_with("/CropBox"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Difference {
     /// The steps from the two values compared to where they part, which are
@@ -54,6 +75,23 @@ pub struct Difference {
 }
 
 /// How two values part at a place.
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DifferenceKind, DocumentBuilder, Object};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = CosDocument::open(builder.finish())?;
+/// let numbers = |all: &[i64]| Object::Array(all.iter().copied().map(Object::Int).collect());
+/// let kind = |left: &[i64], right: &[i64]| {
+///     let found = document.difference(&numbers(left), &document, &numbers(right));
+///     found.map(|found| found.kind)
+/// };
+/// assert_eq!(kind(&[1, 2, 3], &[1, 2, 3]), None);
+/// assert_eq!(kind(&[1, 2, 3], &[1, 5, 3]), Some(DifferenceKind::Value));
+/// assert_eq!(kind(&[1, 2, 3], &[1, 2]), Some(DifferenceKind::OnlyLeft));
+/// assert_eq!(kind(&[1], &[1, 2]), Some(DifferenceKind::OnlyRight));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DifferenceKind {
@@ -88,6 +126,30 @@ impl CosDocument {
     ///
     /// A graph is compared whole: a page names its parent, so two pages are
     /// alike only in documents whose page trees are.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, Name, ObjectSyntax, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let document = CosDocument::open(builder.finish())?;
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(document.bytes())?));
+    /// // Written again in other words, and compressed.
+    /// let syntax = ObjectSyntax::Compact;
+    /// let options = WriteOptions { compress: true, syntax, ..WriteOptions::default() };
+    /// let saved = CosDocument::open(editor.save(&options))?;
+    /// let root = |document: &CosDocument| document.trailer().get(Name::ROOT).cloned();
+    /// let (ours, theirs) = (root(&document).ok_or("no root")?, root(&saved).ok_or("no root")?);
+    /// assert_eq!(document.difference(&ours, &saved, &theirs), None);
+    ///
+    /// // And with a page that is turned.
+    /// editor.rotate_page(0, 90);
+    /// let turned = CosDocument::open(editor.save(&options))?;
+    /// assert!(document.difference(&ours, &turned, &theirs).is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn difference(
         &self,
@@ -102,6 +164,22 @@ impl CosDocument {
 impl DocumentEditor {
     /// Where `ours`, a value as this editor has it, and `theirs`, one of
     /// `other`, first part, as [`CosDocument::difference`] finds it.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Name};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(Arc::clone(&document));
+    /// let root = document.trailer().get(Name::ROOT).ok_or("no root")?;
+    /// editor.rotate_page(0, 90);
+    /// assert!(editor.difference(root, &document, root).is_some());
+    /// // Turned back, the document says what it did.
+    /// editor.set_entry("/Root/Pages/Kids/0/Rotate", tinker_pdf_cos::Object::Null)?;
+    /// assert_eq!(editor.difference(root, &document, root), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn difference(
         &self,

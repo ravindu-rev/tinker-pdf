@@ -22,6 +22,19 @@ use crate::source::SourceMiss;
 use crate::xref::XrefTable;
 
 /// Why a revision could not be handed back.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, RevisionError};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let document = CosDocument::open(builder.finish())?;
+/// // A file that nothing was appended to is one revision, and there was none before it.
+/// assert_eq!(document.revision_count(), 1);
+/// assert_eq!(document.revision_bytes(0), Err(RevisionError::NoSuchRevision));
+/// assert_eq!(document.revision_bytes(1), Ok(document.bytes()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RevisionError {
@@ -80,6 +93,25 @@ impl From<OpenError> for RevisionError {
 
 /// What two revisions of a file do not have alike, as
 /// [`CosDocument::revision_changes`] finds it.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, RevisionChanges, WriteMode, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.set_info(b"Title", "Report");
+/// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// # let document = CosDocument::open(editor.save(&options))?;
+/// // The document was given a title: an object, and the trailer's reference to it.
+/// let changes: RevisionChanges = document.revision_changes(1, 2)?;
+/// assert_eq!((changes.objects.len(), changes.trailer.len()), (1, 1));
+/// assert!(!changes.is_unchanged());
+/// assert!(document.revision_changes(2, 2)?.is_unchanged());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RevisionChanges {
     /// Every object that is not the same in both, by ascending number.
@@ -112,6 +144,28 @@ impl RevisionChanges {
 }
 
 /// An object that is not the same in two revisions of a file.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, ObjectChange, WriteMode, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.rotate_page(1, 90);
+/// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// # let document = CosDocument::open(editor.save(&options))?;
+/// // Which pages the last save changed, of a document that a page was turned in.
+/// let objects: Vec<ObjectChange> = document.revision_changes(1, 2)?.objects;
+/// let pages = tinker_pdf_cos::pages::collect(&document);
+/// let is_changed = |page| objects.iter().any(|change| change.object == page);
+/// let changed = pages.iter().filter(|page| is_changed(page.reference));
+/// assert!(changed.map(|page| page.index).eq([1]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObjectChange {
     /// The object, as the later of the two that has it numbers it.
@@ -121,6 +175,28 @@ pub struct ObjectChange {
 }
 
 /// What became of an object from one revision of a file to another.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, ObjectChangeKind, WriteMode, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.append_content(0, b"0 0 100 50 re f");
+/// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// # let document = CosDocument::open(editor.save(&options))?;
+/// let changes = document.revision_changes(1, 2)?;
+/// let count = |is: fn(&ObjectChangeKind) -> bool| {
+///     changes.objects.iter().filter(|change| is(&change.kind)).count()
+/// };
+/// // Something was drawn on the page: more content, which the page lists beside its own.
+/// assert!(count(|kind| *kind == ObjectChangeKind::Added) > 0);
+/// assert_eq!(count(|kind| matches!(kind, ObjectChangeKind::Changed(_))), 1);
+/// assert_eq!(count(|kind| *kind == ObjectChangeKind::Removed), 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObjectChangeKind {
     /// It is in the second revision and not in the first.
@@ -160,6 +236,29 @@ impl CosDocument {
     /// from the newest. A chain of sections that cannot be followed ends the
     /// count where it breaks, and a document no section of which could be read
     /// is one revision, each with the warning that says so.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, WriteMode, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let original = builder.finish();
+    /// let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// let mut file = original.clone();
+    /// for _ in 0..2 {
+    ///     let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(file)?));
+    ///     editor.rotate_page(0, 90);
+    ///     file = editor.save(&update);
+    /// }
+    /// let document = CosDocument::open(file)?;
+    /// assert_eq!(document.revision_count(), 3);
+    /// // The first is the file as it was, and the second begins where that ends.
+    /// assert_eq!(document.revision_bytes(1)?, original);
+    /// assert_eq!(document.revision_range(2)?.start, original.len() as u64);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn revision_count(&self) -> u32 {
         u32::try_from(self.revisions().len()).unwrap_or(u32::MAX)
@@ -217,6 +316,24 @@ impl CosDocument {
     /// state one encryption (7.6), which an update does not change, it is
     /// unlocked as far as this one is.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, DocumentBuilder, DocumentEditor, WriteMode, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # editor.delete_page(1);
+    /// # let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// # let document = CosDocument::open(editor.save(&update))?;
+    /// // The last save took a page out of the document.
+    /// let before = document.at_revision(1)?;
+    /// assert_eq!((pages::count(&before), pages::count(&document)), (2, 1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// [`RevisionError::NoSuchRevision`]; [`RevisionError::NoObjects`] where
     /// that is what [`CosDocument::open`] makes of the bytes; and
@@ -245,6 +362,27 @@ impl CosDocument {
     /// the whole of that revision covers the whole of the file again; and what
     /// is edited is appended to them, as though no later save had been made.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, WriteMode, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let original = builder.finish();
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(original.clone())?));
+    /// # editor.delete_page(1);
+    /// # let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// # let document = CosDocument::open(editor.save(&update))?;
+    /// // The save that took a page out of the document is undone.
+    /// let editor = document.roll_back(1)?;
+    /// assert_eq!(editor.page_count(), 2);
+    /// assert!(editor.is_dirty());
+    /// assert_eq!(editor.save(&update), original);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// Those of [`CosDocument::at_revision`]. A streamed document is fetched
     /// whole, since the bytes are what a save writes.
@@ -271,6 +409,27 @@ impl CosDocument {
     /// Either revision may be the earlier. Every object of both is read, and a
     /// stream's data where it is not the bytes it was, so a streamed document
     /// is fetched whole.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, ObjectChangeKind, WriteMode,
+    /// #     WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # editor.rotate_page(0, 90);
+    /// # let options = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// # let document = CosDocument::open(editor.save(&options))?;
+    /// // The page was turned, and that is all the last save did.
+    /// let changes = document.revision_changes(1, 2)?;
+    /// let [page] = &changes.objects[..] else { return Err("more than that".into()) };
+    /// let ObjectChangeKind::Changed(places) = &page.kind else { return Err("a new one".into()) };
+    /// assert_eq!(places.len(), 1);
+    /// assert!(changes.trailer.is_empty() && changes.exact);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// [`RevisionError::NoSuchRevision`]; [`RevisionError::Locked`] on an
