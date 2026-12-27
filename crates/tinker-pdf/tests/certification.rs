@@ -861,3 +861,281 @@ fn an_uncertified_signature_reports_changes_without_refusing_them() {
         "a signature that certifies nothing forbids nothing"
     );
 }
+
+// ---- what signatures are validated by later ----------------------------------------
+
+use tinker_pdf::{inspect, Object, TimestampRequest, Timestamper, ValidationData};
+
+impl Timestamper for Stub {
+    fn digest_algorithm(&self) -> DigestAlgorithm {
+        DigestAlgorithm::Sha256
+    }
+    fn timestamp(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+        Ok(digest.to_vec())
+    }
+}
+
+const LEVELS: [Certification; 3] = [
+    Certification::NoChanges,
+    Certification::FormFillAndSigning,
+    Certification::FormFillSigningAndAnnotations,
+];
+
+/// The form, certified at `level` with every field locked.
+fn locked(level: Certification) -> Vec<u8> {
+    certify(form_document(), level, Some(FieldLock::All))
+}
+
+/// `bytes` with a security store that has `certificate` for its one signature, or for more.
+#[track_caller]
+fn stored(bytes: &[u8], certificate: &[u8]) -> Vec<u8> {
+    let document = Document::open(bytes.to_vec()).expect("it opens");
+    let mut data = ValidationData::new();
+    data.certificates = vec![certificate.to_vec()];
+    data.crls = vec![b"a list".to_vec()];
+    data.signatures = vec![document.signatures()[0].contents.clone()];
+    let mut editor = document.editor();
+    assert!(editor.add_validation_data(&data));
+    let saved = editor.save(&incremental());
+    rewritten("a security store", bytes, &saved);
+    saved
+}
+
+/// A content stream that draws `drawn`, in the file's words.
+fn content(drawn: &str) -> String {
+    format!("<< /Length {} >>\nstream\n{drawn}\nendstream", drawn.len())
+}
+
+/// The objects of which `report` says that they may not be so.
+fn refused(report: &Modifications) -> Vec<(u32, &Touched)> {
+    let refused = report.disallowed();
+    refused.map(|one| (one.object.num, &one.what)).collect()
+}
+
+/// The dictionary that `object` of `document` is, in the file's words, with `more` in it.
+fn with_more(document: &Document, object: ObjRef, more: &str) -> String {
+    let dict = document.cos().get(object).expect("it is there");
+    let dict = dict.as_dict().expect("a dictionary").clone();
+    let text = inspect::spelled(document, &Object::Dict(dict));
+    text.replacen("<<", &format!("<< {more} "), 1)
+}
+
+/// Adding a document security store "shall not be considered as changes to the document" (ISO
+/// 32000-2 Table 236, as the approved erratum 131 has it), nor is adding to the one there is: no
+/// level forbids it, and no lock.
+#[test]
+fn a_security_store_added_later_is_no_change_at_any_level() {
+    for level in LEVELS {
+        let once = stored(&locked(level), b"one");
+        let twice = stored(&once, b"two");
+        for bytes in [once, twice] {
+            let document = Document::open(bytes).expect("it opens");
+            let report = report_of(&document);
+            let of_it = |one: &&Modification| one.what == Touched::ValidationData;
+            assert!(
+                report.changes.iter().filter(of_it).count() >= 4,
+                "{report:?}"
+            );
+            assert_eq!(refused(&report), [], "{level:?}");
+            let catalog = document
+                .cos()
+                .trailer()
+                .get_ref(Name::ROOT)
+                .expect("a catalog");
+            let catalog = of_object(&report, catalog.num);
+            assert_eq!((catalog.change, catalog.permitted), (Change::Altered, true));
+        }
+    }
+}
+
+/// What is more than adding a store is what it is: a store that loses something, another entry of
+/// the catalog, an extension that is not the store's, an object that was signed as a page
+/// and is written again, whatever store has it now, and one that a page names and that was missing.
+#[test]
+fn a_store_that_loses_something_or_hides_something_is_a_change() {
+    let level = Certification::FormFillSigningAndAnnotations;
+    // A store that was there when the document was certified.
+    let signed = certify(stored(&form_document_signed(), b"one"), level, None);
+    let document = Document::open(signed.clone()).expect("it opens");
+    let catalog = document.cos().catalog().expect("a catalog");
+    let store = catalog
+        .get_ref(document.cos().intern(b"DSS"))
+        .expect("a store");
+    let root = document
+        .cos()
+        .trailer()
+        .get_ref(Name::ROOT)
+        .expect("a catalog");
+    for body in ["<< /Type /DSS >>", ""] {
+        let less = appended(&signed, &[(store.num, body)], root.num);
+        assert!(
+            !of_object(&report_of(&less), store.num).permitted,
+            "{body:?}"
+        );
+    }
+
+    let certified = certify(form_document(), level, None);
+    let first = Document::open(certified.clone()).expect("it opens");
+    let root = first
+        .cos()
+        .trailer()
+        .get_ref(Name::ROOT)
+        .expect("a catalog");
+    let has = |more: &str| with_more(&first, root, more);
+    for (more, is_permitted) in [
+        ("/DSS << /Certs [] >>", true),
+        ("/DSS << /Certs [] >> /Lang (de)", false),
+        (
+            "/DSS 9 /Extensions << /ESIC << /BaseVersion /1.7 /ExtensionLevel 5 >> >>",
+            true,
+        ),
+        (
+            "/DSS 9 /Extensions << /ACME << /BaseVersion /1.7 /ExtensionLevel 1 >> >>",
+            false,
+        ),
+        (
+            "/Extensions << /ESIC << /BaseVersion /1.7 /ExtensionLevel 5 >> >>",
+            false,
+        ),
+    ] {
+        let changed = appended(&certified, &[(root.num, &has(more))], root.num);
+        let report = report_of(&changed);
+        assert_eq!(
+            of_object(&report, root.num).permitted,
+            is_permitted,
+            "{more}"
+        );
+    }
+    let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Rotate 90 >>";
+    let catalog = has("/DSS << /Certs [3 0 R] >>");
+    let hidden = appended(&certified, &[(3, page), (root.num, &catalog)], root.num);
+    let report = report_of(&hidden);
+    assert!(
+        !of_object(&report, 3).permitted,
+        "it was a page when it was signed"
+    );
+
+    let awaiting = laid_out(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 60 0 R >>",
+    ]);
+    let certified = certify(awaiting, Certification::NoChanges, None);
+    let first = Document::open(certified.clone()).expect("it opens");
+    let root = first
+        .cos()
+        .trailer()
+        .get_ref(Name::ROOT)
+        .expect("a catalog");
+    let catalog = with_more(&first, root, "/DSS << /Certs [60 0 R 61 0 R] >>");
+    let over = content("0 0 300 300 re f");
+    let objects = [(60, over.as_str()), (61, &over), (root.num, &catalog)];
+    let report = report_of(&appended(&certified, &objects, root.num));
+    let is_permitted = [60, 61, root.num].map(|num| of_object(&report, num).permitted);
+    assert_eq!(
+        is_permitted,
+        [false, true, true],
+        "the page draws the first"
+    );
+}
+
+/// The form with an ordinary signature, which certifies nothing.
+fn form_document_signed() -> Vec<u8> {
+    let target = SigningTarget::NewInvisibleField {
+        name: "First".to_string(),
+    };
+    let mut request = SigningRequest::new(target, &Stub);
+    request.reserve = 1024;
+    let document = Document::open(form_document()).expect("it opens");
+    let signed = document.editor().save_signed(&incremental(), &request);
+    signed.expect("it is signed")
+}
+
+/// A document timestamp (12.8.5) is no change either, with the field that it is in and what lists
+/// that, whether a store comes with it or not. A field that is filled in with it is one, and so
+/// are a timestamp that is drawn and a signature that is none, where nothing may change.
+#[test]
+fn a_document_timestamp_is_no_change_at_any_level() {
+    let stamped = |bytes: &[u8], edit: &dyn Fn(&mut tinker_pdf::DocumentEditor)| {
+        let target = SigningTarget::NewInvisibleField {
+            name: "Timestamp".to_string(),
+        };
+        let mut request = TimestampRequest::new(target, &Stub);
+        request.reserve = 1024;
+        let document = Document::open(bytes.to_vec()).expect("it opens");
+        let mut editor = document.editor();
+        edit(&mut editor);
+        let saved = editor.save_timestamped(&incremental(), &request);
+        rewritten("a timestamp", bytes, saved.expect("it is stamped"))
+    };
+    for level in LEVELS {
+        for bytes in [locked(level), stored(&locked(level), b"one")] {
+            let report = report_of(&stamped(&bytes, &|_| {}));
+            let fields = report.changes.iter().filter(|one| {
+                let is_a_field = matches!(one.what, Touched::FormField { .. });
+                is_a_field && one.change == Change::Added
+            });
+            assert_eq!(fields.count(), 1, "{report:?}");
+            assert_eq!(refused(&report), [], "{level:?}");
+        }
+    }
+
+    let locked = locked(Certification::NoChanges);
+    let filled = stamped(&locked, &|editor| {
+        editor.fill_field("Name", "Ada").expect("it is filled in");
+    });
+    let report = report_of(&filled);
+    assert!(!of_object(&report, 4).permitted, "{report:?}");
+
+    // One that is drawn over the page, and one that has a script run as the page is opened.
+    let stamp =
+        "<< /Type /DocTimeStamp /SubFilter /ETSI.RFC3161 /ByteRange [0 1 2 3] /Contents <00> >>";
+    let document = Document::open(locked.clone()).expect("it opens");
+    let root = document
+        .cos()
+        .trailer()
+        .get_ref(Name::ROOT)
+        .expect("a catalog");
+    let mut catalog = with_more(&document, root, "");
+    let fields = catalog.find("/Fields").expect("a form");
+    let list = catalog[fields..].find('[').expect("its fields");
+    catalog.insert_str(fields + list + 1, "50 0 R ");
+    for (rect, does, is_permitted) in [
+        ("[0 0 0 0]", "", true),
+        ("[0 0 300 300]", "/AP << /N 52 0 R >>", false),
+        ("[0 0 300 300]", "/MK << /BG [1 1 1] >>", false),
+        (
+            "[0 0 0 0]",
+            "/AA << /PO << /S /JavaScript /JS (app.beep\\(0\\);) >> >>",
+            false,
+        ),
+    ] {
+        let widget = format!(
+            "<< /Type /Annot /Subtype /Widget /FT /Sig /T (Stamp) /V 51 0 R /F 132 /Rect {rect} {does} >>"
+        );
+        let look =
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Length 0 >>\nstream\n\nendstream";
+        let objects = [
+            (50, widget.as_str()),
+            (51, stamp),
+            (52, look),
+            (root.num, &catalog),
+        ];
+        let report = report_of(&appended(&locked, &objects, root.num));
+        assert_eq!(of_object(&report, 50).permitted, is_permitted, "{does}");
+    }
+
+    let mut request = SigningRequest::new(
+        SigningTarget::NewInvisibleField {
+            name: "Second".to_string(),
+        },
+        &Stub,
+    );
+    request.reserve = 1024;
+    let signed = document.editor().save_signed(&incremental(), &request);
+    let signed = Document::open(signed.expect("it is signed")).expect("it opens");
+    assert!(
+        !refused(&report_of(&signed)).is_empty(),
+        "a signature is a change"
+    );
+}

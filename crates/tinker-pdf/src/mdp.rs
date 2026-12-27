@@ -37,6 +37,11 @@
 //! write that again, or what it names, to have it permit more. That is a change
 //! no signature permits.
 //!
+//! What is added for signatures to be validated by, a document security store
+//! or a document timestamp, is no change that a certification or a lock is asked
+//! about (`mdp/evidence.rs`). An object that the signed revision names and did not
+//! have is no part of either, whatever a later one has it be.
+//!
 //! The limit is a document made for this before it was signed, whose signed
 //! revision has a page draw a field's look as well, or name an object that it
 //! does not have. A later revision that writes that object is reported as a
@@ -61,6 +66,8 @@ use tinker_pdf_cos::{CosDocument, Dict, FieldKind, Name, ObjRef, Object};
 
 use crate::signature::{as_signed, Coverage, Signature, UsageRight, UsageRights};
 use crate::Document;
+
+mod evidence;
 
 /// How an object differs between the signed bytes and the whole file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +114,10 @@ pub enum Touched {
     /// Not permitted at any level, deliberately: an unclassified change is a
     /// change, and treating it as harmless is the failure that matters.
     Other,
+    /// The document security store (ISO 32000-2 12.8.4.3), or an object that it
+    /// has, added or added to: what signatures are validated by later on. Every
+    /// level permits it, and so does every lock.
+    ValidationData,
 }
 
 /// One object a later revision touched.
@@ -199,6 +210,18 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
     let catalog = another_catalog(cos, &before);
     let changed = changed(cos, &before, catalog);
     let parts = parts_of_looks(&are, &were, &changed);
+    let is_judged = report.certification.is_some()
+        || report.field_lock.is_some()
+        || report.usage_rights.is_some();
+    let stamps = match is_judged {
+        true => evidence::timestamps(&are, &were),
+        false => BTreeSet::new(),
+    };
+    let added = changed.iter().copied().filter(|num| {
+        let is_evidence = stamps.contains(num) || are.store.contains(num);
+        is_judged && is_evidence && were.classify(ObjRef::new(*num, 0)).is_none()
+    });
+    let missed = evidence::missed(&before, &added.collect());
     for num in changed {
         let object = ObjRef::new(num, 0);
         // What was done to the field or the annotation that the object is of: a
@@ -214,20 +237,31 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
             let rights = report.usage_rights.as_ref();
             own != Some(object)
                 && rights.is_none_or(|rights| lets(rights, done, what))
-                && permits(report.certification, report.field_lock.as_ref(), what)
+                && (stamps.contains(&num)
+                    || permits(report.certification, report.field_lock.as_ref(), what))
         };
         let one = |change, what: Touched| {
-            let permitted = permits(&what);
+            // A store that loses something is not one that is added to.
+            let is_lost = change == Change::Removed && what == Touched::ValidationData;
+            let permitted = permits(&what) && !is_lost;
             (change, what, permitted)
         };
         let (change, what, permitted) = match (were.classify(object), are.classify(object)) {
             (None, None) => continue,
             (None, Some(_)) if are.stores(object) => continue,
+            (None, Some(_)) if missed.contains(&num) => (Change::Added, Touched::Other, false),
             (None, Some(is)) => {
                 let of_a_look = parts.get(&num).map(|(_, what)| what.clone());
                 one(Change::Added, of_a_look.unwrap_or(is))
             }
             (Some(was), None) => one(Change::Removed, was),
+            // One that was written again as it was changes nothing.
+            (Some(was), Some(is))
+                if was == is && catalog != Some(object) && stays(cos, &before, object) =>
+            {
+                let what = confine(cos, &before, object, is);
+                (Change::Altered, what, own != Some(object))
+            }
             (Some(was), Some(is)) if was == is => match catalog == Some(object) {
                 true => one(Change::Altered, is),
                 false => one(Change::Altered, confine(cos, &before, object, is)),
@@ -266,6 +300,14 @@ fn is_as_it_was(
     };
     match (dictionary(after), dictionary(before)) {
         (Some(is), Some(was)) => same(after, before, &is, &was),
+        _ => false,
+    }
+}
+
+/// Whether `object` says in `after` what it said in `before`.
+fn stays(after: &CosDocument, before: &CosDocument, object: ObjRef) -> bool {
+    match (after.get(object), before.get(object)) {
+        (Ok(new), Ok(old)) => same(after, before, &new, &old),
         _ => false,
     }
 }
@@ -382,36 +424,59 @@ fn references(object: &Object, out: &mut Vec<ObjRef>) {
 /// An encrypted document that nobody has unlocked has its strings as they are
 /// stored, sealed anew by whoever wrote them again, so what was written again
 /// compares unequal and the strict classification stands.
+///
+/// A catalog that gains a document security store, or more in the one it has, is
+/// that change, where it is no other; and so is an object of the store that has
+/// all it had.
 fn confine(after: &CosDocument, before: &CosDocument, object: ObjRef, kind: Touched) -> Touched {
     let allowed: &[&[u8]] = match kind {
         Touched::Page => &[b"Annots"],
         Touched::Catalog => &[b"AcroForm", b"Perms"],
+        Touched::ValidationData => &[],
         _ => return kind,
     };
 
     let (Ok(new), Ok(old)) = (after.get(object), before.get(object)) else {
         return kind;
     };
+    if kind == Touched::ValidationData {
+        return match evidence::extends(after, before, &new, &old, 0) {
+            true => kind,
+            false => Touched::Other,
+        };
+    }
     let (Some(new), Some(old)) = (new.as_dict(), old.as_dict()) else {
         return kind;
     };
 
+    let mut moved = moved(after, before, new, old);
+    let adds_a_store =
+        kind == Touched::Catalog && evidence::adds_a_store((after, before), (new, old), &mut moved);
+    if moved.iter().any(|key| !allowed.contains(&key.as_slice())) {
+        return kind;
+    }
+    match adds_a_store && moved.is_empty() {
+        true => Touched::ValidationData,
+        false => Touched::FormPlumbing,
+    }
+}
+
+/// The keys under which the two dictionaries, each of its own document, do not say
+/// the same, ascending.
+fn moved(after: &CosDocument, before: &CosDocument, new: &Dict, old: &Dict) -> Vec<Vec<u8>> {
     let new = entries(after, new);
     let old = entries(before, old);
-
     let mut keys: Vec<&Vec<u8>> = new.keys().chain(old.keys()).collect();
     crate::sort::ascending(&mut keys);
     keys.dedup();
-    for key in keys {
-        if allowed.contains(&key.as_slice()) {
-            continue;
-        }
-        match (new.get(key), old.get(key)) {
-            (Some(new), Some(old)) if same(after, before, new, old) => {}
-            _ => return kind,
-        }
-    }
-    Touched::FormPlumbing
+    let stays = |key: &Vec<u8>| match (new.get(key), old.get(key)) {
+        (Some(new), Some(old)) => same(after, before, new, old),
+        _ => false,
+    };
+    keys.into_iter()
+        .filter(|key| !stays(key))
+        .cloned()
+        .collect()
 }
 
 fn entries(document: &CosDocument, dict: &Dict) -> BTreeMap<Vec<u8>, Object> {
@@ -475,6 +540,10 @@ pub(crate) fn permits(
     lock: Option<&FieldLock>,
     what: &Touched,
 ) -> bool {
+    // Table 236 as the approved erratum 131 has it: no change of the document.
+    if *what == Touched::ValidationData {
+        return true;
+    }
     if let (Some(lock), Touched::FormField { name, .. }) = (lock, what) {
         // A field with no resolvable name is treated as locked when anything
         // is locked, because the alternative is excusing a change to a field
@@ -513,7 +582,8 @@ pub(crate) fn permits(
 /// filled in, one that was not is added, and signing one is neither. Instantiating
 /// a page template changes the tree of the pages, and a named embedded file the
 /// tree of the names, and what those hold besides cannot be told from it, so what
-/// `/SpawnTemplate` and `/EF` let be done is reported as not permitted.
+/// `/SpawnTemplate` and `/EF` let be done is reported as not permitted. No right is
+/// one to add a security store.
 fn lets(rights: &UsageRights, done: Change, what: &Touched) -> bool {
     let signs = |right: &UsageRight| *right == UsageRight::SignatureModify;
     let of_it = |right: &UsageRight| match (what, done) {
@@ -532,7 +602,7 @@ fn lets(rights: &UsageRights, done: Change, what: &Touched) -> bool {
         }
         (Touched::Annotation, Change::Removed) => *right == UsageRight::AnnotsDelete,
         (Touched::FormPlumbing, _) => signs(right) || right.modifies() && right.entry() != "EF",
-        (Touched::Page | Touched::Catalog | Touched::Other, _) => false,
+        (Touched::Page | Touched::Catalog | Touched::Other | Touched::ValidationData, _) => false,
     };
     rights.granted.iter().any(of_it)
 }
@@ -591,6 +661,8 @@ struct Kinds<'d> {
     /// as: which it is of, by its number, and what that makes it.
     of: BTreeMap<u32, (u32, Touched)>,
     plumbing: BTreeSet<u32>,
+    /// What the document security store is made of.
+    store: BTreeSet<u32>,
 }
 
 impl<'d> Kinds<'d> {
@@ -661,6 +733,7 @@ impl<'d> Kinds<'d> {
             document,
             of,
             plumbing,
+            store: evidence::store(document),
         }
     }
 
@@ -680,6 +753,9 @@ impl<'d> Kinds<'d> {
         }
         if self.plumbing.contains(&object.num) {
             return Some(Touched::FormPlumbing);
+        }
+        if self.store.contains(&object.num) {
+            return Some(Touched::ValidationData);
         }
         let Some(dict) = value.as_ref().ok().and_then(|value| value.as_dict()) else {
             return Some(Touched::Other);

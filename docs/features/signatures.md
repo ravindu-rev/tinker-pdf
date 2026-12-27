@@ -189,7 +189,18 @@ is asked of the signed revision as well as of the whole file, and where they do
 not agree it is `Other`, which no level permits, so a later revision cannot
 excuse a change by having a field draw what it changed. What a field or an
 annotation is drawn as is of it, with the images and the fonts that a later
-revision added for that.
+revision added for that. An object that was written again as it was changes nothing.
+
+What is added for signatures to be validated by is no change of the document, whatever
+the level and the lock (ISO 32000-2 Table 236, as an approved erratum has it): a document
+security store and what it has are `Touched::ValidationData`, a catalog that gains one
+with them, and the field of a document timestamp and the lists that gain it are permitted
+where nothing else of them moved
+(`a_security_store_added_later_is_no_change_at_any_level`,
+`a_document_timestamp_is_no_change_at_any_level`). A store that loses something, a
+timestamp whose widget shows or does something, and an object that the signed revision
+names and did not have are changes like any other
+(`a_store_that_loses_something_or_hides_something_is_a_change`).
 
 **Usage rights.** A signature that the catalog's `/Perms` names as `/UR3`, or
 as `/UR`, the entry before it, lets programs do more with the document than

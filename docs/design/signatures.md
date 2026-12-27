@@ -347,7 +347,11 @@ save adds to store objects and their places in are no change. `/DocMDP` `/P` (12
 permits nothing; 2, which is Table 254's default, permits form fill and signing; 3 adds
 annotations. `/FieldMDP` (12.8.2.4) narrows to the named fields under its `/Action`, and
 overrides the level: a locked field may not change however permissive `/P` is. The output is a
-list with each entry classified and marked `permitted`.
+list with each entry classified and marked `permitted`. What only adds a document security
+store or a document timestamp is ignored by both, at every level: Table 236 of ISO 32000-2 as the
+approved erratum 131 has it, and its note on 12.8.5.3 (`pdf-issues` at `d9b2519`).
+`mdp/evidence.rs` finds what that is by what it is part of and holds each list and dictionary
+that has it to being what it was but for that, so nothing else goes by under it.
 
 **An object is what both revisions say it is.** A later revision can have any object of the
 document be a field's look, or a page's list of annotations, and then write it again; believed
