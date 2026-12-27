@@ -296,6 +296,7 @@ def read_through_the_typed_reader(record):
         elif tag == "real":
             check(bits([fields.real(at)]) == bits([value]), f"{what} is a real")
             check(bits([fields.optional_real(at)]) == bits([value]), f"{what} is an optional real")
+            check(bits([fields.appended_real(at)]) == bits([value]), f"{what} is an appended real")
         elif tag == "bytes":
             check(fields.bytes(at) == value, f"{what} is bytes")
             check(fields.exact_bytes(at, len(value)) == value, f"{what} is its length of bytes")
@@ -341,6 +342,7 @@ def read_through_the_typed_reader(record):
     check(fields.appended_naturals(past) == [], "an appended field past the last is none")
     check(fields.appended_flag(past) is False, "an appended flag past the last is false")
     check(fields.appended_unsigned(past) is None, "an appended unsigned past the last is none")
+    check(fields.appended_real(past) is None, "an appended real past the last is none")
     check(fields.appended_reals(past, 2) is None, "appended reals past the last are none")
     error = fields.wrong("a test of the sentence")
     check(

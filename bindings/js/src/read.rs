@@ -1228,6 +1228,17 @@ impl PdfCommandFields {
         self.record.read().appended_unsigned(at).map_err(unread)
     }
 
+    /// A real a later minor appended: `undefined` for a record that ends
+    /// before it.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = appendedReal)]
+    pub fn appended_real(&self, at: usize) -> Result<Option<f64>, JsError> {
+        self.record.read().appended_real(at).map_err(unread)
+    }
+
     /// A reals field of exactly `len` reals a later minor appended:
     /// `undefined` for a record that ends before it.
     ///

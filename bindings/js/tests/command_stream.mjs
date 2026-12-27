@@ -361,6 +361,7 @@ const readThroughTheTypedReader = (record) => {
       case 'real':
         check(sameList(bitsOf([fields.real(at)]), bitsOf([value])), `${what} is a real`);
         check(sameList(bitsOf([fields.optionalReal(at)]), bitsOf([value])), `${what} is an optional real`);
+        check(sameList(bitsOf([fields.appendedReal(at)]), bitsOf([value])), `${what} is an appended real`);
         break;
       case 'bytes': {
         check(sameBytes(fields.bytes(at), value), `${what} is bytes`);
@@ -425,6 +426,7 @@ const readThroughTheTypedReader = (record) => {
   check(fields.appendedNaturals(past).length === 0, 'an appended field past the last is none');
   check(fields.appendedFlag(past) === false, 'an appended flag past the last is false');
   check(fields.appendedUnsigned(past) === undefined, 'an appended unsigned past the last is none');
+  check(fields.appendedReal(past) === undefined, 'an appended real past the last is none');
   check(fields.appendedReals(past, 2) === undefined, 'appended reals past the last are none');
   const error = fields.wrong('a test of the sentence');
   check(

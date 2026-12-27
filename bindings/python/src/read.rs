@@ -995,6 +995,12 @@ impl PyCommandFields {
         self.record.read().appended_unsigned(at).map_err(unread)
     }
 
+    /// A real a later minor appended: `None` for a record that ends before
+    /// it.
+    fn appended_real(&self, at: usize) -> PyResult<Option<f64>> {
+        self.record.read().appended_real(at).map_err(unread)
+    }
+
     /// A reals field of exactly `len` reals a later minor appended: `None`
     /// for a record that ends before it.
     fn appended_reals(&self, at: usize, len: usize) -> PyResult<Option<Vec<f64>>> {
