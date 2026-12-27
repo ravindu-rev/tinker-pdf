@@ -532,37 +532,64 @@ impl PwgPage {
 #[non_exhaustive]
 pub enum PwgError {
     /// The standard has no such type of samples (Table 12).
+    ///
+    /// Remedy: name a type of samples of the standard's Table 12.
     Type(PwgType),
     /// The page has no pixels, or fewer than it says, or lines longer than a
     /// header can say.
+    ///
+    /// Remedy: give a whole bitmap that has pixels.
     Picture,
     /// The page's samples aren't of the type its header has, and aren't made
     /// into it: a bitmap of eight bits for one of sixteen, a destination's
     /// values for a space they aren't values of, plates of other colorants.
+    ///
+    /// Remedy: render the page in the format that the type of samples is of, or
+    /// name the type of the bitmap.
     Samples(PwgType),
     /// A resolution of nothing.
+    ///
+    /// Remedy: give a resolution of 1 or more to the inch.
     Resolution,
     /// The size that is stated, in points or by a media name, isn't the
     /// bitmap's at its resolution, which is `bitmap`.
+    ///
+    /// Remedy: state the size that the bitmap has at that resolution, or render
+    /// the page at that size.
     PageSize {
         /// What the bitmap comes to, in points.
         bitmap: [u32; 2],
     },
     /// The edge that is stated isn't the one the bitmap's rows lie along.
+    ///
+    /// Remedy: state the edge that the bitmap's rows lie along, or render the
+    /// page turned.
     LeadingEdge(PwgEdge),
     /// The image box that is stated has nothing in it, or isn't inside the
     /// bitmap.
+    ///
+    /// Remedy: give a box inside the bitmap that has an area, or none.
     ImageBox(PixelRegion),
     /// A colour to print in place of black, for a page of several colours.
+    ///
+    /// Remedy: leave the colour out for a page that has colours.
     AlternatePrimary([u8; 3]),
     /// A text longer than 63 characters, or with one that isn't ASCII's or is
     /// NUL: which field.
+    ///
+    /// Remedy: write 63 characters of ASCII at the most.
     Text(&'static str),
     /// A tray or a roll of a number the standard has no value for.
+    ///
+    /// Remedy: name a tray that the standard has a value for.
     MediaPosition(PwgMediaPosition),
     /// More vendor data than a header has room for: how many octets.
+    ///
+    /// Remedy: send less of the vendor's data.
     VendorData(usize),
     /// The stream has another number of pages than its headers say.
+    ///
+    /// Remedy: write as many pages as the header says, or say none.
     Pages {
         /// What the headers say.
         stated: u32,

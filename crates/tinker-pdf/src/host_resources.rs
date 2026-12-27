@@ -164,12 +164,16 @@ pub struct HostTally {
 pub enum HostRefusal {
     /// The host answered with more than
     /// [`tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`].
+    ///
+    /// Remedy: have the host answer with a smaller file.
     TooLarge {
         /// How many bytes it answered with.
         bytes: usize,
     },
     /// The bytes would have taken all the document holds of its host past
     /// [`tinker_pdf_zip::limits::MAX_ZIP_INFLATED`].
+    ///
+    /// Remedy: name fewer or smaller files in the document.
     BudgetSpent {
         /// How many bytes it answered with.
         bytes: usize,
@@ -177,6 +181,8 @@ pub enum HostRefusal {
     /// The document had asked for
     /// [`tinker_pdf_zip::limits::MAX_ZIP_ENTRIES`] names already, so this one
     /// was not asked for.
+    ///
+    /// Remedy: name fewer files in the document.
     TooMany,
 }
 

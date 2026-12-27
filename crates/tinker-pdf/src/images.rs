@@ -1105,6 +1105,9 @@ impl ImageFileKind {
 
 /// One thing an image's dictionary says that its [`ImageFile`] does not
 /// carry, in the order [`ImageFile::not_carried`] lists them.
+///
+/// Remedy: none is needed where the picture looks as it should. To have it as
+/// the page shows it, render the part of the page that it is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum NotCarried {
@@ -1154,6 +1157,8 @@ pub enum NotCarried {
 #[non_exhaustive]
 pub enum ImageFileRefusal {
     /// There is no image at this position of [`Page::images`]'s list.
+    ///
+    /// Remedy: ask for an image that `Page::images` lists.
     NoSuchImage {
         /// The position asked for.
         position: usize,
@@ -1162,20 +1167,35 @@ pub enum ImageFileRefusal {
     },
     /// The listing could not decode the image: [`PageImage::refused`]'s
     /// reason.
+    ///
+    /// Remedy: get a whole copy of the file. What the reason names says what is
+    /// wrong with the image.
     Undecoded(String),
     /// A fax whose `/DecodeParms` a TIFF's directory cannot state: why.
+    ///
+    /// Remedy: ask for its samples (`Document::image_samples`), and write them
+    /// in a form of your own.
     Fax(String),
     /// A JBIG2 stream and its globals that no file in Annex D's organisation
     /// frames: why.
+    ///
+    /// Remedy: ask for its samples (`Document::image_samples`), and write them
+    /// in a form of your own.
     Jbig2(String),
     /// An image no codec coded in a space a PNG cannot carry unconverted —
     /// `DeviceCMYK`, `Lab`, an `ICCBased` space of neither one nor three
     /// components, `Separation`, `DeviceN`, an `/Indexed` space over one of
     /// them, or one the listing could not read: the family's name.
+    ///
+    /// Remedy: ask for its samples (`Document::image_samples`), and convert
+    /// them.
     Space(String),
     /// An image no codec coded whose samples no PNG describes: the encoder's
     /// reason, such as samples fewer than the geometry asks for, which the
     /// listing keeps as the stream gave them.
+    ///
+    /// Remedy: ask for its samples (`Document::image_samples`), and write them
+    /// in a form of your own.
     Png(String),
 }
 

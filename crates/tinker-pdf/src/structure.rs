@@ -178,28 +178,45 @@ const MAX_STRUCTURE_WARNINGS: usize = 1024;
 pub enum StructureWarning {
     /// 14.7.2: an element's `/K` reached an element already on the path from
     /// the root. The branch was cut there.
+    ///
+    /// Remedy: mend the tree with `structure::repair`.
     KidCycle {
         /// The element the cycle closed on.
         element: ObjRef,
     },
     /// 14.7.2: [`MAX_STRUCTURE_DEPTH`] was reached; this element's kids were
     /// not read.
+    ///
+    /// Remedy: have the program that made the document tag it with fewer
+    /// elements inside each other.
     DepthCapped {
         /// The element whose kids were refused.
         element: ObjRef,
     },
     /// [`MAX_STRUCTURE_ELEMENTS`] was reached; the rest of the tree was not
     /// read.
+    ///
+    /// Remedy: none in the engine, which reads no more elements. Split the
+    /// document.
     ElementCapped,
     /// 2^21 entries of elements' `/K` were read; the rest of the tree was
     /// not.
+    ///
+    /// Remedy: none in the engine, which reads no more entries. Split the
+    /// document.
     EntriesCapped,
     /// [`MAX_STRUCTURE_VALUES`] entries of elements' `/A`, `/Headers` and
     /// `/AF` arrays were read, and every entry after them was dropped.
     /// Reported once.
+    ///
+    /// Remedy: none in the engine, which reads no more of them. Split the
+    /// document.
     ValuesCapped,
     /// [`MAX_STRUCTURE_BYTES`] were copied out of the document, and a string
     /// or name after them was read as absent. Reported once.
+    ///
+    /// Remedy: none in the engine, which reads no more of them. Split the
+    /// document.
     BytesCapped {
         /// The element being read when the budget ran out, when it could be
         /// named: `None` for an element written inline, or for the root's
@@ -207,6 +224,9 @@ pub enum StructureWarning {
         element: Option<ObjRef>,
     },
     /// [`MAX_KIDS`] entries of one `/K` array were read and the rest dropped.
+    ///
+    /// Remedy: have the program that made the document put sections between the
+    /// element and what it holds.
     KidsCapped {
         /// The element whose kid list was truncated.
         element: ObjRef,
@@ -216,6 +236,8 @@ pub enum StructureWarning {
     /// 14.7.2: an element dictionary carries no `/S`, so it names no
     /// structure type. It is kept, with an empty type, because its kids are
     /// still content.
+    ///
+    /// Remedy: give the element its `/S` with `DocumentEditor::set_entry`.
     UntypedElement {
         /// The element.
         element: ObjRef,
@@ -223,6 +245,9 @@ pub enum StructureWarning {
     /// 14.7.2: a `/K` entry was none of the shapes 14.7.4 defines — not an
     /// integer, not a structure element, not an `/MCR` or `/OBJR`. It was
     /// dropped.
+    ///
+    /// Remedy: have the program that made the document tag it again. What the
+    /// entry was to hold is in no element.
     UnreadableKid {
         /// The element whose `/K` held it, when its parent could be named.
         element: Option<ObjRef>,
@@ -230,6 +255,9 @@ pub enum StructureWarning {
     /// 14.7.3: `/RoleMap` maps this type into a cycle. Resolution stopped at
     /// the name that closed it, and the element keeps that name as its
     /// standard type.
+    ///
+    /// Remedy: map the type to a standard one in `/RoleMap` with
+    /// `DocumentEditor::set_entry`.
     RoleMapLoop {
         /// The raw type the loop was entered by.
         role: String,
@@ -241,6 +269,9 @@ pub enum StructureWarning {
     /// by one producer from one set of facts, so a disagreement means one of
     /// them was regenerated and the other was not — a fact about the file
     /// worth reporting rather than a reason to prefer either.
+    ///
+    /// Remedy: have the program that made the document tag it again: which of
+    /// the two is right is told by the page.
     ParentTreeDisagreement {
         /// Zero-based page index.
         page: u32,
@@ -256,6 +287,9 @@ pub enum StructureWarning {
     /// which is what the entry means when it is missing. Silently taking the
     /// value as an identity anyway would key the reference on an object that
     /// holds no content, and the sequence would then be findable nowhere.
+    ///
+    /// Remedy: have the program that made the document tag it again. What the
+    /// reference was to hold is in no element.
     ContentStreamNotAStream {
         /// The element whose `/K` held the `/MCR`, when it could be named.
         element: Option<ObjRef>,
@@ -270,6 +304,8 @@ pub enum StructureWarning {
     /// The owner is dropped and the reference read as naming the page's own
     /// content stream. An owner with no stream identifies nothing on its own:
     /// it says which object owns a stream that was never named.
+    ///
+    /// Remedy: none is needed: the entry says nothing without the other.
     StreamOwnerWithoutStream {
         /// The element whose `/K` held the `/MCR`, when it could be named.
         element: Option<ObjRef>,
@@ -287,6 +323,9 @@ pub enum StructureWarning {
     /// where the answer is unambiguous: two streams numbering a sequence the
     /// same way is exactly the collision `/Stm` exists to resolve, and
     /// guessing between them would put a paragraph under the wrong element.
+    ///
+    /// Remedy: none is needed where the text is in the right element. A program
+    /// should name the stream.
     ContentStreamAssumed {
         /// Zero-based page index.
         page: u32,
@@ -303,6 +342,9 @@ pub enum StructureWarning {
     /// are read as usual, and only the one attribute is dropped. Named so
     /// that a table whose header cells head nothing is distinguishable from
     /// a table that said they head something this reader could not read.
+    ///
+    /// Remedy: mend the attribute with `structure::repair`, which has the value
+    /// it can only mean.
     AttributeIgnored {
         /// The element whose `/A` held it, when it could be named.
         element: Option<ObjRef>,
@@ -319,6 +361,9 @@ pub enum StructureWarning {
     /// structure namespace after the role map, as for an element written
     /// before namespaces existed. Like [`StructureWarning::AttributeIgnored`],
     /// not a fault in the tree's shape.
+    ///
+    /// Remedy: give the namespace its `/NS` as an object of its own, with
+    /// `DocumentEditor::set_entry`.
     NamespaceIgnored {
         /// The element whose `/NS` it was, when it could be named.
         element: Option<ObjRef>,

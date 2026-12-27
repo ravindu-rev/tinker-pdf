@@ -55,12 +55,16 @@ use crate::{annots, resources, Bitmap, Page, RenderOptions};
 #[non_exhaustive]
 pub enum RenderPartError {
     /// The page's `/Resources` have no `/XObject` of this name.
+    ///
+    /// Remedy: name a form that the page's resources have.
     NoSuchXObject {
         /// The name asked for, as text (lossily, if it was not UTF-8).
         name: String,
     },
     /// The XObject is not a form: an image, a PostScript XObject, or a stream
     /// with no `/Subtype` (8.8, Table 87).
+    ///
+    /// Remedy: name a form: an image is read by `Page::images`.
     NotAForm {
         /// The name asked for.
         name: String,
@@ -68,11 +72,15 @@ pub enum RenderPartError {
         subtype: Option<String>,
     },
     /// A form whose stream could not be read.
+    ///
+    /// Remedy: get a whole copy of the file.
     UnreadableForm {
         /// The name asked for.
         name: String,
     },
     /// There is no entry at this index of `/Annots`.
+    ///
+    /// Remedy: name an annotation that the page has. They count from 0.
     NoSuchAnnotation {
         /// The index asked for.
         index: usize,
@@ -100,45 +108,80 @@ pub enum RenderPartError {
 #[non_exhaustive]
 pub enum NotDrawn {
     /// The `/Annots` entry is not a dictionary.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or remove that
+    /// entry.
     NotADictionary,
     /// `/F` sets Hidden (12.5.3): never drawn, in any usage.
+    ///
+    /// Remedy: take the flag off with `DocumentEditor::update_annotation`,
+    /// where it is to be seen.
     Hidden,
     /// `/F` sets Invisible on an annotation whose `/Subtype` is none ISO
     /// 32000 defines, or that has none (12.5.3): an unknown annotation,
     /// drawn in no usage.
+    ///
+    /// Remedy: take the flag off with `DocumentEditor::update_annotation`,
+    /// where it is to be seen.
     Invisible,
     /// `/F` sets NoView in a render for the screen — no usage, view or
     /// export (12.5.3); a print render draws it where `/F` sets Print.
+    ///
+    /// Remedy: render for a print, or take the flag off with
+    /// `DocumentEditor::update_annotation`.
     NoView,
     /// `/F` does not set Print, in a print render (12.5.3).
+    ///
+    /// Remedy: render for the screen, or set the flag with
+    /// `DocumentEditor::update_annotation`.
     NotPrinted,
     /// The annotation's `/OC` (12.5.2 Table 166), or that of the form that is its
     /// appearance (8.10.2 Table 95), is off under the render's optional-content
     /// states (8.11.3.3).
+    ///
+    /// Remedy: turn the layer on, for the render or in the document
+    /// (`DocumentEditor::set_layer_visible`).
     OptionalContentOff,
     /// A `/Popup`: the window its parent opens, not a mark on the page.
+    ///
+    /// Remedy: ask for the annotation that opens the window.
     Popup,
     /// A reply to another markup annotation of the page (12.5.6.2 Table 170, `/IRT`),
     /// which a reader does not show by itself but in the thread that one begins
     /// ([`crate::review`]). A subordinate of a group (`/RT /Group`) is none.
+    ///
+    /// Remedy: ask for the annotation that it answers.
     Reply,
     /// No `/Rect` that is four finite numbers enclosing some area.
+    ///
+    /// Remedy: give it a rectangle with `DocumentEditor::update_annotation`.
     NoRect,
     /// No normal appearance: no `/AP /N`, or an `/AS` naming a state the
     /// appearance dictionary does not have (12.5.5).
+    ///
+    /// Remedy: draw one with `DocumentEditor::redraw_annotation`.
     NoAppearance,
     /// An appearance stream that could not be decoded.
+    ///
+    /// Remedy: draw another with `DocumentEditor::redraw_annotation`.
     UnreadableAppearance,
     /// A `/BBox` and `/Matrix` that collapse to nothing, so there is no box to
     /// fit onto `/Rect` (12.5.5).
+    ///
+    /// Remedy: draw another with `DocumentEditor::redraw_annotation`.
     Degenerate,
     /// A 3D annotation whose artwork was to be drawn, by the render's options or
     /// because there is no normal appearance to draw, and cannot be: what a page
     /// reports as [`crate::RenderWarning::UndrawnArtwork`].
+    ///
+    /// Remedy: ask what is wrong with the artwork by `Page::artworks`.
     UndrawnArtwork,
     /// A markup annotation made for a view of a 3D annotation (13.6.6, `/ExData`)
     /// that is not what the page shows there: that annotation opens with another
     /// view, or shows its normal appearance, or is not on the page.
+    ///
+    /// Remedy: show the view that it is of, or make it again for the one that
+    /// is shown.
     ViewNotShown,
 }
 

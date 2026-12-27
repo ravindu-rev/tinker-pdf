@@ -159,12 +159,18 @@ pub enum CompareWarning {
     /// apart. Each was cut where the search for the fewest had come furthest:
     /// the changes are changes between the two texts still, and there may be
     /// more of them than the fewest.
+    ///
+    /// Remedy: none is needed: every change is there. Compare a few pages at a
+    /// time to have fewer.
     NotTheFewest {
         /// How many times a part was cut.
         cuts: usize,
     },
     /// A document has more than [`MAX_COMPARED_WORDS`] words, and its pages
     /// from `page` on were not read.
+    ///
+    /// Remedy: split both documents there, and compare the parts that are left
+    /// by themselves.
     TooManyWords {
         /// Which of the two.
         document: ComparedDocument,

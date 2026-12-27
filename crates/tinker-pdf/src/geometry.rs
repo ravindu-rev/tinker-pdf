@@ -312,6 +312,8 @@ pub enum Bleed {
 #[non_exhaustive]
 pub enum GeometryError {
     /// A page was named that the document does not have.
+    ///
+    /// Remedy: name pages that the document has. Pages count from 0.
     NoPage {
         /// Its place, counted from zero.
         page: u32,
@@ -320,8 +322,13 @@ pub enum GeometryError {
     },
     /// A setting, which this names, is no number, or not one a page can be
     /// changed by.
+    ///
+    /// Remedy: give the setting that is named a value that a page can be
+    /// changed by.
     Setting(&'static str),
     /// The box would have no room on a page, or nothing would be left of one.
+    ///
+    /// Remedy: give a margin that leaves something of the page.
     NoRoom {
         /// The page's place, counted from zero.
         page: u32,
@@ -329,6 +336,9 @@ pub enum GeometryError {
     /// The document as the editor has it could not be read.
     Unreadable(OpenError),
     /// What a page is could not be written.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     Page,
 }
 

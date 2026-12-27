@@ -81,13 +81,21 @@ pub struct ContentTextError {
 #[non_exhaustive]
 pub enum ContentTextProblem {
     /// The text has no page: no `%@page`, and no operator.
+    ///
+    /// Remedy: begin the text's pages with `%@page`.
     NoPage,
     /// A comment begins with `%@` and then names no directive.
+    ///
+    /// Remedy: correct the directive's name, or write the comment without the
+    /// `@`.
     UnknownDirective {
         /// What it names, which may be nothing.
         name: String,
     },
     /// A directive has other arguments than it takes.
+    ///
+    /// Remedy: give the directive the arguments that
+    /// `docs/features/creation.md` has for it.
     Arguments {
         /// The directive, without its `%@`.
         directive: &'static str,
@@ -95,21 +103,31 @@ pub enum ContentTextProblem {
         takes: &'static str,
     },
     /// A directive says over again what one before it said for the same page.
+    ///
+    /// Remedy: say it once a page.
     SaidTwice {
         /// The directive, and the resource it is for where it is for one.
         directive: String,
     },
     /// The page has no media box: no `%@media` stands on it or before it.
+    ///
+    /// Remedy: give the page its size with `%@media` and four numbers.
     NoMediaBox,
     /// What stands there reads only when it is mended, in the way named.
     Mended(WarningKind),
     /// No operator of a page's content has the name (Annex A), and no
     /// compatibility section it could stand in is open (7.8.2).
+    ///
+    /// Remedy: correct the operator, or put it between `BX` and `EX` where it
+    /// is meant for another reader.
     UnknownOperator {
         /// The name.
         operator: String,
     },
     /// An operator has other operands than it takes.
+    ///
+    /// Remedy: give the operator the operands that ISO 32000-2 Annex A lists
+    /// for it.
     Operands {
         /// The operator.
         operator: String,
@@ -117,25 +135,37 @@ pub enum ContentTextProblem {
         takes: &'static str,
     },
     /// The page ends after operands that no operator takes.
+    ///
+    /// Remedy: end the page with the operator that those operands are for, or
+    /// leave them out.
     NoOperator,
     /// An operator ends what nothing began: a `Q` without a `q`, an `ET`
     /// without a `BT`, an `EMC` without a `BMC` or `BDC`, an `EX` without a
     /// `BX`.
+    ///
+    /// Remedy: write the operator that begins it before, or leave this one out.
     NotBegun {
         /// The operator.
         operator: String,
     },
     /// The page ends, or for a `BT` another begins, before what an operator
     /// began has ended.
+    ///
+    /// Remedy: write the operator that ends it.
     NotEnded {
         /// The operator.
         operator: String,
     },
     /// An inline image (8.9.7) is not `BI`, pairs of a key and a value, `ID`,
     /// data and `EI`.
+    ///
+    /// Remedy: write the image as `BI`, its pairs, `ID`, one space, its data
+    /// and `EI`.
     InlineImage,
     /// An operator names a resource that no directive gives and the document
     /// does not have.
+    ///
+    /// Remedy: name the resource with a directive before the page's content.
     UnknownResource {
         /// The resources it would be among (7.8.3, Table 33): `Font`, say.
         category: &'static str,
@@ -144,11 +174,16 @@ pub enum ContentTextProblem {
     },
     /// The page has more resources of one kind than a reader takes from one
     /// dictionary.
+    ///
+    /// Remedy: spread the content over more pages.
     TooManyResources {
         /// The dictionary it would be (7.8.3, Table 33): `Font`, say.
         category: &'static str,
     },
     /// The caller has no such file.
+    ///
+    /// Remedy: give the path as the text has it from where it lies, or correct
+    /// it.
     File {
         /// The file, as the text names it.
         file: String,
@@ -156,6 +191,9 @@ pub enum ContentTextProblem {
         reason: String,
     },
     /// A font no document can be given.
+    ///
+    /// Remedy: name a TrueType or an OpenType file that is whole, or one of the
+    /// standard 14.
     Font {
         /// The font, or the file it would be from, as the text names it.
         font: String,
@@ -163,6 +201,9 @@ pub enum ContentTextProblem {
         reason: String,
     },
     /// An image no document can be given.
+    ///
+    /// Remedy: name a picture of a format that a document holds, and that is
+    /// whole.
     Image {
         /// The file, as the text names it.
         file: String,

@@ -130,23 +130,41 @@ impl core::fmt::Display for SoundEncoding {
 pub enum SoundError {
     /// It is in a file of its own ([`Sound::file`]), which says itself how its samples are
     /// written.
+    ///
+    /// Remedy: open the file itself, which `media::Sound::file` names.
     External,
     /// It is in the document, and no other file has it.
+    ///
+    /// Remedy: ask for its samples, or for a WAVE file of them.
     Internal,
     /// Its samples are compressed by something that no table has: its name.
+    ///
+    /// Remedy: play it with the program that made it.
     Compressed(String),
     /// Its samples are written in no way that a table has: its name.
+    ///
+    /// Remedy: play it with the program that made it.
     Encoding(String),
     /// No sample has so many bits as it says that its samples have: from 1 to 32 are read.
+    ///
+    /// Remedy: have the program that made the document write the sound again.
     Bits(i64),
     /// No sound has so many channels, or no WAVE file has.
+    ///
+    /// Remedy: have the program that made the document write the sound again.
     Channels(i64),
     /// It does not say how many samples there are to a second, or it says what no WAVE file does.
+    ///
+    /// Remedy: have the program that made the document write the sound again.
     Rate,
     /// Its stream does not decode.
+    ///
+    /// Remedy: get a whole copy of the file.
     Unreadable,
     /// The WAVE file would be longer than the longest stream that is decoded
     /// (`limits::MAX_DECODED_STREAM`).
+    ///
+    /// Remedy: take the samples a part at a time.
     TooLong,
     /// The file it is in is not to be had.
     File(ExternalRefusal),

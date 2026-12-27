@@ -145,15 +145,25 @@ impl core::fmt::Debug for CjkFont {
 #[non_exhaustive]
 pub enum CjkFontError {
     /// The font's name is empty.
+    ///
+    /// Remedy: give the font a name.
     Name,
     /// The registry and ordering are of no collection a predefined CMap of
     /// Unicode codes is over: Adobe's GB1, CNS1, Japan1 and Korea1 (9.7.5.2
     /// Table 118).
+    ///
+    /// Remedy: name one of the four collections: Adobe's GB1, CNS1, Japan1 or
+    /// Korea1.
     Collection,
     /// No supplement is given, or one the collection does not have.
+    ///
+    /// Remedy: give a supplement that the collection has.
     Supplement,
     /// This build carries no CMap tables (the font crate's `cmap-predefined`
     /// feature is off), so it cannot tell which glyph a character has.
+    ///
+    /// Remedy: build the engine with the feature `cmap-predefined`, or embed
+    /// the font.
     NoTables,
 }
 

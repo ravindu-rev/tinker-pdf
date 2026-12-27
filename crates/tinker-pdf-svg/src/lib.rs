@@ -304,17 +304,32 @@ impl Default for Limits {
 pub enum Refusal {
     /// The bytes are not well-formed XML, or the parser refused them — which
     /// includes `<!DOCTYPE` with an internal subset, refused by name.
+    ///
+    /// Remedy: write the drawing as XML that is well formed, without a document
+    /// type of its own.
     Unreadable,
     /// The root element is not an `<svg>`.
+    ///
+    /// Remedy: give a drawing whose first element is `<svg>`, in the namespace
+    /// of SVG.
     NotAnSvg,
     /// Past [`Limits::max_depth`].
+    ///
+    /// Remedy: write the drawing with fewer groups inside each other.
     TooDeep,
     /// Past [`Limits::max_nodes`].
+    ///
+    /// Remedy: simplify the drawing, or split it.
     TooManyNodes,
     /// Past [`Limits::max_segments`].
+    ///
+    /// Remedy: simplify the drawing's paths, or split it.
     TooManySegments,
     /// Past [`Limits::max_uses`], or a `<use>` — or a `<marker>` — that
     /// reaches itself.
+    ///
+    /// Remedy: write what is used over again fewer times, and nothing that uses
+    /// itself.
     TooManyUses,
     /// Selector matching crossed `tinker-pdf-css`'s own budget.
     ///
@@ -323,10 +338,14 @@ pub enum Refusal {
     /// path segments is [`Refusal::TooManySegments`] and one with a million
     /// selector matches is this. `tinker_pdf::epub::SpineDefect` draws the same
     /// line between `NotStyled` and `NotFragmented`, for the same reason.
+    ///
+    /// Remedy: write fewer style rules, or simpler ones.
     TooMuchStyle,
     /// [`read_element`] was asked for an `id` no element of the document has:
     /// there is no picture to read, as distinct from an element that drew
     /// nothing.
+    ///
+    /// Remedy: name an element that the drawing has.
     IdUnresolved,
 }
 
@@ -334,6 +353,9 @@ pub enum Refusal {
 ///
 /// Ruling 10: every one names what it affected, and a caller that renders an
 /// SVG with warnings has a picture that is incomplete in a way it can report.
+///
+/// Remedy: none is needed where the picture looks as it should. Otherwise draw
+/// it with what `docs/features/epub.md` lists as read.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Warning {
@@ -342,6 +364,8 @@ pub enum Warning {
     ElementRestricted(String),
     /// `<filter>` and every `filter=` that names one. A filter is a raster
     /// pipeline and this crate produces geometry.
+    ///
+    /// Remedy: put a picture of the filtered thing in its place.
     FilterUnsupported,
     /// A `mask` naming no `<mask>`.
     ///
@@ -349,6 +373,8 @@ pub enum Warning {
     /// content as a luminance mask over its region — so this is the reference
     /// that went nowhere, and the element is drawn unmasked: ruling 2's
     /// answer, and `clip-path`'s.
+    ///
+    /// Remedy: give the mask an `id` that is the one asked for.
     MaskUnresolved,
     /// A `clip-path` naming no `<clipPath>`.
     ///
@@ -358,6 +384,8 @@ pub enum Warning {
     /// drawn **unclipped**, which is ruling 2's answer and the one that keeps
     /// a picture rather than losing it; the alternative reading of §14.3.1
     /// would clip everything away.
+    ///
+    /// Remedy: give the clipping path an `id` that is the one asked for.
     ClipPathUnsupported,
     /// A `<clipPath>` child §14.3.5's content model does not admit — a `<g>`,
     /// an `<image>`, or a `<use>` naming anything but a shape or `<text>`
@@ -382,6 +410,9 @@ pub enum Warning {
     /// answer. Where shapes or pictures sit beside unmeasured text, theirs is
     /// the box used, smaller than §7.11's by whatever the text reaches past
     /// it.
+    ///
+    /// Remedy: state the box in the units of the drawing (`userSpaceOnUse`), or
+    /// hand in fonts.
     TextBoxUnmeasured,
     /// Something whose coordinates, once every transform above it was
     /// composed, are past a double's range — `scale(1e300)` inside
@@ -391,6 +422,9 @@ pub enum Warning {
     /// product is not, and an infinity in a coordinate is a rasterizer with
     /// nothing to draw. The node is **not drawn**, and named: the alternative,
     /// clamping, would put the shape somewhere the file did not.
+    ///
+    /// Remedy: write the coordinates and the scales in numbers of an ordinary
+    /// size.
     GeometryOverflow,
     /// A `marker-start`, `marker-mid` or `marker-end` naming no `<marker>`.
     ///
@@ -400,13 +434,22 @@ pub enum Warning {
     /// names, turned by `orient`, scaled by `markerUnits` and clipped to its
     /// own viewport — so this is the reference that went nowhere and not the
     /// element.
+    ///
+    /// Remedy: give the marker an `id` that is the one asked for.
     MarkerUnresolved,
     /// `<foreignObject>`, whose content is a different document language.
+    ///
+    /// Remedy: write the text as `<text>`, or put a picture in its place.
     ForeignObjectUnsupported,
     /// SMIL — `<animate>`, `<set>`, `<animateTransform>` and relatives. A
     /// static rendering is the first frame, and saying so is the point.
+    ///
+    /// Remedy: none is needed: a page stands still. Draw the moment that is
+    /// wanted.
     AnimationIgnored,
     /// `<script>`, which is never run.
+    ///
+    /// Remedy: none is needed: no script is run. Draw what it would have drawn.
     ScriptIgnored,
     /// An element from a vocabulary this build does not read.
     ElementUnknown(String),
@@ -417,10 +460,15 @@ pub enum Warning {
         attribute: String,
     },
     /// A `<use>` whose `href` names nothing in the document.
+    ///
+    /// Remedy: give the element an `id` that is the one asked for.
     UseUnresolved,
     /// A `fill` or `stroke` of `url(#name)` naming nothing this build can
     /// paint with. The paint's own fallback stands, or `none` when it stated
     /// none — which is §13.2's answer and not an invention here.
+    ///
+    /// Remedy: give the gradient or the pattern an `id` that is the one asked
+    /// for.
     PaintServerUnresolved,
     /// An at-rule in a `<style>` element this build does not read — anything
     /// but `@media`, `@import`, `@font-face` and `@charset` — or one of those
@@ -433,9 +481,14 @@ pub enum Warning {
     /// An `@import` whose sheet the caller's container did not hand back —
     /// or any `@import` at all, through [`read`], which has no container. The
     /// rules after it apply; its own do not.
+    ///
+    /// Remedy: write the style sheet into the drawing, or hand in what serves
+    /// it.
     ImportUnresolved,
     /// `<textPath>`, `<tref>` and `<altGlyph>` — §10.13's text on a path and
     /// its two relatives. Each is a second layout engine.
+    ///
+    /// Remedy: draw the text as outlines, or on a straight line.
     TextLayoutUnsupported,
 }
 

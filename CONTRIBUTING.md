@@ -150,6 +150,20 @@ Warnings are data, not log lines: every leniency the engine performs emits a
 typed, object-addressed warning (ruling 10), so "it opened" and "it opened
 cleanly" stay distinguishable. Nothing in a library crate prints.
 
+A variant of a warning or of an error says in its doc comment what it means, and
+in a paragraph of its own what to do about it. One that is the same for every
+variant stands in the type's comment:
+
+```rust
+/// The font names a glyph that it does not have.
+///
+/// Remedy: use another copy of the font.
+```
+
+`cargo xtask warnings` writes [docs/warnings.md](docs/warnings.md) of these, and
+`cargo xtask check` fails on a variant without either and on a file that is not
+what it writes.
+
 Comments earn their place by stating a constraint the code cannot show —
 overwhelmingly, a spec citation:
 

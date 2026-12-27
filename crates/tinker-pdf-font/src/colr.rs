@@ -318,6 +318,9 @@ pub struct PaintId(pub u32);
 /// Why a paint table reads as no paint (*Color glyphs as a directed acyclic
 /// graph*: the node is ignored, "considered to be visually bounded", and the
 /// rest of the graph read).
+///
+/// Remedy: use another version of the font. The glyph is drawn without the part
+/// of it that is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ColrRefusal {
     /// The paint table at this offset in `COLR` was reached again on its own
@@ -328,8 +331,12 @@ pub enum ColrRefusal {
         at: u32,
     },
     /// The path from the root passed [`MAX_PAINT_DEPTH`].
+    ///
+    /// Remedy: none in the engine, which draws no deeper glyph.
     TooDeep,
     /// The graph passed [`MAX_PAINT_NODES`].
+    ///
+    /// Remedy: none in the engine, which draws no larger glyph.
     TooLarge,
     /// A paint format the clause does not define.
     UnknownFormat(u8),
@@ -764,6 +771,9 @@ impl ColrDeltas<'_> {
 }
 
 /// Something the reader tolerated in a table it still reads (ruling 10).
+///
+/// Remedy: none is needed where the glyph looks as it should. Otherwise use
+/// another version of the font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ColrWarning {
     /// The `BaseGlyph` records are not in increasing glyph order, which

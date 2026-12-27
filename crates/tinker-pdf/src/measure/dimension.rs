@@ -61,6 +61,9 @@ impl Annotation {
 #[non_exhaustive]
 pub enum CaptionError {
     /// The annotation is no dimension ([`Annotation::is_dimension`]).
+    ///
+    /// Remedy: ask of a line, a polyline or a polygon that says it is a
+    /// dimension (`Annotation::is_dimension`).
     NotADimension,
     /// Nothing says what it measures.
     Unmeasured(Unmeasured),

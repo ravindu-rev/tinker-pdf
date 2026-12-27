@@ -101,6 +101,8 @@ pub enum ImagePagesProblem {
     /// PDF/A-1 is, whose units are all points. [`ImagePages::dpi`] is what has it
     /// larger or smaller, for a picture whose file states a resolution once
     /// [`ImagePages::stated`] is not.
+    ///
+    /// Remedy: have the page larger or smaller with `ImagePages::dpi`.
     PageSize {
         /// The page's width, in points.
         width: f64,
@@ -110,6 +112,8 @@ pub enum ImagePagesProblem {
     /// The profile the document is written under does not admit it.
     Refused(ArchivalRefusal),
     /// With it the images are of more than [`ImagePages::most`] bytes.
+    ///
+    /// Remedy: raise `ImagePages::most`, or give the pictures a few at a time.
     TooLarge {
         /// That bound.
         most: usize,

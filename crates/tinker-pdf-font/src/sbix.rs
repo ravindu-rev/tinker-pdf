@@ -102,6 +102,9 @@ pub enum Graphic {
 }
 
 /// Why a glyph's data is no bitmap this reader hands back.
+///
+/// Remedy: use another version of the font. The glyph is drawn by what else the
+/// font has for it, or not at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SbixRefusal {
     /// A graphic type the chapter does not define: `mask` and `pdf `, which

@@ -31,10 +31,15 @@ use crate::xref::unused_from;
 /// Why a document cannot be written as it is built by the options asked for. Each of them
 /// is of a whole document, which there is not yet, or of one that was there before; a file
 /// that is to have it is opened once it is written, and saved by them.
+///
+/// Remedy: build the document first, open what was written, and save it with
+/// the option.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SinkRefusal {
     /// [`WriteMode::Incremental`]: an update follows the file it is of.
+    ///
+    /// Remedy: write a whole file: an update is of a document that is there.
     Update,
     /// [`WriteOptions::linearize`]: the first page, and where every other one is, stand
     /// before the rest of the file.
@@ -51,6 +56,9 @@ pub enum SinkRefusal {
     Roles,
     /// [`StreamCoding::Brotli`]: a file with a stream of it says so in its header, which is
     /// written before any stream is coded.
+    ///
+    /// Remedy: compress with deflate, or build the document first and save it
+    /// with Brotli.
     Brotli,
     /// [`WriteOptions::undo_filters`]: what is built has the filters it is given.
     UndoneFilters,
@@ -58,9 +66,14 @@ pub enum SinkRefusal {
     VerbatimMetadata,
     /// Another sink has the document already
     /// ([`crate::DocumentBuilder::stream_to`]).
+    ///
+    /// Remedy: finish the document into the sink that has it, or begin another.
     Streamed,
     /// [`WriteOptions::legacy_encryption`]: before revision 6 the key is made of the file's
     /// identifier too, and that of every object.
+    ///
+    /// Remedy: encrypt at revision 6 (`WriteOptions::encryption`), or build the
+    /// document first and save it with the older one.
     LegacyEncryption,
 }
 

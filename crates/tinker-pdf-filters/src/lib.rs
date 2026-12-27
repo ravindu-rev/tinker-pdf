@@ -202,8 +202,13 @@ pub struct Decoded {
 pub enum FilterError {
     /// Parameters that cannot describe any stream (zero `/Columns`, a
     /// `/BitsPerComponent` outside 1/2/4/8/16, an unknown `/Predictor`).
+    ///
+    /// Remedy: have the program that wrote the data state parameters that its
+    /// filter has (ISO 32000-2 7.4).
     BadParams(&'static str),
     /// A codec deferred behind a capability gate (ruling 3).
+    ///
+    /// Remedy: write the data with another filter.
     Unsupported(Capability),
 }
 
@@ -225,17 +230,26 @@ pub enum Capability {
     Jpx,
 }
 
-/// Every leniency this crate performs, as data rather than a log line.
+/// What decoding tolerated, as data rather than a log line.
 ///
 /// The set is closed and each variant is recorded at most once per decode:
 /// a stream of a million bad bytes yields one `NonHexByte`, not a million.
+///
+/// Remedy: get the data again from where it came, or have the program that made
+/// it write it again. What could be read of it is there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Warning {
     /// The zlib header was absent or invalid; the same bytes were decoded as
     /// raw deflate (RFC 1951 with no wrapper).
+    ///
+    /// Remedy: none is needed: the data is read whole. Whoever wrote it left
+    /// the wrapper out.
     RawDeflateFallback,
     /// FDICT was set. Preset dictionaries do not occur in PDFs; the
     /// dictionary id was skipped and decoding attempted anyway.
+    ///
+    /// Remedy: write the data again without a preset dictionary: what comes out
+    /// of this may be wrong.
     FdictIgnored,
     /// The zlib Adler-32 did not match the decoded bytes.
     AdlerMismatch,
@@ -254,6 +268,9 @@ pub enum Warning {
     /// ends where its data does, and any byte after it is this.
     TrailingGarbage,
     /// `Limits::max_output` was reached; the output is truncated there.
+    ///
+    /// Remedy: raise the limit of the call, where it has one. Data that grows
+    /// so large may be made to exhaust its reader.
     OutputCapHit,
     /// A deflate block was structurally invalid (over-subscribed Huffman
     /// table, reserved block type, distance past the window); decoding
@@ -264,12 +281,20 @@ pub enum Warning {
     /// exist); decoding stopped at that point.
     CorruptBrotliStream,
     /// ASCIIHex: an odd number of digits; a trailing `0` was implied.
+    ///
+    /// Remedy: none is needed: the digit that is left out is a zero.
     OddHexDigit,
     /// ASCIIHex: a byte that is neither a hex digit nor white space was
     /// skipped.
+    ///
+    /// Remedy: none is needed where the data reads as it should. Otherwise get
+    /// it again.
     NonHexByte,
     /// ASCII85: a byte outside `!`..=`u` (`y` included — 7.4.3 has no `y`
     /// shortcut) was skipped.
+    ///
+    /// Remedy: none is needed where the data reads as it should. Otherwise get
+    /// it again.
     BadAscii85Byte,
     /// ASCII85: `z` appeared inside a group rather than at its start; it was
     /// skipped.
@@ -280,15 +305,23 @@ pub enum Warning {
     BadLzwCode,
     /// LZW: the table filled without a Clear code; it was frozen and
     /// decoding continued.
+    ///
+    /// Remedy: none is needed: the data is read whole.
     LzwTableFull,
     /// Predictor: the last row was short; the bytes present were unfiltered.
     PredictorRowShort,
     /// Predictor: a PNG row tag above 4; the row was taken unfiltered.
     BadPredictorTag,
     /// A chain entry followed an image codec; the tail was ignored.
+    ///
+    /// Remedy: write the picture with its codec as the last filter, where
+    /// nothing is decoded after it.
     ChainTailIgnored,
     /// CCITT: `/EndOfLine true` says every line is preceded by an EOL and a
     /// line was not; it was decoded from the cursor anyway.
+    ///
+    /// Remedy: none is needed where the picture looks as it should. Otherwise
+    /// state `/EndOfLine` as false.
     MissingEndOfLine,
     /// JBIG2: a segment this build does not decode was skipped, and anything
     /// it would have drawn is missing from the page.
@@ -297,9 +330,15 @@ pub enum Warning {
     /// 6.4, 6.5), which is what OCR pipelines emit. A page that ends with no
     /// region on it is refused outright — this warning is what says *why*,
     /// since the refusal itself is an error and carries no detail.
+    ///
+    /// Remedy: write the picture again in another form, such as CCITT Group 4
+    /// or JBIG2 without the segments that are skipped.
     Jbig2SegmentSkipped,
     /// JBIG2: a region or page declared more pixels than the output ceiling
     /// allows, so it was refused rather than allocated.
+    ///
+    /// Remedy: none in the engine, which holds no picture so large. The file is
+    /// damaged, or made to exhaust its reader.
     Jbig2RegionTooLarge,
     /// JBIG2: the decode as a whole spent `MAX_JBIG2_WORK_MULTIPLE` times
     /// what its caller's ceiling holds, and stopped at the segment that ran
@@ -310,6 +349,9 @@ pub enum Warning {
     /// bound and there were too many of them, which is
     /// [`Warning::JpxBudgetSpent`]'s shape and wants its own name for the same
     /// reason.
+    ///
+    /// Remedy: raise the limit of the call, where it has one. Data that takes
+    /// so much work may be made to exhaust its reader.
     Jbig2BudgetSpent,
     /// JBIG2: a segment this build decodes, refused for a reference that does
     /// not resolve — a missing or wrong-shaped retained context, a custom
@@ -327,10 +369,15 @@ pub enum Warning {
     /// JBIG2: a symbol dictionary asked for more symbols, or more pixels of
     /// them, than the bounds allow — or promised a count its own data did not
     /// keep to.
+    ///
+    /// Remedy: none in the engine, which holds no more symbols. The file is
+    /// damaged, or made to exhaust its reader.
     Jbig2SymbolLimitHit,
 
     /// PackBits (TIFF 6.0 §9): the -128 tag, which §9 calls a no-op and 7.4.5
     /// calls an end marker. It was skipped, not obeyed.
+    ///
+    /// Remedy: none is needed: the data is read whole.
     PackBitsNoOp,
     /// PackBits: a literal or replicate run reached past the byte count the
     /// caller expected; the excess was dropped.
@@ -366,9 +413,15 @@ pub enum Warning {
     /// each was implemented where its clause puts it: a skipped RGN draws a
     /// bright rectangle and a skipped POC mis-parses every packet after it,
     /// which is why none of them was ever stepped over instead.
+    ///
+    /// Remedy: none is needed where the picture looks as it should. Otherwise
+    /// have the program that made it write it again.
     JpxMarkerUnsupported,
     /// JPX: a marker code Table A.2 does not define at all, which is where
     /// every ISO/IEC 15444-2 marker lands.
+    ///
+    /// Remedy: write the picture again by the first part of JPEG 2000 (ISO/IEC
+    /// 15444-1) alone.
     JpxMarkerUnknown,
     /// JPX: a structural constraint was violated — A.5.1's tile grid, a
     /// marker segment length, marker ordering, a JP2 box past its parent.
@@ -376,9 +429,13 @@ pub enum Warning {
     /// JPX: a coding feature this build does not implement — a progression
     /// order, a Table A.19 code-block style bit, a quantisation style, an
     /// `Rsiz` capability, a `colr` method.
+    ///
+    /// Remedy: write the picture again with other settings, or in another form.
     JpxFeatureUnsupported,
     /// JPX: component precision above 16 bits, which is refused rather than
     /// truncated.
+    ///
+    /// Remedy: write the picture again with 16 bits a sample at the most.
     JpxPrecisionUnsupported,
     /// JPX: the codestream ended inside a marker segment, a packet header or
     /// a code-block segment.
@@ -394,6 +451,9 @@ pub enum Warning {
     JpxSegmentationSymbol,
     /// JPX: one of `MAX_JPX_SAMPLES`, `MAX_JPX_CODE_BLOCKS` or
     /// `MAX_JPX_WORK` was spent, or the caller's own output ceiling was.
+    ///
+    /// Remedy: write the picture smaller, or raise the limit of the call where
+    /// it has one.
     JpxBudgetSpent,
     /// JPX: **a leniency, not a refusal.** A dequantised coefficient asked
     /// for a magnitude past T.800 E.1's nominal dynamic range plus one guard
@@ -405,6 +465,9 @@ pub enum Warning {
     /// an assumption (ruling 1). Nothing legitimate reaches it — an 8-bit
     /// image's coefficients live three bits below — so this says the file
     /// declared a step size its own samples cannot justify.
+    ///
+    /// Remedy: none is needed: the picture differs in a few of its brightest or
+    /// darkest pixels.
     JpxCoefficientClamped,
 
     // ---- JPEG ------------------------------------------------------------
@@ -416,6 +479,9 @@ pub enum Warning {
     /// shift right of what there is past eight bits, which is where the
     /// information goes. `JpegImage::precision` records what it came from, and
     /// `jpeg_decode_wide` hands out the samples whole.
+    ///
+    /// Remedy: none is needed to look at the picture. Ask for its samples as
+    /// they are where every bit counts (`Document::image_samples`).
     JpegPrecisionNarrowed,
 
     // ---- TIFF 6.0 --------------------------------------------------------
@@ -426,26 +492,41 @@ pub enum Warning {
     /// TIFF: the LZW strip was packed least significant bit first and widened
     /// its codes one code late — the pre-1993 encoders' form, which §13 does
     /// not describe. It was repacked and decoded.
+    ///
+    /// Remedy: none is needed: the picture is read whole.
     TiffOldStyleLzw,
     /// TIFF: a strip or tile would not decode at all, so the rows it covers
     /// are missing from the raster.
     TiffSegmentUndecodable,
     /// TIFF: the `NextIFD` chain pointed back at a directory already read, or
     /// ran past the depth bound. The chain was cut there.
+    ///
+    /// Remedy: none is needed for the pictures that were read. To be rid of it,
+    /// have the program that made the file write it again.
     TiffDirectoryCycle,
     /// TIFF: `SamplesPerPixel` was smaller than the
     /// `PhotometricInterpretation` needs. The photometric won.
+    ///
+    /// Remedy: none is needed where the picture looks as it should. Otherwise
+    /// have the program that made it write it again.
     TiffSamplesPerPixelWrong,
     /// TIFF: `FillOrder` 2 on a coding whose strips are a byte stream rather
     /// than a bit stream. Reversing them would destroy the strip, so the tag
     /// was ignored.
+    ///
+    /// Remedy: none is needed: the picture is read whole.
     TiffFillOrderIgnored,
     /// TIFF: every `ColorMap` value was at or below 255, so the map was read
     /// as an 8-bit one rather than as the 16-bit one p.23 describes.
+    ///
+    /// Remedy: none is needed: the colours are the ones that were meant.
     TiffColorMapIsEightBit,
     /// TIFF: the file holds more than one image file directory and was read
     /// through `tiff_scan`, which takes the first. `tiff_scan_directory` reads
     /// the others by index, and a caller that pages uses it instead.
+    ///
+    /// Remedy: ask for the file's other pictures too, as an open of it as a
+    /// document does.
     TiffExtraPagesIgnored,
 
     // ---- PNG (ISO/IEC 15948) ---------------------------------------------
@@ -461,16 +542,25 @@ pub enum Warning {
     /// A critical chunk failing the same check refuses the image, which is
     /// 5.4's own rule: the case of a type's first letter says whether the image
     /// can be shown without it.
+    ///
+    /// Remedy: none is needed where the picture looks as it should. What the
+    /// chunk said, as a colour profile, is lost.
     PngChunkCrcMismatch,
     /// PNG: a chunk whose CRC was fine was dropped for a structural reason — a
     /// second IHDR or PLTE, a PLTE where the colour type forbids one, a `tRNS`
     /// of the wrong length for its colour type, or one that arrived before the
     /// palette it indexes, or an `iCCP` that is a second one, comes after PLTE
     /// or IDAT, or is not laid out as 11.3.3.3 lays it out.
+    ///
+    /// Remedy: none is needed where the picture looks as it should. What the
+    /// chunk said, as a colour profile, is lost.
     PngChunkDropped,
     /// PNG: a sample indexed past the end of PLTE. 11.2.3 makes that an error;
     /// ruling 2 makes it a black pixel here, because refusing the image would
     /// throw away every pixel that was fine.
+    ///
+    /// Remedy: write the picture again with every colour it uses in its
+    /// palette.
     PngPaletteIndexOutOfRange,
 
     // ---- BMP -------------------------------------------------------------
@@ -480,10 +570,15 @@ pub enum Warning {
     /// BMP: a pixel indexed past the end of the colour table the file
     /// supplied. The table is padded with black to the depth's own size, so the
     /// pixel is black — [`Warning::PngPaletteIndexOutOfRange`]'s bargain.
+    ///
+    /// Remedy: write the picture again with every colour it uses in its table.
     BmpPaletteIndexOutOfRange,
     /// BMP: an RLE delta or an early end-of-line or end-of-bitmap left pixels
     /// the stream never defined. The documentation does not say what they
     /// are, and they are index 0 here.
+    ///
+    /// Remedy: none is needed where the picture looks as it should. Otherwise
+    /// write it again without run lengths.
     BmpRleUndefinedPixels,
     /// BMP: an RLE run or literal reached past the end of its row or of the
     /// image. The excess was dropped rather than wrapped onto the next row.
@@ -495,12 +590,19 @@ pub enum Warning {
     // and [`Warning::TruncatedInput`], which already say it.
     /// GIF: an index past the end of the active colour table. The table is
     /// padded with black to 256 entries, so the pixel is black.
+    ///
+    /// Remedy: write the picture again with every colour it uses in its table.
     GifPaletteIndexOutOfRange,
     /// GIF: the file holds more than one image. The first is the picture; the
     /// rest are not decoded — an animation drawn as its first frame.
+    ///
+    /// Remedy: write the frame that is wanted as a picture of its own, where it
+    /// is not the first.
     GifFramesIgnored,
     /// GIF: the first image reaches past its logical screen, and the part
     /// outside it was clipped.
+    ///
+    /// Remedy: none is needed: what is outside the screen is not to be seen.
     GifFrameOutsideScreen,
 
     // ---- WebP (RFC 9649) -------------------------------------------------
@@ -511,6 +613,9 @@ pub enum Warning {
     /// impossible. The image stops there and the rest is transparent black.
     WebpCorruptData,
     /// WebP: an animation's frames after the first are not decoded.
+    ///
+    /// Remedy: write the frame that is wanted as a picture of its own, where it
+    /// is not the first.
     WebpFramesIgnored,
     /// WebP: an `ALPH` chunk would not decode, so the picture is opaque.
     WebpAlphaDropped,
@@ -525,9 +630,15 @@ pub enum Warning {
     NetpbmSampleAboveMaxval,
     /// Netpbm: the file holds more than one image. The first is the picture;
     /// the rest are not decoded.
+    ///
+    /// Remedy: write the picture that is wanted into a file of its own, where
+    /// it is not the first.
     NetpbmImagesIgnored,
     /// PAM: a depth greater than the tuple type uses. The higher planes were
     /// ignored, as the PAM description advises.
+    ///
+    /// Remedy: none is needed: the further planes are for the program that
+    /// wrote them.
     NetpbmPlanesIgnored,
     /// Netpbm: a plain raster held a byte that is neither white space nor a
     /// sample. A `#` was read as a comment to its line's end and skipped;
@@ -536,6 +647,8 @@ pub enum Warning {
     /// PAM: a header line of a type the description does not define, a
     /// `TUPLTYPE` with nothing after it, or tokens after a field's value, was
     /// passed over.
+    ///
+    /// Remedy: none is needed where the picture looks as it should.
     NetpbmHeaderLineIgnored,
 }
 

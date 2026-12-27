@@ -67,6 +67,9 @@ pub struct Layered {
 pub enum LayerWarning {
     /// A word whose box, carried onto the page, has no width or no height,
     /// or is not finite: it cannot be fitted, and is skipped.
+    ///
+    /// Remedy: have the recogniser state each word's box. This one is not in
+    /// the layer.
     WordWithoutArea {
         /// The line's position among the page's lines.
         line: usize,
@@ -74,6 +77,8 @@ pub enum LayerWarning {
         word: usize,
     },
     /// A word with no text: no glyph to fit, and skipped.
+    ///
+    /// Remedy: none is needed: there is nothing to write.
     EmptyWord {
         /// The line's position among the page's lines.
         line: usize,
@@ -87,15 +92,21 @@ pub enum LayerWarning {
 #[non_exhaustive]
 pub enum LayerError {
     /// The document the editor edits has no such page.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoSuchPage {
         /// The page asked for.
         page: u32,
     },
     /// The imported page's extent, the rectangle named, or the page's crop
     /// box has no area, or is not finite: nothing can be mapped onto it.
+    ///
+    /// Remedy: give a rectangle on the page that has an area.
     NoArea,
     /// The page's words hold more distinct characters than
     /// [`MAX_LAYER_CHARACTERS`].
+    ///
+    /// Remedy: write the layer in two halves, each with its own words.
     TooManyCharacters {
         /// The cap.
         limit: usize,

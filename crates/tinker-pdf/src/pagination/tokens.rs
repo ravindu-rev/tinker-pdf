@@ -272,16 +272,29 @@ pub struct TokenError {
 #[non_exhaustive]
 pub enum TokenProblem {
     /// A `{` that no `}` follows.
+    ///
+    /// Remedy: write the `}`, or `{{` where a brace itself is meant.
     Unclosed,
     /// A `}` with no `{` before it. One meant as itself is written twice.
+    ///
+    /// Remedy: write `}}` where a brace itself is meant.
     Unopened,
     /// There is no token of this name.
+    ///
+    /// Remedy: write one of the tokens that `docs/features/editing.md` lists.
     Unknown(String),
     /// The token does not take this format.
+    ///
+    /// Remedy: write the format that the token takes, or none.
     Format(String),
     /// `{file}`, and there is no file name.
+    ///
+    /// Remedy: say the file's name, or leave the token out.
     NoFileName,
     /// `{bates}`, and there is no counter.
+    ///
+    /// Remedy: write the number where a Bates numbering is asked for, or leave
+    /// the token out.
     NoCounter,
 }
 

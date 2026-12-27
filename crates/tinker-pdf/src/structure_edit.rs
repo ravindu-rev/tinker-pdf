@@ -91,28 +91,53 @@ pub enum RemovedKids {
 pub enum StructureEditError {
     /// The document has no structure tree, or one whose root is no object of its own, which no
     /// element could name (14.7.2).
+    ///
+    /// Remedy: have the program that made the document tag it: there is no tree
+    /// to edit.
     NoStructure,
     /// This is no element of the tree: it is nothing of the kind, or what it says that it is
     /// in does not have it, which [`crate::structure::repair`] mends.
+    ///
+    /// Remedy: name an element that the tree has. Where its `/P` is wrong, mend
+    /// the tree first with `structure::repair`.
     NotInTree(ObjRef),
     /// The element would be in itself.
+    ///
+    /// Remedy: put the element somewhere that is not in it.
     Cycle(ObjRef),
     /// Elements would be deeper in one another than are read.
+    ///
+    /// Remedy: put the element higher up in the tree.
     TooDeep,
     /// An element would have more kids than are read of one, or has more in it than is read.
+    ///
+    /// Remedy: put a section between the element and what it is to hold.
     TooMany,
     /// The document has no namespace of this URI.
+    ///
+    /// Remedy: add the namespace first, or name one that the document has.
     NoNamespace(String),
     /// Nothing says what an element of this type is: it is none that the standard has, and the
     /// document maps it to none.
+    ///
+    /// Remedy: map the type to a standard one first, or use a standard one.
     NoRole(ElementRole),
     /// The tree would have an element where its type does not belong, or without one that it
     /// belongs with: what [`crate::Document::validate_pdfua`] would find.
+    ///
+    /// Remedy: put the element where its type belongs, as a row in a table
+    /// (14.8.4).
     NotAdmitted(FindingKind),
     /// Content would be in the root of the tree, or in an element of this standard type, which
     /// has elements in it and nothing else.
+    ///
+    /// Remedy: put the content into an element that holds text, as a `P`, and
+    /// that into this one.
     ContentNotAdmitted(String),
     /// Something in the element is content.
+    ///
+    /// Remedy: move the content into another element first, or make it an
+    /// artifact.
     HasContent(ObjRef),
 }
 

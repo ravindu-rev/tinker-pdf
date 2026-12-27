@@ -52,10 +52,15 @@ pub struct Limits {
 }
 
 /// Why a stream did not decode. Every variant is a fact about the input.
+///
+/// Remedy: get the archive again from where it came: this copy is damaged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Error {
     /// No `BZh` followed by a level digit `1`–`9` at the start.
+    ///
+    /// Remedy: get the archive again from where it came: the data is of another
+    /// format than the archive says.
     NotBzip2,
     /// The input ended inside a block or before the end-of-stream marker.
     Truncated,
@@ -63,6 +68,9 @@ pub enum Error {
     /// stream's (`0x177245385090`) where one had to be.
     BadMagic,
     /// A randomised block. See this module's header.
+    ///
+    /// Remedy: pack the files again: only the first versions of bzip2 wrote
+    /// such blocks.
     Randomised,
     /// A block's tables are not the format: no symbol in use, a group count
     /// outside 2–6, no selectors, a selector naming a group that does not
@@ -81,6 +89,9 @@ pub enum Error {
     /// The stream's combined CRC does not match its blocks'.
     StreamCrcMismatch,
     /// The output would pass [`Limits::max_unpacked`].
+    ///
+    /// Remedy: raise `Limits::max_unpacked`, where the archive comes from
+    /// somebody who is trusted.
     TooLarge,
 }
 

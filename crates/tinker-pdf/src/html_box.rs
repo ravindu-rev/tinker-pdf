@@ -842,6 +842,8 @@ fn through([a, b, c, d, e, f]: [f64; 6], (x, y): (f64, f64)) -> (f64, f64) {
 pub enum HtmlBoxError {
     /// A setting is no number a box can be laid out or drawn with, is outside what it
     /// may be, or, for `layer`, is no layer of the document's: which one.
+    ///
+    /// Remedy: give the setting that is named a value that it can have.
     Setting(&'static str),
     /// The markup or its stylesheet was refused.
     Html(HtmlError),
@@ -850,6 +852,8 @@ pub enum HtmlBoxError {
     Refused(Vec<ArchivalRefusal>),
     /// The document claims to keep to a standard that does not allow this on its
     /// pages: a link that the document's structure says nothing of.
+    ///
+    /// Remedy: leave out what the standard does not allow on a page, or tag it.
     Claim {
         /// The standard, `ISO 14289-1`.
         standard: &'static str,
@@ -859,6 +863,8 @@ pub enum HtmlBoxError {
     /// The document as the editor has it could not be read.
     Unreadable(OpenError),
     /// A page is not there, or could not be drawn on.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     Page,
 }
 

@@ -174,6 +174,9 @@ pub(crate) const MAX_NESTED_FORMS: usize = tinker_pdf_content::MAX_FORM_DEPTH as
 
 /// What a colour glyph could not be drawn as its tables describe it, and what
 /// it was drawn as instead (ruling 10). Each names the glyph.
+///
+/// Remedy: none is needed where the glyph looks as it should. Otherwise use
+/// another version of the font.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ColourWarning {
@@ -181,6 +184,9 @@ pub enum ColourWarning {
     /// gradient's soft mask, or a composite's group, soft mask or blend mode
     /// — and the document's profile forbids it (ISO 19005-1 6.4): drawn as
     /// its next table, or its outline in the text's colour.
+    ///
+    /// Remedy: write under part 2 or later, or without a profile, to have the
+    /// glyph as its font describes it.
     TransparencyForbidden {
         /// The glyph.
         glyph: u16,
@@ -321,11 +327,15 @@ pub enum BitmapRefusal {
     Cbdt(CbdtRefusal),
     /// The graphic is no PNG, JPEG or TIFF its decoder reads, decodes past
     /// [`MAX_BITMAP_BYTES`], or is one the builder refused.
+    ///
+    /// Remedy: use another version of the font.
     Undecodable,
     /// A bitmap with nothing to place it by: a strike of no pixels an em, a
     /// `CBDT` glyph of no width or height, or one whose metrics carry no
     /// horizontal bearings — small metrics its strike's flags give vertical
     /// text alone — which a horizontal run cannot place.
+    ///
+    /// Remedy: use another version of the font.
     Unplaced,
 }
 

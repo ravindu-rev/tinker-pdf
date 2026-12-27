@@ -207,6 +207,7 @@ tinker_pdf::watermark
 tinker_pdf::word_boxes
 tinker_pdf::wrapper
 tinker_pdf::write
+tinker_pdf::writers
 tinker_pdf::xmp
 tinker_pdf::xps
 tinker_pdf::xps::font

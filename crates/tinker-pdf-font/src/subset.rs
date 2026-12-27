@@ -956,16 +956,27 @@ pub struct Extended {
 pub enum ExtendRefusal {
     /// The subset and the face are not one format this extends — TrueType,
     /// CFF bare or in an `OpenType` face, or Type 1 — or not the same one.
+    ///
+    /// Remedy: give the whole font in the format that the subset is of.
     Format,
     /// The face is not the subset's source: a table, the glyph count, a
     /// name, an encoding, a matrix or a glyph differs where the subset keeps
     /// the face's.
+    ///
+    /// Remedy: give the very font that the subset was cut from, in the same
+    /// version.
     NotTheSource,
     /// A glyph asked for is past the face's last.
+    ///
+    /// Remedy: ask for glyphs that the font has.
     NoSuchGlyph,
     /// The face cut to the subset's glyphs and the new ones does not rebuild.
+    ///
+    /// Remedy: embed the font beside the subset, as a font of its own.
     NotRebuildable,
     /// Comparing the two programs' glyphs spent the work it may.
+    ///
+    /// Remedy: embed the font beside the subset, as a font of its own.
     Budget,
 }
 

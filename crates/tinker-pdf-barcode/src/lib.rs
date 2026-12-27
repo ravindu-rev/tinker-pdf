@@ -26,18 +26,25 @@ pub use symbol::{Bar, ClearSpace, FourStateBars, Modules, Place, Rectangle, Symb
 #[non_exhaustive]
 pub enum BarcodeError {
     /// A character its field cannot hold there, `position` characters in.
+    ///
+    /// Remedy: leave the character out, or use a symbology that has it: QR and
+    /// Data Matrix hold any byte.
     Character {
         field: &'static str,
         position: usize,
         character: char,
     },
     /// A field of a length it does not take.
+    ///
+    /// Remedy: give the field as many characters as its symbology takes.
     Length {
         field: &'static str,
         characters: usize,
         takes: &'static str,
     },
     /// A field that comes to more bars than the format has for it.
+    ///
+    /// Remedy: shorten the data, or use a symbology that holds more.
     TooLong {
         field: &'static str,
         bars: usize,

@@ -648,15 +648,24 @@ impl NumberFormat {
 #[non_exhaustive]
 pub enum MeasureError {
     /// The document has no such page.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoPage,
     /// [`Page::viewports`] lists no viewport at that place.
+    ///
+    /// Remedy: name a viewport that `Page::viewports` lists.
     NoViewport,
     /// The reference names neither a dictionary nor a stream, or a stream
     /// whose data cannot be read.
+    ///
+    /// Remedy: name the object of a measure that the document has.
     NoObject,
     /// What was given was itself read incompletely ([`Viewport::incomplete`],
     /// [`Measured::incomplete`]), so writing it would take away what the
     /// reader left out. A caller that means to does so by clearing the flag.
+    ///
+    /// Remedy: clear the flag, where what was left out may go, or change the
+    /// entry by itself with `DocumentEditor::set_entry`.
     Incomplete,
     /// An entry's value is one its table does not allow.
     Invalid {
@@ -672,21 +681,37 @@ pub enum MeasureError {
 #[non_exhaustive]
 pub enum Fault {
     /// The table requires the entry, and nothing was given for it.
+    ///
+    /// Remedy: give the entry.
     Missing,
     /// A number that is infinite or not a number, which no file can state.
+    ///
+    /// Remedy: give a finite number.
     NotFinite,
     /// A number the entry has no meaning for: a box of no area, a precision
     /// that is no part of a unit, a position outside the unit square.
+    ///
+    /// Remedy: give a value that the entry's table allows.
     OutOfRange,
     /// A name the table does not define, or an entry the object has none of.
+    ///
+    /// Remedy: give a name that the entry's table lists, or leave the entry
+    /// out.
     NotAllowed,
     /// Text that an ASCII string cannot hold.
+    ///
+    /// Remedy: write the text in letters of ASCII.
     NotAscii,
     /// A list that does not go with what it stands beside: positions that are
     /// not one a place, points of another number of coordinates than the space
     /// they are in or the names that say what each is.
+    ///
+    /// Remedy: give as many of the one as there are of the other.
     Mismatched,
     /// An entry a later version of PDF brought than the document declares.
+    ///
+    /// Remedy: save the document as the version that has the entry, or leave it
+    /// out.
     Later,
 }
 

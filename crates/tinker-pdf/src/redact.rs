@@ -392,6 +392,9 @@ pub enum RedactionWarning {
     /// The `Tf` in force named a font that the resource dictionary in scope
     /// does not contain, so the run has no metrics and no glyph can be
     /// placed. `font` is empty when no `Tf` preceded the showing operator.
+    ///
+    /// Remedy: look at the page: text in that font could not be placed, and may
+    /// still be there. Redact the whole of what it is in.
     UnknownFont {
         /// The resource name the `Tf` named.
         font: Vec<u8>,
@@ -405,6 +408,9 @@ pub enum RedactionWarning {
     /// The whole showing operand is left, never half of it: a run this module
     /// abandons part-way through would be a run cut from positions it had
     /// already decided it could not trust.
+    ///
+    /// Remedy: look at the page: what is drawn from there on could not be
+    /// placed, and may still be there.
     UnmeasurableFrame {
         /// The resource name of the font.
         font: Vec<u8>,
@@ -439,6 +445,9 @@ pub enum RedactionWarning {
     /// where whether another page draws it could not be told, a document asking for more
     /// reading than is done to know: a form, and as `Contents` a page's own content that
     /// says it is one.
+    ///
+    /// Remedy: look at the other places that the form stands at: they lost what
+    /// this one did.
     RepeatedForm {
         /// The resource name the `Do` gave the form or the image, or the pattern's.
         form: Vec<u8>,
@@ -457,6 +466,9 @@ pub enum RedactionWarning {
     ///
     /// The bound is on what one stream's walk holds (ruling 1).
     /// Raised only when there is a rectangle, as every warning here is.
+    ///
+    /// Remedy: redact the page as a picture (`redact::flatten_to_image`): some
+    /// of what it draws was not looked at.
     TooManyXObjects {
         /// How many `Do`s went unfollowed, summed over every pass that
         /// reached the cap — a form's stream counted once at each of its
@@ -473,6 +485,9 @@ pub enum RedactionWarning {
     /// `/ExtGState` name that set it, whose measurement ran past what one use of a glyph may
     /// run ([`RedactionWarning::UnboundedProcedure`]): what it draws past there was not met,
     /// and stays in the file.
+    ///
+    /// Remedy: look at the page: the pattern may have lost more than was asked
+    /// for.
     PatternOrMask {
         /// The `/Pattern` or `/ExtGState` resource name.
         resource: Vec<u8>,
@@ -484,6 +499,8 @@ pub enum RedactionWarning {
     /// draws, or what the procedure draws past where the budget stopped was
     /// **measured against nothing** and is in no soft mask's group named
     /// for it ([`RedactionWarning::PatternOrMask`]), whatever removed the use.
+    ///
+    /// Remedy: look at the page: glyphs may have gone that no rectangle covers.
     UnboundedProcedure {
         /// The resource name of the Type 3 font the use was shown in.
         font: Vec<u8>,
@@ -494,6 +511,9 @@ pub enum RedactionWarning {
     /// or that go to a place too far off to be told from another, were **removed**
     /// wherever they are: nothing says whether a rectangle covers them. Not in the mode that
     /// keeps every path ([`LineArtMode::Keep`]).
+    ///
+    /// Remedy: look at the page: lines may have gone that no rectangle covers.
+    /// `redact::LineArtMode::Keep` leaves every path.
     UnmeasuredPaths {
         /// How many, summed over every pass.
         paths: usize,
@@ -504,6 +524,9 @@ pub enum RedactionWarning {
     /// not embedded and no face of this build stands for it, they are shown in a way that no
     /// path repeats, or in more ways than are told apart. Or something of the document could
     /// not be read, and whether that shows the glyphs is not known.
+    ///
+    /// Remedy: look at the other places that the font is used at: the same
+    /// glyph is gone there.
     LostGlyph {
         /// The resource name of the font.
         font: Vec<u8>,
@@ -511,6 +534,9 @@ pub enum RedactionWarning {
     /// An image that was to lose what is under the rectangles and no more
     /// ([`ImageMode::Blank`]) went **whole**: its samples or those of a mask of it could not
     /// be read, or are in a coding that says more than a stream of samples can.
+    ///
+    /// Remedy: none is needed for what is to go: it is gone, with the rest of
+    /// the picture.
     WholeImage {
         /// The resource name that draws it, and none for one that is written in the
         /// content.
@@ -522,6 +548,8 @@ pub enum RedactionWarning {
     /// it says what went is not known, and **went** ([`Residue::attachments`]): it is
     /// encrypted or damaged, is packed in a way that this engine does not undo, or has too
     /// much in it.
+    ///
+    /// Remedy: attach the file again, once somebody has looked at what it says.
     UnreadFile {
         /// What it is called.
         name: String,
@@ -529,6 +557,8 @@ pub enum RedactionWarning {
     /// Marks of a redaction that are nowhere ([`apply_marks`]): they state neither a
     /// rectangle nor quadrilaterals, or no numbers for one. What they were to cover is not
     /// known, and they are **left** on the page.
+    ///
+    /// Remedy: draw the mark again with a rectangle, and apply it.
     UnplacedMark {
         /// How many.
         marks: usize,
@@ -537,6 +567,9 @@ pub enum RedactionWarning {
     /// ([`apply_marks`]): an entry of theirs cannot be read, no face there is has the letters
     /// of their words, or a page is asked for more than is drawn for one. What they covered
     /// is **black**.
+    ///
+    /// Remedy: none is needed for what is to go: it is gone. Write the words
+    /// over the black by hand.
     UndrawnOverlay {
         /// How many.
         marks: usize,
@@ -544,6 +577,8 @@ pub enum RedactionWarning {
     /// The marks of a page cover more regions than are gone through for each thing that is
     /// drawn there (4 096, a private bound; [`apply_marks`]). Those that follow one another
     /// were taken together, and what stands between them **went** with what they cover.
+    ///
+    /// Remedy: redact the page in two passes, each with a half of the marks.
     JoinedRegions {
         /// How many there are.
         regions: usize,

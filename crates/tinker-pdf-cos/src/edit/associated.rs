@@ -42,15 +42,28 @@ pub enum FileHolder {
 pub enum AssociateError {
     /// The document declares this version. Associated files came with 2.0, and before it with
     /// PDF/A-3, which a document says that it is in its metadata.
+    ///
+    /// Remedy: save the document as 2.0 first (`WriteOptions::version`), or
+    /// have it claim PDF/A-3.
     Version((u8, u8)),
     /// The document has no such page, no structure tree, or no such object; or the object is none
     /// that has files.
+    ///
+    /// Remedy: name a page, an object or an element that the document has and
+    /// that may have files.
     NoSuchHolder(FileHolder),
     /// [`NewAssociatedFile::is_writable`] refuses the file.
+    ///
+    /// Remedy: give the file a name and a type, and dates that the calendar
+    /// has.
     Unwritable,
     /// The holder would have more files than are read of one.
+    ///
+    /// Remedy: associate fewer files with one holder.
     TooMany,
     /// The holder has no file at this place.
+    ///
+    /// Remedy: name a place that the holder's files have. They count from 0.
     NoSuchFile(usize),
 }
 

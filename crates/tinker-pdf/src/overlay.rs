@@ -361,6 +361,9 @@ pub enum OverlayError {
     },
     /// A setting is no number a page can be laid with, or outside what it may
     /// be: which one.
+    ///
+    /// Remedy: give the setting that is named a value that a page can be laid
+    /// with.
     Setting(&'static str),
     /// The document claims to be PDF/A, and what was to be laid on it is not
     /// allowed in one: each reason.
@@ -369,6 +372,9 @@ pub enum OverlayError {
     /// page is laid with has not arrived ([`OpenError::SourceUnavailable`]).
     Unreadable(OpenError),
     /// A page could not be drawn on, or one that was to be laid not be read.
+    ///
+    /// Remedy: look whether both documents read whole with `tpdf check`, and
+    /// repair the one that does not.
     Page,
 }
 

@@ -511,40 +511,78 @@ pub struct PatternError {
 #[non_exhaustive]
 pub enum PatternErrorKind {
     /// The pattern is longer than [`MAX_PATTERN_BYTES`].
+    ///
+    /// Remedy: shorten the pattern, or search for its parts one after another.
     TooLong,
     /// A group is opened inside [`MAX_PATTERN_NESTING`] open groups.
+    ///
+    /// Remedy: write the pattern with fewer groups inside each other.
     TooDeep,
     /// A `(` has no `)`.
+    ///
+    /// Remedy: write the `)`, or `\(` where a bracket itself is meant.
     UnclosedGroup,
     /// A `[` has no `]`.
+    ///
+    /// Remedy: write the `]`, or `\[` where a bracket itself is meant.
     UnclosedClass,
     /// A `)`, `]` or `}` with nothing open, or a `{` that begins no repetition.
+    ///
+    /// Remedy: write a `\` before the character, which stands for itself then.
     Unescaped,
     /// Inside a class, an unescaped `[`, a `\b` or `\B`, or a `-` joining a
     /// shorthand or a range.
+    ///
+    /// Remedy: write a `\` before the character, which stands for itself then.
     ClassSyntax,
     /// A range whose end is below its start.
+    ///
+    /// Remedy: write the range the other way round.
     ReversedRange,
     /// A quantifier with no atom before it.
+    ///
+    /// Remedy: write what is to be repeated before the sign, or a `\` where the
+    /// sign itself is meant.
     NothingToRepeat,
     /// A brace whose maximum is below its minimum.
+    ///
+    /// Remedy: write the smaller number first.
     ReversedRepetition,
     /// A brace count above [`MAX_PATTERN_REPETITION`].
+    ///
+    /// Remedy: write a smaller number, or `*` or `+` where any number will do.
     RepetitionTooLarge,
     /// An escape the syntax does not name.
+    ///
+    /// Remedy: write the character without the `\`, or one of the escapes that
+    /// `docs/features/content-and-text.md` lists.
     UnknownEscape,
     /// A `\x` escape that names no Unicode scalar value.
+    ///
+    /// Remedy: write the number of a character that there is, up to 10FFFF.
     CodePoint,
     /// A backreference, `\1` to `\9` or `\k`, which no automaton matches in
     /// time linear in the text.
+    ///
+    /// Remedy: search without it, and compare the two parts in the program that
+    /// asks.
     Backreference,
     /// A look-around group, `(?=`, `(?!`, `(?<=` or `(?<!`, which no
     /// automaton matches in time linear in the text.
+    ///
+    /// Remedy: search without it, and look at what stands around each match in
+    /// the program that asks.
     LookAround,
     /// A `(?` form the syntax does not name: inline flags, a named group.
+    ///
+    /// Remedy: write the group as `(` or `(?:`, and what the flag says as an
+    /// option of the search.
     GroupSyntax,
     /// A pattern one of whose four programs would pass
     /// [`MAX_PATTERN_STATES`] states.
+    ///
+    /// Remedy: write smaller numbers of repetitions, or search for the parts
+    /// one after another.
     ProgramTooLarge,
 }
 

@@ -66,29 +66,56 @@ const HEAD: usize = 16 + 1 + 8 + 32 + 8 + 8 + 32;
 #[non_exhaustive]
 pub enum JournalError {
     /// The editor keeps no journal ([`DocumentEditor::keep_journal`]).
+    ///
+    /// Remedy: ask for one with `DocumentEditor::keep_journal` before the
+    /// edits.
     NotKept,
     /// An operation has begun and not ended.
+    ///
+    /// Remedy: end the operation that was begun (`DocumentEditor::operation`),
+    /// then write the journal.
     Unfinished,
     /// The journal is not one of these bytes. To write: they are neither what the editor's
     /// document was opened from nor an update of it. To read: they are not the ones the
     /// journal was written for.
+    ///
+    /// Remedy: give the bytes of the document that the journal was written for.
     OtherBytes,
     /// It would write what came out of an encrypted document in the clear, beside a
     /// document that is not encrypted, or was not opened with its password.
+    ///
+    /// Remedy: encrypt the journal's document too, or decrypt the document it
+    /// is of and begin again.
     WouldDecrypt,
     /// It is encrypted, and the document has not been opened with its password; or it was
     /// written of a document that had not been, and this one is.
+    ///
+    /// Remedy: authenticate the document as it was when the journal was
+    /// written, then read it.
     Locked,
     /// It is no journal.
+    ///
+    /// Remedy: give what `DocumentEditor::save_journal` wrote.
     NotAJournal,
     /// It is one of another version, this one.
+    ///
+    /// Remedy: read the journal with the version of the engine that wrote it.
     Version(u8),
     /// It is not whole, or not as it was written.
+    ///
+    /// Remedy: get a whole copy of the journal. The document it is of is as it
+    /// was.
     Damaged,
     /// It holds more than is read of one: an object larger than one of a document may be,
     /// or more objects than [`limits::MAX_JOURNAL_STRUCTURE`] lets it come to.
+    ///
+    /// Remedy: keep less of what was undone with
+    /// `DocumentEditor::limit_journal`, or save the document and begin a new
+    /// journal.
     TooLarge,
     /// The bytes of the document, which is streamed, cannot all be had from its source.
+    ///
+    /// Remedy: fetch the ranges that the source was asked for, and ask again.
     SourceUnavailable,
 }
 

@@ -564,6 +564,8 @@ pub enum TemplateWarning {
     /// — characters of one line with no white space between them and no
     /// more than a word space apart along it — whose box starts left of the
     /// guide and ends right of it.
+    ///
+    /// Remedy: move the guide, where the word is in the wrong column.
     Straddles {
         /// The field it was read for.
         field: String,
@@ -576,6 +578,9 @@ pub enum TemplateWarning {
     },
     /// A field placed against a label ([`Template::anchored`]) whose label
     /// the page does not hold: the field reads no value.
+    ///
+    /// Remedy: write the label as the page has it, or place the field by its
+    /// area alone.
     LabelNotFound {
         /// The field.
         field: String,

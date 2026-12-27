@@ -29,14 +29,23 @@ use crate::{fill, form};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FillError {
     /// No field carries that fully qualified name (12.7.3.2).
+    ///
+    /// Remedy: ask for a field by the name that `DocumentEditor::fields` lists.
     NoSuchField,
     /// The field will not take this value: it is read-only (Table 227), the
     /// value is longer than `/MaxLen`, or a non-editable list does not offer
     /// it. Refusing beats truncating, which hides a data error inside a file
     /// that then looks correctly filled.
+    ///
+    /// Remedy: give a value that the field takes: shorter, or one of its
+    /// options. A field that is read-only is written by
+    /// `DocumentEditor::set_field_value`.
     ValueRefused,
     /// The field's own object is not a dictionary, so there is nowhere to put
     /// `/V`.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or remove the
+    /// field and add it again.
     FieldUnreadable,
 }
 
@@ -111,6 +120,9 @@ pub enum WidgetDefect {
     /// 12.5.2 Table 164: `/Rect` is required for every annotation, and this
     /// one has none, or one that is not a usable rectangle. There is no box to
     /// lay the value out in and nowhere on the page to draw it.
+    ///
+    /// Remedy: give the widget a `/Rect` with `DocumentEditor::set_entry`, and
+    /// fill the field again. Its value is written all the same.
     RectMissing,
 }
 
@@ -1642,49 +1654,91 @@ impl NewField {
 pub enum AddFieldError {
     /// The name is empty, or one of its partial names is — a leading,
     /// trailing or doubled period (12.7.3.2).
+    ///
+    /// Remedy: give the field a name, its parts with one full stop between two
+    /// of them.
     NameMalformed,
     /// A field of that fully qualified name exists already, or a group of
     /// them; two fields answering to one name are one field a filler cannot
     /// address.
+    ///
+    /// Remedy: give the field a name that `DocumentEditor::fields` does not
+    /// list. `DocumentEditor::unique_field_name` makes one.
     NameTaken(String),
     /// A field on the way down the name is a terminal field, which has
     /// widgets rather than kids (12.7.3.1).
+    ///
+    /// Remedy: put the field under another name: the one before the full stop
+    /// is a field itself.
     AncestorIsTerminal(String),
     /// There is no page at that index.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoSuchPage(u32),
     /// A rectangle with no area, or with a coordinate that is not a number:
     /// 12.5.2 Table 164 requires a real box to draw in.
+    ///
+    /// Remedy: give a rectangle whose sides are finite numbers and not alike.
     RectUnusable,
     /// A button's export value is empty, is `Off`, repeats another button's,
     /// or cannot be a name (7.3.5: no NUL byte, and Annex C's 127 bytes).
+    ///
+    /// Remedy: give each button a value of its own that is a name of at most
+    /// 127 bytes and not `Off`.
     ExportUnusable(String),
     /// A radio group with no buttons.
+    ///
+    /// Remedy: give the group one button at least.
     NoButtons,
     /// An initial value the field would refuse from a user: longer than
     /// `/MaxLen`, not among a list's options, or not one of the radio
     /// group's export values.
+    ///
+    /// Remedy: give a value that the field would take from a person, or widen
+    /// what it takes.
     ValueRefused,
     /// An option that is to start selected or be shown first and that a list box
     /// does not have, or several to start selected in one that takes one.
+    ///
+    /// Remedy: choose among the options that the list has, and one alone where
+    /// it takes one.
     SelectionUnusable,
     /// Flags that contradict the kind: one of the four bits the kind decides,
     /// Edit on a list box, or Comb on a text field that has no greatest length or
     /// is multiline, a password or a file's name (12.7.4.3 Table 228).
+    ///
+    /// Remedy: leave out the flags that the kind of field decides, and those it
+    /// does not have (12.7.4.3 Table 228).
     FlagsContradictKind,
     /// A font size that is negative or not a number.
+    ///
+    /// Remedy: give a size of 0, which is as large as fits, or more.
     FontSizeUnusable,
     /// A colour that is not one, three or four numbers from zero to one.
+    ///
+    /// Remedy: give one, three or four numbers from 0 to 1.
     ColourUnusable,
     /// A border with a width that is negative or not a number, or with dashes
     /// that are none, or negative, or all of no length (8.4.3.6).
+    ///
+    /// Remedy: give a width of 0 or more, and dashes that have some length.
     BorderUnusable,
     /// A look that is turned by what is not 0, 90, 180 or 270 degrees
     /// (12.5.6.19 Table 189).
+    ///
+    /// Remedy: give 0, 90, 180 or 270 degrees.
     RotationUnusable,
     /// A push button's icon that is no form XObject with a box of some size,
     /// and no image XObject.
+    ///
+    /// Remedy: give the number of a form or an image that the document has, as
+    /// `DocumentEditor::import_page_as_form` or `DocumentEditor::add_image`
+    /// makes one.
     IconUnusable(ObjRef),
     /// The document has no catalog to hang a form on.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     NoCatalog,
 }
 

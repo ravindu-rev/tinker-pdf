@@ -80,17 +80,28 @@ pub enum FontFormat {
 #[non_exhaustive]
 pub enum FontMetricsError {
     /// No reader of this engine takes the bytes as a font program.
+    ///
+    /// Remedy: give a TrueType, an OpenType, a CFF or a Type 1 font.
     NotAFont,
     /// A collection has no face of the index asked for.
+    ///
+    /// Remedy: ask for a face that the collection has. Faces count from 0.
     NoSuchFace {
         /// How many faces it has.
         faces: u32,
     },
     /// A WOFF or WOFF 2.0 container that does not decode within its limit.
+    ///
+    /// Remedy: get the font again from where it came, or unpack it to TrueType
+    /// or OpenType.
     Container,
     /// The document embeds no program for the font.
+    ///
+    /// Remedy: measure the font that the host puts in its place, or embed one.
     NotEmbedded,
     /// The document's program stream does not decode.
+    ///
+    /// Remedy: get a whole copy of the file.
     Undecodable,
 }
 

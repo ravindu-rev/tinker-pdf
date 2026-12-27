@@ -206,6 +206,9 @@ pub enum FormDataWarning {
     /// A key of the FDF dictionary, or of a field, or an XFDF element, that
     /// this reader does not read: `/Annots`, `/AP`, `<annots>`,
     /// `<value-richtext>`, … Named once per place it was met.
+    ///
+    /// Remedy: none is needed for the values. `form_data::FdfFile::read` reads
+    /// more of the file.
     NotRead {
         /// The key or element name.
         what: String,
@@ -217,6 +220,9 @@ pub enum FormDataWarning {
     /// fields (`/Fields`, `/Kids`), of what a field is called (`/T`), and of what is
     /// beside the names and the values of the fields, which only [`FdfFile::read`]
     /// reads.
+    ///
+    /// Remedy: have the program that made the file write it again, where the
+    /// entry counts.
     Unreadable {
         /// The key.
         what: String,
@@ -226,6 +232,9 @@ pub enum FormDataWarning {
     /// The same of a part of an entry whose rest is read: a field that is no
     /// dictionary, an action on an event that there is none of, a script without a
     /// name, a file that is not named.
+    ///
+    /// Remedy: have the program that made the file write it again, where that
+    /// part counts.
     PartUnreadable {
         /// The key.
         what: String,
@@ -235,6 +244,9 @@ pub enum FormDataWarning {
     /// A field's `/V` that is neither a string, a stream of text, a name, an array
     /// of strings and names nor a file specification — a number, another
     /// dictionary. The field is kept with no value.
+    ///
+    /// Remedy: have the program that made the file write the value again. The
+    /// field keeps what it had.
     ValueUnreadable {
         /// The field it belongs to.
         field: String,
@@ -242,6 +254,9 @@ pub enum FormDataWarning {
     /// A `/Kids` entry already walked — or a `/Kids` array another field
     /// already has — or one past the depth cap: the tree is not a tree, and
     /// the walk stopped there.
+    ///
+    /// Remedy: have the program that made the file write it again. What was
+    /// read is each field once.
     TreeCut {
         /// The field whose kids were cut.
         field: String,
@@ -251,6 +266,8 @@ pub enum FormDataWarning {
     /// `name` or an empty one and no named ancestor — which nothing can
     /// address. It is not read: handed to [`apply`] as `""`, it would land
     /// in whichever of the document's fields has no name.
+    ///
+    /// Remedy: have the program that made the file name the field.
     Unnamed,
 }
 
@@ -283,40 +300,65 @@ impl core::fmt::Display for FormDataWarning {
 #[non_exhaustive]
 pub enum FormDataError {
     /// The bytes do not parse as a PDF-syntax file at all.
+    ///
+    /// Remedy: look at what the file is: it is no FDF file. XFDF is read by
+    /// `form_data::read_xfdf`.
     NotFdf,
     /// The file parses, but its root has no `/FDF` dictionary (12.7.7.3.1).
+    ///
+    /// Remedy: have the program that made the file write it again.
     NoFdfDictionary,
     /// The FDF is encrypted and does not open without its password
     /// ([`FdfFile::read_with_password`], [`read_fdf_annotations_with_password`]).
+    ///
+    /// Remedy: read the file with its password
+    /// (`form_data::FdfFile::read_with_password`).
     Encrypted,
     /// The FDF is encrypted, and this is not its password.
     /// [`FdfData::read_with_password`] says which damage to a file looks the same.
+    ///
+    /// Remedy: give the password again. Its capitals count.
     WrongPassword,
     /// The FDF is encrypted, and not in a way that a password of it opens here: for the
     /// holders of certificates, by a handler of its own, or by a revision of the encryption of
     /// forms data that is not known (12.7.7.3.1 Table 244).
+    ///
+    /// Remedy: have the file sent without encryption, or encrypted with a
+    /// password.
     UnsupportedEncryption,
     /// The XML is not well formed, or refused under the reader's bounds.
+    ///
+    /// Remedy: write the file as XML that is well formed.
     Xml(String),
     /// Well-formed XML whose root is not `<xfdf>`.
+    ///
+    /// Remedy: give an XFDF file, whose first element is `<xfdf>`.
     NotXfdf,
     /// A name or value XML 1.0 cannot carry — a control character other than
     /// tab, line feed and carriage return — so no XFDF can hold it. The field
     /// is named.
+    ///
+    /// Remedy: write FDF, which has any character, or take the character out.
     NotRepresentable(String),
     /// Reading the file would hand back more than [`MAX_FORM_DATA_BYTES`] of
     /// names, values and warnings. Refused whole, because part of a form's
     /// data imports as a different form. So is what is said of annotations that
     /// comes to more, in a file or in a document.
+    ///
+    /// Remedy: write or read a part of the form at a time.
     TooLarge,
     /// The document that annotations are taken out of, or put into, or whose
     /// form is to be submitted, is encrypted and no password has opened it.
+    ///
+    /// Remedy: authenticate the document first (`Document::authenticate`).
     Locked,
     /// Bytes of the document that annotations are taken out of, or put into, have
     /// not arrived or cannot be read.
     Unreadable(OpenError),
     /// The document that annotations are taken out of has no revision of the
     /// number that they are to be new since.
+    ///
+    /// Remedy: name a revision from 1 to `Document::revision_count`.
     NoSuchRevision,
 }
 

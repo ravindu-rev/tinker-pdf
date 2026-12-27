@@ -287,6 +287,9 @@ pub struct Svg {
 pub enum SvgWarning {
     /// Drawn as an embedded raster at [`SvgOptions::raster_scale`] rather
     /// than as vectors.
+    ///
+    /// Remedy: raise `SvgOptions::raster_scale`, where the picture is to be
+    /// looked at from close by.
     Rasterised {
         /// What was.
         what: Rasterised,
@@ -299,6 +302,9 @@ pub enum SvgWarning {
     /// no straight line, whose group has a blend mode or a knockout that its
     /// values depend on, or whose content is more than is kept of a page or than a
     /// reader of the file would expand for everything it masks.
+    ///
+    /// Remedy: raise `SvgOptions::raster_scale`, where the picture is to be
+    /// looked at from close by.
     SoftMaskRasterised {
         /// The mask's transparency group, the `/SMask` dictionary's `/G`, by
         /// reference; `None` for one reached without one. The group rather
@@ -312,11 +318,17 @@ pub enum SvgWarning {
     /// Named by the mode alone. The `ExtGState` that set it is the object a
     /// caller would want, and a device never learns it: the interpreter
     /// applies a `gs` to the state and hands every device the result.
+    ///
+    /// Remedy: render that part of the page as a picture, where the blending
+    /// counts.
     BlendModeRefused {
         /// The mode's name as ISO 32000 writes it.
         mode: &'static str,
     },
     /// A knockout transparency group (11.4.5), drawn as an ordinary one.
+    ///
+    /// Remedy: render that part of the page as a picture, where the group
+    /// counts.
     KnockoutRefused {
         /// The group's form XObject, by the resource name it was invoked
         /// with.
@@ -324,6 +336,9 @@ pub enum SvgWarning {
     },
     /// An annotation's appearance that is a knockout group (12.5.5), drawn as an
     /// ordinary one.
+    ///
+    /// Remedy: render that part of the page as a picture, where the group
+    /// counts.
     AppearanceKnockoutRefused {
         /// The annotation, by its position in the page's `/Annots`: no resource
         /// name invokes its appearance.
@@ -332,6 +347,8 @@ pub enum SvgWarning {
     /// The markup reached its budget — [`SvgOptions::max_bytes`], at most
     /// [`MAX_SVG_BYTES`] — and what the page drew from that point on is not
     /// in it. The document is well-formed and ends there.
+    ///
+    /// Remedy: raise `SvgOptions::max_bytes`, or render the page as a picture.
     Truncated {
         /// The budget, in bytes of elements.
         limit: usize,

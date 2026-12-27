@@ -61,19 +61,37 @@ pub enum CryptMethod {
 pub enum HandlerNote {
     /// `/R 5` is the withdrawn Adobe draft. Reading is supported; writing it
     /// is not, and nothing should be created at this revision.
+    ///
+    /// Remedy: have the document encrypted at revision 6: a rewrite with
+    /// `WriteOptions::encryption` does it.
     DeprecatedRevision5,
     /// `/R` or `/V` was absent and had to be inferred.
+    ///
+    /// Remedy: write the file anew with its encryption, which states both: a
+    /// rewrite with `WriteOptions::encryption` does it.
     RevisionInferred,
     /// `/U` or `/O` was shorter than the specification requires.
+    ///
+    /// Remedy: write the file anew with its encryption: a rewrite with
+    /// `WriteOptions::encryption` does it.
     ShortPasswordEntry,
     /// A revision-6 password exceeded 127 bytes and was truncated (7.6.4.3.3).
+    ///
+    /// Remedy: none is needed: every reader takes the first 127 bytes. A
+    /// shorter password is the same in all of them.
     PasswordTruncated,
     /// `/Perms` did not decrypt to the expected sentinel: the permissions in
     /// the document may have been tampered with (7.6.4.3.3 step f).
+    ///
+    /// Remedy: ask whoever sent the document what may be done with it, since
+    /// what it says of that was changed.
     PermsMismatch,
     /// The document's embedded files are encrypted for recipients of their own
     /// (7.6.5, Table 27), and what opened the rest does not open them: they are
     /// read as they are stored.
+    ///
+    /// Remedy: open the files with a key that they are encrypted for
+    /// (`Document::authenticate_with_recipient`).
     FilesNotOpened,
 }
 

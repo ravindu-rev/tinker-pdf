@@ -163,6 +163,8 @@ thread_local! {
 pub enum FaceDefect {
     /// The `src` entry declared a `format()` this build has no reader for,
     /// with the keyword the sheet wrote.
+    ///
+    /// Remedy: give the font as TrueType, OpenType, WOFF or WOFF 2.0.
     UnsupportedFormat(String),
     /// The bytes are a WOFF or WOFF2 container that would not unpack.
     ///
@@ -179,14 +181,23 @@ pub enum FaceDefect {
     },
     /// `local()`: a face installed on the reading system, which this one has
     /// none of.
+    ///
+    /// Remedy: put the font into the book, or hand it in with
+    /// `OpenOptions::with_fonts`.
     LocalUnavailable,
     /// The `url()` resolves to nothing in the container.
+    ///
+    /// Remedy: put the font at the path that the style sheet names.
     ResourceMissing,
     /// The entry is there and will not inflate.
+    ///
+    /// Remedy: have the book packed again.
     Unreadable,
     /// `encryption.xml` covers the resource and the key could not be derived.
     KeyUnavailable(KeyDefect),
     /// The bytes are not an sfnt this build reads.
+    ///
+    /// Remedy: get the font again from where it came, or use another.
     NotAFont,
     /// Every entry of the `src` list failed, so the family has no file.
     ///
@@ -194,6 +205,9 @@ pub enum FaceDefect {
     /// entries say what went wrong and this says the rule as a whole came to
     /// nothing, and a book whose first `src` entry failed and whose second
     /// worked produces the first and not this.
+    ///
+    /// Remedy: put one font that reads into the list, or hand one in with
+    /// `OpenOptions::with_fonts`.
     NoUsableSource,
     /// The face varies and the instance a run asked of it is one the instancer
     /// refuses, by name; that run is drawn at the face's default.
@@ -206,6 +220,9 @@ pub enum FaceDefect {
     /// The book asked its variable faces for more instances, or more bytes of
     /// them, than one book is given; each run asking for one past the bound
     /// is drawn at its face's default.
+    ///
+    /// Remedy: ask for fewer weights and widths of the font, or use static
+    /// fonts.
     InstancesSpent,
 }
 

@@ -121,10 +121,14 @@ pub enum Query {
 pub enum QueryError {
     /// A string the query holds folds to no word or to more than one: the
     /// string as the query gives it.
+    ///
+    /// Remedy: give one word to each term, and several as a `Query::Phrase`.
     NotOneWord(String),
     /// A number the query states is past its cap: a `Near`'s `within` past
     /// [`MAX_PROXIMITY`], or a `Fuzzy` term's distance past
     /// [`MAX_EDIT_DISTANCE`].
+    ///
+    /// Remedy: state a smaller number.
     OverCap {
         /// The number the query states.
         asked: u32,
@@ -132,6 +136,8 @@ pub enum QueryError {
         cap: u32,
     },
     /// An `And`, an `Or` or a `Phrase` holds nothing.
+    ///
+    /// Remedy: give one term at least.
     Empty,
 }
 

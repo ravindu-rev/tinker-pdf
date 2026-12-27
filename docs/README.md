@@ -31,6 +31,7 @@ Forward-looking work lives only in the [roadmap](ROADMAP.md) and its
 | [features/ocr.md](features/ocr.md) | OCR's import seam: hOCR, ALTO and PAGE XML read into the word-box model |
 | [features/inspection.md](features/inspection.md) | what stands at a path into a document, the way to each object, where the bytes of a file go, a document as JSON, the structural check by the parts of a file, and what `tpdf check` exits with |
 | [features/bindings.md](features/bindings.md) | C, Python, JavaScript/wasm, .NET, Go, Ruby, Java; Swift unverified |
+| [warnings.md](warnings.md) | every typed warning and refusal: what it means and what to do about it, generated from the source |
 
 ## Guarantees
 

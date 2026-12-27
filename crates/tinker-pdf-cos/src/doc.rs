@@ -80,6 +80,9 @@ pub enum LadderLevel {
 pub enum OpenError {
     /// Not one indirect object could be located, even after a full rescan.
     /// This is not a PDF by any reader's definition.
+    ///
+    /// Remedy: look at what the file is. It is not a PDF, or nothing of one is
+    /// left in it.
     NoObjects,
     /// The source could not supply the bytes an open must have.
     ///
@@ -110,6 +113,8 @@ impl std::error::Error for OpenError {}
 pub enum CosError {
     /// The object is not a stream (7.3.8) — including when it does not exist,
     /// since a missing object reads as null (7.3.10).
+    ///
+    /// Remedy: ask for a stream: look at what the object is with `tpdf show`.
     NotAStream(ObjRef),
     /// `/DecodeParms` could not describe any stream, or the chain named a
     /// codec that is gated behind a capability.

@@ -1341,7 +1341,9 @@ so the caps are properties of inputs, not of machines.
   name), `vendor` (data-file provenance gate),
   `versions`, `names` (the roadmap names no engine, viewer, validator or
   document tool), `tables` (the codec and raster crates build every table
-  they derive at first use), `check`, `corpus-fetch` / `corpus-run` /
+  they derive at first use), `warnings` (writes [warnings.md](warnings.md) from
+  the doc comments of the facade's warnings and errors, each of which says what
+  it means and what to do about it), `check`, `corpus-fetch` / `corpus-run` /
   `corpus-licences`, `release`, `nuget-stage`, `remap-paths` (the flags that
   remap a release build's paths, and `--check` over what it built).
 

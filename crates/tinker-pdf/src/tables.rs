@@ -497,6 +497,9 @@ pub enum TableWarning {
     /// already holds, past the last row, or past the most columns a table of
     /// this many cells can have. The cell is reported where its row's free
     /// column put it, at the span it states.
+    ///
+    /// Remedy: mend the table's tags with `structure::repair`, or have the
+    /// program that made the document tag it again.
     SpanInconsistent {
         /// The row the cell starts in.
         row: usize,
@@ -505,6 +508,9 @@ pub enum TableWarning {
     },
     /// A row whose cells, with the row spans reaching into it, fill a
     /// different number of columns from the table's.
+    ///
+    /// Remedy: mend the table's tags with `structure::repair`, where the table
+    /// is a tagged one. Otherwise look at the row.
     RaggedRows {
         /// The first such row.
         row: usize,
@@ -517,6 +523,8 @@ pub enum TableWarning {
     /// [`MAX_TABLE_SLOTS`] slots, and more than 64 to a cell — so a format
     /// that has no spans writes each of its rows as the row's own cells alone,
     /// with no field for a slot a span covers or no cell holds.
+    ///
+    /// Remedy: write the table in a format that has spans, such as HTML.
     SparseGrid {
         /// How many rows.
         rows: usize,
@@ -524,6 +532,9 @@ pub enum TableWarning {
         columns: usize,
     },
     /// The page draws more than [`MAX_TABLE_RULES`] rules, so none were read.
+    ///
+    /// Remedy: read that part of the page by its words (`Page::word_boxes`): no
+    /// more rules of one page are read.
     TooManyRules {
         /// How many it draws.
         drawn: usize,
@@ -531,18 +542,25 @@ pub enum TableWarning {
     /// The page fills more than [`MAX_TABLE_RULES`] rectangles too large to
     /// be rules, so none were read, and no table on it has
     /// [`HeaderEvidence::FillBeneath`] whatever its shading.
+    ///
+    /// Remedy: none is needed for the cells: only which row is the header is
+    /// not told by its shading.
     TooManyFills {
         /// How many it fills.
         drawn: usize,
     },
     /// Rules drawn under a clip that is not a rectangle, which were not read:
     /// whether any of one shows through is not a question a rectangle answers.
+    ///
+    /// Remedy: look at the table: a row or a column may be missing.
     ClipNotRectangular {
         /// How many.
         rules: usize,
     },
     /// Glyphs whose boxes straddle an interior rule of the table: each was
     /// put in the cell holding its centre.
+    ///
+    /// Remedy: look at the cells on both sides of the rule.
     TextCrossesRule {
         /// How many.
         chars: usize,
@@ -551,17 +569,26 @@ pub enum TableWarning {
     /// of the page with nothing under it but what lies in that band, so it may
     /// continue on the next page, where it is a second table;
     /// [`crate::Document::tables`] joins the two.
+    ///
+    /// Remedy: read the tables of the whole document (`Document::tables`),
+    /// which joins the two.
     MayContinue,
     /// A lattice inside this table's frame was not read: it lies in no one
     /// cell of it, across a border a rule draws in part, or in a shape of
     /// merged cells that is no rectangle; or it crosses another
     /// ([`TableWarning::LatticesCross`]), or has [`MAX_TABLE_DEPTH`] frames
     /// around it. Its characters are in the cells that hold their centres.
+    ///
+    /// Remedy: look at the cell that holds the inner table: its words stand in
+    /// it one after another.
     NestedLattice,
     /// The ruling of a lattice merges grid cells into a shape that is not a
     /// rectangle where a rule is missing, so no span can be read from it; the
     /// grid cells are reported as they are. For a stated table: see
     /// [`TableWarning::SpanInconsistent`].
+    ///
+    /// Remedy: look at the cells there: one that is meant may be read as
+    /// several.
     SpanNotRectangular {
         /// The first grid row of the shape.
         row: usize,
@@ -570,15 +597,22 @@ pub enum TableWarning {
     },
     /// The table was inferred from aligned text, not from rules: nothing the
     /// page drew bounds its cells.
+    ///
+    /// Remedy: look at the table: its columns are told by where its words stand
+    /// alone.
     NoRules,
     /// The page's structure tree states a table, so the stated one is the
     /// answer and nothing was inferred — or, with
     /// [`TableOptions::hide_structure`], the inference is a measurement.
+    ///
+    /// Remedy: none is needed: the table is the one that the document states.
     TreePresent,
     /// Lattices whose frames overlap with neither inside the other: their
     /// lines pass each other without meeting, which no table draws, and which
     /// of them owns the overlap is not a question the lines answer. None of
     /// them was read.
+    ///
+    /// Remedy: read that part of the page by its words (`Page::word_boxes`).
     LatticesCross {
         /// How many.
         lattices: usize,

@@ -19,42 +19,62 @@ use crate::recode::UntouchedImageReason;
 pub enum KeptStreamReason {
     /// Its data is in another file (7.3.8.2), and
     /// [`crate::write::SaveOptions::external`] did not take it in.
+    ///
+    /// Remedy: have the save take the data in with `SaveOptions::external`.
     External,
     /// It has more filters, or one of them is given more, than any stream has a use
     /// for, and a save reads no such list.
+    ///
+    /// Remedy: have the program that made the document write the stream again.
     TooManyFilters,
     /// One of its filters is none this build knows.
+    ///
+    /// Remedy: read the stream with the program that wrote it.
     UnknownFilter {
         /// The filter's name, as the file writes it, or the first 127 bytes of a
         /// longer one.
         name: String,
     },
     /// One of its filters follows an image codec, which nothing gives a meaning to.
+    ///
+    /// Remedy: have the program that made the document write the stream again.
     AfterImageCodec {
         /// That filter's name.
         name: String,
     },
     /// Its data is sealed, and the document was not opened with the key to it.
+    ///
+    /// Remedy: authenticate the document first (`Document::authenticate`).
     Sealed,
     /// One of its filters is given parameters that describe no data.
+    ///
+    /// Remedy: have the program that made the document write the stream again.
     Parameters {
         /// What of them, in the decoder's own words.
         why: String,
     },
     /// Its data is damaged, and what a reader makes of it is less than all of it, or
     /// that reader's own guess at it.
+    ///
+    /// Remedy: get a whole copy of the file.
     Damaged {
         /// What a filter would have to pass over to give anything, by the names
         /// [`crate::PageImage::warnings`] gives them.
         warnings: Vec<String>,
     },
     /// It decodes to more than is made of any one stream.
+    ///
+    /// Remedy: none in the engine, which makes no larger stream.
     TooLarge,
     /// Undoing the filters of the streams before it has added as much to the file as a
     /// save adds.
+    ///
+    /// Remedy: undo the filters of a part of the document at a time.
     NoRoom,
     /// An image codec has it, and it is no image XObject, so nothing says what its
     /// samples are of.
+    ///
+    /// Remedy: none is needed: the stream stays as it was.
     NoImage {
         /// The codec's name.
         codec: String,

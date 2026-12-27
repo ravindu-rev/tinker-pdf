@@ -69,6 +69,9 @@ pub struct StructureFault {
 }
 
 /// What can be wrong with an element of a structure tree.
+///
+/// Remedy: mend the tree with `structure::repair`, or with
+/// `tpdf repair --structure`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum StructureFaultKind {

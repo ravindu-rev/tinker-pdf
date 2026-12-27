@@ -333,8 +333,13 @@ impl CommandKind {
 #[non_exhaustive]
 pub enum CommandError {
     /// The bytes do not open with [`MAGIC`].
+    ///
+    /// Remedy: give what `Page::command_stream` wrote.
     NotACommandStream,
     /// The stream's major version is newer than the one this build reads.
+    ///
+    /// Remedy: read the stream with the version of the engine that wrote it, or
+    /// a later one.
     NewerMajor {
         /// The stream's major version.
         found: u16,
@@ -343,22 +348,32 @@ pub enum CommandError {
     },
     /// The stream ended inside its header, a record or a field, or before its
     /// `End` record: the offset at which more was needed.
+    ///
+    /// Remedy: give the whole stream: its end is missing.
     Truncated {
         /// The offset in the stream.
         at: usize,
     },
     /// Bytes follow the `End` record.
+    ///
+    /// Remedy: give the stream alone, without what follows it.
     TrailingBytes {
         /// The offset of the first one.
         at: usize,
     },
     /// A record of a kind this build does not know, in a stream whose minor
     /// version is not newer than [`MINOR`].
+    ///
+    /// Remedy: write the stream again: it is damaged, or something else wrote
+    /// it.
     UnknownRecord {
         /// The kind's number.
         kind: u32,
     },
     /// A record whose fields are not what its kind holds.
+    ///
+    /// Remedy: write the stream again: it is damaged, or something else wrote
+    /// it.
     Malformed {
         /// The kind's number.
         kind: u32,
@@ -366,6 +381,9 @@ pub enum CommandError {
         what: String,
     },
     /// The stream asks for more than a budget allows ([`Budgets`]).
+    ///
+    /// Remedy: raise the budget (`CommandBudgets`), where the stream comes from
+    /// somebody who is trusted.
     OverBudget {
         /// The budget, by its field's name.
         budget: &'static str,

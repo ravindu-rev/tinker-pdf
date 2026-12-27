@@ -211,26 +211,44 @@ pub enum WhyLeft {
     /// than are read of an operator; a form that stands deeper in others than any is run;
     /// and an image written into the content which that ends inside: it stays, under the
     /// clip. Or a page has a stream that does not decode, beside which it is trimmed.
+    ///
+    /// Remedy: look at what stands outside the part that is kept: it is
+    /// clipped, and still in the file. Get a whole copy where a stream does not
+    /// decode.
     Unread,
     /// Something goes on from where a path ends that is not kept, or from where nothing is
     /// drawn yet: the page stays as it was.
+    ///
+    /// Remedy: none is needed for the look of the page. Redact the page
+    /// (`redact`) where what is outside has to go.
     Follows,
     /// What stays would be painted another way without something that is not kept: an image
     /// that is put together with others, on the edge between which a render has both, stays
     /// under the clip; and a page stays as it was where that does not do, or where text that
     /// is painted as one (9.3.8) goes on past some that is not kept.
+    ///
+    /// Remedy: none is needed for the look of the page. Redact the page
+    /// (`redact`) where what is outside has to go.
     Together,
     /// A stream the page draws draws itself, which is drawn once (8.10), and the procedure
     /// of a glyph would draw it once more where what is around it is drawn by another
     /// stream: the page stays as it was.
+    ///
+    /// Remedy: none is needed for the look of the page. Redact the page
+    /// (`redact`) where what is outside has to go.
     DrawsItself,
     /// The page would come out larger than it may
     /// ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]) or changed in more places than
     /// are told apart ([`tinker_pdf_content::filter::MAX_PLACES`]), and stays as it was.
+    ///
+    /// Remedy: trim fewer pages at a time, or crop the page alone
+    /// (`DocumentEditor::set_crop_box`).
     TooLarge,
     /// The part of the page that is meant has no area, as a box has none whose margins are
     /// as far into it as it is wide, and what a page draws that draws nothing: the page stays
     /// as it was.
+    ///
+    /// Remedy: give a box that has an area.
     NoArea,
 }
 

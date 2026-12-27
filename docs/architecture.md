@@ -363,6 +363,8 @@ Everything else — a repaired xref, an unparseable annotation, a degraded
 image — becomes a typed warning carried on the result (`Bitmap.warnings`,
 `TextPage::warnings`), naming the object it touched (ruling 10). Warnings
 are data, not log lines: tests assert on them, and hosts can surface them.
+What each of them means, and each error, and what to do about it is in
+[warnings.md](warnings.md), which is made of their doc comments.
 
 ## Capability degradation
 

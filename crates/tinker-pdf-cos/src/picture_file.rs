@@ -89,13 +89,23 @@ impl PictureFormat {
 #[non_exhaustive]
 pub enum PictureError {
     /// Its first bytes are those of no format there is a reader for.
+    ///
+    /// Remedy: give a picture of a format that is read: JPEG, PNG, JPEG 2000,
+    /// JPEG XR, WebP, GIF, BMP, TIFF, PNM or JBIG2.
     UnknownFormat,
     /// The file has no picture of that number.
+    ///
+    /// Remedy: ask for a picture that the file has. Pictures count from 0.
     NoPicture,
     /// The file ends before the picture does, or some of the picture does not
     /// read.
+    ///
+    /// Remedy: get a whole copy of the file.
     Damaged,
     /// The picture does not read, or is of a kind that no document holds.
+    ///
+    /// Remedy: write the picture anew in a common form, such as PNG with 8 bits
+    /// a sample.
     Refused {
         /// The file's format.
         format: PictureFormat,

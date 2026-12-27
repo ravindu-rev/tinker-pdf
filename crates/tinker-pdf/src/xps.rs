@@ -575,6 +575,8 @@ impl Default for Limits {
 /// What a page can still be silent about is nothing: an element that could not
 /// be drawn reports through [`XpsElementDefect`] instead, so a page whose
 /// markup read and whose `Glyphs` did not is honest about exactly that much.
+///
+/// Remedy: have the program that made the package write that page again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum XpsPageDefect {
@@ -583,17 +585,21 @@ pub enum XpsPageDefect {
     /// The page is kept anyway and **keeps its number**: a `FixedDocument` that
     /// references ten pages and resolves nine would otherwise produce a
     /// nine-page document with no gap anywhere in it.
+    ///
+    /// Remedy: put the page into the package at the path that is named.
     SourceUnresolved,
     /// A `DocumentReference` whose `Source` did not resolve, or whose document
     /// part would not read. One placeholder page stands for it, for the same
     /// reason: a document that vanished silently takes an unknown number of
     /// pages with it.
+    ///
+    /// Remedy: put the document into the package at the path that is named.
     DocumentUnresolved,
     /// The fixed page part will not read, or its root element is not a
     /// `FixedPage` in either dialect's namespace.
     Unreadable,
     /// The root element read and states a size, and the markup **under** it
-    /// does not read (gap 30, milestone 6).
+    /// does not read.
     ///
     /// Distinct from [`XpsPageDefect::Unreadable`] because the page keeps the
     /// size the file stated and its neighbours' shape, where a part that is
@@ -603,9 +609,11 @@ pub enum XpsPageDefect {
     /// `Width` or `Height` is absent, unparseable or outside what a page can
     /// be, so the page took the book's own size instead of a size the file
     /// stated.
+    ///
+    /// Remedy: have the page state its `Width` and `Height`.
     SizeUnusable,
     /// The reference named a part the package holds and **its media type is
-    /// not the one Table D-4 fixes for it** (gap 30, milestone 4).
+    /// not the one Table D-4 fixes for it**.
     ///
     /// A `PageContent` naming an image part, or a `DocumentReference` naming a
     /// fixed page, is a broken document rather than a page that happens not to
@@ -614,15 +622,19 @@ pub enum XpsPageDefect {
     /// over the content-types item rather than a table of extensions. The page
     /// is kept and keeps its number, for [`XpsPageDefect::SourceUnresolved`]'s
     /// reason.
+    ///
+    /// Remedy: have the package state the page's own content type.
     MediaTypeMismatch,
     /// A `ContentBox` or `BleedBox` was stated and would not read as four
-    /// usable numbers, so the page carries no `/CropBox` or `/BleedBox` (gap
-    /// 30, milestone 4).
+    /// usable numbers, so the page carries no `/CropBox` or `/BleedBox`.
     ///
     /// Named rather than defaulted, because 7.7.3.3 makes an absent `/CropBox`
     /// mean "the whole media box" — which is a plausible answer, and a
     /// plausible answer silently substituted for a statement the file made is
     /// this gap's own failure mode. The page is otherwise unaffected.
+    ///
+    /// Remedy: none is needed for the page, which is drawn whole. Have it state
+    /// the box as four numbers.
     PageBoxUnusable,
 }
 
@@ -642,8 +654,7 @@ impl core::fmt::Display for XpsPageDefect {
     }
 }
 
-/// Why one element of a fixed page is not the picture the markup describes
-/// (gap 30, milestone 6).
+/// Why one element of a fixed page is not the picture the markup describes.
 ///
 /// **Three answers, and which one an element gets is decided by gap 30's
 /// design section rather than by whoever wrote the code.** The asymmetry is
@@ -666,6 +677,9 @@ impl core::fmt::Display for XpsPageDefect {
 /// was no use to anybody. An `ImageBrush` this build does not draw yet, a
 /// `{StaticResource}` that names nothing and a colour string that is not one
 /// are three different things about a document.
+///
+/// Remedy: have the program that made the package write that page again. What
+/// else is on the page is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum XpsElementDefect {
@@ -683,6 +697,9 @@ pub enum XpsElementDefect {
     OpacityUnreadable,
     /// A `{StaticResource}` naming a key no dictionary in scope holds.
     /// **Painted grey.**
+    ///
+    /// Remedy: put the brush in a dictionary that the page can see, under the
+    /// key that is named.
     BrushUnresolved,
     /// A brush that reaches itself. **Painted grey**, and refused rather than
     /// recursed.
@@ -710,6 +727,9 @@ pub enum XpsElementDefect {
     /// fallback is not this build's invention: it is what a PDF reader does
     /// with an `/ICCBased` stream it cannot use, and 15.2.5's syntax carries
     /// no sRGB fallback of its own to prefer over it.
+    ///
+    /// Remedy: put the colour profile into the package at the path that is
+    /// named.
     ColourProfileUnresolved,
     /// A `ContextColor` whose `nCLR` profile cannot be placed as a `/DeviceN`
     /// space: more than [`profiles::MAX_XPS_DEVICE_N_CHANNELS`] channels —
@@ -724,6 +744,9 @@ pub enum XpsElementDefect {
     /// Where that cannot be done this is a **narrowing** and is named as one,
     /// and the element takes the placeholder grey rather than a colour picked
     /// by dropping components.
+    ///
+    /// Remedy: state the colour in a space of eight channels at the most, or in
+    /// sRGB.
     ColourProfileChannels,
     /// A colour or a gradient that is not 15's syntax. **Painted grey.**
     BrushUnreadable,
@@ -731,8 +754,11 @@ pub enum XpsElementDefect {
     /// stop whose profile this build cannot evaluate, painted in 8.6.5.5's
     /// alternate reading, or a `ColorInterpolationMode` 18.3.1.2 does not name,
     /// blended as the default. Stops whose alphas differ, `ScRgbLinear`
-    /// interpolation and a stop whose profile evaluates are **drawn** since
-    /// 3 October 2026, and are not approximations.
+    /// interpolation and a stop whose profile evaluates are **drawn**, and are
+    /// not approximations.
+    ///
+    /// Remedy: none is needed where the colours look as they should. Otherwise
+    /// state them in sRGB.
     BrushApproximated,
     /// A `ResourceDictionary` whose `Source` names no part this package holds,
     /// or names one that cannot be read (14.2.4).
@@ -741,6 +767,8 @@ pub enum XpsElementDefect {
     /// once per key that then fails to resolve: a dictionary that is not there
     /// is one fact about the file, and one `BrushUnresolved` per use would
     /// report the same fact as many times as the page happened to use it.
+    ///
+    /// Remedy: put the dictionary into the package at the path that is named.
     ResourceDictionaryUnresolved,
     /// A `ResourceDictionary` part that is there and whose root is not 14.2.4's
     /// `ResourceDictionary` in either dialect.
@@ -753,17 +781,26 @@ pub enum XpsElementDefect {
     /// A `Glyphs` whose `FontUri` names no part of this package, or a part
     /// that will not read. **Not painted** — a run whose font is unknown has
     /// no glyph indices to draw and no widths to place them at.
+    ///
+    /// Remedy: put the font into the package at the path that is named.
     GlyphsFontUnresolved,
     /// A `FontUri` whose 9.1.7 fragment names a face other than the first.
     /// **Not painted**, and refused rather than drawn in face zero, which is
     /// what `Sfnt::parse` would silently do with a TrueType collection.
+    ///
+    /// Remedy: put the face into a font file of its own.
     GlyphsFontFace,
     /// A part whose media type is Table D-4's obfuscated OpenType and whose
     /// last segment is not 9.1.7.3's GUID, so there is no key. **Not
     /// painted**, and never reported as a font that would not parse: the
     /// bytes were never de-obfuscated at all.
+    ///
+    /// Remedy: name the font's part by its key, as ECMA-388 9.1.7.3 has it, or
+    /// write it plain.
     GlyphsFontObfuscation,
     /// A font part this engine cannot read as a font program. **Not painted.**
+    ///
+    /// Remedy: put a whole TrueType or OpenType font into the package.
     GlyphsFontUnreadable,
     /// `Indices` that is not 12.1.3's grammar, or whose cluster counts and
     /// `UnicodeString` disagree. **Not painted** — the glyphs, their widths
@@ -787,9 +824,14 @@ pub enum XpsElementDefect {
     /// (3 October 2026): emboldening as a stroke of 2% of the em in the fill's
     /// paint, with every font-supplied advance widened by 2% and the glyphs
     /// moved up and right by 1%; italicising as a 20° shear of the text matrix.
+    ///
+    /// Remedy: none is needed: the text is drawn, without the slant or the
+    /// weight.
     GlyphsStyleSimulated,
     /// An `ImageSource` that resolves to no part in the package, or to one the
     /// package does not hold.
+    ///
+    /// Remedy: put the picture into the package at the path that is named.
     ImageUnresolved,
     /// A part neither the content type nor the magic bytes identify as one of
     /// 9.1.5's four formats -- PNG, JPEG, TIFF and 9.1.5.1's JPEG XR all decode
@@ -798,13 +840,19 @@ pub enum XpsElementDefect {
     /// **element** so the rest of the page still draws -- a report whose every
     /// page failed because one picture did would be worse than the missing
     /// picture.
+    ///
+    /// Remedy: write the picture as PNG, JPEG, TIFF or JPEG XR.
     ImageFormatUnsupported,
     /// The part is a format this build draws and its bytes will not decode.
+    ///
+    /// Remedy: get the picture again from where it came, or write it again.
     ImageUnreadable,
     /// 9.1.5's `{ColorConvertedBitmap ...}`, which names an ICC profile. The
-    /// profile is a non-goal of gap 30, and the syntax has nowhere to put an
-    /// sRGB fallback -- so the picture is refused rather than drawn in colours
-    /// the file did not ask for.
+    /// profile is not read, and the syntax has nowhere to put an sRGB fallback
+    /// -- so the picture is refused rather than drawn in colours the file did
+    /// not ask for.
+    ///
+    /// Remedy: write the picture in sRGB, without a profile.
     ImageProfileUnsupported,
     /// 7.2.3.5's content type and the part's magic bytes name **two different**
     /// formats of 9.1.5's four, and the bytes decided.
@@ -823,6 +871,9 @@ pub enum XpsElementDefect {
     /// disagreement with it. Not reported either where the bytes then failed to
     /// decode — that is [`XpsElementDefect::ImageUnreadable`], and a leniency
     /// about a picture nobody drew would be a fact about nothing.
+    ///
+    /// Remedy: none is needed: the picture is drawn. Have the content type say
+    /// what it is.
     ImageMediaTypeMismatch,
     /// Markup this build does not draw: an element from another vocabulary, a
     /// property element nothing here reads, a dictionary entry with no

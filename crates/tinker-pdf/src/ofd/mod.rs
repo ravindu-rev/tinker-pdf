@@ -69,17 +69,29 @@ pub enum OfdError {
     /// The bytes are no archive that opens, for this reason.
     Archive(ArchiveRefusal),
     /// The archive has no `OFD.xml` at its root (6.2).
+    ///
+    /// Remedy: look at what the file is: it is no OFD package.
     NotAnOfd,
     /// The package has no file of this path.
+    ///
+    /// Remedy: get the package again from where it came, or ask for a file that
+    /// it has.
     NoSuchFile(String),
     /// The file of this path does not come out of the archive: it is encrypted, or
     /// compressed by another method than Deflate, the only one the draft has (6.1), or
     /// damaged, or past what one archive may inflate to in all, in which a file counts each
     /// time that it is read.
+    ///
+    /// Remedy: have the package written again with deflate and without a
+    /// password.
     Unreadable(String),
     /// The file of this path is no well-formed XML, or more of it than is read.
+    ///
+    /// Remedy: have the program that made the package write that file again.
     Malformed(String),
     /// The root of a file is not the element of the draft's that it has to be.
+    ///
+    /// Remedy: have the program that made the package write that file again.
     WrongRoot {
         /// The file's path.
         path: String,
@@ -115,6 +127,9 @@ impl std::error::Error for OfdError {}
 /// Something of a file that is not as the draft has it. `place` is where, by the names of
 /// the elements from the root on: `Document/CommonData/PageArea`. The name of something in
 /// a namespace that is not the draft's has that before it, in braces.
+///
+/// Remedy: none is needed where the page reads as it should. Otherwise have the
+/// program that made the package write that file again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OfdWarning {

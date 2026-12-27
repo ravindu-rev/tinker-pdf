@@ -103,21 +103,40 @@ pub struct RefusedAnnotation {
 #[non_exhaustive]
 pub enum AnnotationRefusal {
     /// There is none at the place that was asked for.
+    ///
+    /// Remedy: ask for an annotation that `Page::annotations` lists.
     NotThere,
     /// What the list has in its place is no dictionary.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or leave that
+    /// one out.
     Unreadable,
     /// An FDF file may have none of its kind (Table 243).
+    ///
+    /// Remedy: leave it out: no FDF file has one. Take it along with its page,
+    /// by `DocumentEditor::import_page`.
     Subtype,
     /// It was listed before: an annotation is on one page (12.5.2), and there once.
+    ///
+    /// Remedy: none is needed: it is in the file once.
     Listed,
     /// It is a pop-up window of nothing, or of an annotation that did not go along, and does not
     /// appear alone (12.5.6.14).
+    ///
+    /// Remedy: take the annotation along that the window is of.
     Window,
     /// The file does not say which page it is on.
+    ///
+    /// Remedy: have the program that made the file say the page.
     NoPage,
     /// The document does not have the page that it is on, or that this goes to.
+    ///
+    /// Remedy: put the annotation on a page that the document has with
+    /// `form_data::AnnotationImport::pages`.
     NoSuchPage,
     /// The page that it is on goes nowhere in the document ([`AnnotationImport::pages`]).
+    ///
+    /// Remedy: name a page for it in `form_data::AnnotationImport::pages`.
     Nowhere,
 }
 

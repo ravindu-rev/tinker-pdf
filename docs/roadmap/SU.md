@@ -264,9 +264,9 @@ is checked for breaks and documented by examples that run.
 
 ## SU-19 — The documentation set
 
-**The documentation set**: rustdoc examples everywhere; a guide and a task cookbook ("fill a form", "sign with a key file", "make PDF/A"); per-binding references; runnable examples per binding, run locally; manual pages; a catalogue of every typed warning with its meaning and remedy
+**The documentation set**: rustdoc examples everywhere; a guide and a task cookbook ("fill a form", "sign with a key file", "make PDF/A"); per-binding references; runnable examples per binding, run locally; manual pages
 
-**Exit criterion.** every example compiles under CI's tests and runs in a local run, recorded here; the warning catalogue is generated from the source and fails on an undocumented variant
+**Exit criterion.** every example compiles under CI's tests and runs in a local run, recorded here
 
 **Doc:** — · **Depends on:** —
 
@@ -276,7 +276,6 @@ is checked for breaks and documented by examples that run.
 | SU-19.2 | doc | A guide and a task cookbook, fill a form, sign with a key file, make PDF/A and the rest, each recipe a compiled example. | `docs/guide` (new), `crates/tinker-pdf/examples`, `docs/README.md` | Every recipe's code compiles under CI's tests and runs in the gates' examples gate. | SG-06 |
 | SU-19.3 | doc | Per-binding references and runnable examples per binding. | `bindings/dotnet`, `bindings/go`, `bindings/java`, `bindings/ruby`, `bindings/python`, `bindings/js` | Every binding example runs in a local run, recorded here. | — |
 | SU-19.4 | doc | Manual pages for `tpdf`, generated from SU-01.1's verb table. | `tools/tpdf/src/main.rs`, `tools/tpdf/man` (new) | A page per verb is generated and a verb without one fails the generator. | SU-01.1 |
-| SU-19.5 | build | A catalogue of every typed warning with its meaning and remedy, generated from the source. | `xtask/src/warnings.rs` (new), `docs/warnings.md` (new), `docs/README.md` | The generator fails on a warning variant without a meaning and remedy, and `cargo xtask check`, in the gates, regenerates the catalogue and fails on a difference. | — |
 
 ## SU-20 — Supply-chain evidence
 

@@ -331,6 +331,9 @@ pub struct XmpDefect {
 }
 
 /// How a packet is not as XMP has it.
+///
+/// Remedy: write the packet again with `DocumentEditor::set_xmp_metadata`, from
+/// what `Document::xmp` reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum XmpDefectKind {
@@ -351,6 +354,8 @@ pub enum XmpDefectKind {
     /// it, and a packet that is edited keeps it where it is in no property that is changed.
     Unread,
     /// Something is written in a way that XMP does not have. It is read as what it says.
+    ///
+    /// Remedy: none is needed: it is read as it was meant.
     Irregular,
     /// A name that is there twice where each is of one name. Both are read.
     Repeated,
@@ -392,29 +397,41 @@ impl fmt::Display for XmpDefect {
 #[non_exhaustive]
 pub enum XmpError {
     /// The name is in no namespace (6.2).
+    ///
+    /// Remedy: name the property in a namespace (`xmp::XmpName`).
     NoNamespace {
         /// The name.
         name: String,
     },
     /// The name is none that XML has: it is empty, or has a character such as a space or a
     /// colon that no name has.
+    ///
+    /// Remedy: give a name of letters, numbers, hyphens and full stops, a
+    /// letter first.
     BadName {
         /// The name.
         name: String,
     },
     /// The name is one of RDF's or of XML's own, of which XMP has `rdf:type` and no other
     /// (6.2). The language of a value is [`XmpValue::language`].
+    ///
+    /// Remedy: give the property a name of its own. A value's language is
+    /// `xmp::XmpValue::language`.
     ReservedName {
         /// The name.
         name: String,
     },
     /// Two fields of a structure, or two qualifiers of a value, have one name.
+    ///
+    /// Remedy: give each field and each qualifier a name of its own.
     Repeated {
         /// The name.
         name: String,
     },
     /// A text has a character that XML does not have, not by a reference either: a control
     /// character but for the tab and the two that end a line, or U+FFFE or U+FFFF.
+    ///
+    /// Remedy: take the character out of the text.
     BadCharacter {
         /// The name of what has it.
         name: String,
@@ -422,12 +439,17 @@ pub enum XmpError {
         character: char,
     },
     /// The language of a value is no language tag.
+    ///
+    /// Remedy: write the language as BCP 47 has it, as `en-US`.
     BadLanguage {
         /// What it says.
         language: String,
     },
     /// The values stand deeper in one another than are read of a packet, of which there are
     /// sixty at the most.
+    ///
+    /// Remedy: write the values with fewer structures and lists inside each
+    /// other.
     TooDeep {
         /// The name of what is deepest.
         name: String,

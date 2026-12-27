@@ -37,6 +37,7 @@ pub mod report;
 pub mod runner;
 pub mod split;
 pub mod version;
+pub mod warnings;
 pub mod written;
 
 /// The repository root, from the manifest directory of whichever of the two

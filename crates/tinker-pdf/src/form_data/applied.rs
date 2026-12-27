@@ -145,36 +145,50 @@ pub enum PagePlace {
 #[non_exhaustive]
 pub enum PageError {
     /// The document has no page of this name.
+    ///
+    /// Remedy: name a page or a template that the document has.
     NoSuchPage,
     /// It is in this file, which has no page of this name.
+    ///
+    /// Remedy: name a page or a template that the file has.
     NotInFile {
         /// The name that the FDF file has for it.
         file: String,
     },
     /// It is in this file, which is not at hand: the FDF file has it not within, and nobody else
     /// has it either.
+    ///
+    /// Remedy: have the host hand the file in.
     NoSuchFile {
         /// The name that the FDF file has for it.
         file: String,
     },
     /// It is in this file, which is no PDF document that can be read.
+    ///
+    /// Remedy: get the file again from where it came.
     NoDocument {
         /// The name that the FDF file has for it.
         file: String,
     },
     /// It is in this file, which is encrypted and does not open without a password.
+    ///
+    /// Remedy: decrypt the file, and hand it in so.
     NeedsPassword {
         /// The name that the FDF file has for it.
         file: String,
     },
     /// Its fields would be under one that is a field to fill in, which can have none under it
     /// (12.7.3.2).
+    ///
+    /// Remedy: rename that field, or the page's.
     NameTaken {
         /// What that field is called.
         field: String,
     },
     /// It comes to more than there is room for: what an FDF file has pages made of, and buttons
     /// drawn with, is held to 256 MiB in all, and the other files that these are in with it.
+    ///
+    /// Remedy: apply fewer pages at a time.
     TooMuch,
 }
 
@@ -215,6 +229,9 @@ pub enum FdfRejection {
     /// A field does not take its value, or there is no such field.
     Field(FillRejection),
     /// A page of the file cannot be made as it has it.
+    ///
+    /// Remedy: apply the file without its pages, or mend what
+    /// `form_data::UnplacedPage` names.
     Page(UnplacedPage),
     /// The scripts of the file cannot be added to those of the document.
     Scripts(TreeWriteError),

@@ -67,6 +67,9 @@ pub struct Split {
 pub enum SplitWarning {
     /// Neither an item at the top of the outline nor one under it goes to a
     /// page of the document, so no piece begins there.
+    ///
+    /// Remedy: point the entry at a page with `DocumentEditor::set_outline`,
+    /// where a piece is to begin there.
     ItemWithoutPage {
         /// Its place among the items at the top, counted from zero.
         item: usize,
@@ -74,6 +77,9 @@ pub enum SplitWarning {
         title: String,
     },
     /// A page is over the limit by itself, and so is the piece it is.
+    ///
+    /// Remedy: raise the limit, or make the document smaller first, as
+    /// `tpdf optimise` does.
     PageOverLimit {
         /// Its place in the document, counted from zero.
         page: u32,
@@ -104,12 +110,20 @@ impl fmt::Display for SplitWarning {
 #[non_exhaustive]
 pub enum SplitError {
     /// No document can be split by the setting named.
+    ///
+    /// Remedy: give a number of pages, a size or a level of 1 or more.
     Setting(&'static str),
     /// The document has no outline, or none of its items goes to a page.
+    ///
+    /// Remedy: split the document by its pages, or write it an outline first.
     NoItems,
     /// The piece has no pages.
+    ///
+    /// Remedy: give each piece one page at least.
     Empty,
     /// The document has no such page.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoPage {
         /// The place asked for, counted from zero.
         page: u32,

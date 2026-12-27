@@ -899,6 +899,9 @@ fn parse_avar(avar: &[u8], axis_count: usize) -> Result<Vec<SegmentMap>, Variati
 
 /// Why a variation table was refused. Each names the rule the table broke;
 /// a face refused here is drawn at its default.
+///
+/// Remedy: use another copy of the font, or a static one of the same family.
+/// This one is drawn at its default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VariationError {
@@ -962,6 +965,8 @@ pub enum VariationError {
         axis: u16,
     },
     /// A named instance the face does not have.
+    ///
+    /// Remedy: ask for an instance that the font has.
     NoSuchInstance {
         /// The index asked for.
         index: u16,
@@ -1105,6 +1110,9 @@ pub enum VariationError {
     /// The glyphs an outline draws ask for more point deltas than
     /// [`gvar::MAX_GLYPH_DELTA_WORK`] between them: their tuple variation
     /// tables times their points.
+    ///
+    /// Remedy: use a static font of the same family: these glyphs take more
+    /// work than the engine gives to one text.
     GlyphDeltaWork {
         /// The glyph whose tables passed the bound.
         glyph: u16,

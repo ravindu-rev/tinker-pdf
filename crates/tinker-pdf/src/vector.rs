@@ -356,6 +356,8 @@ pub enum VectorScope {
 }
 
 /// What reading a page's items had to tolerate (ruling 10).
+///
+/// Remedy: raise `VectorOptions::max_bytes`, or read a part of the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VectorWarning {

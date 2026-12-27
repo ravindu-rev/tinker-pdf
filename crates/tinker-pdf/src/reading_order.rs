@@ -273,13 +273,23 @@ pub enum Role {
 pub enum DeclineReason {
     /// The document carries a structure tree, which states the order; see
     /// [`InferenceOptions::hide_structure`].
+    ///
+    /// Remedy: read the order that the document states (`Document::structure`),
+    /// or ask for it to be passed over with `InferenceOptions::hide_structure`.
     TreePresent,
     /// Most of the page's lines are vertical, which nothing here orders.
+    ///
+    /// Remedy: take the text in the order that it is drawn in.
     VerticalWriting,
     /// Most of the page's lines run at an angle, which nothing here orders.
+    ///
+    /// Remedy: turn the page first with `DocumentEditor::rotate_page`, or take
+    /// the text in the order that it is drawn in.
     RotatedText,
     /// Most of the page's characters are in ruled tables, whose order is the
     /// tables' — [`crate::Page::inferred_tables`] — and not a reading order's.
+    ///
+    /// Remedy: read the page's tables (`Page::inferred_tables`).
     Table,
 }
 
@@ -294,22 +304,32 @@ pub enum InferenceWarning {
     /// A whitespace gap came within a factor of two of separating columns and
     /// did not: the page was read as one column. `gap` is its width, in units
     /// of default user space.
+    ///
+    /// Remedy: read the page in parts where it has columns (`Page::text_in`).
     ColumnsAmbiguous {
         /// The near miss's width, in units of default user space.
         gap: f64,
     },
     /// Fewer than [`MIN_COLUMN_LINES`] lines of body text, so no columns were
     /// looked for.
+    ///
+    /// Remedy: none is needed: so few lines are read as they are drawn.
     PageTooSparse {
         /// How many there were.
         lines: usize,
     },
     /// Lines that run at an angle, placed last as [`Role::Unplaced`].
+    ///
+    /// Remedy: none is needed for the other lines. Turn the page to have these
+    /// in order.
     RotatedText {
         /// How many.
         lines: usize,
     },
     /// Vertical lines, placed last as [`Role::Unplaced`].
+    ///
+    /// Remedy: none is needed for the other lines. These are read in the order
+    /// that they are drawn in.
     VerticalWriting {
         /// How many.
         lines: usize,
@@ -321,17 +341,25 @@ pub enum InferenceWarning {
     /// aligned text alone ([`crate::TableEvidence::Aligned`]) is not handed
     /// off: nothing the page drew bounds it, and its lines are read as any
     /// other lines are.
+    ///
+    /// Remedy: read the page's tables (`Page::inferred_tables`).
     TableSuspected {
         /// How many tables.
         tables: usize,
     },
     /// The page has no text at all.
+    ///
+    /// Remedy: have the page's text recognised, where it is a scan, and brought
+    /// in with `ocr::add_text_layer`.
     NoBodyText,
     /// Fewer than [`RUNNING_REPEATS`] other pages with text were within
     /// [`RUNNING_WINDOW`] — a one-page document is the common case — so a block
     /// lying wholly in a margin band could be neither confirmed as nor ruled
     /// out from a running head or foot. Each such block is [`Role::Unplaced`],
     /// where it stands, rather than guessed at either way.
+    ///
+    /// Remedy: look at the blocks that are unplaced: each may be a running head
+    /// or a line of the text.
     NoCrossPageEvidence {
         /// How many other pages with text there were to compare.
         pages: usize,
@@ -341,6 +369,9 @@ pub enum InferenceWarning {
     /// The document carries a structure tree, and this inference was asked to
     /// hide it ([`InferenceOptions::hide_structure`]): the answer is a
     /// measurement, not a reading.
+    ///
+    /// Remedy: read the order that the document states (`Document::structure`),
+    /// where it is the one that is wanted.
     TreePresent,
     /// The inference declined to guess; the blocks are the stream's, each
     /// [`Role::Unplaced`].
@@ -351,6 +382,9 @@ pub enum InferenceWarning {
     /// The page drew more than [`MAX_TABLE_RULES`] images, the most its
     /// interpretation keeps, so [`crate::Page::regions`] places none of them
     /// rather than an arbitrary first part.
+    ///
+    /// Remedy: none is needed for the text. Read the pictures from
+    /// `Page::images`.
     TooManyImages {
         /// How many it drew.
         images: usize,

@@ -120,6 +120,9 @@ impl Group {
 ///
 /// A [`Table`] that is laid out as a whole has none of these. Which of them a table has is by
 /// what it and its style sheet say, and never by how many rows a page has.
+///
+/// Remedy: lay the table out whole, with `layout_api::Layout` and without a
+/// stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NotStreamed {
@@ -131,6 +134,9 @@ pub enum NotStreamed {
     Row,
     /// The row has a cell past the last column. The columns are those that the header, the
     /// footer, what [`Table::columns`] says and the first row with a cell in it have.
+    ///
+    /// Remedy: give the row no more cells than the table has columns, or say
+    /// the columns first (`layout_api::Table::columns`).
     Columns {
         /// How many columns there are.
         columns: usize,
@@ -150,6 +156,8 @@ pub enum NotStreamed {
         asked: &'static str,
     },
     /// There is no table: none was begun ([`HeldTableStream::begin`]), or it is finished.
+    ///
+    /// Remedy: begin a table first (`layout_api::HeldTableStream::begin`).
     NotBegun,
 }
 

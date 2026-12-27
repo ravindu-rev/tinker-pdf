@@ -174,6 +174,9 @@ pub struct CbdtComponent<'a> {
 }
 
 /// Why a glyph's data is no bitmap this reader hands back.
+///
+/// Remedy: use another version of the font. The glyph is drawn by what else the
+/// font has for it, or not at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CbdtRefusal {
     /// A glyph data format no chapter defines for a colour bitmap: 3 and 4,
@@ -191,6 +194,8 @@ pub enum CbdtRefusal {
     /// A format `CBDT` inherits from `EBDT` in a strike whose `bitDepth` is
     /// not 32, by that depth: `EBDT`'s monochrome and greyscale bitmaps,
     /// which this reader does not hand back as colour.
+    ///
+    /// Remedy: none is needed: the glyph's outline is drawn.
     BitDepth(u8),
     /// A composite nested deeper than [`MAX_COMPONENT_DEPTH`] or resolving to
     /// more than [`MAX_COMPONENTS`] components, a component naming its own

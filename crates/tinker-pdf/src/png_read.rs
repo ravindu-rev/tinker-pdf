@@ -88,6 +88,8 @@ pub enum PngReadError {
     /// Carries the decoder's stable identifiers for what it found — the same
     /// strings every other decode in this engine reports — so a caller can
     /// say *why* the file is short rather than only that it is.
+    ///
+    /// Remedy: get the picture again from where it came: its end is missing.
     Incomplete {
         /// What the decoder tolerated on the way, as its own identifiers.
         reasons: Vec<&'static str>,

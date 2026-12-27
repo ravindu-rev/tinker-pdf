@@ -45,24 +45,40 @@ pub struct ClearedSignature {
 #[non_exhaustive]
 pub enum ClearSignatureError {
     /// The document has no field of this name.
+    ///
+    /// Remedy: name a field that `Document::signatures` lists.
     NoSuchField(String),
     /// The field of this name is no signature field.
+    ///
+    /// Remedy: name a field that `Document::signatures` lists.
     NotASignatureField(String),
     /// The signature field of this name has no signature.
+    ///
+    /// Remedy: none is needed: there is nothing to clear.
     NotSigned(String),
     /// The signature is the document's certification (12.8.2.2), at this level: [`clear`] does
     /// not take that away, and [`clear_certification`] does.
+    ///
+    /// Remedy: clear it with `signature::clear_certification`, where the
+    /// certification is to go.
     IsCertification(Certification),
     /// The signature in the field of this name certifies nothing, so [`clear_certification`]
     /// leaves it to [`clear`].
+    ///
+    /// Remedy: clear it with `signature::clear`.
     IsNoCertification(String),
     /// Another signature certifies the document and permits no change (12.8.2.2).
+    ///
+    /// Remedy: clear the certification first with
+    /// `signature::clear_certification`, or have whoever made it do so.
     Certified {
         /// The field it is in.
         by: Option<String>,
     },
     /// Another signature locks the field (12.8.2.4), or has a lock that is not read whole
     /// since the document's signatures say too much ([`super::CoverageDefect::Unread`]).
+    ///
+    /// Remedy: clear the signature that locks the field first.
     Locked {
         /// The field it is in.
         by: Option<String>,

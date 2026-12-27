@@ -343,17 +343,30 @@ pub fn container(bytes: &[u8]) -> Option<Container> {
 #[non_exhaustive]
 pub enum ArchiveRefusal {
     /// A container this build does not read: RAR, 7z, tar.
+    ///
+    /// Remedy: pack the pages as ZIP, or have a build with the reader of that
+    /// format.
     NotAZip,
     /// The central directory could not be located and no local header was
     /// found either.
+    ///
+    /// Remedy: get the file again from where it came.
     Damaged,
     /// Every entry that could have been a page is encrypted, so there is
     /// nothing to page. Neither ZipCrypto nor the AES extensions are in scope.
+    ///
+    /// Remedy: unpack the file with the program that has its password, and pack
+    /// it without one.
     Encrypted,
     /// Spanned or multi-disk. The fragment that happens to be here is not the
     /// archive.
+    ///
+    /// Remedy: put the parts together with the program that split them, and
+    /// open the whole archive.
     MultiDisk,
     /// A Zip64 field declares a size or offset the archive cannot contain.
+    ///
+    /// Remedy: get the file again from where it came: this copy is damaged.
     Zip64OutOfBounds,
     /// A valid archive holding not one image entry.
     ///
@@ -365,13 +378,18 @@ pub enum ArchiveRefusal {
     /// Before gap 30's milestone 3 it was what five of milestone 1's eight real
     /// packages came back as, including a three-page document, because the
     /// comic path counted raster parts and a fixed document has none.
+    ///
+    /// Remedy: look at what is in the archive: it has no picture that could be
+    /// a page.
     NoImages,
     /// A bound was spent: [`MAX_CBZ_PAGES`], [`MAX_SYNTHESISED_PDF`],
     /// [`crate::xps::MAX_XPS_PARTS`], [`crate::xps::MAX_XPS_PAGES`], or one of
     /// the archive reader's own.
+    ///
+    /// Remedy: split the document: it has more than the engine makes one of.
     TooLarge,
     /// An OPC package that claims to be an XPS and whose own structure will not
-    /// read (gap 30, milestone 3).
+    /// read.
     ///
     /// ECMA-388 E.3's second step held — the archive carries both
     /// `[Content_Types].xml` and `_rels/.rels` — and its third did not: a
@@ -387,6 +405,9 @@ pub enum ArchiveRefusal {
     /// carrying a `[Content_Types].xml` and **no** relationships part is still
     /// a comic archive, and so is an OPC package that names no fixed
     /// representation at all.
+    ///
+    /// Remedy: get the file again from where it came, or have the program that
+    /// made it write it again.
     UnreadablePackage,
     /// An interleaved package whose pieces (OPC 7.2.4's `…/[0].piece` items)
     /// do not assemble into a part: a piece number missing or repeated, no
@@ -396,9 +417,14 @@ pub enum ArchiveRefusal {
     /// Refused by name rather than half-assembled, because the package does
     /// not determine the part's bytes. **An interleaved package whose pieces
     /// do assemble is read** since tier 4's XPS row: `xps::opc` joins them.
+    ///
+    /// Remedy: have the program that made the package write its parts whole.
     Interleaved,
     /// A package holding an item that is not a part name (OPC 6.2.2.2) and is
     /// not the content-types item.
+    ///
+    /// Remedy: have the program that made the package name its parts as OPC
+    /// does.
     InvalidPartName,
     /// A package holding two part names equal under OPC 6.2.2.3's ASCII case
     /// folding, or one name derivable from another — `/a` beside `/A`, or
@@ -407,6 +433,9 @@ pub enum ArchiveRefusal {
     /// Refused rather than resolved to whichever came first, because "whichever
     /// came first" is directory order and directory order is whatever the
     /// producing tool walked.
+    ///
+    /// Remedy: have the program that made the package give its parts names that
+    /// are not alike.
     AmbiguousPartNames,
     /// An XPS whose fixed payload names no page: a `FixedDocumentSequence` that
     /// will not read or names no document, or a document set that names no
@@ -414,9 +443,10 @@ pub enum ArchiveRefusal {
     ///
     /// There is no page to degrade *to*, which is the one thing that separates
     /// this from every page-level defect in [`crate::xps::XpsPageDefect`].
+    ///
+    /// Remedy: have the program that made the package write its pages again.
     NoFixedPages,
-    /// An OCF container whose own `META-INF` will not read (gap 31, milestone
-    /// 3).
+    /// An OCF container whose own `META-INF` will not read.
     ///
     /// `META-INF/container.xml` is present — that is what routed the archive
     /// here — and is not the file OCF 3.3 §4.2.6.3.1 defines: markup that is
@@ -428,9 +458,10 @@ pub enum ArchiveRefusal {
     /// **This is a sentence about a book**, which is the whole point of gap
     /// 31's milestone 3: before it, such a file opened as however many images
     /// it happened to hold.
+    ///
+    /// Remedy: get the book again from where it came, or have it packed again.
     UnreadableContainer,
-    /// A container naming a package document the book does not hold (gap 31,
-    /// milestone 3).
+    /// A container naming a package document the book does not hold.
     ///
     /// Distinct from [`ArchiveRefusal::UnreadableContainer`] because the two
     /// blame different halves of the file, and because the difference is the
@@ -438,6 +469,9 @@ pub enum ArchiveRefusal {
     /// against the container root rather than against `META-INF/`. A build that
     /// resolved it against the referring document returns this for every real
     /// book ever written.
+    ///
+    /// Remedy: have the book packed again, with its package document at the
+    /// path that `META-INF/container.xml` names.
     RootfileMissing,
     /// A book that has no page to read because it is encrypted rather than
     /// obfuscated: its package document is, or content documents of its spine are and
@@ -453,9 +487,11 @@ pub enum ArchiveRefusal {
     ///
     /// **Not** [`ArchiveRefusal::Encrypted`], which is a sentence about a comic
     /// archive whose every page entry the ZIP reader refused.
+    ///
+    /// Remedy: read the book with a program that has its key. The engine has
+    /// none.
     EncryptedResources,
-    /// An EPUB: recognised, read as far as its container goes, and not laid out
-    /// (gap 31, milestone 3).
+    /// An EPUB: recognised, read as far as its container goes, and not laid out.
     ///
     /// A reflowable book has no pages until something paginates it, and gap
     /// 31's milestones 4 to 12 are that engine. Milestone 3 returned this for
@@ -467,8 +503,10 @@ pub enum ArchiveRefusal {
     /// it should not fail to compile because a milestone landed, and the doc
     /// comment is where the history goes. A future build that meets a book it
     /// recognises and cannot paginate at all may return it again.
+    ///
+    /// Remedy: build the engine with the reader of books.
     UnpaginatedBook,
-    /// A book whose package document will not read (gap 31, milestone 4).
+    /// A book whose package document will not read.
     ///
     /// `container.xml` named it and the container holds it, and it is not the
     /// file EPUB 3.3 §5.4 defines: markup that is not well formed, a root
@@ -480,23 +518,30 @@ pub enum ArchiveRefusal {
     /// different file. Milestone 1 measured 0 of 26 books carrying OPC's two
     /// items, so the two can never both be true of one archive, and collapsing
     /// them would tell a caller a book is an XPS.
+    ///
+    /// Remedy: have the book's package document written again as XML that is
+    /// well formed.
     UnreadablePackageDocument,
-    /// A package document declaring a version this build does not read (gap 31,
-    /// milestone 4).
+    /// A package document declaring a version this build does not read.
     ///
     /// §5.4.1's `version` is required and this build reads `2.0` and `3.x`.
     /// **An absent attribute lands here too**, and the two are one refusal
     /// because the consequence is identical: nothing can know which vocabulary
     /// the markup is written in, and guessing 3.0 for an EPUB 4 is how a reader
     /// silently mis-reads a format it has never seen.
+    ///
+    /// Remedy: have the book written as EPUB 2 or 3.
     UnsupportedPackageVersion,
-    /// A package document whose spine holds no `itemref` (gap 31, milestone 4).
+    /// A package document whose spine holds no `itemref`.
     ///
     /// §5.7.2 requires at least one, and a book with an empty spine has no
     /// reading order at all. Refused rather than opened as zero pages, for
     /// [`ArchiveRefusal::NoImages`]'s reason: a host that asks for the page
     /// count, gets 0 and has no error to show has been handed a failure dressed
     /// as a success.
+    ///
+    /// Remedy: have the book's package document name its chapters in the
+    /// `spine`.
     EmptySpine,
     /// Bytes opened as a mail that are none: what they begin with is no field of a
     /// message's header (RFC 5322 2.2), a name and a colon.
@@ -504,6 +549,9 @@ pub enum ArchiveRefusal {
     /// One is asked for by name ([`crate::Document::open_mail`]), and whatever else is
     /// wrong with a message has it be read as far as it can be, so that this is all that
     /// tells one from a file that is something else.
+    ///
+    /// Remedy: look at what the file is: it is no mail. `Document::open` finds
+    /// out by itself.
     NotAMail,
 }
 
@@ -656,6 +704,9 @@ pub enum ImageDefect {
     /// An `<img>`'s `src` is absent or empty, or the reference resolves to a path
     /// the container holds no entry for, or the entry would not inflate or is
     /// encrypted.
+    ///
+    /// Remedy: put the picture into the container at the path that is named, or
+    /// hand in what serves it with `OpenOptions::with_resources`.
     Unresolved,
     /// A format recognised by its magic bytes and not placed here, named rather
     /// than collapsed.
@@ -666,6 +717,8 @@ pub enum ImageDefect {
     /// foreign resources a §3.2-conforming book may only use behind a
     /// manifest fallback, which is what is drawn of one, so they are named
     /// rather than decoded even where the comic path would read them.
+    ///
+    /// Remedy: write the picture as JPEG or PNG.
     UnsupportedFormat(ImageFormat),
     /// Bytes whose leading magic matches no format [`image_format`] knows.
     ///
@@ -675,11 +728,16 @@ pub enum ImageDefect {
     /// core media type this build places only as a **spine item** -- see
     /// [`ArchiveWarning::Svg`] -- and never as a replaced box. So is what an
     /// `<object>` names that is said to be no picture, which is not read.
+    ///
+    /// Remedy: look at what the file is, and write the picture as JPEG or PNG.
     Unknown,
     /// A JPEG or a PNG whose bytes would not make an image: an unreadable
     /// header, a colour type outside Table 11.1, a zero dimension, a raster
     /// past the ceiling. [`PageDefect::Undecodable`]'s sentence, one container
     /// along.
+    ///
+    /// Remedy: get the picture again from where it came, or write it again as
+    /// JPEG or PNG.
     Undecodable,
 }
 
@@ -688,14 +746,15 @@ pub enum ImageDefect {
 #[non_exhaustive]
 pub enum PageDefect {
     /// An image format this build does not read, named rather than collapsed.
+    ///
+    /// Remedy: write the picture as JPEG or PNG.
     UnsupportedFormat(ImageFormat),
     /// The archive would not hand the entry's bytes over: encrypted, a
     /// checksum failure, a truncation, a compression method not read here.
     EntryRefused(ZipEntryError),
     /// The **tar** would not hand the entry's bytes over: a sparse file, a
     /// multi-volume continuation, an entry that holds no file data, or an
-    /// archive that ends before the entry does (tier 4, W-ARCHIVE milestone
-    /// 2).
+    /// archive that ends before the entry does.
     ///
     /// A second variant rather than a widened first one, and the shape is
     /// [`ArchiveWarning::Zip`]'s: each container's own reader keeps its own
@@ -706,7 +765,7 @@ pub enum PageDefect {
     TarEntryRefused(TarEntryError),
     /// The **7z** would not hand the entry's bytes over: a block that would
     /// not decompress, a coder this build does not read, an entry whose
-    /// recorded CRC-32 does not match (tier 4, W-ARCHIVE milestone 3).
+    /// recorded CRC-32 does not match.
     ///
     /// The CRC arm is the one worth naming. Every other container here refuses
     /// an entry because it could not *find* the bytes; 7z refuses one because
@@ -715,8 +774,7 @@ pub enum PageDefect {
     /// whole reason a hand-rolled decompressor could be written without an
     /// oracle to check it against.
     SevenZipEntryRefused(SevenZipEntryError),
-    /// The **RAR** would not hand the entry's bytes over (tier 4, W-ARCHIVE
-    /// milestone 4).
+    /// The **RAR** would not hand the entry's bytes over.
     ///
     /// [`RarEntryError::Compressed`] is the variant that matters and it is the
     /// reason this is a page defect rather than an archive refusal: this build
@@ -731,6 +789,9 @@ pub enum PageDefect {
     /// be made into an image — an unreadable header, a colour type outside
     /// Table 11.1, a JPEG 2000 header this build's decoder refuses, a raster
     /// past the ceiling.
+    ///
+    /// Remedy: get the picture again from where it came, or write it again as
+    /// JPEG or PNG.
     Undecodable,
 }
 
@@ -743,17 +804,17 @@ pub enum PageDefect {
 pub enum ArchiveWarning {
     /// What the archive reader tolerated, carried verbatim.
     Zip(ZipWarning),
-    /// What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-    /// milestone 2): a header that did not checksum and ended the walk, a name
-    /// that is not UTF-8, an archive with no end-of-archive blocks.
+    /// What the **tar** reader tolerated, carried verbatim: a header that did
+    /// not checksum and ended the walk, a name that is not UTF-8, an archive
+    /// with no end-of-archive blocks.
     Tar(TarWarning),
-    /// What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-    /// milestone 3): a name that is not valid UTF-16, a header property this
-    /// build does not act on, an entry the archive recorded no CRC-32 for.
+    /// What the **7z** reader tolerated, carried verbatim: a name that is not
+    /// valid UTF-16, a header property this build does not act on, an entry the
+    /// archive recorded no CRC-32 for.
     SevenZip(SevenZipWarning),
-    /// What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE
-    /// milestone 4): a header that did not checksum and ended the walk, a name
-    /// that is not UTF-8, an entry with no recorded CRC-32.
+    /// What the **RAR** reader tolerated, carried verbatim: a header that did
+    /// not checksum and ended the walk, a name that is not UTF-8, an entry with
+    /// no recorded CRC-32.
     Rar(RarWarning),
     /// An entry that is an image became a placeholder page. **The page count
     /// and every page number after it are unchanged**, which is the whole
@@ -767,6 +828,8 @@ pub enum ArchiveWarning {
     /// The image reached the page and something about it was degraded: a
     /// raster short by whole rows, a dropped ancillary chunk, a file that
     /// stopped before its end marker.
+    ///
+    /// Remedy: get the picture again from where it came, or write it again.
     DegradedImage {
         /// Zero-based page index.
         page: u32,
@@ -778,12 +841,13 @@ pub enum ArchiveWarning {
     /// ([`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`]), or on those of one picture,
     /// where the canvas that the frames are put on is past it. The pages before
     /// the bound are all there, so the document is one that stops short.
+    ///
+    /// Remedy: split the animation, or make its frames smaller.
     FramesLeftOut {
         /// How many frames are on no page.
         frames: usize,
     },
-    /// A `ComicInfo.xml` is present and did not become the document's `/Info`
-    /// (tier 4, W-ARCHIVE milestone 1).
+    /// A `ComicInfo.xml` is present and did not become the document's `/Info`.
     ///
     /// **No page is affected**, which is what separates this from every other
     /// variant here: the document is every page the archive holds either way,
@@ -793,7 +857,7 @@ pub enum ArchiveWarning {
     /// this build could not read" stay distinguishable.
     ComicInfo(ComicInfoDefect),
     /// A synthesised **fixed page** is a placeholder rather than the picture
-    /// the package holds (gap 30, milestone 3).
+    /// the package holds.
     ///
     /// The page keeps its number and its neighbours' size, for
     /// [`ArchiveWarning::PlaceholderPage`]'s reason: dropping it renumbers
@@ -804,8 +868,7 @@ pub enum ArchiveWarning {
         /// Why.
         defect: crate::xps::XpsPageDefect,
     },
-    /// One **element** of a fixed page is not the picture its markup describes
-    /// (gap 30, milestone 6).
+    /// One **element** of a fixed page is not the picture its markup describes.
     ///
     /// Distinct from [`ArchiveWarning::XpsPage`] because the two are different
     /// claims: the page one says *this page is a placeholder*, and this one
@@ -822,8 +885,7 @@ pub enum ArchiveWarning {
         /// Why.
         defect: crate::xps::XpsElementDefect,
     },
-    /// What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31,
-    /// milestone 4).
+    /// What OCF 3.3 §4.3.2 tolerated about a book's container.
     ///
     /// Milestone 3 could compute every one of these and had **nowhere to put
     /// them**: a refused book carries no [`ArchiveReport`], so
@@ -841,9 +903,11 @@ pub enum ArchiveWarning {
     /// ([`crate::Document::page`]). What is asked of the document as a whole finds nothing, as
     /// it does of a document that has not come: [`crate::CosDocument::answers_as_buffered`]
     /// says so of it.
+    ///
+    /// Remedy: open the container a page at a time, as it is, or split it.
     PagesApart(ArchiveTotal),
     /// What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
-    /// document (gap 31, milestone 4).
+    /// document.
     Package(crate::epub::package::PackageDefect),
     /// A file of a book's container is encrypted, and this build has no key to it
     /// (OCF, EPUB 3.3 §4.2.6.3.2).
@@ -853,13 +917,15 @@ pub enum ArchiveWarning {
     /// [`ArchiveWarning::ImageNotDrawn`] and its companions say what is missing from
     /// the page, and this one why. Of a content document the page that stands for it
     /// says both ([`crate::epub::SpineDefect::Encrypted`]), and there is none of these.
+    ///
+    /// Remedy: read the book with a program that has its key. The engine has
+    /// none.
     EncryptedResource {
         /// Its container path.
         item: String,
     },
     /// A shaped text run could not be written into a page's content stream,
-    /// so the words it carried are on no page (milestone 6 of
-    /// `docs/design/shaping.md`).
+    /// so the words it carried are on no page.
     ///
     /// `DocumentBuilder::glyph_run` refuses a run whose font is not a
     /// registered composite one, whose size is not a number a content stream
@@ -872,12 +938,14 @@ pub enum ArchiveWarning {
     /// **Distinct from [`ArchiveWarning::UnrepresentedCharacters`]**: that one
     /// says a character had no code in any font, and this one says the code
     /// existed and the operators did not reach the page.
+    ///
+    /// Remedy: use another font for that text.
     UnwritableTextRun {
         /// How many shaped runs were refused.
         runs: usize,
     },
     /// A synthesised **spine page** is a placeholder rather than the chapter it
-    /// stands for (gap 31, milestone 4).
+    /// stands for.
     ///
     /// The page keeps its number and the book's page box, for
     /// [`ArchiveWarning::PlaceholderPage`]'s reason with more force: dropping a
@@ -895,13 +963,16 @@ pub enum ArchiveWarning {
         defect: crate::epub::SpineDefect,
     },
     /// A §5.6.2 manifest property naming behaviour this build does not have,
-    /// with the number of manifest items carrying it (gap 31, milestone 4).
+    /// with the number of manifest items carrying it.
     ///
     /// **Deduplicated per book and counted**, which is gap 31's third honesty
     /// device rather than a convenience: a book may declare one property on
     /// every chapter it has, and that many identical warnings would destroy the
     /// distinction between "it opened" and "it opened cleanly" before anybody
     /// had looked at one.
+    ///
+    /// Remedy: none is needed for the text: the feature is one that a page
+    /// cannot have, or that this build does not do.
     UnimplementedFeature {
         /// Which property.
         property: crate::epub::package::Property,
@@ -909,14 +980,13 @@ pub enum ArchiveWarning {
         items: u32,
     },
     /// A number the **caller** passed in [`crate::OpenOptions`] could not be
-    /// used, and the default was laid out instead (gap 31, milestone 4).
+    /// used, and the default was laid out instead.
     ///
     /// Not a claim about the file, which is why it is not an
     /// [`ArchiveRefusal`]: a host that passes a page width of `NaN` should still
     /// get its book, and should be told which of its numbers was thrown away.
     UnusableOption(crate::epub::BookOptionDefect),
-    /// A font provider was attached **after** the book was paginated (gap 31,
-    /// milestone 4).
+    /// A font provider was attached **after** the book was paginated.
     ///
     /// [`crate::Document::with_fonts`] arrives after `open`, and a reflowable
     /// book's line breaks — and therefore its page count — were decided at
@@ -926,9 +996,12 @@ pub enum ArchiveWarning {
     /// **Silently accepting it is the failure this warning exists for.**
     /// `crate::OpenOptions::fonts` is where a provider goes if it is to decide
     /// anything, and this is the sentence that says the late one did not.
+    ///
+    /// Remedy: hand the fonts in before the book is opened, with
+    /// `OpenOptions::with_fonts`.
     FontsAttachedAfterPagination,
     /// A content document's markup could not be read to the end, or had no
-    /// element in it at all (gap 31, milestone 8).
+    /// element in it at all.
     ///
     /// The chapter is **kept** with whatever tree the reader got to, which is
     /// ruling 2 rather than laziness: a book whose last chapter has one
@@ -941,8 +1014,7 @@ pub enum ArchiveWarning {
         /// Which failure.
         defect: crate::epub::xhtml::MarkupDefect,
     },
-    /// What an SVG content document asked for that this build did not draw
-    /// (Tier 4's SVG lane, milestone 7).
+    /// What an SVG content document asked for that this build did not draw.
     ///
     /// Carried verbatim from `tinker_pdf_svg::Warning`, deduplicated **per
     /// document** by the crate that produced it — so a cover with four hundred
@@ -963,6 +1035,9 @@ pub enum ArchiveWarning {
     /// is a reference that named nothing the container holds, or bytes in a
     /// format this build does not decode. A page short of a photograph is a
     /// page a host should be told about either way.
+    ///
+    /// Remedy: put the picture into the book at the path that the drawing
+    /// names.
     SvgImageUnresolved {
         /// The container path of the SVG content document.
         item: String,
@@ -1014,7 +1089,7 @@ pub enum ArchiveWarning {
     },
     /// A `<link rel="stylesheet">`, or an `@import` of one of the document's
     /// sheets, that produced no sheet, so the document was set **without rules
-    /// its author wrote** (tier 5's formats row).
+    /// its author wrote**.
     ///
     /// The companion to [`ArchiveWarning::ImageNotDrawn`] for the other
     /// reference a content document makes, and invisible in the same way: the
@@ -1022,6 +1097,9 @@ pub enum ArchiveWarning {
     /// entry its container does not hold; a loose XHTML file opened from its
     /// bytes alone has nothing beside it at all, so every sheet it links lands
     /// here.
+    ///
+    /// Remedy: put the style sheet at the path that is named, or hand in what
+    /// serves it with `OpenOptions::with_resources`.
     StylesheetUnresolved {
         /// The content document that links the sheets.
         item: String,
@@ -1035,6 +1113,8 @@ pub enum ArchiveWarning {
     ///
     /// [`ArchiveWarning::StylesheetUnresolved`] is the sheet that was not
     /// there; this one was, and the page looks as finished without it.
+    ///
+    /// Remedy: split the style sheet, or take out the rules that are not used.
     StylesheetRefused {
         /// The content document whose sheets they are.
         item: String,
@@ -1057,7 +1137,7 @@ pub enum ArchiveWarning {
         refusal: crate::HostRefusal,
     },
     /// What translating a Markdown or FB2 document into the reader's tree had
-    /// to do (tier 5's formats rows), with how many times.
+    /// to do, with how many times.
     ///
     /// Distinct from [`ArchiveWarning::Markup`], which is the XML reader
     /// stopping: this is the step before it, deciding what of a language that
@@ -1072,7 +1152,7 @@ pub enum ArchiveWarning {
         count: usize,
     },
     /// A CSS property this build does not implement, and **how many elements
-    /// it reached** (gap 31, milestone 8).
+    /// it reached**.
     ///
     /// **This is the census, and it is the number this reader is judged on.**
     /// Decision 5 makes a property a parser variant only when a consumer
@@ -1081,14 +1161,16 @@ pub enum ArchiveWarning {
     /// because `float`, unimplemented, affecting 412 elements is a sentence a
     /// host can show and four hundred identical warnings is not — and because a
     /// rule that matched nothing is not a gap the book noticed.
+    ///
+    /// Remedy: none is needed where the page looks as it should. Otherwise
+    /// style it with the properties that `docs/features/epub.md` lists.
     UnimplementedProperty {
         /// The property's name, as a specification spells it.
         property: &'static str,
         /// How many elements it reached.
         elements: usize,
     },
-    /// What `tinker-pdf-layout` could not honour, deduplicated with a count
-    /// (gap 31, milestone 8).
+    /// What `tinker-pdf-layout` could not honour, deduplicated with a count.
     ///
     /// Distinct from [`ArchiveWarning::UnimplementedProperty`] because the two
     /// answer different questions: that one says a property was never
@@ -1102,7 +1184,7 @@ pub enum ArchiveWarning {
         count: usize,
     },
     /// Characters that could not be given a code in any font this document
-    /// carries, and are therefore on no page (gap 31, milestone 8).
+    /// carries, and are therefore on no page.
     ///
     /// A simple font has 256 codes, so a book with more than 224 distinct
     /// characters outside `WinAnsiEncoding` for one standard face loses the
@@ -1114,12 +1196,15 @@ pub enum ArchiveWarning {
     /// missing from `Page::text()` is exactly what text conservation exists to
     /// find, and a build that lost it without saying so would be a build whose
     /// own harness had to catch it.
+    ///
+    /// Remedy: hand in a font that has the characters with
+    /// `OpenOptions::with_fonts`.
     UnrepresentedCharacters {
         /// How many characters.
         characters: usize,
     },
     /// Characters drawn in a face that has no glyph for them, so the page shows
-    /// a notdef where the text is (gap 31, milestone 9).
+    /// a notdef where the text is.
     ///
     /// **A different fact from [`ArchiveWarning::UnrepresentedCharacters`]**,
     /// and the two are kept apart because a host can act on one and not the
@@ -1132,12 +1217,15 @@ pub enum ArchiveWarning {
     ///
     /// Counted per occurrence rather than per distinct character, because the
     /// number a host wants is how much of the book is blank.
+    ///
+    /// Remedy: hand in a font that has the characters with
+    /// `OpenOptions::with_fonts`.
     UncoveredCharacters {
         /// How many characters.
         characters: usize,
     },
     /// An `@font-face` did not become a usable face, with the family it named
-    /// and why (gap 31, milestone 9); or a variable face was drawn at its
+    /// and why; or a variable face was drawn at its
     /// default where a run asked for an instance of it
     /// ([`crate::epub::typeface::FaceDefect::InstanceRefused`],
     /// [`crate::epub::typeface::FaceDefect::InstancesSpent`]).
@@ -1157,8 +1245,7 @@ pub enum ArchiveWarning {
         rules: usize,
     },
     /// A spine item is EPUB 3.3 §8.2's `pre-paginated` and states no
-    /// §8.2.2.6 viewport, so its page is the caller's box (gap 31, milestone
-    /// 12).
+    /// §8.2.2.6 viewport, so its page is the caller's box.
     ///
     /// **The spine rule still holds** — the item is one page, which is EPUB RS
     /// 3.3 §8.1's *"exactly one page per spine itemref"* — and what is missing
@@ -1166,12 +1253,15 @@ pub enum ArchiveWarning {
     /// was not designed for is a picture of the right content at the wrong
     /// scale, which looks like a rendering bug rather than like a book with no
     /// viewport in it.
+    ///
+    /// Remedy: state the page's size in the chapter, in a `viewport` of its
+    /// `meta`.
     FixedLayoutWithoutViewport {
         /// The container path of the content document.
         item: String,
     },
     /// A pre-paginated content document's content did not fit its initial
-    /// containing block and was **clipped** (gap 31, milestone 12).
+    /// containing block and was **clipped**.
     ///
     /// EPUB RS 3.3 §8.1.2 makes the viewport the initial containing block and
     /// clips what falls outside it, and §8.1 forbids the second page a
@@ -1181,6 +1271,9 @@ pub enum ArchiveWarning {
     /// counted in characters rather than reported as a flag: text conservation
     /// is an equality, and a book that lost text without saying so would be a
     /// build whose own harness had to catch it.
+    ///
+    /// Remedy: make the content fit the page that the chapter states, or state
+    /// a larger one.
     FixedLayoutContentClipped {
         /// The container path of the content document.
         item: String,
@@ -1188,13 +1281,15 @@ pub enum ArchiveWarning {
         characters: usize,
     },
     /// The book has a table of contents and this build could not write it as
-    /// an outline (gap 31, milestone 8).
+    /// an outline.
     ///
     /// `DocumentBuilder::set_outline` refuses a tree **this repository's own
     /// reader** could not read back — deeper than `MAX_NEST_DEPTH`, or a level
     /// with more than `MAX_TREE_ENTRIES` siblings. A document written with an
     /// outline it cannot read is worse than one written with none, and this is
     /// the sentence that says which happened.
+    ///
+    /// Remedy: write a table of contents with fewer entries and levels.
     OutlineUnwritable,
     /// Language declarations this build did not carry into the structure
     /// tree as `/Lang` (ISO 32000-1 14.9.2), because they are not shaped like
@@ -1206,6 +1301,8 @@ pub enum ArchiveWarning {
     /// been the catalog's `/Lang`. The text is still drawn and still tagged;
     /// what it lacks is a statement of its language, which a reader then
     /// takes from the nearest ancestor that made one.
+    ///
+    /// Remedy: write the language as BCP 47 has it, as `en-US`.
     LanguageTagIgnored {
         /// The container path of the content document, or of the package
         /// document for its `dc:language`.
@@ -1222,6 +1319,8 @@ pub enum ArchiveWarning {
     ///
     /// Counted per content document. The elements are still tagged and still
     /// say what they are; what they lose is the book's own name for it.
+    ///
+    /// Remedy: use fewer element names of your own.
     ElementNamesUnmapped {
         /// The container path of the content document.
         item: String,

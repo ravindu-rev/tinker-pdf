@@ -145,23 +145,44 @@ pub struct OverlayDefect {
 #[non_exhaustive]
 pub enum OverlayProblem {
     /// A content document's `media-overlay` names no item of the manifest.
+    ///
+    /// Remedy: have the chapter's `media-overlay` name an item of the book's
+    /// `manifest`.
     NoOverlay,
     /// The container has not got the overlay document, or it cannot be read out of it.
+    ///
+    /// Remedy: put the overlay into the book at the path that its `manifest`
+    /// names.
     Missing,
     /// It is no SMIL document, or its markup ends in the middle: what comes before that is
     /// read.
+    ///
+    /// Remedy: write the overlay again as SMIL that is well formed.
     Unreadable,
     /// A phrase has no text, or names nothing that a container could hold.
+    ///
+    /// Remedy: have each phrase name the text that it is read with.
     NoText,
     /// A phrase or a sequence names a content document that the container has not got.
+    ///
+    /// Remedy: put the chapter into the book at the path that the overlay
+    /// names.
     DocumentMissing,
     /// It names an element that is not in the document.
+    ///
+    /// Remedy: give the element of the chapter the `id` that the overlay names.
     ElementMissing,
     /// A clip names an audio file that the container has not got, or none.
+    ///
+    /// Remedy: put the sound into the book at the path that the overlay names.
     AudioMissing,
     /// A time is none that SMIL has: the clip is as it would be without it.
+    ///
+    /// Remedy: write the time as SMIL has it, as `0:01:30.5` or `90.5s`.
     Clock,
     /// A clip ends where it begins, or before that: it goes on to the end of the file.
+    ///
+    /// Remedy: have the clip end after it begins.
     ClipEndsFirst,
 }
 

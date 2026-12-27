@@ -93,20 +93,36 @@ pub struct KeptAnnotation {
 #[non_exhaustive]
 pub enum WhyKept {
     /// It is the widget of a signature field, signed or not.
+    ///
+    /// Remedy: flatten the document before it is signed, or clear the signature
+    /// first with `signature::clear`.
     Signature,
     /// It is a link.
+    ///
+    /// Remedy: remove the link by itself with
+    /// `DocumentEditor::remove_annotation`, if it is to go.
     Link,
     /// Nobody sees it on its page: its `/F` hides it on a screen and in a print, its `/Rect`
     /// or its form's box encloses nothing, or it is a reply to an annotation or made for a
     /// view of a 3D one, which stays too.
+    ///
+    /// Remedy: remove the annotation with `DocumentEditor::remove_annotation`,
+    /// if it is to go.
     Unseen,
     /// It has no normal appearance, or a number of them and no `/AS` that chooses one
     /// (Table 164), so nothing says what it looks like.
+    ///
+    /// Remedy: draw it first with `DocumentEditor::redraw_annotation`, or
+    /// remove it.
     NoAppearance,
     /// It is drawn over an annotation that stays, which would be drawn over it.
+    ///
+    /// Remedy: flatten or remove the annotation under it first.
     Covers,
     /// Its page has more content than is read ([`crate::limits::MAX_PAGE_CONTENT`]), after
     /// which nothing would be seen of it.
+    ///
+    /// Remedy: none in the engine, which reads no more content of one page.
     Unread,
 }
 

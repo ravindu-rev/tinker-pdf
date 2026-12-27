@@ -63,15 +63,24 @@ use crate::{annots, rich_text, DisplayList};
 #[non_exhaustive]
 pub enum AnnotateError {
     /// The document has no such page.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoPage,
     /// What is to be changed is no annotation: a reference to nothing, or to something
     /// without a `/Subtype`, which 12.5.2 requires of one.
+    ///
+    /// Remedy: name an annotation that `Page::annotations` lists.
     NoAnnotation,
     /// What was given was itself read incompletely ([`Annotation::incomplete`]), so
     /// writing it would leave out what the reader did.
+    ///
+    /// Remedy: change the annotation entry by entry with
+    /// `DocumentEditor::set_entry`, or make a new one.
     Incomplete,
     /// [`Annotation::payload`] is not that of [`Annotation::kind`]: the entries of
     /// another subtype.
+    ///
+    /// Remedy: give the entries of the subtype that the annotation is of.
     Payload,
     /// An entry's value is one its table does not allow.
     Invalid {
@@ -89,21 +98,37 @@ pub enum AnnotateError {
 pub enum Fault {
     /// The table requires the entry and nothing was given for it, or what it refers
     /// to is not in the document.
+    ///
+    /// Remedy: give the entry.
     Missing,
     /// A number that is infinite or not a number, which no file can state.
+    ///
+    /// Remedy: give a finite number.
     NotFinite,
     /// A number the entry has no meaning for, or too many or too few of them: an
     /// opacity over one, a colour of two components, a rectangle of no area.
+    ///
+    /// Remedy: give a value that the entry's table allows, as an opacity from 0
+    /// to 1.
     OutOfRange,
     /// A value the table does not define — a name it does not list, a reference to
     /// something of another type — or an entry the subtype's tables do not have.
+    ///
+    /// Remedy: give a value that the entry's table lists, or leave the entry
+    /// out.
     NotAllowed,
     /// Something the model names and does not read: [`crate::Linked::Direct`], an
     /// action. It can be left as it stands in the annotation it was read from, and
     /// written nowhere else.
+    ///
+    /// Remedy: leave it as it stands in the annotation it was read from, or
+    /// give one of your own.
     Unread,
     /// Another object's to say: a pop-up window's text is its parent's, and a
     /// widget's title is the name of its field.
+    ///
+    /// Remedy: write it where it belongs: on the parent of the pop-up window,
+    /// or in the name of the field.
     Elsewhere,
 }
 

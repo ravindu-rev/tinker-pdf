@@ -87,11 +87,17 @@ impl NewEncryptedPayload {
 pub enum WrapError {
     /// The cover is encrypted itself, and would open to nobody the wrapper is
     /// for.
+    ///
+    /// Remedy: give a cover that opens without a password.
     CoverEncrypted,
     /// What was to be carried is not an encrypted PDF: it does not open as one,
     /// or it opens to anybody.
+    ///
+    /// Remedy: encrypt the document that is to be carried first.
     NotEncrypted,
     /// `/Subtype` or `/Version` cannot be a name: it is empty, or has a NUL.
+    ///
+    /// Remedy: give a name that says something, without a NUL.
     Name,
     /// The file could not be attached.
     File(AttachError),

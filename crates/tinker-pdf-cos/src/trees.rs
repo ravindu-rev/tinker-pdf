@@ -512,16 +512,25 @@ pub enum TreeWriteError {
     /// reader given two finds whichever its search happens to reach first, so
     /// which one the caller meant is a decision for the caller, not a policy
     /// to hide here.
+    ///
+    /// Remedy: give each entry a name of its own.
     DuplicateName(Vec<u8>),
     /// Two entries carry this number (7.9.7), for the same reason.
+    ///
+    /// Remedy: give each entry a number of its own.
     DuplicateNumber(i64),
     /// More entries than [`limits::MAX_TREE_ENTRIES`], past which this
     /// repository's own reader stops and warns. Writing a tree that reads back
     /// truncated would be a file that looks complete and is not.
+    ///
+    /// Remedy: write fewer entries. No option moves the bound.
     TooManyEntries(usize),
     /// The document's own tree, whose entries the new one was to hold as well,
     /// is longer or deeper than this repository's reader walks. What it does
     /// not read would be gone from the new tree.
+    ///
+    /// Remedy: repair the tree with the program that made it, since adding to
+    /// what is read of it would lose the rest.
     ReadShort,
 }
 

@@ -188,16 +188,25 @@ pub struct Watermarked {
 pub enum WatermarkError {
     /// A setting is no number a watermark can be drawn with, or outside what
     /// it may be: which one.
+    ///
+    /// Remedy: give the setting that is named a value that a watermark can
+    /// have.
     Setting(&'static str),
     /// There is nothing to draw: a text without a letter, a size nothing can be
     /// set at, an image that is not what it says it is, or a record that no
     /// longer has what it showed.
+    ///
+    /// Remedy: give a text with letters in it, or a whole picture.
     Source,
     /// The document claims to be PDF/A, and what was to be drawn is not
     /// allowed in one: what the builder refuses.
     Refused(Vec<ArchivalRefusal>),
     /// The document claims to keep to a standard that does not allow a
     /// watermark by this [`Carrier`], or on this [`Occasion`].
+    ///
+    /// Remedy: draw the watermark another way (`watermark::Carrier`,
+    /// `watermark::Occasion`), or take the claim out of the document's
+    /// metadata.
     Claim {
         /// The standard, `ISO 19005-2`.
         standard: &'static str,
@@ -208,6 +217,9 @@ pub enum WatermarkError {
     /// has not arrived ([`OpenError::SourceUnavailable`]).
     Unreadable(OpenError),
     /// A page could not be drawn on.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     Page,
 }
 

@@ -57,6 +57,10 @@ const LEAST_LENGTH: u64 = 4 << 20;
 pub(crate) const LOOK: usize = 256;
 
 /// The kind of what a validator did not get to ([`Unreached`]).
+///
+/// Remedy: judge the parts of the document by themselves, since nobody can say
+/// that all of this one conforms. A document so large may be made to exhaust
+/// its reader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum UnreachedPart {
@@ -71,6 +75,9 @@ pub enum UnreachedPart {
     Form,
     /// The data of a stream, of content, a font's program or a packet, or the rest of it: its
     /// filters do not give it, or there is more than this engine reads of one.
+    ///
+    /// Remedy: have the program that made the document write the stream again,
+    /// or split it.
     Stream,
     /// The annotations of a page and of the pages after it.
     Annotations,

@@ -126,6 +126,9 @@ pub struct MergeOptions {
 #[non_exhaustive]
 pub enum MergeError {
     /// The index is past the end of the document's pages.
+    ///
+    /// Remedy: give an index up to the number of pages, which puts the document
+    /// at the end.
     PastLastPage {
         /// The index asked for.
         index: u32,
@@ -133,13 +136,24 @@ pub enum MergeError {
         pages: u32,
     },
     /// The document put in is encrypted and no password has opened it.
+    ///
+    /// Remedy: authenticate the document that is put in first
+    /// (`Document::authenticate`).
     SourceLocked,
     /// The document put into is encrypted and no password has opened it.
+    ///
+    /// Remedy: authenticate the document that it is put into first
+    /// (`Document::authenticate`).
     DocumentLocked,
     /// The document put into has no catalog, or one that names no page tree,
     /// so there is nothing its pages could stand in.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     NoPageTree,
     /// The two have more pages together than a document is read to have.
+    ///
+    /// Remedy: join fewer documents into one.
     TooManyPages {
         /// How many they have.
         pages: u64,

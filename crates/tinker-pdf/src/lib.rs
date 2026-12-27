@@ -2823,6 +2823,9 @@ pub enum OpenError {
     /// Failing to be a PDF is not the same as failing to be a *document*: a
     /// container this build recognises and cannot page gets its own answer
     /// rather than being collapsed into this one.
+    ///
+    /// Remedy: look at what the file is. It is no format that the engine opens,
+    /// or nothing of one is left in it.
     NotAPdf,
     /// The bytes are empty.
     ///
@@ -2830,6 +2833,8 @@ pub enum OpenError {
     /// caller's bug — a path that did not exist, a stream not read to the end —
     /// rather than a bad document, and telling the two apart is the difference
     /// between checking the file and checking the code.
+    ///
+    /// Remedy: get the file again: there is nothing in it.
     Empty,
     /// The bytes are a container this build recognises and cannot open as a
     /// document.
@@ -2879,10 +2884,15 @@ pub enum DocumentError {
     /// Call [`Document::authenticate`]; the empty string is the right first
     /// try, since a document encrypted only to restrict permissions has no
     /// user password.
+    ///
+    /// Remedy: authenticate the document (`Document::authenticate`).
     PasswordRequired,
     /// The document is encrypted with a handler this build does not implement,
     /// and no handler of the host's answered for it
     /// ([`OpenOptions::security_handler`]).
+    ///
+    /// Remedy: hand in a handler that knows it with
+    /// `OpenOptions::with_security_handler`.
     UnsupportedEncryption,
 }
 

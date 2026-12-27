@@ -883,16 +883,28 @@ pub enum Warning {
     /// A `begin*` section ended at something that was not its `end*`
     /// operator: end of input, or another keyword. What had parsed was kept,
     /// and the keyword was left unread so the section it opens still parses.
+    ///
+    /// Remedy: none is needed where the text reads as it should. Otherwise have
+    /// the program that made the document write the CMap again.
     SectionUnterminated(Section),
     /// A `usecmap` parent was named and could not be found — neither a
     /// predefined CMap (9.7.5.2) nor anything the caller's resolver knew.
     /// The child keeps only what it declared itself.
+    ///
+    /// Remedy: have the program that made the document embed the CMap that is
+    /// named, or name a predefined one.
     ParentUnresolved,
     /// A `usecmap` chain reached [`MAX_USECMAP_DEPTH`]; the parents past that
     /// point were not read.
+    ///
+    /// Remedy: have the program that made the document write the CMap whole,
+    /// without so many parents.
     ParentChainCapped,
     /// A CMap in a `usecmap` chain used one already on that chain. The link
     /// was refused, which is what makes a self-referential CMap terminate.
+    ///
+    /// Remedy: have the program that made the document write the CMap again.
+    /// What the CMap says itself is read.
     ParentCycle,
 }
 

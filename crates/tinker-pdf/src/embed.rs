@@ -117,6 +117,9 @@ pub struct EmbedReport {
 
 /// What the pass met in a font it embedded, worth saying and no reason to
 /// leave the font.
+///
+/// Remedy: none is needed: the page looks as it did. To have the letters at
+/// their own widths, hand in the font that the document names.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EmbedWarning {
     /// A drawn code whose glyph's advance in the face differs from the width
@@ -218,38 +221,60 @@ impl core::fmt::Display for LeftFont {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LeftReason {
     /// The provider answered `None` for it.
+    ///
+    /// Remedy: have the host's provider answer for that font.
     Declined,
     /// The provider's answer is no program this build embeds for the font:
     /// for a simple font not a TrueType program, an `OpenType/CFF` face or a
     /// bare CFF program — a Type 1 program, a `CFF2` face, a WOFF file, a
     /// CID-keyed CFF — and for either kind an `OTTO` face with no `CFF `
     /// table, or bytes neither parser reads.
+    ///
+    /// Remedy: hand in the font as TrueType or as OpenType with outlines of
+    /// either kind.
     Unreadable,
     /// The face's `OS/2` `fsType` asks for restricted-licence embedding or
     /// for bitmap embedding only (9.9.1).
+    ///
+    /// Remedy: hand in a font whose licence lets it be embedded.
     EmbeddingForbidden,
     /// The face's `OS/2` `fsType` forbids subsetting it, and the pass embeds
     /// a subset.
+    ///
+    /// Remedy: hand in a font whose licence lets a part of it be embedded.
     SubsettingForbidden,
     /// The font is written directly into a resource dictionary, so there is
     /// no object for a rewrite to address.
+    ///
+    /// Remedy: have the program that made the document write the font as an
+    /// object of its own.
     NotAnObject,
     /// A form field's `/DA` may draw it at any character it is ever given
     /// (12.7.3.3), which a cut face cannot.
+    ///
+    /// Remedy: none is needed for the pages. Flatten the form to have its text
+    /// embedded.
     FieldResource,
     /// A Type 3 font's own `/Resources` names it, and the walk that counts
     /// the codes shown runs a glyph procedure in the enclosing scope, where a
     /// reader that does not read those resources runs it, so the codes shown
     /// through it are credited to another font (9.6.5, Table 121).
+    ///
+    /// Remedy: have the program that made the document name the font in the
+    /// page's resources.
     Type3Resource,
     /// More distinct codes were shown through it than the pass holds
     /// (`subset::MAX_DRAWN_CODES`).
+    ///
+    /// Remedy: split the document, and embed the fonts of each part.
     TooManyCodes,
     /// The face's reading reaches no glyph but `.notdef` for this code, or
     /// reaches one only by the glyph number the code gives — a face with
     /// nothing to be read by — or, under a composite font, the face's
     /// charset states no glyph for the code's CID: embedding would make the
     /// missing glyph permanent, where a reader with a better face draws it.
+    ///
+    /// Remedy: hand in a font that has the glyph.
     NoGlyph {
         /// The first such code.
         code: u32,
@@ -257,6 +282,9 @@ pub enum LeftReason {
     /// Read back as written, the font would draw this code with another
     /// glyph, lay it out at another width or read it as other text than the
     /// document drew and read it: the pass put everything back.
+    ///
+    /// Remedy: hand in the font that the document names, or have the program
+    /// that made it embed the font.
     DrawsOtherwise {
         /// The first such code.
         code: u32,
@@ -265,10 +293,15 @@ pub enum LeftReason {
     /// rebuild it to the drawn glyphs with their advances set — a CFF
     /// charstring whose width must be set and is stated behind a subroutine
     /// call among the reasons.
+    ///
+    /// Remedy: hand in the font in another format.
     NotSubsettable,
     /// The document reads this code as no text, and a TrueType font, read by
     /// code alone, states a code's text only in its `/ToUnicode`, which ISO
     /// 19005's Unicode clause asks to map every code drawn.
+    ///
+    /// Remedy: write the font a map first, with
+    /// `DocumentEditor::add_to_unicode`.
     NoText {
         /// The first such code.
         code: u32,
@@ -278,6 +311,9 @@ pub enum LeftReason {
     /// two codes chose one glyph at two widths, or the face's units per em
     /// cannot state the width that closely. Embedded, the font would not
     /// conform, and it is left rather than embedded half-conforming.
+    ///
+    /// Remedy: hand in the font that the document names, or one of the same
+    /// widths.
     WidthsDisagree {
         /// The first such code.
         code: u32,
@@ -289,6 +325,8 @@ pub enum LeftReason {
     /// CIDs no two faces share, or it names none. Embedded, the glyph such a
     /// face was drawn with by approximation would be the font's own in every
     /// reader (`docs/design/font-embedding.md`).
+    ///
+    /// Remedy: hand in a font that is keyed by the font's own collection.
     NotOfItsCollection,
 }
 

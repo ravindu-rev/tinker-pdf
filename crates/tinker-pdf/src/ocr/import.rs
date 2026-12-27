@@ -231,13 +231,23 @@ pub struct Located {
 #[non_exhaustive]
 pub enum ImportWarning {
     /// A word with no box, or a box that is not four finite numbers: skipped.
+    ///
+    /// Remedy: have the recogniser state each word's box. This one is not in
+    /// the text layer.
     WordWithoutBox(Located),
     /// A word whose box's far edge is before its near one: skipped.
+    ///
+    /// Remedy: have the recogniser state each word's box. This one is not in
+    /// the text layer.
     InvertedBox(Located),
     /// A word whose text is empty once read: skipped.
+    ///
+    /// Remedy: none is needed: there is nothing to write.
     EmptyWord(Located),
     /// A character that is no text — a control character (Unicode's `Cc`),
     /// U+FEFF or a noncharacter — taken out of a word.
+    ///
+    /// Remedy: none is needed: the rest of the word is kept.
     NotText {
         /// The word.
         at: Located,
@@ -246,6 +256,8 @@ pub enum ImportWarning {
     },
     /// A confidence that is not a number on its format's scale: the word is
     /// kept with none.
+    ///
+    /// Remedy: none is needed for the text: the word is kept.
     ConfidenceOutOfRange {
         /// The word.
         at: Located,
@@ -253,9 +265,14 @@ pub enum ImportWarning {
         stated: String,
     },
     /// A word whose box reaches outside its page: kept as the file states it.
+    ///
+    /// Remedy: look whether the page's size in the file is that of the picture.
     OutsidePage(Located),
     /// A reading order naming an element the file does not hold, or naming
     /// one a second time: the name skipped.
+    ///
+    /// Remedy: look at the order of the text: what is not named follows what
+    /// is.
     OrderNamesNothing {
         /// The page whose order it is; `None` for ALTO's, which is the
         /// document's.
@@ -264,6 +281,8 @@ pub enum ImportWarning {
         name: String,
     },
     /// A page past [`MAX_IMPORTED_WORDS`]: the rest of its words dropped.
+    ///
+    /// Remedy: none in the engine, which imports no more words of a page.
     TooManyWords {
         /// The page's position in the file.
         page: usize,
@@ -277,6 +296,8 @@ pub enum ImportWarning {
 #[non_exhaustive]
 pub enum ImportError {
     /// The file is none of hOCR, ALTO and PAGE XML.
+    ///
+    /// Remedy: have the recogniser write hOCR, ALTO or PAGE XML.
     NotRecognised,
     /// Markup the reader refuses, with the reader's own refusal: an ALTO or
     /// PAGE XML file that is not well-formed, an hOCR file past the HTML
@@ -287,11 +308,15 @@ pub enum ImportError {
     /// with no `WIDTH` or `HEIGHT`, a PAGE XML `Page` with no `imageWidth` or
     /// `imageHeight`, or one whose extent has no area — named by its position
     /// in the file: no layer can place a page it cannot measure.
+    ///
+    /// Remedy: have the recogniser state each page's size.
     PageWithoutExtent {
         /// The page's position in the file.
         page: usize,
     },
     /// An ALTO `MeasurementUnit` other than `pixel`, `mm10` and `inch1200`.
+    ///
+    /// Remedy: have the recogniser write its places in pixels.
     UnknownUnit(String),
 }
 

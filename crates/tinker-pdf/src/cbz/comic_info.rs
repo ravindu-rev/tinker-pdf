@@ -98,6 +98,8 @@ const COMIC_INFO_PATH: &str = "comicinfo.xml";
 #[non_exhaustive]
 pub enum ComicInfoDefect {
     /// Past [`MAX_COMIC_INFO_BYTES`], so the parse was never attempted.
+    ///
+    /// Remedy: write a shorter `ComicInfo.xml`.
     TooLarge,
     /// The container would not hand the entry's bytes over: encrypted, a
     /// checksum failure, a compression method not read here, a tar entry that
@@ -110,15 +112,22 @@ pub enum ComicInfoDefect {
     /// reason because a grey page in the middle of a comic is a thing a reader
     /// will ask about. A variant per container here would be four spellings of
     /// one sentence.
+    ///
+    /// Remedy: pack `ComicInfo.xml` again, with deflate and without a password.
     EntryRefused,
     /// Markup that is not well formed, an encoding that will not decode, a
     /// document type declaration, or one of `tinker-pdf-xml`'s four caps.
+    ///
+    /// Remedy: write `ComicInfo.xml` as XML that is well formed, in UTF-8.
     Unreadable,
     /// Well-formed markup whose root element is not `ComicInfo`.
     ///
     /// Distinct from [`ComicInfoDefect::Unreadable`] because the two blame
     /// different things: one says the file is broken and this one says the
     /// file is *something else* wearing the name.
+    ///
+    /// Remedy: write the file with `ComicInfo` as its first element, or leave
+    /// it out.
     NotComicInfo,
 }
 

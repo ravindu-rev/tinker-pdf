@@ -236,6 +236,9 @@ pub struct Conversion {
 /// cannot make a transform out of leaves the caller with the approximation it
 /// already had, which is 8.6.5.5's alternate-space reading and is what the
 /// engine did before profiles were read at all.
+///
+/// Remedy: get the profile again from where it came, or use another of the same
+/// colours: this one is damaged or breaks a rule of ICC.1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IccError {
     /// Shorter than the 128-byte header plus a tag count.
@@ -248,14 +251,23 @@ pub enum IccError {
     /// A tag's offset and size do not lie inside the profile.
     TagOutOfBounds,
     /// More tags than [`MAX_ICC_TAGS`], or a profile past [`MAX_ICC_BYTES`].
+    ///
+    /// Remedy: use a smaller profile: no real one is so large.
     TooLarge,
     /// A tag this build does not read, where reading it is the only way to
     /// build a transform — the `A2B*` lookup tables.
+    ///
+    /// Remedy: use a profile with the tables that ICC.1 requires of its class.
     NeedsLut,
     /// A connection space other than `XYZ`, which is the only one a matrix
     /// profile can have.
+    ///
+    /// Remedy: use a profile whose connection space is XYZ, or one with tables.
     UnsupportedPcs,
     /// A data space this build has no transform for.
+    ///
+    /// Remedy: use a profile of grey, RGB, CMYK or of the colorants that its
+    /// tables take.
     UnsupportedSpace,
     /// The tags a transform needs are not all there.
     MissingTags,
@@ -264,11 +276,17 @@ pub enum IccError {
     /// A multi-process element of a type this build does not read, by its
     /// signature: ICC.1 10.14.1 makes a `multiProcessElementsType` tag
     /// holding one unusable, and 8.10.2 a) passes such a `D2B*` tag over.
+    ///
+    /// Remedy: none is needed where the profile has the older tables too, which
+    /// are used. Otherwise use one that has.
     UnsupportedElement([u8; 4]),
     /// A model with no inverse, so no transform out of the connection space
     /// can be built from it ([`Output::compile`]): colorant columns whose
     /// determinant is below one s15.16 step, or a tone curve that decreases
     /// anywhere or never rises.
+    ///
+    /// Remedy: use a profile that is meant for a device's output, as a
+    /// printer's or a display's is.
     NoInverse,
     /// A calculator element's program (ICC.2 11.2.1) past one of the caps
     /// every count it can spend is held to, named: its operations and the
@@ -278,6 +296,8 @@ pub enum IccError {
     /// `calculatorLimits` the element states; or a tag whose calculators'
     /// runs would take more steps than [`MAX_CALC_WORK`]. Found before the
     /// program runs.
+    ///
+    /// Remedy: use a profile with a smaller program, or with tables.
     CalculatorLimit(CalculatorLimit),
     /// A version 5 profile's spectral connection space this engine does not
     /// reduce, or viewing conditions it does not connect, named

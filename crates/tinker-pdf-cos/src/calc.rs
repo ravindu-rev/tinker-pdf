@@ -77,8 +77,12 @@ pub enum CalcError {
     /// More fields carry a calculate action than
     /// [`limits::MAX_CALC_FIELDS`]. Refused rather than truncated, for the
     /// same reason a failing script refuses the pass.
+    ///
+    /// Remedy: none in the engine, which runs no more calculations of one form.
     TooManyFields(usize),
     /// [`formatted_value`] was asked about a field the form does not have.
+    ///
+    /// Remedy: ask for a field by the name that `DocumentEditor::fields` lists.
     NoSuchField,
     /// A field's own `/AA /V` validate action refused the value the pass
     /// computed for it (12.6.4.16 table 196).
@@ -89,6 +93,8 @@ pub enum CalcError {
     /// module's all-or-nothing contract exists to prevent — and a validate
     /// action saying no is the form working, so the answer is a refusal with
     /// the value in it rather than a repair.
+    ///
+    /// Remedy: give the fields it is worked out of values that the form allows.
     Invalid {
         /// The field whose action refused.
         field: String,
@@ -114,6 +120,9 @@ pub enum CalcError {
     /// that quietly ran nothing is indistinguishable from a form that carries
     /// no scripts, and a caller cannot tell "this document does not compute"
     /// from "this host did not let it".
+    ///
+    /// Remedy: allow scripts of that kind in the `ScriptPolicy`, where the
+    /// document is trusted.
     Refused {
         /// Which class was refused.
         trigger: Trigger,

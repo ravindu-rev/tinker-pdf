@@ -476,8 +476,13 @@ pub enum MarkupDefect {
     /// **The tree built so far is kept**, which is ruling 2 rather than
     /// laziness: a book whose last chapter has one unescaped `&` in its last
     /// paragraph should lose that paragraph and not the chapter.
+    ///
+    /// Remedy: write the chapter as XHTML that is well formed. What is past the
+    /// place is on no page.
     Truncated,
     /// The document has no element at all.
+    ///
+    /// Remedy: write the chapter again: there is nothing in it.
     Empty,
     /// The XML reader refused the document and HTML's own parser (WHATWG
     /// §13.2), which reads every input to its end, read it instead: a loose
@@ -486,12 +491,17 @@ pub enum MarkupDefect {
     /// [`MarkupDefect::EncodingNotDecoded`], for an encoding XML's reader does
     /// not decode. Never said of an EPUB chapter, which is XHTML by its media
     /// type.
+    ///
+    /// Remedy: none is needed where the page looks as it should: a browser
+    /// reads the file so too.
     NotXml,
     /// Bytes the decoder in front of HTML's parser could not map — malformed
     /// UTF-8 or UTF-16 after its byte order mark, or a byte the single-byte
     /// table a `<meta>` or an XML declaration named leaves unmapped, as
     /// windows-1253 leaves 0xAA — each read as U+FFFD. Never windows-1252,
     /// HTML's default, whose table maps all 256 bytes.
+    ///
+    /// Remedy: save the file as UTF-8, or name the encoding that it is in.
     Undecodable,
     /// A `<meta charset>` or an XML declaration named an encoding this build
     /// does not decode — one of the multi-byte legacy encodings — and the
@@ -500,15 +510,21 @@ pub enum MarkupDefect {
     /// before the declaration was read, as that said. Beside
     /// [`MarkupDefect::NotXml`] when the XML reader refused a well-formed file
     /// for its declaration.
+    ///
+    /// Remedy: save the file as UTF-8.
     EncodingNotDecoded,
     /// Elements HTML's tree builder nested past the XML reader's depth cap,
     /// which it can do by nesting the adoption agency's clones: their text is
     /// kept, in the deepest element the cap allows, and their structure is
     /// not.
+    ///
+    /// Remedy: write the markup with fewer elements inside each other.
     TooDeep,
     /// Nothing is drawn of an `epub:switch`: this build draws the vocabulary of
     /// none of its cases, and it has no `epub:default`, which every one is to
     /// have (EPUB Content Documents 3.0.1, 2.1.3.3.2.3).
+    ///
+    /// Remedy: give the `epub:switch` an `epub:default`.
     SwitchWithoutDefault,
 }
 

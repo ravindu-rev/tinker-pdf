@@ -27,34 +27,58 @@ use crate::text_string::{decode_text_string, encode_text_string, parse_date, Dat
 #[non_exhaustive]
 pub enum PortfolioError {
     /// The trailer has no `/Root` naming a catalog.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     NoCatalog,
     /// The file that is asked for is not one of the document's, or its files cannot be
     /// written anew.
     File(AttachError),
     /// A field has no key, or one that another has or that the document needs for itself
     /// (`Type`).
+    ///
+    /// Remedy: give each field a key of its own that is not `Type`.
     FieldKey(String),
     /// What is sorted by, or listed of a file or a folder, is under a field that the
     /// portfolio does not have.
+    ///
+    /// Remedy: name a field that the portfolio has, or add the field to it.
     NoSuchField(String),
     /// What is listed under the field of this key is not of its kind: a text, a date or a
     /// finite number where it lists that, and nothing where it lists what is known of the
     /// file itself.
+    ///
+    /// Remedy: give a value of the field's own kind.
     WrongKind(String),
     /// The files are to be shown by a navigator of the document's own, and it has none.
+    ///
+    /// Remedy: ask for the details, the tiles or none of them as the view.
     NoNavigator,
     /// No folder has this number.
+    ///
+    /// Remedy: name a folder by a number that the portfolio has, or add the
+    /// folder.
     NoSuchFolder(u32),
     /// Two folders have this number.
+    ///
+    /// Remedy: give each folder a number of its own.
     FolderNumber(u32),
     /// A folder's name is none that a file can have: nothing, more than 255 characters, a
     /// control character or one of `/ \ : * ? " < > |` in it, or a full stop at its end.
+    ///
+    /// Remedy: give the folder a name that a file can have.
     FolderName(String),
     /// Two folders that are in one folder have this name, whether its letters are capitals
     /// or not.
+    ///
+    /// Remedy: give the two folders different names, in more than their
+    /// capitals.
     FolderTwice(String),
     /// The folder of this number is not among those the portfolio is to have, and this file
     /// is in it.
+    ///
+    /// Remedy: move the file elsewhere first with
+    /// `DocumentEditor::move_portfolio_file`, or keep its folder.
     FolderInUse {
         /// The folder's number.
         folder: u32,
@@ -62,8 +86,12 @@ pub enum PortfolioError {
         file: String,
     },
     /// More folders than are read of a document, or one that is further down than is read.
+    ///
+    /// Remedy: use fewer folders, or folders less deep in each other.
     TooManyFolders,
     /// A date with a part out of range (7.9.4).
+    ///
+    /// Remedy: give a date that the calendar has.
     Date(Date),
 }
 

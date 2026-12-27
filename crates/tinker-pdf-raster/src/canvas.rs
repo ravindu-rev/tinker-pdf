@@ -177,6 +177,9 @@ impl Spots {
 /// A plates canvas asked for with more spot channels than
 /// [`MAX_SPOT_PLATES`]: refused by name rather than clamped, because which
 /// spots to keep is the caller's plan and not this crate's to choose.
+///
+/// Remedy: render fewer spot colours at a time, or let the rest be drawn by
+/// their process colours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooManySpots {
     /// How many spot channels were asked for.

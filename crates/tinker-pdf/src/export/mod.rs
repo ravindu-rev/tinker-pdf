@@ -314,6 +314,9 @@ impl Provenance {
 pub enum ExportWarning {
     /// The structure tree claims nothing drawn on this page, which draws text
     /// or an image: it is read as a page of a document with no tree is.
+    ///
+    /// Remedy: have the program that made the document tag the page. Until then
+    /// it is read by its look.
     Untagged {
         /// The page, from 0.
         page: u32,
@@ -330,6 +333,8 @@ pub enum ExportWarning {
     /// The page draws characters or images that are no artifact and that no
     /// structure element claims, on a page the tree claims others of. They are
     /// left out, as [`crate::StructuredText::orphans`] counts them.
+    ///
+    /// Remedy: have the program that made the document tag what is left out.
     Unclaimed {
         /// The page, from 0.
         page: u32,
@@ -349,6 +354,9 @@ pub enum ExportWarning {
     },
     /// A figure claims no image drawn on its page, a chart drawn as paths: it
     /// is exported as an image with no placement.
+    ///
+    /// Remedy: none is needed for the text. To have the drawing, render the
+    /// part of the page that it is on.
     FigureUnplaced {
         /// The page, from 0.
         page: u32,
@@ -356,12 +364,17 @@ pub enum ExportWarning {
     /// What looks like a formula could not be read as one, or is drawn by what
     /// the document says is of several blocks, and is exported as its
     /// characters.
+    ///
+    /// Remedy: none is needed for the characters. Have the document tag the
+    /// formula with its MathML.
     FormulaUnread {
         /// The page, from 0.
         page: u32,
     },
     /// A link is round nothing the export has: the page draws nothing where it can
     /// be followed, or nothing but what is left out.
+    ///
+    /// Remedy: none is needed for the text: nothing is lost of it.
     LinkHoldsNoText {
         /// The page, from 0.
         page: u32,
@@ -371,6 +384,8 @@ pub enum ExportWarning {
     /// A link goes nowhere that a [`LinkTarget`] is: it states no destination, or
     /// one the document does not have, or does something other than go to one, as a
     /// script does. What it is round is not marked.
+    ///
+    /// Remedy: give the link a target with `DocumentEditor::set_link_target`.
     LinkGoesNowhere {
         /// The page, from 0.
         page: u32,
@@ -381,6 +396,9 @@ pub enum ExportWarning {
     /// on one another than are read for those; or the places they go to take more to say,
     /// for each part of a text that they are round, than an export has room for. What is
     /// left of them marks nothing.
+    ///
+    /// Remedy: export the page by itself, or take links out that stand over
+    /// each other.
     LinksUnread {
         /// The page, from 0.
         page: u32,

@@ -27,16 +27,24 @@ use crate::xref::XrefTable;
 pub enum RevisionError {
     /// The file has no revision of that number: they are numbered from 1 to
     /// [`CosDocument::revision_count`].
+    ///
+    /// Remedy: ask for one from 1 to `Document::revision_count`.
     NoSuchRevision,
     /// A streamed document's source could not supply the bytes it takes: the
     /// range is named, to be fetched before the call is made again.
     SourceUnavailable(SourceMiss),
     /// The revision's bytes hold not one indirect object, so there is no
     /// document to open.
+    ///
+    /// Remedy: ask for a later revision: this one is no document by itself.
     NoObjects,
     /// The document is encrypted and no password has opened it, or a revision
     /// states another encryption than the document's, which its password did
     /// not open: what its strings and streams say cannot be compared.
+    ///
+    /// Remedy: authenticate the document with the owner's password. A revision
+    /// that was encrypted in another way is opened by itself, from
+    /// `Document::revision_bytes`.
     Locked,
 }
 

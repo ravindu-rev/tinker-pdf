@@ -664,11 +664,15 @@ pub fn parse_relationships(
 pub enum PackageDefect {
     /// No part of that name — or the name was truncated by the archive reader,
     /// which makes it a different name from the one the package holds.
+    ///
+    /// Remedy: put the part into the package under that name.
     Missing,
     /// The archive refused the entry: encrypted, a checksum failure, a
     /// truncation, a method OPC 7.3.6 forbids anyway.
     Entry(EntryError),
     /// The bytes are not the markup this part must hold.
+    ///
+    /// Remedy: have the program that made the package write that part again.
     Unreadable,
 }
 
@@ -691,14 +695,25 @@ pub enum PackageProblem {
     /// both whole and in pieces. Refused rather than half-assembled, since the
     /// package does not determine the part's bytes. An interleaved package
     /// whose pieces **do** assemble is read — see the module's header.
+    ///
+    /// Remedy: have the program that made the package write its parts whole.
     Interleaved,
     /// An item that is not a part name and is not the content-types item.
+    ///
+    /// Remedy: have the program that made the package name its parts as OPC
+    /// does.
     InvalidPartName,
     /// 6.2.2.3: two names equal under ASCII case folding, or one derivable from
     /// another. Refused rather than resolved to whichever came first, because
     /// "whichever came first" is directory order.
+    ///
+    /// Remedy: have the program that made the package give its parts names that
+    /// are not alike.
     AmbiguousPartNames,
     /// More parts than the cap allows.
+    ///
+    /// Remedy: split the package. One of so many parts may be made to exhaust
+    /// its reader.
     TooManyParts,
 }
 

@@ -93,6 +93,9 @@ pub enum Cff2Index {
 }
 
 /// Why a CFF2 table, or one of its glyphs, was refused.
+///
+/// Remedy: use another copy of the font, or another font: this one breaks a
+/// rule of its format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Cff2Error {
@@ -143,11 +146,16 @@ pub enum Cff2Error {
     /// The variation store runs past the table, or is refused.
     VariationStore(VariationError),
     /// A glyph past the CharStrings INDEX.
+    ///
+    /// Remedy: ask for a glyph that the font has.
     NoSuchGlyph {
         /// The glyph.
         glyph: u16,
     },
     /// A charstring spent the operation budget.
+    ///
+    /// Remedy: use another font: the glyph takes more work than the engine
+    /// gives to one.
     Budget,
     /// Subroutines nested past ten levels.
     SubroutineDepth,

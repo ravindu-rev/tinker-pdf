@@ -159,8 +159,15 @@ pub enum ExternalRefusal {
     /// specification, it is of a file system PDF does not define, or its path
     /// climbs above the root, starts from it while the host has not said where
     /// the document lies, or has a character no file's name does.
+    ///
+    /// Remedy: tell the host where the document lies with
+    /// `OpenOptions::with_address`, or write the stream into the document with
+    /// `DocumentEditor::internalise_stream`.
     Unnamed,
     /// The host has nothing by this name.
+    ///
+    /// Remedy: put the file where the document names it, or have the host
+    /// answer for it.
     Missing {
         /// What it was asked for.
         name: ResourceName,
@@ -174,6 +181,9 @@ pub enum ExternalRefusal {
     },
     /// The file is encrypted under one of the document's crypt filters (7.4.10),
     /// which the file a save writes need not have.
+    ///
+    /// Remedy: decrypt the file with what encrypted it, and write the stream
+    /// with `DocumentEditor::put_stream`.
     Encrypted,
 }
 

@@ -48,29 +48,53 @@ pub struct Georeference {
 #[non_exhaustive]
 pub enum GeoError {
     /// The viewport has no map: no measure, or one of another kind.
+    ///
+    /// Remedy: ask of a viewport that has a map (`Page::viewports`).
     NoMap,
     /// The map is a scene's, whose positions are points of its own space.
+    ///
+    /// Remedy: ask of the 3D artwork itself (`Page::artworks`).
     Scene,
     /// The box has no area, or a corner that is not finite.
+    ///
+    /// Remedy: give the viewport a box that has an area.
     NoArea,
     /// The places the map states do not say where it lies: fewer than three
     /// positions have one, or those that have are all on one line, or the
     /// map's own projection does not hold them.
+    ///
+    /// Remedy: have the program that made the map state three places that are
+    /// not on one line.
     Unregistered,
     /// The map does not say which coordinate system it is in.
+    ///
+    /// Remedy: have the program that made the map state its coordinate system.
     NoSystem,
     /// The map states its coordinate system by this code of the EPSG registry
     /// alone, and no copy of the registry is carried.
+    ///
+    /// Remedy: have the program that made the map write the system out as text
+    /// (`/WKT`).
     Code(u32),
     /// The text that defines the map's coordinate system is not understood:
     /// what stopped it, in words.
+    ///
+    /// Remedy: have the program that made the map write its system as OGC's
+    /// well-known text, by a projection that is read.
     Definition(String),
     /// The map is in a geographic system, which has no eastings and northings.
+    ///
+    /// Remedy: ask for the latitude and the longitude.
     Geographic,
     /// The point shows no place, or the place is shown at no point: it is past
     /// a pole, or where the map's projection holds nothing.
+    ///
+    /// Remedy: ask for a place that the map shows.
     OffTheMap,
     /// The definition does not say how its datum lies about WGS 84.
+    ///
+    /// Remedy: ask in the map's own datum, or have the map state how that lies
+    /// about WGS 84.
     NoTransformation,
 }
 

@@ -398,22 +398,39 @@ pub struct Unsearched {
 pub enum UnsearchedReason {
     /// It is encrypted and no password has opened it: for an attached PDF,
     /// the empty password, which the search tries.
+    ///
+    /// Remedy: authenticate the document (`Document::authenticate`), and search
+    /// it then.
     PasswordRequired,
     /// It is encrypted with a handler this build does not implement.
+    ///
+    /// Remedy: hand in a handler that knows its encryption with
+    /// `OpenOptions::with_security_handler`.
     UnsupportedEncryption,
     /// An attached PDF past [`MAX_ATTACHMENT_DEPTH`] levels.
+    ///
+    /// Remedy: open the attached document, and search it by itself.
     TooDeep,
     /// An attachment that decodes to more than [`MAX_ATTACHMENT_BYTES`].
+    ///
+    /// Remedy: take the attachment out with `Document::embedded_file_data`, and
+    /// search it by itself.
     TooLarge,
     /// An attachment past [`MAX_SEARCHED_ATTACHMENTS`] in one search.
+    ///
+    /// Remedy: search the attachments that are left by themselves.
     TooMany,
     /// An attachment with no stream, a stream that does not decode, or bytes
     /// that begin as a PDF and that `Document::open` refuses.
+    ///
+    /// Remedy: get the attached file from where it came.
     Unreadable,
     /// Its annotations are not searched from page `from` on, counted from zero:
     /// with those of that page they say more than the 256 MiB that a search
     /// reads of a document's annotations. A text that many of them have counts
     /// for each. The rest of the document is searched.
+    ///
+    /// Remedy: search the annotations of the pages that are left by themselves.
     Annotations {
         /// The first page whose annotations are not searched.
         from: u32,

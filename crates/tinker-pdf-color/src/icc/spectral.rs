@@ -61,25 +61,44 @@ pub enum SpectralRefusal {
     /// Emission (`es`), bi-spectral (`bs`) or sparse-matrix (`sm`) spectra,
     /// by the header's two letters (7.2.21, Table 21): outside what this
     /// engine reduces (`docs/design/icc.md`, "Non-goals").
+    ///
+    /// Remedy: use a profile of reflected or transmitted light, or one without
+    /// spectra.
     Spectra([u8; 2]),
     /// A spectral connection space with no `svcn` to integrate it against.
+    ///
+    /// Remedy: use a profile that states its viewing conditions, or one without
+    /// spectra.
     NoViewingConditions,
     /// A standard observer named with no steps of its own, whose table
     /// (10.2.22, Table X) this engine does not carry.
+    ///
+    /// Remedy: use a profile that writes the observer's table out.
     ObserverWithoutTable,
     /// A standard illuminant named with no steps of its own (Table Y), or
     /// one its colour temperature alone defines.
+    ///
+    /// Remedy: use a profile that writes the illuminant's spectrum out.
     IlluminantWithoutTable,
     /// Viewing conditions other than the CIE 1931 observer under D50 with no
     /// `customToStandardPccTag` (`c2sp`, 9.2.57) to connect a colour into the
     /// standard ones through, as 10.2.22 has a CMM refuse it.
+    ///
+    /// Remedy: use a profile for the CIE 1931 observer under D50, or one with
+    /// the tag.
     NoCustomToStandard,
     /// The same out of the connection space, with no
     /// `standardToCustomPccTag` (`s2cp`, 9.2.113).
+    ///
+    /// Remedy: use a profile for the CIE 1931 observer under D50, or one with
+    /// the tag.
     NoStandardToCustom,
     /// A matrix/TRC or grey model in viewing conditions other than the
     /// standard ones: its transform takes no `c2sp` after it, so it is
     /// passed over, and a profile it alone serves is refused.
+    ///
+    /// Remedy: use a profile for the CIE 1931 observer under D50, or one with
+    /// tables.
     CustomModel,
 }
 

@@ -183,9 +183,13 @@ pub enum HtmlError {
     /// elements, rules, declarations, selector matches, a sheet's length — was
     /// spent, by the markup and its own sheets or by the stylesheet the caller
     /// handed over, which is never dropped silently.
+    ///
+    /// Remedy: write fewer style rules, or simpler ones, or split the text.
     StyleRefused,
     /// Layout or fragmentation refused it: one of `tinker-pdf-layout`'s caps
     /// was spent.
+    ///
+    /// Remedy: split the text, or give it a page that has room.
     LayoutRefused,
 }
 

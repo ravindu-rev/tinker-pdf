@@ -171,22 +171,36 @@ impl fmt::Debug for TextFont {
 #[non_exhaustive]
 pub enum TextFontError {
     /// No reader of this engine takes the bytes as a font program.
+    ///
+    /// Remedy: give a TrueType or an OpenType font.
     NotAFont,
     /// A collection has no face of the index asked for.
+    ///
+    /// Remedy: ask for a face that the collection has. Faces count from 0.
     NoSuchFace {
         /// How many faces it has.
         faces: u32,
     },
     /// A WOFF or WOFF 2.0 container that does not decode within its limit.
+    ///
+    /// Remedy: get the font again from where it came, or unpack it to TrueType
+    /// or OpenType.
     Container,
     /// A bare CFF or a Type 1 program, which carries no `cmap` to find a
     /// character's glyph in and no layout tables to shape a run by.
+    ///
+    /// Remedy: give the font as OpenType, with the characters that each of its
+    /// glyphs is for.
     NotOpenType,
     /// A face with no `glyf`, `CFF ` or `CFF2` outlines, as one of bitmaps
     /// alone: a document has no way to embed it.
+    ///
+    /// Remedy: give a font with outlines.
     NoOutlines,
     /// The face does not have the instance asked for, or its variation
     /// tables do not give one.
+    ///
+    /// Remedy: ask for an instance that the font has, or give a static font.
     Instance,
 }
 

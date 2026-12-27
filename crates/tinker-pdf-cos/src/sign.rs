@@ -238,6 +238,9 @@ impl<'b> SpanDigests<'b> {
 /// host knows (a locked token, a cancelled prompt, an expired certificate) —
 /// so it carries the host's own words rather than a variant this crate
 /// invented for it.
+///
+/// Remedy: ask the host's signer why: the key, its card or its service did not
+/// sign.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignRefused {
     /// What the host wants the caller told.
@@ -726,35 +729,59 @@ pub enum SignError {
     /// and relocates objects, so it cannot preserve a signature already in the
     /// file, and a signature over a rewrite of a signed document would assert
     /// something about bytes that no longer exist.
+    ///
+    /// Remedy: ask for an update (`WriteMode::Incremental`).
     NotIncremental,
     /// [`SigningTarget::Field`] named a field the document does not have.
+    ///
+    /// Remedy: name a field that the document has, or have a new one made with
+    /// `SigningTarget::NewInvisibleField`.
     NoSuchField(String),
     /// The named field is not a signature field.
+    ///
+    /// Remedy: name a signature field, or have a new one made with
+    /// `SigningTarget::NewInvisibleField`.
     NotASignatureField(String),
     /// The named field already carries a signature.
+    ///
+    /// Remedy: sign another field: a second signature goes in one of its own.
     FieldAlreadySigned(String),
     /// [`SigningTarget::NewInvisibleField`] on a document with no page to put
     /// the widget on.
+    ///
+    /// Remedy: add a page first (`DocumentEditor::insert_page`).
     NoPages,
     /// [`SigningTarget::NewVisibleField`] named a page the document does not
     /// have.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoSuchPage(u32),
     /// [`SigningTarget::NewVisibleField`]'s rectangle has no area, or a
     /// coordinate that is not a number: there is nowhere to draw the seal.
+    ///
+    /// Remedy: give a rectangle whose sides are finite numbers and not alike.
     RectUnusable,
     /// The [`SignatureImage`] does not describe an image: a JPEG whose frame
     /// header cannot be read, a zero dimension, or fewer samples than the
     /// dimensions promise. Refused rather than drawn as a placeholder, because
     /// what a seal shows is part of what is signed.
+    ///
+    /// Remedy: give a whole JPEG, or as many samples as the picture's width and
+    /// height ask for.
     ImageUnusable,
     /// [`SigningRequest::signed_at`] has a field out of the range a date has
     /// digits for (7.9.4), such as a thirteenth month. Refused rather than
     /// signed without it, because what a signature says of its time is part of
     /// what is signed.
+    ///
+    /// Remedy: give a date that the calendar has, or none.
     DateUnusable,
     /// The CMS blob the signer returned does not fit the reservation. The
     /// alternative is a truncated signature, which is a file that looks signed
     /// and is not.
+    ///
+    /// Remedy: reserve more bytes, at least as many as the error says were
+    /// given.
     ReserveTooSmall {
         /// How many bytes the blob needs.
         needed: usize,
@@ -767,10 +794,14 @@ pub enum SignError {
     /// on a [`TimestampRequest`]. A timestamp says when the covered bytes
     /// existed and nothing about who signed them, so there is no seal to
     /// draw that would not claim more than it is.
+    ///
+    /// Remedy: put the timestamp in an invisible field.
     VisibleTimestamp,
     /// The digest could not be taken, which means the layout produced a
     /// `/ByteRange` that does not fit its own file. A bug here rather than in
     /// the document, and refusing beats signing something unknown.
+    ///
+    /// Remedy: report it with the document: the fault is the engine's.
     RangeDoesNotFit,
 }
 

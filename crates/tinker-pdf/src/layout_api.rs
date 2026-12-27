@@ -69,6 +69,8 @@ const OWN: &str = "layout:";
 pub enum LayoutError {
     /// A [`Style`] declares what CSS has no such thing as: a property it does not have,
     /// or a value that the property does not take.
+    ///
+    /// Remedy: correct the property or the value that is named.
     Style {
         /// The property, as it was given.
         property: String,
@@ -89,6 +91,9 @@ pub enum LayoutError {
     },
     /// What the document goes to as it is made took no more of it
     /// ([`DocumentBuilder::sink_error`]).
+    ///
+    /// Remedy: ask the host why its sink took no more
+    /// (`DocumentBuilder::sink_error`), as a disk that is full.
     Sink(std::io::ErrorKind),
 }
 

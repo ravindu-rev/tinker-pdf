@@ -176,6 +176,9 @@ pub enum DefectKind {
     // ---- the ladder itself, which is the first rule -----------------------
     /// The document did not open on [`LadderLevel::Trust`]: an offset lied, or
     /// the tables were discarded entirely.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes tables that have every object.
     OpenedLenient(LadderLevel),
     /// The reader performed a leniency while opening. One per distinct kind.
     Repaired(WarningKind),
@@ -187,44 +190,89 @@ pub enum DefectKind {
 
     // ---- the file frame (7.5.2, 7.5.5) ------------------------------------
     /// 7.5.2: no `%PDF-` at byte zero.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which begins it with one.
     HeaderMissing,
     /// 7.5.2: the header is there but its version is not `N.M`.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which states the version.
     HeaderVersionUnreadable,
     /// 7.5.2: no comment line of four bytes above 127 follows the header, so
     /// transfer software may treat the file as text.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which has the comment.
     BinaryCommentMissing,
     /// 7.5.5: the file does not end with `%%EOF`.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which ends it so. Look first whether the file is whole.
     EofMissing,
     /// 7.5.5: bytes other than end-of-line follow the final `%%EOF`.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which leaves them out.
     BytesAfterEof {
         /// How many.
         count: u64,
     },
     /// 7.5.5: no `startxref` near the end of the file.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which has one. Look first whether the file is whole.
     StartxrefMissing,
     /// 7.5.5: `startxref` names an offset that is neither a cross-reference
     /// table nor a cross-reference stream.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which names its own table.
     StartxrefNotASection,
 
     // ---- the cross-reference sections (7.5.4, 7.5.6, 7.5.8) ---------------
     /// 7.5.4/7.5.8: a `/Prev` or `/XRefStm` link names no section.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which has one table in place of the chain.
     SectionUnreadable,
     /// 7.5.6: a `/Prev` chain revisits a section it has already read.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which has one table in place of the chain.
     PrevCycle,
     /// 7.5.4: a subsection header is not `first count`.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the table.
     SubsectionMalformed,
     /// 7.5.4: an entry is not the twenty bytes the clause requires — ten
     /// digits, a space, five digits, a space, `n` or `f`, and a two-byte
     /// end-of-line.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the table.
     EntryNotTwentyBytes,
     /// 7.5.4: a classic table is not followed by `trailer`.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the trailer.
     TableTrailerMissing,
     /// 7.5.8.2: `/W` is absent or is not three or more non-negative integers.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the table.
     XrefStreamWidthsBad,
     /// 7.5.8.2: `/Index` is present and is not an even-length array of
     /// non-negative integers.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the table.
     XrefStreamIndexBad,
     /// 7.5.8: the decoded stream is not exactly the declared number of rows.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the table.
     XrefStreamRowsWrong {
         /// Rows `/Index` (or `/Size`) accounts for.
         declared: u64,
@@ -232,6 +280,10 @@ pub enum DefectKind {
         actual: u64,
     },
     /// 7.5.8.3: an entry type other than 0, 1 or 2.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the table. The entry may be of a later
+    /// version of PDF than this engine reads.
     XrefStreamTypeUnknown {
         /// The type field's value.
         kind: u64,
@@ -239,17 +291,35 @@ pub enum DefectKind {
 
     // ---- the trailer (7.5.5 Table 15) -------------------------------------
     /// Table 15: no `/Root`.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which names the catalog.
     TrailerRootMissing,
     /// Table 15: no `/Size`.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which states the size.
     TrailerSizeMissing,
     /// 7.7.2: `/Root` does not resolve to a `/Type /Catalog` dictionary.
+    ///
+    /// Remedy: get a whole copy of the file, or have the program that made the
+    /// document write its catalog again.
     RootNotACatalog,
-    /// Table 15: `/Encrypt` is present and `/ID` is not. The one defect an
-    /// outside reader found in this engine's output and no test here did.
+    /// Table 15: `/Encrypt` is present and `/ID` is not.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the identifier. The document has to be
+    /// opened with its password first.
     EncryptWithoutId,
     /// Table 15: `/ID` is present but is not two non-empty strings.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the identifier.
     IdMalformed,
     /// Table 15: `/Size` is not greater than the highest object number.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which states the size.
     SizeTooSmall {
         /// What the trailer claims.
         declared: i64,
@@ -259,26 +329,44 @@ pub enum DefectKind {
 
     // ---- the entries themselves (7.5.4) -----------------------------------
     /// 7.5.4: object zero is not present as the head of the free list.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the table.
     FreeHeadMissing,
     /// 7.5.4: object zero's generation is not 65535.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the table.
     FreeHeadGeneration {
         /// What the entry says.
         gen: u16,
     },
     /// 7.5.4: a free entry's `next` names an object that is in use.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which writes the table.
     FreeNextNotFree {
         /// The object number it names.
         next: u32,
     },
     /// 7.5.5: an entry defines an object number at or above `/Size`, which a
     /// conforming reader must then ignore.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which states a size that has the object.
     EntryPastSize {
         /// What the trailer claims.
         declared: i64,
     },
     /// 7.5.4: the bytes at the entry's offset are not an `N G obj` header.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which has each object where its table says.
     ObjectHeaderAbsent,
     /// 7.5.4: the header at the entry's offset spells a different object.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which has each object where its table says.
     ObjectHeaderMismatch {
         /// What the header spells.
         found: ObjRef,
@@ -286,6 +374,10 @@ pub enum DefectKind {
     /// 7.3.10: the object refers to another by a generation that one is not at,
     /// which is a reference to nothing and reads as null. This reader goes by
     /// the number alone.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which has every object, and every reference to one, at
+    /// generation zero.
     ReferenceGenerationWrong {
         /// The first such reference in it.
         to: ObjRef,
@@ -297,16 +389,28 @@ pub enum DefectKind {
 
     // ---- object streams (7.5.7) -------------------------------------------
     /// A type-2 entry names a container that is not a `/Type /ObjStm` stream.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which packs the objects anew or leaves them by
+    /// themselves.
     ObjStmNotAStream {
         /// The container it names.
         container: u32,
     },
     /// 7.5.7: the container has no direct `/N` and `/First`.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which packs the objects anew or leaves them by
+    /// themselves.
     ObjStmHeaderMissing {
         /// The container.
         container: u32,
     },
     /// 7.5.7: the entry's index is at or above the container's `/N`.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which packs the objects anew or leaves them by
+    /// themselves.
     ObjStmIndexOutOfRange {
         /// The container.
         container: u32,
@@ -314,6 +418,10 @@ pub enum DefectKind {
         index: u32,
     },
     /// 7.5.7: the pair at that index names a different object number.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which packs the objects anew or leaves them by
+    /// themselves.
     ObjStmNumberMismatch {
         /// The container.
         container: u32,
@@ -321,6 +429,10 @@ pub enum DefectKind {
         found: u32,
     },
     /// 7.5.7: a pair's offset falls outside the decompressed stream.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which packs the objects anew or leaves them by
+    /// themselves.
     ObjStmOffsetOutOfRange {
         /// The container.
         container: u32,
@@ -328,14 +440,22 @@ pub enum DefectKind {
 
     // ---- the page tree (7.7.3) --------------------------------------------
     /// 7.7.3.2: a node reached from `/Kids` is neither `/Page` nor `/Pages`.
+    ///
+    /// Remedy: give the node its `/Type` with `DocumentEditor::set_entry`.
     PageNodeUntyped,
     /// 7.7.3.2: a node's `/Parent` does not name the node that reached it.
     /// The reader walks downwards only, so nothing else here ever looks.
+    ///
+    /// Remedy: give the node the `/Parent` that has it among its `/Kids`, with
+    /// `DocumentEditor::set_entry`.
     PageParentWrong {
         /// What the node names, when it names anything.
         found: Option<ObjRef>,
     },
     /// 7.7.3.2: `/Count` is not the number of leaves below the node.
+    ///
+    /// Remedy: give the node its `/Count` with `DocumentEditor::set_entry`: the
+    /// pages below it.
     PageCountWrong {
         /// What the node claims.
         declared: i64,
@@ -343,28 +463,54 @@ pub enum DefectKind {
         actual: u64,
     },
     /// 7.7.3.2: `/Kids` is absent, or is not an array of references.
+    ///
+    /// Remedy: give the node the references of its pages with
+    /// `DocumentEditor::set_entry`, or have the program that made the document
+    /// write it again.
     KidsMalformed,
     /// 7.7.3.2: the tree reaches a node it has already visited.
+    ///
+    /// Remedy: take the node out of the second of the `/Kids` that have it,
+    /// with `DocumentEditor::set_entry`.
     PageTreeCycle,
     /// 7.7.3.3: no `/MediaBox` on the page or any ancestor. The reader assumes
     /// US Letter and warns; nobody else has to.
+    ///
+    /// Remedy: give the page its size with `DocumentEditor::set_page_boundary`.
     MediaBoxAbsent,
     /// 7.7.3.3: `/MediaBox` is not four numbers, or encloses no area.
+    ///
+    /// Remedy: give the page its size with `DocumentEditor::set_page_boundary`.
     MediaBoxDegenerate,
 
     // ---- the outline (12.3.3) ---------------------------------------------
     /// 12.3.3: an item's `/Parent` does not name the node that reached it.
+    ///
+    /// Remedy: write the outline again with `DocumentEditor::set_outline`, from
+    /// what `Document::outline` reads.
     OutlineParentWrong,
     /// 12.3.3: the sibling chain runs both ways, and this item's `/Prev` does
     /// not name the item before it. A reader that walks forward only — which
     /// this one does — cannot tell.
+    ///
+    /// Remedy: write the outline again with `DocumentEditor::set_outline`, from
+    /// what `Document::outline` reads.
     OutlinePrevWrong,
     /// 12.3.3: an item's `/Next` does not name the item after it.
+    ///
+    /// Remedy: write the outline again with `DocumentEditor::set_outline`, from
+    /// what `Document::outline` reads.
     OutlineNextWrong,
     /// 12.3.3: `/First` or `/Last` does not name the chain's own ends.
+    ///
+    /// Remedy: write the outline again with `DocumentEditor::set_outline`, from
+    /// what `Document::outline` reads.
     OutlineEndsWrong,
     /// 12.3.3 Table 152: `/Count` is not the number of items the node exposes,
     /// negated when the node is closed.
+    ///
+    /// Remedy: write the outline again with `DocumentEditor::set_outline`, from
+    /// what `Document::outline` reads.
     OutlineCountWrong {
         /// What the node claims.
         declared: i64,
@@ -372,6 +518,9 @@ pub enum DefectKind {
         actual: i64,
     },
     /// 12.3.3: an item has no `/Title`.
+    ///
+    /// Remedy: write the outline again with `DocumentEditor::set_outline`, each
+    /// entry with a title.
     OutlineTitleMissing,
 
     // ---- the resource graph (8.4, 8.7, 9.7) -------------------------------
@@ -381,39 +530,64 @@ pub enum DefectKind {
     // somebody else has to read — and a report wants to count the family and
     // read the entry.
     /// 7.8.3: a name in a resource dictionary resolves to nothing.
+    ///
+    /// Remedy: add the resource under that name with
+    /// `DocumentEditor::add_resource`, or take the name out of what draws it.
     ResourceUnresolved,
     /// 11.6.4.4/11.3.5: a graphics state parameter dictionary entry is not
     /// what its table says.
+    ///
+    /// Remedy: give the entry a value that ISO 32000-2 Table 57 has for it,
+    /// with `DocumentEditor::set_entry`.
     ExtGStateMalformed {
         /// The entry at fault.
         entry: &'static str,
     },
     /// 11.6.6: a transparency group's own dictionary.
+    ///
+    /// Remedy: mend the group's dictionary with `DocumentEditor::set_entry`, as
+    /// 11.6.6 has it.
     GroupMalformed {
         /// The entry at fault.
         entry: &'static str,
     },
     /// 8.7.4.5: a shading dictionary.
+    ///
+    /// Remedy: mend the shading's dictionary with `DocumentEditor::set_entry`,
+    /// as 8.7.4.5 has it. What it paints is left out or wrong until then.
     ShadingMalformed {
         /// The entry at fault.
         entry: &'static str,
     },
     /// 7.10: a function dictionary.
+    ///
+    /// Remedy: mend the function's dictionary with `DocumentEditor::set_entry`,
+    /// as 7.10 has it. What it colours is wrong until then.
     FunctionMalformed {
         /// The entry at fault.
         entry: &'static str,
     },
     /// 8.7.3: a pattern dictionary.
+    ///
+    /// Remedy: mend the pattern's dictionary with `DocumentEditor::set_entry`,
+    /// as 8.7.3 has it. What it paints is left out or wrong until then.
     PatternMalformed {
         /// The entry at fault.
         entry: &'static str,
     },
     /// 9.5–9.7: a font dictionary.
+    ///
+    /// Remedy: mend the font's dictionary with `DocumentEditor::set_entry`, as
+    /// 9.5 has it, or have the program that made the document embed the font
+    /// again.
     FontMalformed {
         /// The entry at fault.
         entry: &'static str,
     },
     /// 8.9/8.10: an image or form XObject.
+    ///
+    /// Remedy: mend the dictionary of the image or the form with
+    /// `DocumentEditor::set_entry`, as 8.9 or 8.10 has it.
     XObjectMalformed {
         /// The entry at fault.
         entry: &'static str,
@@ -421,29 +595,49 @@ pub enum DefectKind {
 
     // ---- annotations (12.5) -----------------------------------------------
     /// 12.5.2 Table 164: an annotation with no `/Subtype`.
+    ///
+    /// Remedy: give the annotation its `/Subtype` with
+    /// `DocumentEditor::set_entry`, or remove it.
     AnnotSubtypeMissing,
     /// 12.5.2: `/Rect` is not four numbers.
+    ///
+    /// Remedy: give the annotation a `/Rect` of four numbers with
+    /// `DocumentEditor::set_entry`.
     AnnotRectMalformed,
     /// 12.5.2: `/Rect`'s corners are not in increasing order, so a viewer that
     /// takes them as given draws an inverted or empty hot spot.
+    ///
+    /// Remedy: give the annotation its `/Rect` with the lower left corner
+    /// first, with `DocumentEditor::set_entry`.
     AnnotRectUnordered,
     /// 12.5.6.5: a link annotation names neither `/Dest` nor `/A`.
+    ///
+    /// Remedy: give the link a target with `DocumentEditor::set_link_target`,
+    /// or remove it.
     LinkWithoutTarget,
 
     // ---- linearization (Annex F) ------------------------------------------
     /// F.3.3: a parameter dictionary that is not what it declares — `/L`
     /// against the file's own length, `/N` against the pages, `/O` against the
     /// first page's object, `/T` against the main table's first entry.
+    ///
+    /// Remedy: save the document again with `WriteOptions::linearize`, as
+    /// `tpdf linearize` does, or without it.
     LinearizedParameterWrong {
         /// The entry at fault.
         entry: &'static str,
     },
     /// F.3/F.4: the primary hint stream cannot be read at all — no stream at
     /// `/H`, no `/S`, or a table that runs out mid-field.
+    ///
+    /// Remedy: save the document again with `WriteOptions::linearize`, as
+    /// `tpdf linearize` does, or without it.
     HintStreamUnreadable,
     /// F.3/F.4: a hint table states a number the file's own object extents
-    /// contradict. This is the one the writer got wrong in five separate ways
-    /// while every test passed, because nothing had ever read it back.
+    /// contradict.
+    ///
+    /// Remedy: save the document again with `WriteOptions::linearize`, as
+    /// `tpdf linearize` does, or without it.
     HintValueWrong {
         /// What the number describes.
         entry: &'static str,
@@ -451,8 +645,14 @@ pub enum DefectKind {
 
     // ---- stream extents and filters (7.3.8, 7.4) --------------------------
     /// 7.3.8.2: `/Length` is absent, or indirect and unresolvable.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which states the length.
     StreamLengthUnresolved,
     /// 7.3.8.1: the declared length does not reach `endstream`.
+    ///
+    /// Remedy: write the file anew with `DocumentEditor::save` or
+    /// `tpdf repair`, which states the length.
     StreamLengthNotExact {
         /// What `/Length` claims.
         declared: u64,
@@ -461,6 +661,9 @@ pub enum DefectKind {
         actual: Option<u64>,
     },
     /// 7.4: the filter chain refused the data.
+    ///
+    /// Remedy: have the program that made the document write the stream again:
+    /// what it was to hold is not read, by any reader.
     StreamDoesNotDecode,
 }
 

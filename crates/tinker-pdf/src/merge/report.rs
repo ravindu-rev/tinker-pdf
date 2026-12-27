@@ -35,6 +35,8 @@ pub enum MergeWarningKind {
     /// reads (`limits::MAX_TREE_ENTRIES`), or their dictionary
     /// (`limits::MAX_DICT_ENTRIES`), or their list. What says one of them by its
     /// name leads nowhere.
+    ///
+    /// Remedy: join fewer documents into one.
     EntriesDropped {
         /// What they are names of, or a list of.
         names: NameKind,
@@ -44,6 +46,9 @@ pub enum MergeWarningKind {
     /// An entry of the catalog that only one document can say for all: what the
     /// document has there stands, nothing included, and what this one has, which
     /// is not the same, was left out.
+    ///
+    /// Remedy: set the entry by hand with `DocumentEditor::set_catalog`, where
+    /// the other's is the one that is meant.
     NotCarried {
         /// Its key, and the key of the dictionary it is in where that is not the
         /// catalog itself: `Names/Vendor`.
@@ -52,6 +57,9 @@ pub enum MergeWarningKind {
     /// The value of a signature field was left out: a signature signs the bytes
     /// of its own file (12.8.1), and says nothing of another. What the field
     /// draws stays.
+    ///
+    /// Remedy: sign the joined document. Keep each signed one beside it, since
+    /// only its own file proves its signature.
     SignatureDropped {
         /// The field, by the name it had in its own document (12.7.3.2).
         field: String,
@@ -59,9 +67,15 @@ pub enum MergeWarningKind {
     /// The document has an XFA form (12.7.8), which knows only the pages and the
     /// fields of its own document. That of a document put in was left out; that
     /// of the one they were put into stays, and knows none of the fields added.
+    ///
+    /// Remedy: none is needed: the form's fields are filled and drawn without
+    /// XFA.
     XfaNotJoined,
     /// The joined document says that it is tagged (14.7.1) and this one does not
     /// say so of its pages, or the reverse: what it says stays.
+    ///
+    /// Remedy: tag the pages that are not, or say of the whole that it is not
+    /// tagged with `DocumentEditor::set_mark_info`.
     Tagging {
         /// Whether this one says that it is.
         marked: bool,
@@ -69,12 +83,17 @@ pub enum MergeWarningKind {
     /// Headings that said no level, `H`, are of one, `H1` to `H6`: another of the
     /// documents has those, and one document has headings of one sort only
     /// (14.8.4.3.5). Each is of the level it had in what it is the heading of.
+    ///
+    /// Remedy: none is needed: each heading has the level that it had.
     HeadingsNumbered {
         /// How many.
         count: usize,
     },
     /// Scripts of the document say a name that is another here, and go on saying
     /// the old one, which may be another document's: a script is not edited.
+    ///
+    /// Remedy: have the scripts say the new names, or join the documents with
+    /// names that differ.
     ScriptNames {
         /// What it is a name of.
         kind: NameKind,
@@ -86,6 +105,9 @@ pub enum MergeWarningKind {
     },
     /// Scripts that were not read for the names they say, being past the bytes of
     /// them that are (`limits::MAX_SCRIPT_TOTAL`).
+    ///
+    /// Remedy: look through the longest scripts for the names of fields that
+    /// were renamed.
     ScriptsUnread {
         /// How many.
         count: usize,
@@ -93,6 +115,9 @@ pub enum MergeWarningKind {
     /// An output intent (14.11.5) that is not the one the document has for the same
     /// use: that one stands for the whole, since of two neither would say what the
     /// colours are meant for.
+    ///
+    /// Remedy: convert the colours of the one document to those of the other
+    /// before they are joined.
     OutputIntentDiffers {
         /// What it is an intent for, `GTS_PDFX` or another (Table 365).
         subtype: String,
@@ -105,6 +130,9 @@ pub enum MergeWarningKind {
     },
     /// The document says of itself that it conforms to something, and this one
     /// does not say so of itself. What it says stays, and was not looked into.
+    ///
+    /// Remedy: validate the joined document (`Document::validate_pdfa`), or
+    /// take the claim out of its metadata.
     ClaimNotShared {
         /// What the document says: `PDF/A-2B`, `PDF/UA-1`, `PDF/X-1a:2003`.
         claim: String,
@@ -113,6 +141,9 @@ pub enum MergeWarningKind {
     /// by a name, came to more than is written out for each of those that share
     /// one saying of it (`limits::MAX_MERGED_REWRITTEN`). What was past that says
     /// what it said, which may be something else here.
+    ///
+    /// Remedy: look at the links and the actions of what was put in, or join
+    /// fewer documents into one.
     NotAllRewritten,
 }
 

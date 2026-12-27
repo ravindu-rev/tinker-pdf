@@ -75,19 +75,30 @@ pub use literals::literals;
 ///
 /// Every variant means the script produced **no** value: a caller that gets
 /// one of these has nothing to write.
+///
+/// Remedy: calculate the value in the host and write it with
+/// `DocumentEditor::set_field_value`, or have the script written within what
+/// `docs/features/forms.md` lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScriptError {
     /// Source past [`limits::MAX_SCRIPT_LEN`], or a `/JS` the field model
     /// already reported as [`crate::form::Script::Oversize`].
+    ///
+    /// Remedy: shorten the script. No option moves the bound.
     TooLong,
     /// A character the subset's grammar has no token for.
     BadToken,
     /// More tokens than [`limits::MAX_SCRIPT_TOKENS`].
+    ///
+    /// Remedy: shorten the script. No option moves the bound.
     TooManyTokens,
     /// Syntax the subset does not accept, including every construct it
     /// deliberately excludes.
     Syntax,
     /// Nesting past [`limits::MAX_SCRIPT_DEPTH`].
+    ///
+    /// Remedy: write the script with fewer brackets and blocks inside each
+    /// other.
     TooDeep,
     /// The step budget ran out. The script does not terminate cheaply, which
     /// for a document-supplied script is the same as not terminating.
@@ -101,9 +112,14 @@ pub enum ScriptError {
     /// An argument of the wrong shape, or a missing one.
     BadArgument,
     /// A field name that is not in the form (12.7.3.2).
+    ///
+    /// Remedy: correct the field's name in the script, or add the field.
     NoSuchField,
     /// The host refused the write — read-only, over `/MaxLen`, or not an
     /// option the field offers.
+    ///
+    /// Remedy: have the script write a value that the field takes, or let the
+    /// field be written.
     FieldRefused,
     /// Assignment to something that is not a place a value can go.
     NotAssignable,

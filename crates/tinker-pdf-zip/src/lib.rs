@@ -381,8 +381,7 @@ impl Entry {
     }
 }
 
-/// Everything this crate tolerated, as data rather than a log line (ruling
-/// 10).
+/// What reading a ZIP tolerated, as data rather than a log line (ruling 10).
 ///
 /// The set is closed and each variant is recorded **at most once per
 /// archive**: an archive of two hundred entries with two hundred disagreeing
@@ -395,35 +394,57 @@ pub enum Warning {
     /// No end-of-central-directory record was found anywhere in the last
     /// 64 KiB plus the record's own length, which is as far as a comment can
     /// legally push it.
+    ///
+    /// Remedy: look whether every file is there: the archive may be cut short.
     NoEndOfCentralDirectory,
     /// The record was found and the directory it named was not there: an
     /// offset past the archive, or one that does not land on `PK\x01\x02`.
     /// A self-extracting archive with a stub in front of it lands here, since
     /// every offset in it is short by the length of the stub.
+    ///
+    /// Remedy: look whether every file is there, and pack them again.
     CentralDirectoryUnreadable,
     /// The entry list was recovered by scanning for local file headers. The
     /// route, named, rather than left to be inferred from the two above.
+    ///
+    /// Remedy: look whether every file is there, and pack them again.
     RecoveredFromLocalHeaders,
     /// The end-of-central-directory record's entry count is not the number of
     /// records the directory actually holds. The records win; the count is a
     /// claim a 22-byte record can make about four billion entries.
+    ///
+    /// Remedy: none is needed: the files that are there are listed.
     EntryCountDisagrees,
     /// A local file header's method, flags, CRC or sizes differ from the
     /// central directory's. The central directory was followed.
+    ///
+    /// Remedy: none is needed where the files read as they should. Otherwise
+    /// pack them again.
     LocalHeaderDisagrees,
     /// A data descriptor was absent from where the entry's own length says it
     /// is, or disagreed with the central directory. The central directory was
     /// followed.
+    ///
+    /// Remedy: none is needed where the files read as they should. Otherwise
+    /// pack them again.
     DataDescriptorDisagrees,
     /// A deflate stream ended somewhere other than the compressed size the
     /// directory declared. The stream's own end was used, because a DEFLATE
     /// stream says where it stops and a directory record only claims to.
+    ///
+    /// Remedy: none is needed: the file is checked against its own sum.
     CompressedSizeDisagrees,
     /// General-purpose bit 11 said the name is UTF-8 and it was not valid
     /// UTF-8; it was read as CP437 instead.
+    ///
+    /// Remedy: none is needed for what the files hold. The order of the pages
+    /// goes by their names.
     NameNotUtf8,
     /// A name longer than [`Limits::max_name_len`] was truncated. The entry is
     /// kept: dropping it would drop a page and renumber every page after it.
+    ///
+    /// Remedy: give the files shorter names, where the order of the pages goes
+    /// by them.
     NameTruncated,
     /// What the inflater reported, carried verbatim.
     ///
@@ -444,18 +465,29 @@ pub enum Warning {
 pub enum ArchiveError {
     /// Not a ZIP at all: no end-of-central-directory record and no local file
     /// header anywhere in the bytes.
+    ///
+    /// Remedy: look at what the file is: it is no ZIP archive.
     NotAZip,
     /// ZIP structure is present and nothing could be recovered from it.
+    ///
+    /// Remedy: get the archive again from where it came.
     Damaged,
     /// Spanned or multi-disk. A disk number other than zero refuses the
     /// archive rather than reading the fragment that happens to be here.
+    ///
+    /// Remedy: put the parts together with the program that split them, and
+    /// give the whole archive.
     MultiDisk,
     /// A Zip64 locator or record declares a size or offset the archive cannot
     /// contain, or one this platform's `usize` cannot hold.
+    ///
+    /// Remedy: get the archive again from where it came: this copy is damaged.
     Zip64OutOfBounds,
     /// More entries than [`Limits::max_entries`]. The archive is refused
     /// rather than truncated to the cap: a truncated entry list is a document
     /// with pages missing from the end and nothing saying so.
+    ///
+    /// Remedy: raise `Limits::max_entries`, or pack fewer files.
     TooManyEntries,
 }
 
@@ -479,16 +511,25 @@ impl std::error::Error for ArchiveError {}
 /// A refusal here is per-entry and leaves the rest of the archive alone: gap
 /// 29 refuses an archive of a hundred JPEGs and one GIF at the *page* level,
 /// because refusing the archive would throw away a hundred readable pages.
+///
+/// Remedy: get the archive again from where it came: this copy is damaged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EntryError {
     /// No entry with that index. A caller's bug rather than a file's.
+    ///
+    /// Remedy: ask for an entry that the archive lists. Entries count from 0.
     NoSuchEntry,
     /// General-purpose bit 0. ZipCrypto and the AES extensions are non-goals.
+    ///
+    /// Remedy: unpack the archive with the program that has its password, and
+    /// pack the files without one.
     Encrypted,
     /// A compression method other than stored or deflated, named — or method
     /// 14, 12 or 93 through [`Archive::read`], which carries no decoder for
     /// any of them, and 12 or 93 through [`Archive::read_with`], whose
     /// decoder is LZMA's alone.
+    ///
+    /// Remedy: pack the files again with deflate, which every ZIP program has.
     UnsupportedMethod(u16),
     /// A method-14 entry whose APPNOTE 5.8.8 header is not one an LZMA
     /// decoder can start from: shorter than its nine bytes, a properties size
@@ -519,6 +560,8 @@ pub enum EntryError {
     /// [`EntryError::LzmaHeader`]'s reason and a stronger one: the stream may
     /// be perfectly well formed, and "corrupt" would tell a host the entry is
     /// broken when it is only something this build does not read.
+    ///
+    /// Remedy: pack the files again with deflate, which every ZIP program has.
     UnsupportedFeature(MethodFeature),
     /// The stream had more to give than the entry's declared uncompressed
     /// size. The declaration is what bounded the decode, so the excess is
@@ -527,15 +570,21 @@ pub enum EntryError {
     /// What came out is not the length that was declared.
     SizeMismatch { declared: u64, produced: u64 },
     /// The CRC-32 of the data is not the one the archive recorded. **The
-    /// entry is refused, not warned about**: this is the only check that will
-    /// ever be made on bytes gap 29's design passes through untouched.
+    /// entry is refused, not warned about**: this is the only check that is ever
+    /// made of bytes that are passed through untouched.
     ChecksumMismatch { declared: u32, computed: u32 },
     /// The entry's declared size is at or past [`Limits::max_entry_bytes`], so
     /// it was refused before anything was inflated. Per-entry, and not the
     /// archive's total.
+    ///
+    /// Remedy: raise `Limits::max_entry_bytes`, where the archive comes from
+    /// somebody who is trusted.
     EntryTooLarge,
     /// [`Limits::max_inflated_total`] is spent. The archive's total, which a
     /// per-entry cap is not.
+    ///
+    /// Remedy: raise `Limits::max_inflated_total`, where the archive comes from
+    /// somebody who is trusted.
     ArchiveBudgetSpent,
 }
 

@@ -449,25 +449,39 @@ impl fmt::Display for Construct {
 /// duplicate attribute, an undeclared prefix and an unterminated construct are
 /// four different things a producer did wrong, and collapsing them would make
 /// this crate's tests unable to see three of the four.
+///
+/// Remedy: correct the text at the place that the error names, with the program
+/// that wrote it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Error {
     /// The bytes are not UTF-8, and nothing said they were anything else.
+    ///
+    /// Remedy: save the text as UTF-8, or name its encoding in the XML
+    /// declaration.
     NotUtf8,
     /// A byte order mark said UTF-16 and the units are not valid UTF-16: an odd
     /// length, or a lone surrogate.
+    ///
+    /// Remedy: save the text as UTF-8.
     NotUtf16,
     /// An encoding this crate does not decode, named in the declaration or by a
     /// UTF-32 byte order mark. UTF-8 and UTF-16 are the two XML requires.
+    ///
+    /// Remedy: save the text as UTF-8.
     UnsupportedEncoding,
     /// `version` in the XML declaration is not `1.0`. XML 1.1 has a different
     /// `Char` production and different line-end rules; refusing it by name is
     /// honest where reading it as 1.0 would be a guess.
+    ///
+    /// Remedy: write the text as XML 1.0.
     UnsupportedVersion,
     /// A character §2.2's `Char` production does not admit — a NUL, a C0
     /// control other than tab, newline and carriage return, `U+FFFE` or
     /// `U+FFFF`.
     IllegalCharacter,
     /// A construct began and the input ended before it did.
+    ///
+    /// Remedy: get a whole copy of the file: its end is missing.
     Unterminated(Construct),
     /// **`<!DOCTYPE`.** Refused before one byte past it is read, per ECMA-388
     /// 9.3.2 [M2.71]. This is the variant billion laughs, the quadratic-blowup
@@ -479,6 +493,9 @@ pub enum Error {
     /// is never produced: what a declaration is refused as there is
     /// [`Error::InternalSubset`], [`Error::MalformedDoctype`] or
     /// [`Error::MisplacedDoctype`], each of which says something narrower.
+    ///
+    /// Remedy: take the document type out: what it declares is not read, so
+    /// that nobody can have the reader fetch or build more than is there.
     DoctypeUnsupported,
     /// **`[`.** A document type declaration's internal subset, under
     /// [`Doctype::SkipExternalId`], refused at the bracket with nothing inside
@@ -488,6 +505,9 @@ pub enum Error {
     /// relaxing the external identifier costs nothing: an internal subset is
     /// the only half of the construct that can declare an entity, and EPUB 3.3
     /// §3.9 forbids one there in as many words.
+    ///
+    /// Remedy: take the document type's own declarations out, and write what
+    /// they stand for.
     InternalSubset,
     /// A document type declaration under [`Doctype::SkipExternalId`] whose
     /// shape is not `'<!DOCTYPE' S Name (S ExternalID)? S? '>'` — an external
@@ -544,6 +564,8 @@ pub enum Error {
     /// 1.x DTD ([`XHTML_PUBLIC_IDENTIFIERS`]) — not one of the 253 that DTD
     /// declares either. Refused rather than guessed at, by a name that says
     /// the entity was never declared rather than that the markup is broken.
+    ///
+    /// Remedy: write the character itself, or its number.
     UnknownEntity,
     /// A numeric character reference naming a surrogate, a value past
     /// `U+10FFFF`, or a scalar §2.2 does not admit.
@@ -555,20 +577,36 @@ pub enum Error {
     /// root element's end tag — a second root, most often.
     ContentAfterRoot,
     /// The input held a prolog and no element.
+    ///
+    /// Remedy: get a whole copy of the file: there is no element in it.
     NoRootElement,
     /// [`Limits::max_depth`]. Per part, and not the total.
+    ///
+    /// Remedy: write the text with fewer elements inside each other. No option
+    /// of a document's open moves the bound.
     DepthCap,
     /// [`Limits::max_attributes`]. Per element, and not the total.
+    ///
+    /// Remedy: write fewer attributes on one element.
     AttributeCap,
     /// [`Limits::max_name_len`]. Per name, and not the total.
+    ///
+    /// Remedy: write shorter names.
     NameCap,
     /// [`Limits::max_tokens`]. **The total**, which a per-item cap is not.
+    ///
+    /// Remedy: split the document. A text of so many parts may be made to
+    /// exhaust its reader.
     TokenCap,
     /// [`limits::MAX_HTML_ACTIVE_FORMATTING`]: HTML's list of active
     /// formatting elements, which only [`html`]'s tree builder keeps.
+    ///
+    /// Remedy: close each element of formatting that is opened, such as `<b>`.
     FormattingCap,
     /// [`limits::MAX_HTML_CLONE_BYTES`]: the attribute bytes [`html`]'s tree
     /// builder copies onto clones of formatting elements. A total, per parse.
+    ///
+    /// Remedy: close each element of formatting that is opened, such as `<b>`.
     CloneCap,
 }
 
@@ -624,7 +662,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Everything this crate tolerated, as data rather than a log line (ruling 10).
+/// What reading XML tolerated, as data rather than a log line (ruling 10).
 ///
 /// The set is closed and each variant is recorded **at most once per part**, in
 /// first-occurrence order: a page with two hundred carriage returns inside
@@ -632,6 +670,8 @@ impl std::error::Error for Error {}
 /// `tinker_pdf_zip::Warning` and `tinker_pdf_filters::Warning` already carry,
 /// and it is what keeps "it parsed" and "it parsed cleanly" distinguishable for
 /// a format whose element count is chosen by the file.
+///
+/// Remedy: none is needed: the text is read as it was meant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Warning {
     /// UTF-16 with no byte order mark, recognised from Appendix F's `3C 00` /
@@ -641,6 +681,8 @@ pub enum Warning {
     /// The declaration's `encoding` names a different encoding from the one the
     /// bytes are in. The bytes win — a byte order mark is evidence and a
     /// declaration is a claim — and this says the claim was set aside.
+    ///
+    /// Remedy: have the declaration name the encoding that the text is in.
     EncodingDeclarationIgnored,
     /// `xmlns:p=""`, which Namespaces 1.0 forbids and 1.1 legalised as
     /// undeclaring a prefix. Taken as the 1.1 meaning: `p` is unbound from here
@@ -663,6 +705,9 @@ pub enum Warning {
     /// measured producer names XHTML 1.1's identifier, which EPUB 3 banned —
     /// and accepting silently would lose the fact. Ruling 10's shape: the mode
     /// reports rather than merely tolerates.
+    ///
+    /// Remedy: none is needed where the text reads as it should: only the
+    /// entities of the known document types are.
     ExternalIdentifierNotAllowed,
     /// A byte the declared single-byte encoding leaves unmapped, read as
     /// U+FFFD — the Encoding Standard's own *replacement* error mode.
@@ -671,6 +716,8 @@ pub enum Warning {
     /// twenty-eight have some — windows-874, -1253, -1255 and -1257, and
     /// ISO 8859-3, -6, -7 and -8 — from windows-1257's two to ISO 8859-6's
     /// forty-five; windows-1253's 0xAA is one.
+    ///
+    /// Remedy: save the text as UTF-8, or name the encoding that it is in.
     UnmappedByte,
 }
 

@@ -338,9 +338,14 @@ pub enum UntouchedReason {
     /// renumbered without guessing, a Type 1 program refused by one of
     /// `Type1Refusal`'s names, or bytes that are no sfnt, CFF or Type 1
     /// program.
+    ///
+    /// Remedy: none is needed: the document is right, and larger. Embed the
+    /// font again from a whole copy to have it cut down.
     ProgramNotRebuildable,
     /// The subset came out no smaller than the face, so the face — which is
     /// both smaller and the one the producer tested — is what goes in.
+    ///
+    /// Remedy: none is needed: the font was cut down already.
     SubsetNotSmaller,
     /// Some code shown through this font resolved to a glyph only by 9.6.6.4's
     /// closing guess, so which glyphs the file needs is not something this
@@ -349,23 +354,36 @@ pub enum UntouchedReason {
     /// be left the guess. For a Type 3 font (9.6.5): a shown code its
     /// `/Differences` gives no name, so which procedure a reader runs for it
     /// is a guess too.
+    ///
+    /// Remedy: none is needed: the document is right, and larger.
     CodeNotMapped,
     /// A form field's `/DA` may draw this font at any character the field is
     /// ever given (12.7.3.3), so there is no set of glyphs to bound.
+    ///
+    /// Remedy: flatten the form to have its font cut down. Until then the field
+    /// can take any letter.
     FieldResource,
     /// No walked resource dictionary named this font, so nothing was measured
     /// about it — a font reached only from a form XObject nothing draws, or
     /// from a scope this pass never opened. Every font, when the editor's
     /// state could not be viewed as a document to walk ([`apply`]).
+    ///
+    /// Remedy: none is needed: no page draws with the font, and it stays as it
+    /// is. Take it out of the resources that name it, where nobody wants it.
     ScopeNotWalked,
     /// A Type 3 font's own `/Resources` names this font (9.6.5, Table 121):
     /// a procedure is run in its font's resources by this engine and in the
     /// enclosing scope by a reader that does not read them, and the walk
     /// credits the enclosing scope's fonts with what it shows, so this one is
     /// left whole.
+    ///
+    /// Remedy: none is needed: the document is right, and larger.
     Type3Resource,
     /// The font is written directly into a resource dictionary rather than by
     /// reference, so there is no object for a rewrite to address.
+    ///
+    /// Remedy: have the program that made the document write the font as an
+    /// object of its own.
     NotAnObject,
     /// A `/FontDescriptor` embeds the program and **no font dictionary in the
     /// document names that descriptor**, so there is no font, no encoding and
@@ -377,6 +395,9 @@ pub enum UntouchedReason {
     /// program has. A caller reading this list for disclosure has to see it,
     /// and until the corpus census looked, nothing said it was there — 73
     /// programs across eight documents of the fetched corpora.
+    ///
+    /// Remedy: leave out what nothing leads to with
+    /// `WriteOptions::garbage_collect`.
     NoFontNamesIt,
 }
 
@@ -471,12 +492,20 @@ pub enum UnconvertedReason {
     /// program's built-in encoding, then the Standard encoding's name — than
     /// the Type 1 program drew by its text, so the converted font would draw
     /// another page.
+    ///
+    /// Remedy: none is needed: the document keeps the Type 1 program, which
+    /// draws the page as it was.
     DrawsAnotherGlyph,
     /// One of its fonts was shown more distinct codes than the walk records,
     /// or could not be read, so not every code could be read again.
+    ///
+    /// Remedy: none is needed: the document keeps the Type 1 program, which
+    /// draws the page as it was.
     CodesUnchecked,
     /// The CFF subsetter declined the converted program, or its cut came out
     /// no smaller than the Type 1 program.
+    ///
+    /// Remedy: none is needed: the document is as small as it gets.
     NotSmaller,
 }
 
@@ -567,12 +596,20 @@ pub enum ApartReason {
     /// [`tinker_pdf_font::type1_to_cff`] refused it, by name.
     Unconverted(Type1CffRefusal),
     /// A code that a page shows would find another glyph in the one program.
+    ///
+    /// Remedy: none is needed: the font stays by itself, and the document is
+    /// right.
     DrawsAnotherGlyph,
     /// One of its fonts was shown more distinct codes than the walk records, or
     /// a code finds no glyph the font states, so not every code could be asked
     /// of the one program.
+    ///
+    /// Remedy: none is needed: the font stays by itself, and the document is
+    /// right.
     CodesUnchecked,
     /// The one program is no smaller than the programs cut each by itself.
+    ///
+    /// Remedy: none is needed: the document is as small as it gets.
     NotSmaller,
 }
 
@@ -2842,8 +2879,12 @@ pub struct Extension {
 pub enum ExtendError {
     /// The object is no font dictionary whose descriptor — its descendant's,
     /// for a composite font — embeds a program.
+    ///
+    /// Remedy: name the object of a font that embeds a program, or embed one.
     NoProgram,
     /// The program's stream does not decode.
+    ///
+    /// Remedy: get a whole copy of the file, or embed the font again.
     Unreadable,
     /// [`tinker_pdf_font::extend_subset`] refused, by name: most often the
     /// face is not the one the subset was cut from.

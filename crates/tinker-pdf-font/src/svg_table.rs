@@ -79,6 +79,9 @@ pub struct SvgDocument<'a> {
 }
 
 /// Why a glyph's record names no document this reader hands back.
+///
+/// Remedy: use another version of the font. The glyph is drawn by what else the
+/// font has for it, or not at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SvgRefusal {
     /// The record's offset or length is zero, which *SVG table formats*

@@ -108,8 +108,13 @@ pub struct InsertedContents {
 #[non_exhaustive]
 pub enum TocError {
     /// The document has no outline, or one with no title in it.
+    ///
+    /// Remedy: write the document an outline first, with
+    /// `DocumentEditor::set_outline`.
     NoOutline,
     /// The document has no such place: it is past its last page.
+    ///
+    /// Remedy: name a place from 0 to the number of pages, which is the end.
     NoSuchPlace {
         /// The place asked for.
         index: u32,
@@ -118,6 +123,8 @@ pub enum TocError {
     },
     /// The margins, or the size of the pages or of the text, leave no room for
     /// a line of an entry.
+    ///
+    /// Remedy: make the margins or the text smaller, or the page larger.
     NoRoom,
     /// The document claims to be PDF/A, and what was to be drawn is not
     /// allowed in one: what the builder refused.

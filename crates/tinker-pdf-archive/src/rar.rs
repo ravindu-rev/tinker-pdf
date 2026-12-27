@@ -93,6 +93,8 @@ const EXTRA_ENCRYPTION: u64 = 0x01;
 #[non_exhaustive]
 pub enum Error {
     /// No RAR signature at offset zero.
+    ///
+    /// Remedy: look at what the file is: it is no RAR archive.
     NotARar,
     /// The RAR 4 signature, which this build recognises and does not read.
     ///
@@ -101,11 +103,18 @@ pub enum Error {
     /// of a version I do not read" lead a user to different actions, and the
     /// second one is true. See this module's header, and
     /// `docs/design/comic-archives.md` for why there is no RAR 4 decoder.
+    ///
+    /// Remedy: pack the files again as ZIP, 7z or RAR 5.
     Rar4,
     /// One volume of a multi-volume set.
+    ///
+    /// Remedy: unpack the whole set, and pack the files into one archive.
     MultiVolume,
     /// An encrypted archive: the headers themselves are enciphered, so there
     /// is nothing to walk.
+    ///
+    /// Remedy: unpack the archive with the program that has its password, and
+    /// pack the files without one.
     Encrypted,
     /// The first header does not checksum, so there is no chain to follow.
     ///
@@ -113,8 +122,12 @@ pub enum Error {
     /// that does not check is the point past which nothing can be located —
     /// which is why this is an [`Error`] for the *first* header and a
     /// [`Warning`] that ends the walk for any later one.
+    ///
+    /// Remedy: get the archive again from where it came: this copy is damaged.
     FirstHeaderCorrupt,
     /// Past [`Limits::max_entries`].
+    ///
+    /// Remedy: raise `Limits::max_entries`, or pack fewer files.
     TooManyEntries,
 }
 
@@ -138,8 +151,12 @@ impl std::error::Error for Error {}
 #[non_exhaustive]
 pub enum EntryError {
     /// No entry with that index. A caller's bug rather than a file's.
+    ///
+    /// Remedy: ask for an entry that the archive lists. Entries count from 0.
     NoSuchEntry,
     /// A directory, or a service record. Neither holds file data.
+    ///
+    /// Remedy: ask for a file: a folder has no bytes.
     NotAFile,
     /// An entry compressed with RAR 5 methods 1 to 5.
     ///
@@ -148,17 +165,31 @@ pub enum EntryError {
     /// compressed entries pages the stored ones and puts a placeholder where
     /// the others are. This module's header says why the algorithm is not
     /// implemented and what would have to exist first.
+    ///
+    /// Remedy: pack the files again as ZIP or 7z, or as RAR without
+    /// compression.
     Compressed { method: u8 },
     /// An entry whose dictionary is the entry before it.
+    ///
+    /// Remedy: pack the files again as ZIP or 7z, or as RAR with each file by
+    /// itself.
     Solid,
     /// An entry whose data is enciphered.
+    ///
+    /// Remedy: unpack the archive with the program that has its password, and
+    /// pack the files without one.
     Encrypted,
     /// The archive ends before the entry's declared size.
+    ///
+    /// Remedy: get the archive again from where it came: this copy is cut
+    /// short.
     Truncated,
     /// The recorded CRC-32 does not match the bytes.
     ///
     /// **This is the check that adjudicates the extraction.** Not tolerated:
     /// bytes that fail it are a picture with the wrong pixels in it.
+    ///
+    /// Remedy: get the archive again from where it came: this copy is damaged.
     CrcMismatch,
 }
 
@@ -187,20 +218,36 @@ impl std::error::Error for EntryError {}
 pub enum Warning {
     /// A header that does not checksum. The walk **stops** here and keeps what
     /// came before: every offset in a RAR is declared by the header before it.
+    ///
+    /// Remedy: get the archive again from where it came: files past this point
+    /// are missing.
     HeaderChecksumFailed { index: usize },
     /// A name that is not UTF-8, decoded with replacement characters.
     ///
     /// RAR 5 declares names to be UTF-8, so this is damage rather than an
     /// encoding this reader does not know — but it is one name and not the
     /// archive.
+    ///
+    /// Remedy: none is needed for what the files hold. The order of the pages
+    /// goes by their names.
     NameNotUtf8 { index: usize },
     /// A name past [`Limits::max_name_len`], truncated to it.
+    ///
+    /// Remedy: give the files shorter names, where the order of the pages goes
+    /// by them.
     NameTruncated { index: usize },
     /// A header type this build does not act on. Counted once per archive.
+    ///
+    /// Remedy: none is needed: it holds none of the files.
     HeaderTypeIgnored,
     /// An entry with no recorded CRC-32, handed over unadjudicated.
+    ///
+    /// Remedy: none is needed where the file reads as it should: nothing says
+    /// whether it is whole.
     NoCrcRecorded { index: usize },
     /// The archive has no end-of-archive record.
+    ///
+    /// Remedy: look whether every file is there: the archive may be cut short.
     NoEndOfArchive,
 }
 

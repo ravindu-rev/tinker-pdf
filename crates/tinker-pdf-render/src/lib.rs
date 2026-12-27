@@ -185,8 +185,14 @@ pub enum RenderWarning {
     /// which is why ruling 10 wants it said rather than done quietly.
     ///
     /// Reported once per group, not once per pixel.
+    ///
+    /// Remedy: none is needed where the page looks as it should. Otherwise have
+    /// the group blend in RGB, which hue and luminosity are said of.
     ApproximatedGroupBlend,
     /// An image used a codec that is not built in; a placeholder was drawn.
+    ///
+    /// Remedy: have the picture written again in a form that is read. What the
+    /// build leaves out is a feature of its own.
     UnsupportedImage {
         /// Which codec.
         codec: String,
@@ -199,6 +205,8 @@ pub enum RenderWarning {
     /// "the scan decoded cleanly" stay distinguishable. Without this a fax
     /// with half its rows missing looks exactly like a fax of a mostly blank
     /// page, which is the most common thing a fax is.
+    ///
+    /// Remedy: get a whole copy of the file, or have the picture written again.
     DamagedImage {
         /// The resource name the image was drawn under.
         name: String,
@@ -227,6 +235,9 @@ pub enum RenderWarning {
     /// else the document keeps, so every render that draws the image so
     /// reports it, a render served by the document's cache as one that
     /// decoded.
+    ///
+    /// Remedy: raise the document's cache budget with
+    /// `Document::with_cache_limits` where every pixel counts.
     ReducedImage {
         /// The resource name the image was drawn under.
         name: String,
@@ -260,6 +271,9 @@ pub enum RenderWarning {
     /// or a tiling cell's — and not yet through a form XObject's or an
     /// annotation appearance's own `/Resources`, which keep what they
     /// tolerate to themselves (`rendering.md`'s refusal table).
+    ///
+    /// Remedy: have the program that made the document write the colour space
+    /// again, where the colours are not the ones that were meant.
     RepairedColorSpace {
         /// The resource name the space was reached under: a `/ColorSpace`
         /// entry's for `cs`, or the image's, shading's, pattern's, form's or
@@ -276,6 +290,9 @@ pub enum RenderWarning {
     /// and is told the scale is not the one they asked for. Without this the
     /// only signal is a bitmap whose dimensions do not match the arithmetic
     /// the caller just did.
+    ///
+    /// Remedy: ask for a smaller scale, or for the page in parts with
+    /// `RenderOptions::region`.
     PageScaledDown {
         /// The scale that was asked for.
         requested: f64,
@@ -288,10 +305,19 @@ pub enum RenderWarning {
     /// Spec-correct and almost never intended: it usually means the glyphs
     /// could not be resolved, and the visible result is a blank region rather
     /// than missing text.
+    ///
+    /// Remedy: hand the document its font with `Document::with_fonts`: with no
+    /// glyphs, what the text was to show through is not seen.
     EmptyTextClip,
     /// A font program could not be read, so its glyphs were not drawn.
+    ///
+    /// Remedy: get a whole copy of the file, or hand in a font to stand for it
+    /// with `Document::with_fonts`.
     UnreadableFont,
     /// A shading type that is not implemented was skipped.
+    ///
+    /// Remedy: have the program that made the document draw the shading as
+    /// another type, or as a picture.
     UnsupportedShading {
         /// The shading type number.
         kind: i64,
@@ -301,6 +327,9 @@ pub enum RenderWarning {
     /// Reported rather than filled with the black that `/Pattern` nominally
     /// reports as its colour: an unpainted area reads as missing, whereas a
     /// black one reads as content and hides the gap.
+    ///
+    /// Remedy: have the program that made the document draw the pattern in
+    /// another way, or as a picture.
     UnsupportedPattern {
         /// The resource name.
         name: String,
@@ -313,6 +342,9 @@ pub enum RenderWarning {
     /// themselves: content that is missing because a layer is off looks
     /// exactly like content that was never there. Ruling 10 — the layer is
     /// named, so a caller can say *which* one and offer to turn it on.
+    ///
+    /// Remedy: none is needed: the document has the layer off. To see it, turn
+    /// it on with `RenderOptions::layers`.
     HiddenOptionalContent {
         /// The layer's `/Name` (8.11.2.1), which is the string a viewer's
         /// layer panel shows, falling back to the resource name.
@@ -327,6 +359,9 @@ pub enum RenderWarning {
     /// many buffers. What follows the decline is drawn without the group it
     /// asked for, which is ruling 2's answer -- the page is a little wrong
     /// rather than never finishing.
+    ///
+    /// Remedy: have the page drawn with fewer transparency groups. No option
+    /// moves the bound.
     GroupBudgetSpent {
         /// How many buffers were opened before the budget ran out.
         opened: u32,
@@ -339,6 +374,9 @@ pub enum RenderWarning {
     /// depth cap ends it only after two or more runs to the sixteenth when it
     /// branches. The repeat is passed over at its first appearance, which is
     /// the page every reader can draw.
+    ///
+    /// Remedy: none is needed where the page looks as it should. The program
+    /// that made the document has to write it again.
     RecursiveContent,
     /// A page ran its forms, soft masks' groups and Type 3 glyph procedures
     /// more times over than one interpretation runs, and the runs past the
@@ -348,6 +386,9 @@ pub enum RenderWarning {
     /// reaches still runs once, and what is passed over is further runs of
     /// content already drawn — a tree of forms each drawing the next many
     /// times, which no depth cap bounds.
+    ///
+    /// Remedy: have the page drawn with fewer forms inside each other. No
+    /// option moves the bound.
     NestedBudgetSpent,
     /// A form, a soft mask's group or a Type 3 glyph procedure was asked for
     /// by content already sixteen streams below the page, and was not drawn
@@ -356,12 +397,21 @@ pub enum RenderWarning {
     /// The depth cap keeps hostile nesting off the stack. What a stream past
     /// it would have drawn is missing from the page, and named, so a page
     /// without it is not taken for the page its writer drew.
+    ///
+    /// Remedy: have the page drawn with fewer forms inside each other. No
+    /// option moves the bound.
     NestedTooDeep,
     /// The render stopped because it was cancelled.
+    ///
+    /// Remedy: render again without cancelling, where the page is wanted after
+    /// all.
     Cancelled,
     /// More distinct sets of transfer functions and halftones than one page
     /// keeps per point (11.7.5.2): past 255, a further set's paints are kept,
     /// and drawn, as the device's own (ruling 2).
+    ///
+    /// Remedy: none is needed but for a plate: only a printing device tells the
+    /// difference.
     DeviceParametersSpent,
     /// A document's halftone that a 1-bit render could not screen with, so
     /// the points it would have screened took the default screen
@@ -378,6 +428,9 @@ pub enum RenderWarning {
     /// cell of more than 2²⁰ pixels at the render's resolution;
     /// `UnknownSpotFunction`, a type 1 naming no spot function the standard
     /// predefines. Reported once a render for each halftone and reason.
+    ///
+    /// Remedy: choose the screen in the call (`Screening`), or have the
+    /// document name another halftone.
     UnsupportedHalftone {
         /// The halftone's type.
         kind: i64,
@@ -393,6 +446,8 @@ pub enum RenderWarning {
     /// `applied` is the intersection of the ask with the page, so an `applied`
     /// of zero width or height means the region missed the page entirely and
     /// the bitmap has no pixels.
+    ///
+    /// Remedy: ask for a region that is on the page (`Page::pixel_size`).
     RegionClamped {
         /// The region the caller asked for.
         requested: PixelRegion,
@@ -407,6 +462,9 @@ pub enum RenderWarning {
     /// Ruling 2 and ruling 10 together: the page is drawn, in the states every
     /// reader starts from, and the caller is told its choice was not the one
     /// drawn, since a page in `/D`'s states looks like a page in any other.
+    ///
+    /// Remedy: name a configuration that `Document::layer_configurations`
+    /// lists.
     UnreadableLayerConfiguration {
         /// The index the render named.
         index: usize,
@@ -420,6 +478,9 @@ pub enum RenderWarning {
     /// interface", and a render's own change of a group is the caller's, the
     /// interface's part: the page is drawn with the lock kept (ruling 2), and
     /// the caller is told which group it was (ruling 10), once a render.
+    ///
+    /// Remedy: none is needed: the document keeps the layer so. To change it,
+    /// unlock it with `DocumentEditor::set_layer_locked`.
     LockedLayer {
         /// The group's `/Name` (8.11.2.1), or its reference, `12 0 R`, where it
         /// has none.
@@ -440,6 +501,8 @@ pub enum RenderWarning {
     /// plates buffer would have passed [`MAX_PLATE_BYTES`], that group or cell
     /// was drawn in ink, every spot inside it through its alternate, and
     /// `kept` is 0 of the `named` spot plates the page carries.
+    ///
+    /// Remedy: render at a smaller scale, or fewer spot colours at a time.
     PlatesCapped {
         /// How many spot colorants asked for a plate of their own.
         named: usize,
@@ -468,6 +531,9 @@ pub enum RenderWarning {
     /// that glyph — a colon, and the `tinker_pdf_font::hint::Error` it broke,
     /// by name: `GlyphProgram:PointIndex`. Reported once a render for each
     /// font and reason.
+    ///
+    /// Remedy: none is needed: the glyphs are drawn as the font states them,
+    /// unfitted to the pixels.
     UnhintedFont {
         /// The resource name the font is selected by.
         font: String,
@@ -484,6 +550,8 @@ pub enum RenderWarning {
     ///
     /// `script` is the script's ISO 15924 code, `Arab`. Reported once a
     /// render for each font and script.
+    ///
+    /// Remedy: have the document embed its font. Its text is still extracted.
     ScriptNotDrawn {
         /// The resource name the font is selected by.
         font: String,
@@ -500,6 +568,9 @@ pub enum RenderWarning {
     /// its data are not what its format says; `TooLarge` and `TooLong`, the
     /// picture has more pixels a side, or takes more memory or more work, than a
     /// picture is allowed. Reported once a render for each annotation.
+    ///
+    /// Remedy: ask what is wrong with it by `Page::artworks`, and mend the
+    /// artwork that it names.
     UndrawnArtwork {
         /// The annotation, by its place in the page's `/Annots`.
         annotation: usize,
@@ -517,6 +588,9 @@ pub enum RenderWarning {
     /// has on top of it lies in the plane of the camera, where a perspective has
     /// no place for it; `UnreadView`, the page's 3D annotations say more than is
     /// read of them. Reported once a render for each annotation and reason.
+    ///
+    /// Remedy: ask what is missing by `Page::artworks`, and mend the artwork
+    /// that it names.
     IncompleteArtwork {
         /// The annotation, by its place in the page's `/Annots`.
         annotation: usize,
@@ -527,6 +601,9 @@ pub enum RenderWarning {
     /// view, and the artwork there is not the one it was made for: the checksum it
     /// has of that (13.6.6, `/MD5`) is of other data. What it points at may no
     /// longer be there. Reported once a render for each annotation.
+    ///
+    /// Remedy: look whether the note still points at what it is about, and make
+    /// it again for the artwork as it is now.
     ChangedArtwork {
         /// The markup annotation, by its place in the page's `/Annots`.
         annotation: usize,
@@ -541,6 +618,9 @@ pub enum RenderWarning {
     /// there darkens by the lightness and shifts the colour. The page is drawn
     /// *and* named, since another reader may composite the group in the page's
     /// space. Reported once a render.
+    ///
+    /// Remedy: none is needed where the page looks as it should. Otherwise have
+    /// the program that made the document blend in RGB, CMYK or grey.
     LabGroup,
 }
 
@@ -550,9 +630,15 @@ pub enum RenderWarning {
 pub enum ProofUnavailable {
     /// Neither the page nor the catalog lists an output intent of the
     /// subtype asked for.
+    ///
+    /// Remedy: add an output intent to the document, or proof through a profile
+    /// of your own (`RenderOptions::proof`).
     NoOutputIntent,
     /// The intents of that subtype in the list used carry no
     /// `/DestOutputProfile`.
+    ///
+    /// Remedy: give the output intent its profile, or proof through one of your
+    /// own (`RenderOptions::proof`).
     NoDestinationProfile,
     /// The first that carried one carries a profile that makes no proof, for
     /// its reason: the next is another output condition, and not tried.

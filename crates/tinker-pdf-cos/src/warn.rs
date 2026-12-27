@@ -35,7 +35,8 @@ impl fmt::Display for Warning {
     }
 }
 
-/// The closed set of repairs the lexer and object parser can perform.
+/// What was wrong with a document that was read all the same, and how it was
+/// read.
 ///
 /// Closed on purpose: a new leniency rule is a deliberate change to documented
 /// behaviour, and callers that match exhaustively should be forced to notice.
@@ -44,200 +45,428 @@ pub enum WarningKind {
     /// 7.6: something the security handler tolerated reaching its answer.
     SecurityHandler(tinker_pdf_crypto::HandlerNote),
     /// 7.7.3.2: a page-tree node was reached twice; the branch was cut.
+    ///
+    /// Remedy: look whether every page is there. The program that made the
+    /// document has to write its page tree again; what is read is each page
+    /// once.
     PageTreeCycle,
     /// 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes
     /// that list each other in more ways than a walk follows
     /// ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
+    ///
+    /// Remedy: none in the engine, which reads no more pages of one document.
+    /// Split it with the program that made it.
     PageTreeTruncated,
     /// 7.7.3.3: `/MediaBox` was absent or degenerate; US Letter was assumed.
+    ///
+    /// Remedy: where the page is not to be of that size, give it its own with
+    /// `DocumentEditor::set_page_boundary`.
     MediaBoxMissing,
     /// 7.7.3.2: `/Count` disagreed with the pages actually found.
+    ///
+    /// Remedy: none is needed: the pages are those that are there, and the
+    /// count is not used. The program that made the document wrote it wrong.
     PageCountMismatch,
     /// 7.7.3.3: the streams a page's `/Contents` names hold more than
     /// [`limits::MAX_PAGE_CONTENT`], and those from there on were not read.
+    ///
+    /// Remedy: lay the page's content out over more pages with the program that
+    /// made it. No option moves the bound.
     ContentTruncated,
     /// 7.9.6: a name or number tree node was reached twice.
+    ///
+    /// Remedy: look for a name or a number that is not found where the document
+    /// should have it. The program that made the document has to write the tree
+    /// again.
     TreeCycle,
     /// 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed
     /// in one say more than [`limits::MAX_ATTACHMENT_TEXT`].
+    ///
+    /// Remedy: none in the engine, which reads no more of one tree. A document
+    /// with so many entries is damaged, or made to exhaust its reader.
     TreeTruncated,
     /// 7.9.6: a leaf's key/value array had an odd length.
+    ///
+    /// Remedy: none is needed for the pairs that are whole. The program that
+    /// made the document has to write the tree again.
     TreeOddEntries,
     /// 12.3.3: an outline `/Next` or `/First` chain looped.
+    ///
+    /// Remedy: write the outline again: `DocumentEditor::set_outline`, or
+    /// `tpdf bookmarks set` with what `tpdf bookmarks get` gives, mended.
     OutlineCycle,
     /// 12.3.3: the outline exceeded its depth or entry cap, or its titles
     /// [`limits::MAX_OUTLINE_BYTES`].
+    ///
+    /// Remedy: write a smaller outline with `DocumentEditor::set_outline`. No
+    /// option moves the bound.
     OutlineTruncated,
     /// 12.4.2: the labels of the pages came to more than
     /// [`limits::MAX_LABEL_BYTES`]; the pages after have none.
+    ///
+    /// Remedy: write shorter labels with `DocumentEditor::set_page_labels`. No
+    /// option moves the bound.
     PageLabelsTruncated,
     /// 12.4.3: the beads of an article do not lead round to its first, and are read
     /// as far as they go; an article is listed again or is none, and is left out; or
     /// what the articles say of themselves is more than is read of it.
+    ///
+    /// Remedy: write the articles again with
+    /// `DocumentEditor::set_article_threads`, from what
+    /// `Document::article_threads` reads.
     ArticleBroken,
     /// 12.4.3: a bead is on no page of the document or gives no rectangle; its
     /// article is read without it.
+    ///
+    /// Remedy: write the articles again with
+    /// `DocumentEditor::set_article_threads`, each bead with a page and a
+    /// rectangle on it.
     BeadUnplaced,
     /// 12.3.5: the document's portfolio has a field of a kind that is not known, or
     /// folders that have no number of their own, are more than are read or come round
     /// on themselves; it is read without what is wrong.
+    ///
+    /// Remedy: write the portfolio again with `DocumentEditor::set_portfolio`,
+    /// from what `Document::portfolio` reads.
     PortfolioBroken,
     /// 12.7.3.1: the field tree exceeded its depth or field cap, its fields say
     /// more than [`limits::MAX_FIELD_BYTES`], or they list each other in more
     /// ways than a walk follows ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
+    ///
+    /// Remedy: none in the engine, which reads no more fields of one form. A
+    /// form with so many is damaged, or made to exhaust its reader.
     FieldTreeTruncated,
     /// 12.6.2: an action comes round to itself by the `/Next` of what follows it, and is not
     /// performed again; or the targets of an embedded go-to action, which are the steps of
     /// its way (12.6.4.4), come round, and it goes nowhere.
+    ///
+    /// Remedy: none is needed: what comes before the round is performed. To be
+    /// rid of it, give the annotation or the document another action.
     ActionCycle,
     /// 12.6.2: what the actions say is more than [`limits::MAX_ACTION_BYTES`], and those past
     /// it are read as far as their type; or they follow one another in more ways than
     /// [`limits::MAX_KIDS_FOLLOWED_AGAIN`] has room for, and are read as far as that.
+    ///
+    /// Remedy: none in the engine, which reads no more of one document's
+    /// actions. A document with so many is damaged, or made to exhaust its
+    /// reader.
     ActionsTruncated,
     /// 7.3.4.2: a literal string ran to end of input; it was closed there.
+    ///
+    /// Remedy: get a whole copy of the file, which ends inside the string.
+    /// `tpdf repair` writes what is there.
     UnterminatedString,
     /// 7.3.4.3: a hex string ran to end of input; it was closed there.
+    ///
+    /// Remedy: get a whole copy of the file, which ends inside the string.
+    /// `tpdf repair` writes what is there.
     UnterminatedHexString,
     /// 7.3.4.3: a byte that is neither a hex digit nor whitespace was skipped.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`.
     NonHexInHexString,
     /// 7.3.5: a `#` not followed by two hex digits was taken literally.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`.
     BadNameEscape,
     /// 7.3.5: a name longer than [`limits::MAX_NAME_LEN`] was truncated.
+    ///
+    /// Remedy: have the program that made the document write a shorter name.
+    /// `tpdf repair` writes the name as it was cut.
     NameTruncated,
     /// 7.3.3: an integer outside `i64` was clamped to the nearest bound.
+    ///
+    /// Remedy: look at the object the warning names, whose number is no size or
+    /// count that a document can have. `tpdf repair` writes it clamped.
     IntOverflowClamped,
     /// 7.3.3: a real outside `f64`'s finite range was clamped to it.
+    ///
+    /// Remedy: look at the object the warning names, whose number is no measure
+    /// that a page can have. `tpdf repair` writes it clamped.
     RealOverflowClamped,
     /// 7.3.3: more than one sign character; any `-` present makes it negative.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`.
     DoubledSign,
     /// 7.3.3: exponent notation, which PDF does not permit, was evaluated.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, which writes the number out.
     ExponentNumber,
     /// 7.3.3: a malformed numeric read as its longest valid prefix, or as 0.
+    ///
+    /// Remedy: look at the object the warning names, whose number may have been
+    /// meant otherwise. `tpdf repair` writes it as it was read.
     MalformedNumberPrefix,
     /// 7.3.8.1: `stream` was not followed by CRLF or LF.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`.
     StreamKeywordBadEol,
     /// 7.3.8: a `stream` keyword followed something that was not a dictionary.
+    ///
+    /// Remedy: look at the object the warning names, whose stream is lost:
+    /// nothing says what it was. The program that made the document has to
+    /// write it again.
     StreamWithoutDict,
     /// 7.3.8.2: `/Length` was absent, negative, or of the wrong type. An
     /// indirect `/Length` is legal and common, and is not this.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, which states the length.
     StreamLengthMissing,
     /// 7.3.6/7.3.7: nesting exceeded [`limits::MAX_NEST_DEPTH`]; the container
     /// was skipped and read as null.
+    ///
+    /// Remedy: none in the engine, which reads nothing nested deeper. The
+    /// object the warning names is damaged, or made to exhaust its reader.
     DepthCapHit,
     /// An array exceeded [`limits::MAX_ARRAY_LEN`]; further elements dropped.
+    ///
+    /// Remedy: none in the engine, which reads no longer array. The object the
+    /// warning names is damaged, or made to exhaust its reader.
     ArrayCapHit,
     /// A dictionary exceeded [`limits::MAX_DICT_ENTRIES`]; further entries
     /// dropped.
+    ///
+    /// Remedy: none in the engine, which reads no larger dictionary. The object
+    /// the warning names is damaged, or made to exhaust its reader.
     DictCapHit,
     /// 7.3.6: an array ended at something other than `]`.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`. What the array lost is not in it.
     UnterminatedArray,
     /// 7.3.7: a dictionary ended at something other than `>>`.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`. What the dictionary lost is not in it.
     UnterminatedDict,
     /// A closing delimiter did not match the container it appeared in.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`.
     MismatchedClose,
     /// 7.3.7: a dictionary key position held something other than a name.
+    ///
+    /// Remedy: look at the object the warning names, which may lack an entry
+    /// that was meant. `tpdf repair` writes it as it was read.
     DictKeyNotName,
     /// 7.3.7: a dictionary key had no value; it was stored as null.
+    ///
+    /// Remedy: look at the object the warning names, which lacks the value of
+    /// that entry. `tpdf repair` writes it as it was read.
     MissingDictValue,
     /// 7.3.7: a key appeared twice; the later value replaced the earlier one.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, which writes the later value alone.
     DuplicateDictKey,
     /// A keyword appeared where an object was expected; read as null.
+    ///
+    /// Remedy: look at the object the warning names, which has a null where
+    /// something was meant. `tpdf repair` writes it as it was read.
     UnexpectedKeyword,
     /// A delimiter or unrecognizable token appeared where an object was
     /// expected; read as null.
+    ///
+    /// Remedy: look at the object the warning names, which has a null where
+    /// something was meant. `tpdf repair` writes it as it was read.
     UnexpectedToken,
     /// 7.3.10: an indirect object was not closed by `endobj`.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`.
     MissingEndobj,
     /// [`limits::MAX_WARNINGS`] was reached; later warnings were counted but
     /// not retained. Emitted exactly once per sink.
+    ///
+    /// Remedy: mend what the first warnings name, or write the file anew with
+    /// `tpdf repair`, and read it again.
     WarningCapReached,
 
     // ---- file structure (7.5) -------------------------------------------
     /// 7.5.2: `%PDF-` was not at byte 0. Every stored offset is short by the
     /// header's position, so that shift is tried first at every offset.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, which begins with the header. What stood before it
+    /// is left behind.
     HeaderNotAtStart,
     /// 7.5.2: no `%PDF-` header anywhere in the first
     /// [`limits::MAX_HEADER_SCAN`] bytes.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`. Look whether the file is whole, since its
+    /// beginning is not.
     HeaderMissing,
     /// 7.5.5: no `startxref` in the last [`limits::STARTXREF_SCAN_MAX`] bytes.
+    ///
+    /// Remedy: get a whole copy of the file, which may lack its end.
+    /// `tpdf repair` writes what is there, with a table of its own.
     StartxrefMissing,
     /// 7.5.5: `startxref` named an offset that is not a cross-reference
     /// section.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`.
     StartxrefUnusable,
     /// 7.5.4/7.5.8: the section at this offset is neither a table nor a
     /// cross-reference stream; the chain stopped here.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has every object that is in the file.
     XrefUnreadable,
     /// 7.5.4: a subsection header was not `first count`.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has every object that is in the file.
     XrefSubsectionMalformed,
     /// 7.5.4: an entry did not read as `offset generation n|f`. Entries are
     /// resynchronized on the grammar, so 19- and 21-byte entries are fine and
     /// this means something worse.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has every object that is in the file.
     XrefEntryMalformed,
     /// 7.5.4: the table was not followed by `trailer`.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, which writes a trailer.
     XrefTrailerMissing,
     /// 7.5.8.2: `/W` was absent, not an array of non-negative integers, or
     /// described a zero-width entry.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has every object that is in the file.
     XrefStreamWidthsBad,
     /// 7.5.8.2: `/Index` was not an array of integer pairs; the default
     /// `[0 /Size]` was used.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has every object that is in the file.
     XrefStreamIndexBad,
     /// 7.5.8: the decoded stream ended mid-entry; the entries read so far were
     /// kept.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has every object that is in the file.
     XrefStreamTruncated,
     /// 7.5.8.3: an entry type other than 0, 1 or 2 was read as a reference to
     /// the null object.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`. The entry may be of a later version of PDF than
+    /// this engine reads.
     XrefStreamUnknownType,
     /// 7.5.6: a `/Prev` link pointed at a section already visited.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has every object that is in the file.
     XrefPrevCycle,
     /// 7.5.6: a `/Prev` value was not a usable offset.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has the objects of the earlier
+    /// revisions too.
     XrefPrevBad,
     /// The chain of `/Prev` links went past [`limits::MAX_XREF_CHAIN`]
     /// sections, or its sections together past the file's own length or
     /// [`limits::MAX_XREF_DECODED`]; the rest of it was ignored.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, which has one table in place of the chain.
     XrefChainCapHit,
     /// 7.5.8.4: the `/XRefStm` of a hybrid file was unreadable; the classic
     /// entries of that revision still apply.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has the objects that only the unread
+    /// section placed.
     HybridXrefStmUnreadable,
 
     // ---- object loading --------------------------------------------------
     /// The bytes at a cross-reference offset are not this object's `N G obj`
     /// header.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has each object where it is.
     ObjectHeaderMismatch,
     /// An object was located through the repair scanner rather than the
     /// cross-reference table (ladder level 2).
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has each object where it is.
     ObjectRepaired,
     /// An object could be found neither in the table nor by the scanner; it
     /// reads as null.
+    ///
+    /// Remedy: get a whole copy of the file, which refers to an object that is
+    /// not in it. What names it goes without.
     ObjectMissing,
     /// An object was re-entered while it was still loading — a `/Length` into
     /// its own stream, a self-referential dictionary. It reads as null.
+    ///
+    /// Remedy: look at the object the warning names, which is made of itself.
+    /// The program that made the document has to write it again.
     ObjectCycle,
     /// [`limits::MAX_LOAD_DEPTH`] nested loads; this one reads as null.
+    ///
+    /// Remedy: look at the object the warning names, which takes too many
+    /// others to read. The program that made the document has to write it
+    /// again.
     LoadDepthCapHit,
     /// [`limits::MAX_RESOLVE_DEPTH`] `Ref → Ref` hops; the chain reads as null.
+    ///
+    /// Remedy: look at the object the warning names, a reference to a
+    /// reference. The program that made the document has to write it again.
     ResolveDepthCapHit,
 
     // ---- object streams (7.5.7) -----------------------------------------
     /// The container named by a type-2 entry is not a stream.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`. An object that is found nowhere else is lost.
     ObjStmNotAStream,
     /// 7.5.7: `/N` or `/First` was absent or unusable; the pairs were
     /// recovered by lexing until they stopped making sense.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, with the objects that were recovered.
     ObjStmHeaderBad,
     /// 7.5.7: fewer pairs were readable than `/N` claimed; what parsed was
     /// kept.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, with the objects that were recovered.
     ObjStmPairsTruncated,
     /// 7.5.7: a pair's offset falls outside the decompressed stream.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`. The object is lost.
     ObjStmEntryOutOfRange,
     /// 7.5.7: the pair at the index a type-2 entry named holds a different
     /// object number; the stream was searched by number instead.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has each object where it is.
     ObjStmIndexMismatch,
     /// 7.5.7: a contained object is itself a stream, which 7.5.7 forbids; the
     /// entry was skipped.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`. The object is lost.
     ObjStmEntryIsStream,
 
     // ---- stream data (7.3.8.2) ------------------------------------------
     /// `/Length` did not end at `endstream`; the extent was recovered by
     /// scanning forward. Both lengths are carried so the damage is visible.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, which states the length that was found.
     StreamLengthRecovered {
         /// What `/Length` claimed, once resolved. `None` when it resolved to
         /// nothing usable.
@@ -247,19 +476,34 @@ pub enum WarningKind {
     },
     /// No `endstream` follows the data at all; it was truncated at the next
     /// `N G obj` header or at end of buffer.
+    ///
+    /// Remedy: get a whole copy of the file, which may end inside the stream.
+    /// `tpdf repair` writes what is there.
     StreamEndstreamMissing,
     /// An indirect `/Length` resolved to something that is not a non-negative
     /// integer.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, which states the length that was found.
     StreamLengthNotAnInteger,
 
     // ---- filters (7.4) ---------------------------------------------------
     /// `/Filter` named something this crate has no decoder for; the chain
     /// stops there and the bytes decoded so far come back. Or it named more
     /// filters than are read, [`crate::limits::MAX_FILTERS`], and none is undone.
+    ///
+    /// Remedy: have the program that made the document write the stream with a
+    /// filter of ISO 32000-2 Table 6. What the stream was to hold is not read.
     FilterUnknown,
     /// `/DecodeParms` could not describe any stream; the chain stops there.
+    ///
+    /// Remedy: have the program that made the document write the stream again.
+    /// What it was to hold is not read.
     FilterParamsBad,
     /// An image codec terminated the chain: the bytes come back still encoded.
+    ///
+    /// Remedy: ask for the picture by `Page::images` or
+    /// `Document::image_samples`, which decode it.
     ImageCodecNotDecoded,
     /// One leniency performed by [`tinker_pdf_filters`] while decoding.
     Filter(tinker_pdf_filters::Warning),
@@ -271,14 +515,18 @@ pub enum WarningKind {
     CMap(tinker_pdf_font::cmap::Warning),
     /// 9.7.5.2: a name was used where a predefined CMap was expected and the
     /// registry does not define it. Nothing was substituted, so the font maps
-    /// no codes at all — which is the point. The alternative, and what this
-    /// engine used to do, is to guess a codespace and hand back the code as
-    /// its own CID: text that lays out and reads as gibberish, indexed by a
-    /// CMap nobody wrote, reported by nothing.
+    /// no codes at all.
+    ///
+    /// To guess a codespace and hand back the code as its own CID would be text
+    /// that lays out and reads as gibberish, indexed by a CMap nobody wrote.
     ///
     /// The [`Name`] is the CMap's, resolvable through
     /// [`crate::CosDocument::name_bytes`] — a warning that cannot say *which*
     /// CMap is missing is not actionable (ruling 10).
+    ///
+    /// Remedy: have the program that made the document embed the CMap, or name
+    /// one of ISO 32000-2 Table 116. The font's text is neither drawn nor
+    /// extracted until then.
     PredefinedCMapUnknown(Name),
     /// 9.7.5.2: the registry defines this CMap and **this build did not
     /// compile its table in** (`cmap-predefined` off). Its codespace ranges
@@ -287,12 +535,18 @@ pub enum WarningKind {
     /// it. Distinct from [`WarningKind::PredefinedCMapUnknown`] because "we
     /// left it out" and "no such CMap" are different problems with different
     /// fixes.
+    ///
+    /// Remedy: build the engine with the feature `cmap-predefined`, which has
+    /// the tables of every predefined CMap.
     PredefinedCMapApproximate(Name),
     /// 9.6.2.3: a font embeds a whole multiple-master Type 1 program where
     /// the clause asks an `/MMType1` font for a snapshot of one instance, and
     /// the program was drawn at the instance this names
     /// (`docs/design/type42-and-multiple-master.md`). Reported once a font,
     /// the [`Warning`]'s object the font's dictionary where it has one.
+    ///
+    /// Remedy: none is needed where the page looks as it should. Otherwise have
+    /// the program that made the document embed the one instance it means.
     MultipleMasterInstance(MultipleMasterInstance),
     /// 9.9: a font's embedded program is a Type 42 program — a TrueType face
     /// wrapped in a PostScript font dictionary, Adobe's TN #5012, which Table
@@ -300,6 +554,9 @@ pub enum WarningKind {
     /// face it wraps (`docs/design/type42-and-multiple-master.md`). Reported
     /// once a font, the [`Warning`]'s object the font's dictionary where it
     /// has one.
+    ///
+    /// Remedy: none is needed: the font is drawn. A program that makes such a
+    /// document should embed the TrueType face itself (Table 124).
     Type42Program(ProgramKey),
 
     // ---- functions (7.10) ------------------------------------------------
@@ -313,29 +570,52 @@ pub enum WarningKind {
     /// resolvable through [`crate::CosDocument::name_bytes`]: a warning that
     /// cannot say *which* token is not actionable (ruling 10). Reported once a
     /// function, the [`Warning`]'s object the function's stream.
+    ///
+    /// Remedy: have the program that made the document write the function with
+    /// the operators of Table 42 alone. What the function colours is drawn
+    /// without it.
     CalculatorTokenRefused(CalculatorToken, Name),
 
     // ---- the leniency ladder ---------------------------------------------
     /// No trailer dictionary was found; one was assembled from what the
     /// scanner recovered.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`. Look whether the file is whole, since its end may
+    /// be missing.
     TrailerSynthesized,
     /// No `/Root` anywhere; the `/Type /Catalog` object at the highest offset
     /// was taken as the catalog.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose trailer names the catalog.
     RootSynthesized,
     /// Neither a `/Root` nor a catalog could be found. The document opens, but
     /// nothing above this layer can walk it.
+    ///
+    /// Remedy: get a whole copy of the file: this one lacks what its pages are
+    /// found by.
     RootMissing,
     /// Ladder level 3: the cross-reference tables were discarded and the whole
     /// buffer was scanned for objects.
+    ///
+    /// Remedy: write the file anew: `tpdf repair`, or a save of
+    /// `Document::repaired`, whose table has every object that is in the file.
     DocumentRescanned,
     /// Annex F: a file declares itself linearized and its `/L` is not the
     /// length of the file, so it was updated after it was linearized and must
     /// be read as an ordinary one. The head-only fast path stands down.
+    ///
+    /// Remedy: none is needed. To have the first page come first again, save it
+    /// with `WriteOptions::linearize`, as `tpdf linearize` does.
     LinearizedLengthMismatch,
     /// Annex F: the linearization parameter dictionary is there and does not
     /// describe a file this reader can open from its head alone. The generic
     /// path reads it instead, which is what every other reader would have
     /// done anyway.
+    ///
+    /// Remedy: none is needed. To have the first page come first again, save it
+    /// with `WriteOptions::linearize`, as `tpdf linearize` does.
     LinearizedParametersUnusable,
     /// Annex F: the primary hint stream `/H` names could not be read, so a
     /// page other than the first is reached through the main cross-reference
@@ -346,6 +626,10 @@ pub enum WarningKind {
     /// are cases [`crate::validate`] already reports on their own terms. What
     /// this records is the *consequence*: the accelerator stood down and the
     /// generic path paid for the tail (ruling 10).
+    ///
+    /// Remedy: none is needed. To have each page found from the head of the
+    /// file again, save it with `WriteOptions::linearize`, as `tpdf linearize`
+    /// does.
     LinearizedHintsUnusable,
     /// Annex F: the page offset hint table pointed at bytes that are not the
     /// page it claimed, so the page tree was walked instead.
@@ -355,6 +639,10 @@ pub enum WarningKind {
     /// whose leading object is not a page leaf with its own `/MediaBox` and
     /// `/Resources` buys nothing, and a page built from it would be the wrong
     /// page rather than a cheaper one.
+    ///
+    /// Remedy: none is needed. To have each page found from the head of the
+    /// file again, save it with `WriteOptions::linearize`, as `tpdf linearize`
+    /// does.
     LinearizedPageHintRejected,
     /// A streamed document needed every byte and fetched them.
     ///
@@ -368,6 +656,9 @@ pub enum WarningKind {
     ///
     /// Never emitted for a document opened from a buffer, which had them all
     /// from the start.
+    ///
+    /// Remedy: none is needed for this read. To read such a document a part at
+    /// a time, have it saved once with sound tables (`tpdf repair`).
     WholeFileFetched,
 
     // ---- variable text (12.7.4.3) ----------------------------------------
@@ -386,6 +677,9 @@ pub enum WarningKind {
     /// nothing, so a document whose Arabic field had been replaced by
     /// question marks was indistinguishable, to every caller, from one that
     /// had been filled correctly.
+    ///
+    /// Remedy: name a font in the field's `/DA` that has the character, and
+    /// fill the field again.
     FieldCharacterUnrepresentable {
         /// The character the font could not draw.
         character: char,
@@ -399,15 +693,24 @@ pub enum WarningKind {
     /// of (`/Params /CheckSum`, the MD5 Table 45 asks for): the file was damaged
     /// or changed since, or what is stated is no checksum of it. The bytes are
     /// handed over all the same.
+    ///
+    /// Remedy: hold the file to a copy of where it came from. To state what it
+    /// is now, embed it again with `DocumentEditor::replace_attached_file`.
     EmbeddedFileChecksum,
     /// An embedded file is longer or shorter than its stream says
     /// (`/Params /Size`, Table 45). The bytes there are are the file.
+    ///
+    /// Remedy: hold the file to a copy of where it came from. To state what it
+    /// is now, embed it again with `DocumentEditor::replace_attached_file`.
     EmbeddedFileSize,
 
     // ---- the widths of a composite font (9.7.4.3) ----------------------------
     /// The `/W` or the `/W2` of a font has more numbers, with those of the lists that
     /// it names as often as it does, than an array has ([`limits::MAX_ARRAY_LEN`]),
     /// and those from there on were not read.
+    ///
+    /// Remedy: have the program that made the document write the widths again.
+    /// The glyphs past those that were read stand at the font's default width.
     FontWidthsTruncated,
 }
 

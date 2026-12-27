@@ -39,6 +39,9 @@ pub enum FaceWarning {
     /// Some of a text is shown in another face than the rest of its run: the
     /// run's own font has no code or no glyph for it, nor has one of a
     /// paragraph's that would do.
+    ///
+    /// Remedy: hand in a font that has all of the text, where it is to look
+    /// alike.
     Fallback {
         /// The run, as the page was read.
         object: ObjectId,
@@ -50,6 +53,9 @@ pub enum FaceWarning {
     /// Some of a text is there to be read, searched and copied, and no face at
     /// hand draws it: it is shown in a font no program of which is written, for
     /// which a reader draws what it has.
+    ///
+    /// Remedy: hand in a font that has the characters with
+    /// `Document::with_fonts`, and make the edit again.
     NotDrawn {
         /// The run, as the page was read.
         object: ObjectId,

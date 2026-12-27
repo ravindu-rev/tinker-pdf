@@ -123,6 +123,9 @@ pub struct ColourLeft {
 pub enum WhyLeft {
     /// It is not read: a stream of the page does not decode, or a shading, or a colorant, has
     /// no function that gives its colours.
+    ///
+    /// Remedy: get a whole copy of the file, or have the program that made it
+    /// write that stream again.
     Unread,
     /// The page or the stream, with what it draws, would come out larger than it
     /// may: [`tinker_pdf_content::splice::MAX_REPLACED_BYTES`] more in one stream, or
@@ -130,10 +133,15 @@ pub enum WhyLeft {
     /// told apart ([`tinker_pdf_content::filter::MAX_PLACES`]); or it is an image with more samples
     /// than are converted, or a shading, or names a colorant, that would take more of them to
     /// state.
+    ///
+    /// Remedy: convert the colours of a part of the document's pages at a time.
     TooLarge,
     /// It is an image with a mask that no other could have: what the samples of a JPEG 2000
     /// codestream say of its opacity beside an `/SMask`, of which an image has one or the
     /// other (Table 89), or of an inline image, which has neither (8.9.7).
+    ///
+    /// Remedy: write the image with an `/SMask` in place of the mask it has,
+    /// and convert it then.
     Masked,
 }
 

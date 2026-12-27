@@ -25,6 +25,9 @@ pub enum LegacyCipher {
 }
 
 /// What is weak about an encryption a save was asked for.
+///
+/// Remedy: encrypt at revision 6 (`Encryption`), with AES and a key of 256
+/// bits. The older ones are for a reader that has nothing else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EncryptionWeakness {
@@ -97,6 +100,9 @@ impl core::fmt::Debug for LegacyEncryption {
 ///
 /// Which character is said by its place, counting from zero, and not by itself:
 /// an error is a thing that gets logged.
+///
+/// Remedy: choose a password of the characters that PDFDocEncoding has, or
+/// encrypt at revision 6 (`Encryption`), which takes any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LegacyPasswordError {

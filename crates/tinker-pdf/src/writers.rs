@@ -167,6 +167,8 @@ pub enum OutputWarning {
     /// Of a `layout-text`.
     Layout(LayoutWarning),
     /// A `layout-text` is in an encoding that lacks some of its characters.
+    ///
+    /// Remedy: ask for UTF-8, which has them all, in [`OutputOptions::layout`].
     Encoding {
         /// How many were written as others that stand for them.
         transliterated: usize,
@@ -192,30 +194,42 @@ pub enum OutputWarning {
 #[non_exhaustive]
 pub enum OutputError {
     /// No format is called so ([`OutputFormat::all`]).
+    ///
+    /// Remedy: ask for one of those that [`OutputFormat::all`] lists.
     UnknownFormat {
         /// The name that was asked for.
         name: String,
     },
     /// The document has no such page.
+    ///
+    /// Remedy: ask for pages below [`Document::page_count`].
     NoSuchPage {
         /// The page, from 0.
         page: u32,
     },
     /// The page is no picture that the format has.
+    ///
+    /// Remedy: draw the page smaller ([`RenderOptions::scale`]), or ask for `png`.
     NotAPicture {
         /// The page, from 0.
         page: u32,
     },
     /// The page was written before, and each page of the file is told from the others by
     /// its number in the document.
+    ///
+    /// Remedy: write each page once, or in a second file.
     PageAgain {
         /// The page, from 0.
         page: u32,
     },
     /// No page was written, and a file of the format has one.
+    ///
+    /// Remedy: write a page before the end.
     NoPages,
     /// The format is of a whole document, and other pages were written than all that there
     /// are, in their order.
+    ///
+    /// Remedy: write every page in turn, or make a document of the pages that are wanted.
     NotTheWhole,
     /// The document has no semantic HTML.
     AccessibleHtml(AccessibleHtmlError),
@@ -224,6 +238,8 @@ pub enum OutputError {
     /// A stream of PWG Raster has no such page.
     Pwg(PwgError),
     /// A page is drawn in square pixels, and [`OutputOptions::pwg`] says that they are not.
+    ///
+    /// Remedy: state one resolution for both directions.
     Resolutions {
         /// [`PwgPage::cross_feed_resolution`].
         cross_feed: u32,

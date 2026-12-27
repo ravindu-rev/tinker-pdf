@@ -55,12 +55,20 @@ pub struct PageLabelRange {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PageLabelError {
     /// The trailer has no `/Root` naming a catalog to hang the tree on.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     NoCatalog,
     /// No range starts at page 0. 12.4.2: "the tree shall include a value for
     /// page index 0", because a page before the first range has no label and
     /// a reader shows it as nothing at all.
+    ///
+    /// Remedy: begin the first range at page 0.
     NoFirstPage,
     /// A range starts at a page the document does not have.
+    ///
+    /// Remedy: leave the range out, or begin it at a page that the document
+    /// has. Pages count from 0.
     PastLastPage {
         /// The range's first page.
         first_page: u32,
@@ -68,6 +76,8 @@ pub enum PageLabelError {
         pages: u32,
     },
     /// A range numbers from 0 (Table 159: `/St` shall be at least 1).
+    ///
+    /// Remedy: number the range from 1 or more.
     StartBelowOne {
         /// The range's first page.
         first_page: u32,

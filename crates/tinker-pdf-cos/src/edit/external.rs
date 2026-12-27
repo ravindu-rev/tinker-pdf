@@ -14,10 +14,16 @@ use crate::write::StreamData;
 #[non_exhaustive]
 pub enum InternaliseError {
     /// The object is no stream whose bytes are in another file.
+    ///
+    /// Remedy: none is needed: the stream's bytes are in the document already,
+    /// or it is no stream.
     NotExternal,
     /// Its `/FFilter` has a `/Crypt` filter other than `/Identity` (7.4.10): the
     /// file is ciphertext under one of the document's crypt filters, which what is
     /// written here need not be.
+    ///
+    /// Remedy: decrypt the file with what encrypted it, and write the stream
+    /// anew with `DocumentEditor::put_stream`.
     Encrypted,
 }
 

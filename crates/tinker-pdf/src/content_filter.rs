@@ -339,6 +339,8 @@ impl ContentEdits<'_> {
 #[non_exhaustive]
 pub enum FilterError {
     /// The document has no such page.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoSuchPage {
         /// The page asked for.
         page: u32,
@@ -346,6 +348,8 @@ pub enum FilterError {
         pages: u32,
     },
     /// The document has no stream there that decodes.
+    ///
+    /// Remedy: name a stream that the document has. `tpdf objects` lists them.
     NoSuchStream {
         /// The object asked for.
         stream: ObjRef,
@@ -358,14 +362,21 @@ pub enum FilterError {
     /// [`MAX_DRAWN_BYTES`] with what the [`Pass`] wrote before. Or a rewriting of the whole
     /// document would have more than that to copy before it begins, or more than as much
     /// again for what stays as it was to draw what it drew.
+    ///
+    /// Remedy: have the filter write less, or filter fewer pages at a time.
     TooLarge {
         /// How many bytes that is.
         bytes: usize,
     },
     /// The filter changes one stream in more places than are told apart
     /// ([`tinker_pdf_content::filter::MAX_PLACES`]).
+    ///
+    /// Remedy: have the filter change fewer places in one stream, or go over it
+    /// twice.
     TooMany,
     /// What is to be kept of the pages, or taken out of them, has no area.
+    ///
+    /// Remedy: give an area that has some.
     NoArea,
 }
 

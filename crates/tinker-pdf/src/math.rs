@@ -161,16 +161,24 @@ pub enum MathWarning {
     /// The zone holds more than [`MAX_MATH_GLYPHS`] glyphs and bars, or
     /// stands on a page that heaps so many on one another that its zones
     /// cannot be told apart. It was not read.
+    ///
+    /// Remedy: read the zone as a picture: render the part of the page that it
+    /// is on.
     ZoneTooLarge {
         /// How many it holds.
         glyphs: usize,
     },
     /// Some of it nests deeper than [`MAX_MATH_DEPTH`], and is answered as its
     /// tokens side by side.
+    ///
+    /// Remedy: none is needed for the characters: they are all there.
     NestedTooDeep,
     /// The page draws rules that were not read: more of them than
     /// [`crate::tables::MAX_TABLE_RULES`], or some under a clip that is no
     /// rectangle. A fraction whose bar is one of them reads as two lines.
+    ///
+    /// Remedy: read the zone as a picture: render the part of the page that it
+    /// is on.
     RulesUnread {
         /// How many.
         rules: usize,

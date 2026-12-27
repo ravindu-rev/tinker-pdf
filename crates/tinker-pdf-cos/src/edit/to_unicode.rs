@@ -38,14 +38,21 @@ pub enum ToUnicodeError {
     /// The object is no font a content stream selects (9.5): it is no
     /// dictionary, or its `/Subtype` is not that of a simple font or of a
     /// Type 0 font. A composite font's descendant is one of these.
+    ///
+    /// Remedy: name the font's own object, not that of its descendant or of its
+    /// program.
     NotAFont,
     /// The font is a composite one whose `/Encoding` is no CMap this build
     /// reads (9.7.5), so that which codes a string of it shows is not known,
     /// and neither is what a CMap over them would say.
+    ///
+    /// Remedy: none in the engine: what the font's strings show is not known.
     EncodingUnread,
     /// What the font would state is more than a `/ToUnicode` is written with:
     /// more than 65 536 codes, or a million UTF-16 units of text; or finding
     /// out what it states already is too dear.
+    ///
+    /// Remedy: none in the engine, which writes no larger map.
     TooLarge,
 }
 

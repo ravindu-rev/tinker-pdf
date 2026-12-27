@@ -111,8 +111,13 @@ pub enum Error {
     /// The magic is the only signature tar has, so a reader that did not
     /// require it would accept any file whose first 512 bytes happen to
     /// checksum — which for an all-zero block they do.
+    ///
+    /// Remedy: look at what the file is: it is no tar archive, or one of the
+    /// oldest kind, which does not say that it is one.
     NotATar,
     /// Past [`Limits::max_entries`].
+    ///
+    /// Remedy: raise `Limits::max_entries`, or pack fewer files.
     TooManyEntries,
 }
 
@@ -132,6 +137,8 @@ impl std::error::Error for Error {}
 #[non_exhaustive]
 pub enum EntryError {
     /// No entry with that index. A caller's bug rather than a file's.
+    ///
+    /// Remedy: ask for an entry that the archive lists. Entries count from 0.
     NoSuchEntry,
     /// A sparse file (GNU type `S`, or PAX `GNU.sparse.*`).
     ///
@@ -139,14 +146,23 @@ pub enum EntryError {
     /// reader that ignored the flag would hand back: bytes in the wrong places
     /// are a picture that decodes to the wrong thing, where a refusal is a
     /// placeholder page that says so.
+    ///
+    /// Remedy: pack the file again whole, as `tar` does without `--sparse`.
     Sparse,
     /// A multi-volume continuation (GNU type `M`). The fragment that happens
     /// to be here is not the file.
+    ///
+    /// Remedy: unpack the whole set, and pack the files into one archive.
     MultiVolume,
     /// An entry that holds no file data: a directory, a link, a device node,
     /// or a type flag this build does not know.
+    ///
+    /// Remedy: ask for a file: a folder or a link has no bytes.
     NotAFile,
     /// The archive ends before the entry's declared size.
+    ///
+    /// Remedy: get the archive again from where it came: this copy is cut
+    /// short.
     Truncated,
 }
 
@@ -178,9 +194,14 @@ pub enum Warning {
     /// The walk **stops** here rather than continuing: a tar has no directory,
     /// so a header that does not checksum is the point past which nothing can
     /// be located, and everything before it is still an answer.
+    ///
+    /// Remedy: get the archive again from where it came: this copy is damaged.
     HeaderChecksumFailed { index: usize },
     /// A type flag outside the set POSIX 1003.1 and GNU define. The entry is
     /// listed and refuses at [`Archive::read`].
+    ///
+    /// Remedy: none is needed for the other files. Pack this one again as an
+    /// ordinary file, where it is one.
     UnknownTypeFlag { index: usize, flag: u8 },
     /// A name that is not UTF-8, decoded byte for byte as ISO-8859-1 instead.
     ///
@@ -189,20 +210,32 @@ pub enum Warning {
     /// ordinary rather than damaged. The fallback is total and deterministic,
     /// which is what ruling 4 needs from it; it is warned about because the
     /// name is what decides page order.
+    ///
+    /// Remedy: none is needed for what the files hold. The order of the pages
+    /// goes by their names.
     NameNotUtf8 { index: usize },
     /// A name past [`Limits::max_name_len`], truncated to it.
+    ///
+    /// Remedy: give the files shorter names, where the order of the pages goes
+    /// by them.
     NameTruncated { index: usize },
     /// The archive ends without the two zero blocks POSIX 1003.1 requires.
     ///
     /// Tolerated because a truncated tar still holds the entries it has, and
     /// because a great many writers emit one zero block or none.
+    ///
+    /// Remedy: look whether every file is there: the archive may be cut short.
     NoEndOfArchive,
     /// A PAX record this build does not act on. Counted once per archive
     /// rather than per record: a header of forty `SCHILY.*` fields has one
     /// thing worth saying about it.
+    ///
+    /// Remedy: none is needed: it says nothing of what the files hold.
     PaxRecordIgnored,
     /// A PAX or GNU pseudo-entry that describes nothing, because the archive
     /// ends after it. Its name and size are dropped.
+    ///
+    /// Remedy: look whether every file is there: the archive may be cut short.
     DanglingExtendedHeader { index: usize },
 }
 

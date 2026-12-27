@@ -61,6 +61,9 @@ pub enum Kind {
 pub struct Type {
     /// Its path from the facade's root.
     pub path: String,
+    /// The source it is written in, and what it is called there.
+    pub file: String,
+    pub name: String,
     /// The path Rust has it at, which differs from it for one of several a
     /// generic type is, and the types that one is of.
     pub base: String,
@@ -330,6 +333,8 @@ impl<'a> Walker<'a> {
         traits.extend(self.implemented(def));
         Some(Type {
             path: path.to_string(),
+            file: def.file.clone(),
+            name: def.name.clone(),
             base: path.to_string(),
             args: Vec::new(),
             kind,

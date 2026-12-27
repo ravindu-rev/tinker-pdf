@@ -51,6 +51,8 @@ pub const ADOBE_LENGTH: usize = 1024;
 pub enum KeyDefect {
     /// The package document has no unique identifier, so §4.4.3's key has no
     /// input at all.
+    ///
+    /// Remedy: have the book's package document state its unique identifier.
     NoIdentifier,
     /// The unique identifier is not a UUID, which Adobe's algorithm requires
     /// and OCF's does not.
@@ -60,6 +62,8 @@ pub enum KeyDefect {
     /// obfuscated the Adobe way does not — so a reading system that reported
     /// "the key failed" for both would send a publisher looking in the wrong
     /// place.
+    ///
+    /// Remedy: have the font obfuscated as the IDPF does it, or left as it is.
     IdentifierIsNotAUuid,
 }
 

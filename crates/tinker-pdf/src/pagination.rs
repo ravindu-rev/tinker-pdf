@@ -148,9 +148,14 @@ pub enum PaginationError {
         error: TokenError,
     },
     /// None of the texts of a Bates numbering has the token `{bates}`.
+    ///
+    /// Remedy: write `{bates}` where the number is to stand.
     NoNumber,
     /// The style's size or its leading is none text can be set with, or a
     /// document cannot embed one of its fonts.
+    ///
+    /// Remedy: give a finite size and leading of more than 0, and a font that
+    /// may be embedded.
     Style,
     /// The document claims to be PDF/A, and what was to be drawn is not
     /// allowed in one: what the builder refused.
@@ -158,6 +163,9 @@ pub enum PaginationError {
     /// The document as the editor has it could not be read.
     Unreadable(OpenError),
     /// A page could not be drawn on.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     Page,
 }
 

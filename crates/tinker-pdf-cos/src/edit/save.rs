@@ -1273,17 +1273,24 @@ pub enum SaveRefusal {
     /// The save would write an encrypted document's plaintext — or what was
     /// copied in from one — with no encryption, without being asked to
     /// decrypt.
+    ///
+    /// Remedy: give the save an encryption (`WriteOptions::encryption`). Where
+    /// it is to be decrypted, ask `DocumentEditor::check_decrypt` first.
     WouldDecrypt,
     /// The save would replace or remove the encryption of a document opened
     /// with the user's authority, from whom the owner withholds permissions:
     /// `permissions` is what the user holds, and [`SaveRefusal::withheld`]
     /// names the rest.
+    ///
+    /// Remedy: authenticate with the owner's password.
     OwnerAuthorityNeeded {
         /// The permissions the user holds (Table 22).
         permissions: Permissions,
     },
     /// [`DocumentEditor::check_decrypt`] on a document that is not
     /// encrypted.
+    ///
+    /// Remedy: none is needed: there is nothing to decrypt.
     NotEncrypted,
 }
 

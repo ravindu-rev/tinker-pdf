@@ -51,6 +51,8 @@ const NONE: u32 = u32::MAX;
 const FROM_1904: i64 = 2_082_844_800;
 
 /// Why something of a book cannot be read.
+///
+/// Remedy: get the book again from where it came: this copy is damaged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MobiError {
@@ -61,9 +63,13 @@ pub enum MobiError {
     RecordOutOfPlace(usize),
     /// The database is none of a book's: its type and its creator are neither
     /// `BOOK` and `MOBI` nor those of a PalmDOC, `TEXt` and `REAd` or `TlDc`.
+    ///
+    /// Remedy: look at what the file is: it is no book of this format.
     NotABook,
     /// There is no such record in the database, or, asked for one of the text, none in
     /// that.
+    ///
+    /// Remedy: ask for a record that the book has. Records count from 0.
     NoSuchRecord(usize),
     /// The first record ends inside a header that is in it, or the header says that it
     /// is shorter than what says so.
@@ -72,13 +78,23 @@ pub enum MobiError {
     TooFewRecords,
     /// The text is compressed in a way that none of the format's numbers, which this is,
     /// stands for.
+    ///
+    /// Remedy: read the book with the program that made it, or have it as EPUB.
     UnknownCompression(u16),
     /// The text is compressed by *HUFF/CDIC*, which is not read here.
+    ///
+    /// Remedy: have the book written as EPUB, or as MOBI with the older
+    /// compression.
     HuffmanCompressed,
     /// The text is encrypted, by the scheme of this number.
+    ///
+    /// Remedy: read the book with the program that has its key. The engine has
+    /// none.
     Encrypted(u16),
     /// The header names an encoding, by this number, that is neither windows-1252
     /// (1252) nor UTF-8 (65001).
+    ///
+    /// Remedy: have the book written as EPUB, or in UTF-8.
     UnknownEncoding(u32),
     /// The header says that it has records of metadata and they do not stand behind it,
     /// or one of them is not in them whole.

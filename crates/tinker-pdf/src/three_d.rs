@@ -544,10 +544,16 @@ pub struct NodeState {
 #[non_exhaustive]
 pub enum ArtworkError {
     /// The annotation names no stream.
+    ///
+    /// Remedy: have the program that made the document write the artwork again.
     NoStream,
     /// The stream's data cannot be read.
+    ///
+    /// Remedy: get a whole copy of the file.
     Unreadable,
     /// It is in a format that is not read here.
+    ///
+    /// Remedy: have the artwork written as U3D.
     Format(ArtworkFormat),
     /// Its bytes are not what they should be.
     Scene(scene::SceneError),

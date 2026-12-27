@@ -406,6 +406,8 @@ pub struct ObjectScope {
 #[non_exhaustive]
 pub enum ReadError {
     /// The document has no such page.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoSuchPage {
         /// The page asked for.
         page: u32,
@@ -639,32 +641,47 @@ pub struct Edited {
 #[non_exhaustive]
 pub enum EditError {
     /// The page was read from an editor of another document.
+    ///
+    /// Remedy: read the page from the editor that is to change it.
     OtherDocument,
     /// The editor no longer has the page.
+    ///
+    /// Remedy: read the pages again: this one was deleted.
     PageGone,
     /// The page's content has changed since it was read, or that of a form it or
     /// what is to be drawn on it draws: read it again.
+    ///
+    /// Remedy: read the page again, and make the edits on what it is now.
     Stale,
     /// The edits would write more into one stream than the 64 MiB one splice
     /// may ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]), or as much into
     /// copies of forms, one for each thing the placements of a form come to but
     /// the first: a list for each few of them writes less at once.
+    ///
+    /// Remedy: apply the edits a few at a time.
     TooLarge {
         /// How many bytes they would write.
         bytes: usize,
     },
     /// The page draws no such object.
+    ///
+    /// Remedy: name an object that the page's listing has.
     NoSuchObject {
         /// The name that names none.
         object: ObjectId,
     },
     /// The page has no such paragraph.
+    ///
+    /// Remedy: name a paragraph that the page's listing has.
     NoSuchParagraph {
         /// The place among [`PageObjects::paragraphs`] there is none at.
         paragraph: usize,
     },
     /// A text is to name the one paragraph of the page that holds it
     /// ([`WhichParagraph::Holding`]), and none does or more than one.
+    ///
+    /// Remedy: give more of the text, so that one paragraph alone holds it, or
+    /// name it by its number.
     NotOneParagraph {
         /// The text.
         holding: String,
@@ -673,6 +690,9 @@ pub enum EditError {
     },
     /// There is no room for the text in the paragraph's own box, nor in the area given
     /// for more of it ([`ParagraphEdit::area`]).
+    ///
+    /// Remedy: give the text more room (`page_objects::ParagraphEdit::area`), a
+    /// smaller size, or fewer words.
     Overflow {
         /// The paragraph, by its place among [`PageObjects::paragraphs`].
         paragraph: usize,
@@ -682,6 +702,8 @@ pub enum EditError {
     },
     /// An edit names an object an edit before it in the list removed, or one
     /// drawn by a form that was.
+    ///
+    /// Remedy: leave out the edit of what an earlier one removes.
     Removed {
         /// The object.
         object: ObjectId,
@@ -689,6 +711,8 @@ pub enum EditError {
     /// An object is to be moved to a place in another stream than it is drawn by,
     /// out of its form or into one: a copy drawn there and the object removed do
     /// that.
+    ///
+    /// Remedy: draw a copy of the object there, and remove this one.
     AnotherStream {
         /// The object.
         object: ObjectId,
@@ -701,6 +725,9 @@ pub enum EditError {
     /// begins at, or a clip it left waiting. Of a form, what is drawn inside it
     /// cannot be changed there: it is drawn inside a path, or it or a form it is
     /// drawn with draws itself again (8.10.1), which a copy would not.
+    ///
+    /// Remedy: change the object together with those that it is drawn among, or
+    /// draw it anew.
     Entangled {
         /// The object.
         object: ObjectId,
@@ -708,6 +735,8 @@ pub enum EditError {
     /// The run cannot be drawn so but in a text object of its own, and the one
     /// it stands in clips by all its outlines together (9.3.6), so that ending
     /// it for the run would clip what follows by less.
+    ///
+    /// Remedy: change all of the text object together.
     ClippingText {
         /// The run.
         object: ObjectId,
@@ -715,23 +744,33 @@ pub enum EditError {
     /// The run cannot be drawn so but in a text object of its own, and it stands
     /// in a marked-content sequence opened inside the one it is in, which 14.6.1
     /// has end before the text object does.
+    ///
+    /// Remedy: change all of the marked sequence together.
     SplitsSequence {
         /// The run.
         object: ObjectId,
     },
     /// The object is drawn under a matrix that cannot be undone, or is asked to
     /// be drawn under one that draws nothing.
+    ///
+    /// Remedy: give a matrix that can be undone, or leave the object where it
+    /// is.
     Singular {
         /// The object.
         object: ObjectId,
     },
     /// The object shows no text, which an edit of a run's text or font asks it
     /// to.
+    ///
+    /// Remedy: name a run of text.
     NotText {
         /// The object.
         object: ObjectId,
     },
     /// The font has no code that stands for a character of the text.
+    ///
+    /// Remedy: give the run another font, or write the text with the characters
+    /// that this one has.
     NoCode {
         /// The run.
         object: ObjectId,
@@ -743,6 +782,9 @@ pub enum EditError {
     },
     /// The font's own program has no glyph for a character of the text: its
     /// face never had one, or a subset left it out.
+    ///
+    /// Remedy: give the run another font, or write the text with the characters
+    /// that this one has.
     NoGlyph {
         /// The run.
         object: ObjectId,
@@ -753,29 +795,41 @@ pub enum EditError {
     },
     /// The run shows a glyph nothing says the text of, so that what it says
     /// cannot be shown in another font.
+    ///
+    /// Remedy: keep the run's own font, or write its text anew.
     NoText {
         /// The run.
         object: ObjectId,
     },
     /// The run is written with more operands than the interpreter reads of one
     /// operator, so that all it shows is not known to show again.
+    ///
+    /// Remedy: write the run anew, in several operators.
     PartlyRead {
         /// The run.
         object: ObjectId,
     },
     /// A number asked for is not one its operator admits: one that is not
     /// finite, or a dash below zero or of nothing but zeros.
+    ///
+    /// Remedy: give a finite number, and dashes that are not negative and not
+    /// all zero.
     BadNumber {
         /// The object.
         object: ObjectId,
     },
     /// A colour asked for gives its space another number of components than the
     /// space has.
+    ///
+    /// Remedy: give as many components as the colour space has.
     BadColor {
         /// The object.
         object: ObjectId,
     },
     /// An edit names a resource the object's stream does not have.
+    ///
+    /// Remedy: name a resource of the object's own stream, or add it with
+    /// `DocumentEditor::add_resource`.
     NoSuchResource {
         /// The object.
         object: ObjectId,
@@ -784,6 +838,8 @@ pub enum EditError {
     },
     /// What an object is to be put in is no layer of the document: neither a group that it lists
     /// as one nor what several of them decide about (8.11.2).
+    ///
+    /// Remedy: name a layer that `Document::layers` lists.
     NoSuchLayer {
         /// The object.
         object: ObjectId,
@@ -794,6 +850,8 @@ pub enum EditError {
     /// interpreter holds, 64, so that no `q` can be opened round it; or what is to
     /// be drawn there draws forms one inside another past the depth it goes to
     /// ([`tinker_pdf_content::MAX_FORM_DEPTH`]).
+    ///
+    /// Remedy: draw the object at the end of the page.
     TooDeep {
         /// The object.
         object: ObjectId,
@@ -801,18 +859,26 @@ pub enum EditError {
     /// The place is under a clip that what is to be drawn there is not, and no
     /// operator draws outside it (8.5.4): one that is no shape of three or four
     /// straight sides holding the page, or all that the object paints.
+    ///
+    /// Remedy: draw the object at another place, or outside the clip at the end
+    /// of the page.
     Clipped {
         /// The place, by the object after it.
         before: ObjectId,
     },
     /// What the run shows of a paragraph is to stand where a clip the run is drawn
     /// under would cut it, and no operator draws outside of one (8.5.4).
+    ///
+    /// Remedy: keep the text within what the clip shows, or write it anew at
+    /// the end of the page.
     CutByClip {
         /// The run.
         object: ObjectId,
     },
     /// The place is inside a hidden layer (8.11) that what is to be drawn there
     /// is not in, and would never show.
+    ///
+    /// Remedy: turn the layer on first, or draw the object at another place.
     Hidden {
         /// The place, by the object after it.
         before: ObjectId,
@@ -821,6 +887,8 @@ pub enum EditError {
     /// with it, and the sequence says which one it is or what it all stands for
     /// — an `/MCID` (14.7.4.2), an `/ActualText`, an `/Alt` or an `/E` — so that
     /// it can be neither written twice nor parted.
+    ///
+    /// Remedy: change all of the marked sequence together.
     SharedSequence {
         /// The object.
         object: ObjectId,
@@ -829,6 +897,8 @@ pub enum EditError {
     /// stands where 8.2 does not admit it or has other operands than Annex A
     /// gives it, something is opened and not closed, or closed and not opened,
     /// or nothing is drawn.
+    ///
+    /// Remedy: give operators that are whole: what begins has to end.
     NotWhole {
         /// The place they were to be drawn, by the object after it.
         before: ObjectId,
@@ -837,6 +907,9 @@ pub enum EditError {
     },
     /// The object was drawn by something the place does not have and no operator
     /// gives it there.
+    ///
+    /// Remedy: draw the object at a place that has what it was drawn by, or
+    /// draw it anew.
     TiedToPlace {
         /// The object, or for a copy the place it was to be drawn, by the object
         /// after it.

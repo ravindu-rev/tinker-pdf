@@ -1356,12 +1356,14 @@ impl fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
-/// What this crate could not honour, said out loud.
+/// What laying a page out could not honour, said out loud.
+///
+/// Remedy: none is needed where the page looks as it should.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Warning {
     /// A float whose box did not fit the page it began on and was broken
-    /// across the boundary. Milestone 10.
+    /// across the boundary.
     ///
     /// `css-break-3` would **push** a float that would fit whole on the next
     /// page rather than break it, and this build breaks it: pushing changes
@@ -1370,6 +1372,9 @@ pub enum Warning {
     /// way — the whole float is set, on two pages instead of one — and saying
     /// so is the difference between a known gap and a figure that quietly
     /// straddles a page.
+    ///
+    /// Remedy: make the float shorter than a page, or have a page break before
+    /// it.
     FloatBrokenAcrossPages,
     /// An absolutely positioned or fixed box written inside a line and placed at the top left
     /// of its inline formatting context. Nothing says this: one stands on the line that it is
@@ -1378,13 +1383,20 @@ pub enum Warning {
     /// A line whose content does not fit and had nowhere to break — the word
     /// is longer than the line and `overflow-wrap` is `normal`, which is what
     /// the specification says to do and is still worth reporting.
+    ///
+    /// Remedy: let the word be broken with `overflow-wrap: anywhere`, or give
+    /// the line more room.
     LineOverflowed,
     /// A block taller than a whole page, which had to be broken somewhere no
     /// rule permits. CSS 2.2 §13.3.3's own escape: *"if the above does not
     /// provide enough break points, rules B and D are dropped"*, and then A
     /// and C.
+    ///
+    /// Remedy: make the block shorter than a page, or allow a break inside it.
     BreakForcedPastTheRules,
     /// Content that did not fit the width and was drawn outside the page box.
+    ///
+    /// Remedy: give the content a width that the page has, or let it wrap.
     ContentOverflowedPage,
     /// An element inside a formula that floats or is positioned absolutely,
     /// laid out in its place in the formula.
@@ -1393,24 +1405,36 @@ pub enum Warning {
     /// elements, set as a row of what it holds: its characters are drawn, and
     /// the lines it would draw round them are not. MathML Core has neither.
     /// Counted per element.
+    ///
+    /// Remedy: write the formula with the elements of MathML Core.
     NotationNotDrawn,
     /// An operator of a formula drawn shorter than what it stands beside,
     /// since what builds it at that size is more than
     /// [`limits::MAX_MATH_ASSEMBLY_GLYPHS`] glyphs. Counted per operator.
+    ///
+    /// Remedy: none in the engine, which builds no longer operator.
     OperatorPartsCapped,
     /// A table row that holds something higher than a page. Nothing says this: that is on
     /// each page that has some of it ([`Page::cuts`]).
+    ///
+    /// Remedy: make the row shorter than a page, or allow a break inside it.
     TableRowTallerThanPage,
     /// A table cell whose `rowspan` reaches past the last row of its row group,
     /// clamped to it. CSS 2.2 §17.5: *"the cell is clamped so that it does not
     /// extend beyond the last row"*.
+    ///
+    /// Remedy: give the cell a `rowspan` that ends with its group.
     RowspanPastTheRowGroup,
     /// The same of a flex line, which nothing says either.
+    ///
+    /// Remedy: make the line shorter than a page.
     FlexLineTallerThanPage,
     /// A `max-height` shorter than the content (CSS 2.2 §10.7). Nothing says this: such a
     /// box is as high as its `max-height`, and its content goes on past it.
     MaxHeightAsAuto,
     /// The same of a column of a multi-column container, which nothing says either.
+    ///
+    /// Remedy: make the column shorter than a page.
     ColumnTallerThanPage,
     /// `column-span: all` on a box in a multi-column container that did not span the
     /// columns. Nothing says this: one that is in the formatting context of the columns
@@ -1427,9 +1451,13 @@ pub enum Warning {
     /// asks for it on each page (`css-tables-3` §6.2): it is higher than a quarter
     /// of the page, or a row of the table holds a box too high to stand beside
     /// the two. Counted per page that such a table goes on to.
+    ///
+    /// Remedy: make the header or the footer lower than a quarter of the page.
     TableHeaderNotRepeated,
     /// A page break asked for between two rows of a table that a cell spans,
     /// which was not made: the page would cut the cell. Counted per place.
+    ///
+    /// Remedy: ask for the break where no cell spans it.
     BreakAcrossARowspan,
 }
 

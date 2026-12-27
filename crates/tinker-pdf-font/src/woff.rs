@@ -97,6 +97,9 @@ pub fn packaging(bytes: &[u8]) -> Option<Packaging> {
 }
 
 /// Why a WOFF did not become a font.
+///
+/// Remedy: get the font again from where it came, or use it as TrueType or
+/// OpenType.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WoffError {
@@ -120,8 +123,14 @@ pub enum WoffError {
     /// (WOFF 2.0 §4.1: "If a decoder encounters a table entry that specifies
     /// an unknown transformation version number the entire font MUST be
     /// rejected").
+    ///
+    /// Remedy: use the font as TrueType or OpenType, or compressed by WOFF 2.0
+    /// as it was published.
     UnknownTransform { tag: u32, version: u8 },
     /// The reconstructed font would be larger than the caller allowed.
+    ///
+    /// Remedy: use another font, or a smaller part of this one: it unpacks to
+    /// more than one font may be.
     ExceedsOutputLimit { limit: usize },
 }
 

@@ -178,6 +178,8 @@ pub enum EncryptedKind {
 #[non_exhaustive]
 pub enum HandlerFault {
     /// The key is of a length that its cipher does not take.
+    ///
+    /// Remedy: have the host's handler give a key as long as its cipher takes.
     KeyLength {
         /// The cipher it was given for.
         cipher: EncryptionCipher,
@@ -186,6 +188,9 @@ pub enum HandlerFault {
     },
     /// The cipher is [`EncryptionCipher::Private`], which is no cipher a key can
     /// be given for: the host has it, and decrypts by [`Unlocked::PerObject`].
+    ///
+    /// Remedy: have the host's handler decrypt each object itself
+    /// (`Unlocked::PerObject`).
     PrivateCipher,
 }
 

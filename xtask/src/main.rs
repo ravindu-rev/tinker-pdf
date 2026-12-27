@@ -11,7 +11,7 @@ use xtask::version::{internal_dependencies, package_name};
 use xtask::{
     bench, corpus, count, coverage, determinism, diff, doc_examples, fetch, footprint, fuzzaudit,
     fuzzservice, names, parity, peaks, projection, release, remap, repo_root, split, version,
-    written,
+    warnings, written,
 };
 
 const USAGE: &str = "\
@@ -80,7 +80,12 @@ usage:
                         module that {owed}
                         does not name, or a module there that owes nothing.
                         `check` runs it without the listing
-  cargo xtask check     all seventeen of the above
+  cargo xtask warnings  write docs/warnings.md, what every typed warning and
+                        refusal of the facade means and what to do about it,
+                        from the doc comments of the variants. Fails on one
+                        without either. `check` makes it again and fails on a
+                        file that differs
+  cargo xtask check     all eighteen of the above
 
   cargo xtask release [options]  publish to crates.io, PyPI, npm and NuGet
 
@@ -342,6 +347,7 @@ fn main() -> ExitCode {
         "bindings-coverage" => report("bindings-coverage", coverage::run(&repo_root())),
         "bindings-project" => report("bindings-project", projection::run(&repo_root())),
         "doc-examples" => report("doc-examples", doc_examples::run(&repo_root(), rest)),
+        "warnings" => report("warnings", warnings::run(&repo_root())),
         "footprint" if rest.is_empty() => report("footprint", footprint::check(&repo_root())),
         "footprint" => one("footprint", footprint::run(&repo_root(), rest)),
         "check" => {
@@ -362,6 +368,7 @@ fn main() -> ExitCode {
             let covered = coverage::check(&repo_root());
             let projected = projection::check(&repo_root());
             let shown = doc_examples::check(&repo_root());
+            let catalogued = warnings::check(&repo_root());
             let mut problems = dag.err().unwrap_or_default();
             problems.extend(libm.err().unwrap_or_default());
             problems.extend(oracles.err().unwrap_or_default());
@@ -380,6 +387,7 @@ fn main() -> ExitCode {
                 ("bindings-coverage", covered),
                 ("bindings-project", projected),
                 ("doc-examples", shown),
+                ("warnings", catalogued),
             ] {
                 let found = found.err().unwrap_or_default().into_iter();
                 problems.extend(found.map(|problem| format!("{task}: {problem}")));

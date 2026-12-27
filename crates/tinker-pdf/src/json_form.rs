@@ -64,6 +64,9 @@ pub enum JsonFormError {
     /// It cannot be read: its strings and its streams would be said to be what they are not.
     Unreadable(DocumentError),
     /// It would have more than [`MAX_JSON_MULTIPLE`] bytes for each byte of the file.
+    ///
+    /// Remedy: look at the document: one that says so much in so few bytes may
+    /// be made to exhaust its reader.
     TooLarge,
 }
 

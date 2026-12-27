@@ -77,9 +77,13 @@ pub struct Submission {
 #[non_exhaustive]
 pub enum SubmitError {
     /// The action does not say where to.
+    ///
+    /// Remedy: give the action an address.
     NoUrl,
     /// A field is for a file, and the contents of the one it names are not to be had of
     /// [`Sender::read`].
+    ///
+    /// Remedy: have the host read the file, or clear the field.
     FileUnread {
         /// The field's name.
         field: String,
@@ -90,12 +94,17 @@ pub enum SubmitError {
     /// [`MAX_FORM_DATA_BYTES`], or no password has opened the document that has them.
     Data(FormDataError),
     /// The document goes along, and its bytes are not all to be had.
+    ///
+    /// Remedy: fetch the ranges that the source was asked for, and ask again.
     DocumentUnread,
     /// The document goes along, and may not be written.
     Save(SaveRefusal),
     /// What the flag at this position asks for (Table 237, counted from 1) is not to be told of
     /// the document: 11, the markup annotations that the user made, where it has any and
     /// [`Sender::user`] does not say who that is.
+    ///
+    /// Remedy: say who the user is in `form_actions::Sender::user`, or take the
+    /// flag off.
     Flag(u32),
 }
 

@@ -114,8 +114,12 @@ impl Field {
 pub enum CodeError {
     /// The words asked for, data and check words together, are more than the
     /// field has nonzero elements.
+    ///
+    /// Remedy: shorten the data, or ask for fewer check words.
     TooLong { words: usize, most: usize },
     /// A data word is not an element of the field.
+    ///
+    /// Remedy: give words that are smaller than the field is large.
     NotAnElement { word: u16, order: usize },
 }
 

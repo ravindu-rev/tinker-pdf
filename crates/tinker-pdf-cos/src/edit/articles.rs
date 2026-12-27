@@ -14,13 +14,21 @@ use crate::text_string::encode_text_string;
 #[non_exhaustive]
 pub enum ArticleError {
     /// The document has no catalog to list them.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     NoCatalog,
     /// A thread with no bead, and Table 160 has each name its first.
+    ///
+    /// Remedy: give each thread one bead at least, or leave the thread out.
     NoBeads {
         /// Which thread, counted from zero.
         thread: usize,
     },
     /// A bead on a page that the document does not have.
+    ///
+    /// Remedy: put the bead on a page that the document has. Pages count from
+    /// 0.
     NoSuchPage {
         /// Which thread, counted from zero.
         thread: usize,
@@ -30,6 +38,9 @@ pub enum ArticleError {
         page: u32,
     },
     /// A bead whose rectangle has no area, or a side that is no number.
+    ///
+    /// Remedy: give the bead a rectangle whose sides are finite numbers and not
+    /// alike.
     NoArea {
         /// Which thread, counted from zero.
         thread: usize,

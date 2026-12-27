@@ -122,6 +122,9 @@ pub enum Coverage {
 }
 
 /// Why a `/ByteRange` could not be read as honest coverage.
+///
+/// Remedy: trust the signature for nothing: it does not cover the file. Ask
+/// whoever signed the document for the file that they signed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoverageDefect {
     /// No `/ByteRange` at all.
@@ -144,9 +147,9 @@ pub enum CoverageDefect {
     },
     /// The second span starts before the first one ends.
     SpansOverlap,
-    /// A span runs past the end of the file. Seen in the corpus on a document
-    /// edited after signing, where the `/ByteRange` still describes the longer
-    /// file it was written against.
+    /// A span runs past the end of the file, as on a document edited after
+    /// signing, where the `/ByteRange` still describes the longer file it was
+    /// written against.
     PastEndOfFile {
         /// Where the coverage claims to end.
         end: u64,
@@ -179,6 +182,9 @@ pub enum CoverageDefect {
     ///
     /// [`Signature::contents`] is empty, so there is nothing to verify, and
     /// what else is absent may have been stated.
+    ///
+    /// Remedy: none in the engine, which reads no more of what signatures say.
+    /// A document so made is made to exhaust its reader.
     Unread,
 }
 
@@ -190,16 +196,27 @@ const MOST_SAID: usize = 256 << 20;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SignatureWarning {
     /// The field's `/V` is present but is not a dictionary.
+    ///
+    /// Remedy: have the document signed again: nothing can be verified of this
+    /// signature.
     ValueNotADictionary,
     /// `/Contents` is absent from the dictionary. The gap is still decoded if
     /// `/ByteRange` describes one, because the gap is the authority.
+    ///
+    /// Remedy: none is needed for a verdict: what stands in the file is
+    /// verified.
     ContentsMissing,
     /// The gap held characters that are neither hexadecimal digits nor
     /// whitespace.
+    ///
+    /// Remedy: have the document signed again: the signature is damaged.
     ContentsNotHexadecimal,
     /// The gap held an odd number of hexadecimal digits, so the last one names
     /// half a byte. 7.3.4.3 pads a trailing odd digit with zero and this does
     /// the same, rather than dropping a byte from a signature.
+    ///
+    /// Remedy: have the document signed again, where it does not verify: the
+    /// signature may be damaged.
     ContentsOddDigitCount,
     /// The gap holds the hexadecimal digits but not the `<` and `>` around
     /// them, so the signature covers its own delimiters.
@@ -208,12 +225,19 @@ pub enum SignatureWarning {
     /// corpus and the difference is two bytes — but it is two bytes inside or
     /// outside the digest, so a reader that silently normalised it would be
     /// computing a different number from the one the signer computed.
+    ///
+    /// Remedy: have the document signed again with a program that leaves both
+    /// out of what is signed.
     ContentsGapExcludesDelimiters,
     /// `/SubFilter` names a scheme this build does not know how to verify. It
     /// is still inventoried, because knowing a signature is there matters even
     /// when its scheme does not verify.
+    ///
+    /// Remedy: verify the signature with the program that made it.
     SubFilterUnknown(String),
     /// `/SubFilter` is absent, so nothing says how `/Contents` is encoded.
+    ///
+    /// Remedy: have the document signed again with a program that states it.
     SubFilterMissing,
 }
 
@@ -484,6 +508,9 @@ pub struct ValidationEntry {
 
 /// Something in the security store read leniently or skipped, named by the
 /// store's object (ruling 10).
+///
+/// Remedy: write the store again with `DocumentEditor::add_validation_data`,
+/// from the certificates, the lists and the answers themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SecurityStoreWarning {
@@ -497,6 +524,8 @@ pub enum SecurityStoreWarning {
     },
     /// A `/VRI` key that is not forty hexadecimal digits, so it names no
     /// signature this reader can match. Kept, and named.
+    ///
+    /// Remedy: none is needed: what is under the key is used for no signature.
     KeyNotADigest {
         /// The store's object.
         store: Option<ObjRef>,
@@ -513,6 +542,8 @@ pub enum SecurityStoreWarning {
     /// The catalog's `/DSS` is there and is not a dictionary, so the store is
     /// read as empty. A `/DSS` that is absent or null — a reference to no
     /// object is null (7.3.10) — is no store at all, and not this.
+    ///
+    /// Remedy: write a store with `DocumentEditor::add_validation_data`.
     NotADictionary {
         /// The store's object, when `/DSS` was a reference.
         store: Option<ObjRef>,
@@ -542,6 +573,9 @@ pub enum SecurityStoreWarning {
     /// The store lists more than the 256 MiB of references that are read of
     /// it, and what there was no room for reads as empty or absent. Any number
     /// of `/VRI` entries may name one array: it counts for each.
+    ///
+    /// Remedy: none in the engine, which reads no more of one. A store so made
+    /// is made to exhaust its reader.
     Truncated {
         /// The store's object.
         store: Option<ObjRef>,

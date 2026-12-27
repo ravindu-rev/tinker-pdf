@@ -150,15 +150,28 @@ pub enum SignatureCheck {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unchecked {
     /// There was no CMS to check against.
+    ///
+    /// Remedy: have the document signed again: there is no signature in the
+    /// field.
     NoCms,
     /// The `/ByteRange` does not describe a range of this file, so there are
     /// no covered bytes to digest.
+    ///
+    /// Remedy: ask whoever signed the document for the file that they signed:
+    /// this one was changed or cut.
     CoverageUnusable,
     /// The `SignedData` carries no `SignerInfo`.
+    ///
+    /// Remedy: have the document signed again: nobody signed what is there.
     NoSigner,
     /// The signer names an algorithm this build does not implement.
+    ///
+    /// Remedy: verify the signature with a program that has that algorithm.
     UnsupportedAlgorithm(String),
     /// The signer's certificate is not in the blob, so there is no key.
+    ///
+    /// Remedy: ask whoever signed the document for their certificate, and have
+    /// it signed again with it.
     SignerCertificateMissing,
     /// The certificate's public key is not one this build verifies with —
     /// not one of the algorithm the signature names, an RSA modulus wider than
@@ -166,6 +179,8 @@ pub enum Unchecked {
     /// one or that no certificate says, or an elliptic-curve point that is on
     /// none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is
     /// not in the form this build reads. The string says which.
+    ///
+    /// Remedy: verify the signature with a program that has that kind of key.
     UnsupportedKey(String),
     /// The `signatureValue` did not hold the structure its algorithm's
     /// signature is encoded in — today, an ECDSA or a DSA signature that is
@@ -175,6 +190,8 @@ pub enum Unchecked {
     /// distinction is the module's own: `Failed` means the arithmetic ran and
     /// disagreed, and nothing ran here. Both are safe answers; only one of
     /// them is true.
+    ///
+    /// Remedy: have the document signed again: the signature is damaged.
     MalformedSignatureValue(String),
     /// There are no signed attributes, so there is no `messageDigest` to
     /// compare: the signature is over the content's digest directly (RFC 5652
@@ -186,6 +203,9 @@ pub enum Unchecked {
     /// reads [`DocumentDigest::Matches`]; one that does not verify cannot say
     /// whether the bytes changed or the signature was never theirs, so the
     /// digest is left unanswered rather than given the signature's answer.
+    ///
+    /// Remedy: none is needed: the signature is over the document itself, and
+    /// that answer has it.
     NoSignedAttributes,
     /// The signature is `adbe.pkcs7.sha1` (12.8.3.3.1), whose `SignedData`
     /// must encapsulate the SHA-1 digest of the covered bytes — and this one
@@ -194,6 +214,9 @@ pub enum Unchecked {
     /// Whatever the signature then says: with no signed attributes it may
     /// verify over the covered bytes' own digest, and the digest still reads
     /// this, because a message under this subfilter is not that shape.
+    ///
+    /// Remedy: none is needed: the signature is over the document itself, and
+    /// that answer has it.
     ContentNotEncapsulated,
     /// The signer has signed attributes and no `messageDigest` among them,
     /// which RFC 5652 §5.3 requires wherever there are any. The signature is
@@ -201,10 +224,16 @@ pub enum Unchecked {
     /// signature covers binds the document — or, for a timestamp token, its
     /// `TSTInfo`. The signature over the attributes may well verify; that
     /// proves the key signed *them*, and nothing else.
+    ///
+    /// Remedy: trust the signature for nothing: it does not say what was
+    /// signed.
     NoMessageDigest,
     /// The document's signatures take more to verify than is done for a file of
     /// its length, all of them together ([`MAX_SIGNATURE_WORK_MULTIPLE`]), and
     /// there was nothing left for this.
+    ///
+    /// Remedy: none in the engine, which does no more for one file. A document
+    /// so made is made to exhaust its reader.
     TooMuchToVerify,
 }
 
@@ -249,25 +278,41 @@ pub enum Chain {
 /// Something accepted that a caller should be told about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Weakness {
-    /// The document digest is SHA-1, which is not collision-resistant.
-    /// Twelve of the corpus's seventeen signatures are, so it is read — and
-    /// said.
+    /// The document digest is SHA-1, which is not collision-resistant. Many a
+    /// signature has one, so it is read — and said.
+    ///
+    /// Remedy: have the document signed again with SHA-256. For one of long
+    /// ago, trust it as far as its date is proved.
     Sha1Digest,
     /// The signature algorithm digests with SHA-1 — `sha1WithRSAEncryption`,
     /// `ecdsa-with-SHA1` or `id-dsa-with-sha1`. The curve or the modulus may be
     /// fine; what the signer committed to is a 160-bit digest either way.
+    ///
+    /// Remedy: have the document signed again with SHA-256. For one of long
+    /// ago, trust it as far as its date is proved.
     Sha1Signature,
     /// The signer's RSA modulus is under 2 048 bits.
+    ///
+    /// Remedy: have the document signed again with a key of 2 048 bits or more.
     ShortRsaKey {
         /// How many bits it is.
         bits: usize,
     },
     /// The signature covers an earlier revision, so later ones are outside it.
+    ///
+    /// Remedy: look at what came after it with `Document::revision_changes`, or
+    /// open what was signed with `Document::at_revision`.
     CoversOnlyARevision,
     /// The `/ByteRange` did not hold up (see [`Coverage::Suspicious`]).
+    ///
+    /// Remedy: trust the signature for nothing: it does not cover the file. Ask
+    /// whoever signed the document for the file that they signed.
     CoverageSuspicious,
     /// A certificate's validity window does not contain the instant the
     /// caller asked about.
+    ///
+    /// Remedy: verify the signature as of the time that it was made, where a
+    /// timestamp proves that.
     OutsideValidity {
         /// The certificate's subject.
         subject: String,
@@ -277,6 +322,9 @@ pub enum Weakness {
     /// line and [`Weakness::ShortRsaKey`]'s in one table (revision 2, Table 2):
     /// on the other side of it are keys to verify old signatures with, and not
     /// to make new ones.
+    ///
+    /// Remedy: have the document signed again with a longer key, or one of
+    /// another kind.
     ShortDsaKey {
         /// How many bits `p` has. Where they are 2 048 or more it is `q` that is
         /// short.

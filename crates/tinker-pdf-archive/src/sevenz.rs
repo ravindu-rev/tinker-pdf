@@ -117,11 +117,15 @@ const PPMD: &[u8] = &[0x03, 0x04, 0x01];
 const BCJ2: &[u8] = &[0x03, 0x03, 0x01, 0x1B];
 
 /// Why an archive could not be opened at all.
+///
+/// Remedy: get the archive again from where it came: this copy is damaged.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Error {
     /// No `7z\xBC\xAF\x27\x1C` at offset zero, or a file too short to hold a
     /// signature header.
+    ///
+    /// Remedy: look at what the file is: it is no 7z archive.
     NotA7z,
     /// The start header's own CRC-32 does not match, so the offset and length
     /// of the real header cannot be trusted to point anywhere.
@@ -131,6 +135,9 @@ pub enum Error {
     /// file-derived values here that become a slice bound on the whole file.
     StartHeaderCorrupt,
     /// The header is past [`Limits::max_unpacked`], or points outside the file.
+    ///
+    /// Remedy: raise `Limits::max_unpacked` where the archive is large and
+    /// trusted. Otherwise get it again: this copy is damaged.
     HeaderOutOfRange,
     /// The header decompressed but is not the grammar — a property id out of
     /// place, a count that does not match, a `NUMBER` that runs off the end.
@@ -139,14 +146,22 @@ pub enum Error {
     HeaderCrcMismatch,
     /// Past [`Limits::max_entries`], [`Limits::max_folders`] or
     /// [`Limits::max_coders`].
+    ///
+    /// Remedy: raise the limit that it passes, or pack fewer files.
     TooManyEntries,
     /// A coder this build does not implement, by its 7z method id.
     ///
     /// Carries the id so the refusal names the method rather than the file:
     /// `03` is the delta filter and `0A` ARM64's branch filter, and a host
     /// that says which is a host whose user can re-pack.
+    ///
+    /// Remedy: pack the files again with LZMA2, which 7-Zip does by itself, or
+    /// as ZIP.
     UnsupportedCoder { id: Vec<u8> },
     /// AES-256 (`06F10701`). A named non-goal, shared with `tinker-pdf-zip`.
+    ///
+    /// Remedy: unpack the archive with the program that has its password, and
+    /// pack the files without one.
     Encrypted,
     /// A folder whose coder graph is not a tree this build can walk: a coder
     /// with more than one output, an in-stream fed twice or by nothing, a
@@ -157,6 +172,9 @@ pub enum Error {
     /// The name is older than the rule. It once refused every folder that was
     /// not a chain, which was every BCJ2 folder; since BCJ2 is read, it names
     /// the graphs that have no answer rather than the ones that have four.
+    ///
+    /// Remedy: pack the files again with LZMA2, which 7-Zip does by itself, or
+    /// as ZIP.
     NotAChain,
     /// The header decompressed to something, and it was not a header.
     HeaderNotDecodable,
@@ -188,9 +206,13 @@ impl std::error::Error for Error {}
 #[non_exhaustive]
 pub enum EntryError {
     /// No entry with that index. A caller's bug rather than a file's.
+    ///
+    /// Remedy: ask for an entry that the archive lists. Entries count from 0.
     NoSuchEntry,
     /// A directory, or an "anti-file" (a deletion marker in an incremental
     /// archive). Neither holds bytes.
+    ///
+    /// Remedy: ask for a file: a folder has no bytes.
     NotAFile,
     /// The folder this entry lives in would not decompress.
     ///
@@ -215,6 +237,8 @@ pub enum EntryError {
     /// between them, or the decisions past the output and five. The second is
     /// refused before any of those streams is decoded. (One of BCJ2's streams
     /// running out before its output is [`EntryError::Truncated`].)
+    ///
+    /// Remedy: get the archive again from where it came: this copy is damaged.
     Bcj2Failed,
     /// The folder decompressed and this entry's CRC-32 does not match what the
     /// archive recorded.
@@ -222,14 +246,24 @@ pub enum EntryError {
     /// **This is the check that adjudicates the decompressor.** It is not
     /// tolerated: bytes that fail it are a picture with the wrong pixels in it,
     /// where a refusal is a placeholder page that says so.
+    ///
+    /// Remedy: get the archive again from where it came: this copy is damaged.
     CrcMismatch,
     /// The folder decompressed to fewer bytes than the substream table says
     /// this entry occupies.
+    ///
+    /// Remedy: get the archive again from where it came: this copy is damaged.
     Truncated,
     /// The archive's coder is one this build does not implement, discovered at
     /// read rather than at open because another folder was readable.
+    ///
+    /// Remedy: pack the files again with LZMA2, which 7-Zip does by itself, or
+    /// as ZIP.
     UnsupportedCoder,
     /// The folder's output is past [`Limits::max_unpacked`].
+    ///
+    /// Remedy: raise `Limits::max_unpacked`, where the archive comes from
+    /// somebody who is trusted.
     TooLarge,
 }
 
@@ -261,17 +295,28 @@ pub enum Warning {
     /// 7z stores names as UTF-16LE, so an unpaired surrogate is damage rather
     /// than an encoding this reader does not know — but it is one entry's name
     /// and not the archive, so it is a warning and the page still opens.
+    ///
+    /// Remedy: none is needed for what the files hold. The order of the pages
+    /// goes by their names.
     NameNotUtf16 { index: usize },
     /// A name past [`Limits::max_name_len`], truncated to it.
+    ///
+    /// Remedy: give the files shorter names, where the order of the pages goes
+    /// by them.
     NameTruncated { index: usize },
     /// An entry the archive records no CRC-32 for.
     ///
     /// **Worth a warning because of what it costs**: the format's own check is
     /// the whole verification argument for the decompressor, and an entry
     /// without one is handed over unadjudicated.
+    ///
+    /// Remedy: none is needed where the file reads as it should: nothing says
+    /// whether it is whole.
     NoCrcRecorded { index: usize },
     /// A header property this build does not act on — timestamps, attributes,
     /// start positions. Counted once per archive.
+    ///
+    /// Remedy: none is needed: it says nothing of what the files hold.
     HeaderPropertyIgnored,
 }
 

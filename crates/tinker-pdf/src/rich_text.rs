@@ -137,10 +137,17 @@ pub enum FontStretch {
 pub enum RichTextWarning {
     /// The text is not well-formed XML, and is read as HTML, whose rules give every text a
     /// tree.
+    ///
+    /// Remedy: none is needed where the text looks as it should. Otherwise
+    /// write it as XHTML that is well formed (12.7.3.4).
     NotXml,
     /// The text goes on, or is nested deeper, past what is read of one.
+    ///
+    /// Remedy: write a shorter text, or one that is not nested so deep.
     Truncated,
     /// A property that is not honoured, or not at the value that it has.
+    ///
+    /// Remedy: keep to the properties that 12.7.3.4 has.
     PropertyUnsupported {
         /// The property, as CSS or the text has it.
         property: String,
@@ -148,6 +155,8 @@ pub enum RichTextWarning {
         declarations: usize,
     },
     /// A declaration that cannot be read.
+    ///
+    /// Remedy: write the declaration as `property: value`.
     DeclarationUnreadable {
         /// Its property, or what is there of it where it has none.
         property: String,
@@ -192,8 +201,12 @@ impl fmt::Display for RichTextWarning {
 #[non_exhaustive]
 pub enum RichTextError {
     /// There is nothing in it.
+    ///
+    /// Remedy: give a text that says something.
     Empty,
     /// Its elements or their styles are more than are read of one text.
+    ///
+    /// Remedy: write the text with fewer elements and styles.
     TooLarge,
 }
 

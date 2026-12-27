@@ -148,6 +148,8 @@ pub enum IndexError {
     /// not implement.
     Unreadable(UnsearchedReason),
     /// It holds more than [`MAX_DOCUMENT_WORDS`] words.
+    ///
+    /// Remedy: split the document, and add each part by itself.
     TooManyWords,
 }
 

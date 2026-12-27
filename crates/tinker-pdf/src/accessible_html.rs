@@ -124,12 +124,18 @@ pub struct AccessibleHtml {
 pub enum AccessibleHtmlWarning {
     /// The structure tree claims nothing that this page draws, and nothing marks that
     /// as an artifact: the page is not in the HTML.
+    ///
+    /// Remedy: tag what the page draws with `structure_edit`, or have the
+    /// program that made the document do it.
     UntaggedPage {
         /// The page, from 0.
         page: u32,
     },
     /// The page draws characters or images that are no artifact and that no element
     /// claims, among others that one does. They are left out.
+    ///
+    /// Remedy: tag what is left out with `structure_edit`, or mark it as an
+    /// artifact.
     Unclaimed {
         /// The page, from 0.
         page: u32,
@@ -140,30 +146,42 @@ pub enum AccessibleHtmlWarning {
     },
     /// A figure that states no box on its page, and that claims nothing drawn there: it
     /// has no picture.
+    ///
+    /// Remedy: have the figure state its `/BBox`, which says what part of the
+    /// page it is.
     FigureUnplaced {
         /// The page, from 0, where the figure names one.
         page: Option<u32>,
     },
     /// A figure or an image that says nothing of what it shows (14.9.3), so that a
     /// reader who does not see it is told that there is one and no more.
+    ///
+    /// Remedy: say what the figure shows in its `/Alt`.
     Undescribed {
         /// The page, from 0.
         page: u32,
     },
     /// This many figures and images have no picture: with them the pictures would have
     /// more bytes than [`AccessibleHtmlOptions::max_picture_bytes`].
+    ///
+    /// Remedy: raise `AccessibleHtmlOptions::max_picture_bytes`, or write the
+    /// pages a part at a time.
     PicturesLeftOut {
         /// How many.
         count: usize,
     },
     /// A formula that states no MathML could not be read as one, and is written as its
     /// characters.
+    ///
+    /// Remedy: have the document tag the formula with its MathML.
     FormulaUnread {
         /// The page, from 0.
         page: u32,
     },
     /// A link goes nowhere that is written: it states no destination, or one the
     /// document does not have, or does something other than go to one.
+    ///
+    /// Remedy: give the link a target with `DocumentEditor::set_link_target`.
     LinkGoesNowhere {
         /// The page, from 0.
         page: u32,
@@ -172,6 +190,8 @@ pub enum AccessibleHtmlWarning {
     },
     /// A link is round nothing that is written: no element holds it, and what the page
     /// draws where it can be followed is none of the structure tree's.
+    ///
+    /// Remedy: none is needed for the text: nothing is lost of it.
     LinkHoldsNothing {
         /// The page, from 0.
         page: u32,
@@ -179,6 +199,8 @@ pub enum AccessibleHtmlWarning {
         index: usize,
     },
     /// A page has more links than are read of one.
+    ///
+    /// Remedy: none in the engine, which reads no more links of one page.
     LinksUnread {
         /// The page, from 0.
         page: u32,
@@ -186,6 +208,9 @@ pub enum AccessibleHtmlWarning {
     /// A link to an address whose scheme is none of those that are written
     /// ([`Document::accessible_html`]): a reader would run it, or not know it. Its text
     /// is there, and goes nowhere.
+    ///
+    /// Remedy: write the link's address as one of the schemes that are written,
+    /// as `https`, where it is to be followed.
     AddressLeftOut {
         /// The address.
         address: String,
@@ -193,10 +218,15 @@ pub enum AccessibleHtmlWarning {
     /// Elements are more than a hundred deep in one another as they are written in HTML,
     /// and those further in are written as their texts alone: a reader of HTML goes no
     /// deeper than some hundreds.
+    ///
+    /// Remedy: have the program that made the document tag it with fewer
+    /// elements inside each other.
     NestedTooDeep,
     /// Some of what attributes, fields and annotations say was left out: a document states
     /// a text once for all that say it, and with a copy for each there would be more of it
     /// than is written.
+    ///
+    /// Remedy: write the pages a part at a time.
     TextLeftOut,
 }
 
@@ -206,6 +236,9 @@ pub enum AccessibleHtmlWarning {
 pub enum AccessibleHtmlError {
     /// It has no structure tree: nothing says what its text is, so there is nothing to
     /// write. [`Document::export`] infers what it can of such a document.
+    ///
+    /// Remedy: export the document by its look (`Document::export`), or have
+    /// the program that made it tag it.
     NotTagged,
 }
 

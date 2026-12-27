@@ -60,6 +60,8 @@ pub struct Limits {
 }
 
 /// Why a stream did not decode.
+///
+/// Remedy: get the archive again from where it came: this copy is damaged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Error {
@@ -68,6 +70,9 @@ pub enum Error {
     BadProperties,
     /// The properties ask for an arena past [`Limits::max_memory`], or the
     /// declared output is past [`Limits::max_unpacked`].
+    ///
+    /// Remedy: raise the limit that it passes, where the archive comes from
+    /// somebody who is trusted.
     TooLarge,
     /// The range coder's first byte is not zero, or its initial code is
     /// `FFFFFFFF`.

@@ -127,20 +127,39 @@ pub trait RichTexts: Send + Sync {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RichTextFault {
     /// The text is not well-formed XML, and is read as HTML.
+    ///
+    /// Remedy: write the text as XHTML that is well formed (12.7.3.4), or as
+    /// HTML knowing that it is read so.
     NotXml,
     /// So many declarations of its styles, its default style's among them, are not
     /// honoured or cannot be read.
+    ///
+    /// Remedy: keep to the properties that 12.7.3.4 has, each with a value of
+    /// its own kind.
     Styles(u32),
     /// So many of the pictures in it are not shown.
+    ///
+    /// Remedy: place the pictures as stamps of their own, with
+    /// `DocumentEditor::add_image_stamp`.
     Pictures(u32),
     /// There is no text in it; the plain text beside it is shown.
+    ///
+    /// Remedy: give the text something to say, or leave it out and keep the
+    /// plain text alone.
     Empty,
     /// It cannot be read, or not to its end; the plain text beside it is shown.
+    ///
+    /// Remedy: write the text again, whole and as XHTML (12.7.3.4).
     Unread,
     /// It is one that cannot be set, as in a font that writes columns, or has more in it
     /// than is set of one; the plain text beside it is shown.
+    ///
+    /// Remedy: name a font that writes along lines, or make the text shorter.
     Unset,
     /// No font at hand has this character of it; the plain text beside it is shown.
+    ///
+    /// Remedy: hand the document a font that has the character with
+    /// `Document::with_fonts`, or leave the character out.
     Undrawn(char),
 }
 

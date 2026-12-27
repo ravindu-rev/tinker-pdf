@@ -93,20 +93,36 @@ struct Element {
 #[non_exhaustive]
 pub enum HtmlTreeError {
     /// The tree has no such node: it is another tree's.
+    ///
+    /// Remedy: ask of the tree that the node is of.
     NoSuchNode,
     /// Only an element has an attribute, or something in it, and the node is a text.
+    ///
+    /// Remedy: ask of an element: a text has neither attributes nor children.
     NotAnElement,
     /// An element is not put inside itself, or inside something that is in it.
+    ///
+    /// Remedy: take the element out of there first, or copy it.
     InsideItself,
     /// Nothing can be put beside a node that is in no element: the document element,
     /// or one that is in no place.
+    ///
+    /// Remedy: put the node into an element first.
     NoParent,
     /// No markup can spell the name of the element, or of the attribute.
+    ///
+    /// Remedy: give a name that HTML has room for: letters, numbers and
+    /// hyphens, a letter first.
     Name,
     /// The selector is not one of CSS's, or is of a kind that is not read here.
+    ///
+    /// Remedy: write the selector by what CSS has of an element, without a
+    /// state such as `:hover`.
     Selector,
     /// Trying the selector on every element takes more than
     /// [`tinker_pdf_css::limits::MAX_SELECTOR_MATCHES`] comparisons.
+    ///
+    /// Remedy: write a simpler selector, or ask within one element.
     TooManyMatches,
 }
 

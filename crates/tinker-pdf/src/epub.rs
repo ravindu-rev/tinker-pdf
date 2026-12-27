@@ -536,20 +536,29 @@ impl Default for BookLayout {
 pub enum BookOptionDefect {
     /// The page width is not finite, is not positive, or is past
     /// [`MAX_PAGE_SIDE`].
+    ///
+    /// Remedy: give a finite width of more than 0 points.
     PageWidth,
     /// The page height, likewise.
+    ///
+    /// Remedy: give a finite height of more than 0 points.
     PageHeight,
     /// The base font size is not finite, is not positive, or is larger than the
     /// page it would be set on.
+    ///
+    /// Remedy: give a finite size of more than 0 points that fits the page.
     FontSize,
     /// The margin a creation call asked for is not finite, is negative, or
-    /// leaves the page no content area (tier 5's formats row,
-    /// [`crate::FromHtml`]). A book's margin is [`PAGE_MARGIN`] and is never
-    /// the caller's, so no book reports this.
+    /// leaves the page no content area ([`crate::FromHtml`]). A book's margin
+    /// is [`PAGE_MARGIN`] and is never the caller's, so no book reports this.
+    ///
+    /// Remedy: give a margin that leaves room on the page.
     Margin,
     /// [`crate::OpenOptions::address`] is neither a path below the root its
     /// provider serves nor an absolute URL a reference can be resolved
     /// against, so the document was read as lying at the root.
+    ///
+    /// Remedy: give a path below the root, or an absolute URL.
     Address,
 }
 
@@ -607,8 +616,12 @@ impl BookLayout {
 pub enum SpineDefect {
     /// The `idref` names no manifest item — or the attribute is absent, which
     /// §5.7.2 forbids.
+    ///
+    /// Remedy: have the book's `spine` name an item of its `manifest`.
     IdrefUnresolved,
     /// The manifest item's `href` is not a container path under §4.2.3.
+    ///
+    /// Remedy: have the book's `manifest` name a path inside the book.
     HrefUnusable,
     /// The `href` resolves to a container path the archive does not hold.
     ///
@@ -616,10 +629,16 @@ pub enum SpineDefect {
     /// different halves of the book: a reference that is not a path is the
     /// package document being wrong, and a path naming no entry is the
     /// container missing a file.
+    ///
+    /// Remedy: put the chapter into the book at the path that its `manifest`
+    /// names.
     ResourceMissing,
     /// The content document is encrypted, and this build has no key to it
     /// ([`ocf::Ocf::is_encrypted`]). The pages of a book that are not encrypted are
     /// drawn all the same: OCF encrypts each file by itself (§4.2.6.3.2).
+    ///
+    /// Remedy: read the book with a program that has its key. The engine has
+    /// none.
     Encrypted,
     /// An SVG content document (§6.2) that would not read at all.
     ///
@@ -640,9 +659,13 @@ pub enum SpineDefect {
     /// a million line boxes is refused there, and a build that reported both as
     /// "the chapter did not lay out" would have merged the two things a bound
     /// exists to tell apart.
+    ///
+    /// Remedy: write fewer style rules, or split the chapter.
     NotStyled,
     /// Layout or fragmentation refused the document: one of
     /// `tinker-pdf-layout`'s caps fired, or the page box has no usable area.
+    ///
+    /// Remedy: split the chapter, or give the page a size that has room.
     NotFragmented,
 }
 

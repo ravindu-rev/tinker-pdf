@@ -71,6 +71,9 @@ pub struct ObjectPath {
 pub enum ObjectPathError {
     /// The text is no path: what stands at byte `at` is neither a step nor a
     /// place to start.
+    ///
+    /// Remedy: correct the path at that byte: a number with `/obj` or a name to
+    /// begin with, and a key or an index for each step.
     Malformed {
         /// The offset in the text.
         at: usize,
@@ -78,6 +81,9 @@ pub enum ObjectPathError {
     /// Nothing stands at `at`: its dictionary has no such key, or gives it a
     /// null value, which is having none (7.3.7); its array ends before it; or
     /// there is no such object.
+    ///
+    /// Remedy: look at what is there with `tpdf show`, and end the path at
+    /// that.
     Missing {
         /// The path as far as the step that found nothing.
         at: ObjectPath,
@@ -85,6 +91,9 @@ pub enum ObjectPathError {
     /// The path goes on past `at`, and what stands there holds nothing the
     /// next step can name: a number, a string or a name; a null in an array;
     /// or an array, where the step is a key.
+    ///
+    /// Remedy: end the path where it stands, or take an index into an array and
+    /// a key into a dictionary.
     NothingInside {
         /// The path as far as that value.
         at: ObjectPath,
@@ -93,6 +102,8 @@ pub enum ObjectPathError {
     /// for every save (`/Size`, `/Prev`, `/ID`, `/Encrypt` and the
     /// cross-reference stream's own), which a caller's value could only
     /// contradict ([`DocumentEditor::set_trailer_entry`]).
+    ///
+    /// Remedy: leave the entry to the save, which writes it.
     WriterOwned {
         /// The path.
         at: ObjectPath,
@@ -100,9 +111,15 @@ pub enum ObjectPathError {
     /// The value given holds a stream, which is an object of its own (7.3.8.1)
     /// and stands in another only by reference: [`DocumentEditor::put_stream`]
     /// writes one.
+    ///
+    /// Remedy: write the stream by itself with `DocumentEditor::put_stream`,
+    /// and give a reference to it.
     StreamInside,
     /// The entry is in the dictionary of the stream `object`, whose data
     /// cannot be read and so cannot be written with it.
+    ///
+    /// Remedy: write the stream again with its data, by
+    /// `DocumentEditor::put_stream`.
     Unreadable {
         /// The stream.
         object: ObjRef,

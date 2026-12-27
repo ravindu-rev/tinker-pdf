@@ -76,12 +76,17 @@ const MATCH_MIN_LEN: u32 = 2;
 ///
 /// Every variant is a fact about the *input*. There is no "internal error"
 /// arm, and there is nothing here a caller can retry.
+///
+/// Remedy: get the archive again from where it came: this copy is damaged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Error {
     /// The input ended in the middle of a symbol.
     Truncated,
     /// The declared unpacked size is past [`Limits::max_unpacked`].
+    ///
+    /// Remedy: raise `Limits::max_unpacked`, where the archive comes from
+    /// somebody who is trusted.
     TooLarge,
     /// A match reaches further back than the output is long. In a circular
     /// dictionary this would silently read whatever was there; here it is an

@@ -51,6 +51,8 @@ use crate::store::{LockExt, MutexExt};
 /// again. It is never converted into a value — a slot that could not be read
 /// must not become a published null, because a later read would then get the
 /// miss's answer forever.
+///
+/// Remedy: fetch the range, feed it to the source and make the call again.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SourceMiss {
     /// The bytes the engine asked for and did not get.

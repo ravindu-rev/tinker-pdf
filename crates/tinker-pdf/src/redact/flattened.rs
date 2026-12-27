@@ -45,6 +45,8 @@ pub struct FlattenedPage {
 #[non_exhaustive]
 pub enum FlattenError {
     /// A page was asked for that the document does not have.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoSuchPage {
         /// The page, counted from zero.
         page: u32,
@@ -52,6 +54,8 @@ pub enum FlattenError {
         pages: u32,
     },
     /// The resolution is no number above zero.
+    ///
+    /// Remedy: give a resolution of more than 0.
     NoResolution,
     /// The document as it is edited does not open, or something of the pages, or of what the
     /// document says of them, has not arrived ([`OpenError::SourceUnavailable`]).

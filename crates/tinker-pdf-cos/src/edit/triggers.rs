@@ -110,22 +110,40 @@ pub enum ActionPlace {
 #[non_exhaustive]
 pub enum ActionError {
     /// The document has no catalog to say it in.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     NoCatalog,
     /// It has no page at this place.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoSuchPage(u32),
     /// It has no field of this name.
+    ///
+    /// Remedy: name a field by the name that `DocumentEditor::fields` lists.
     NoSuchField(String),
     /// The object is no annotation, or one of a type that has no action of the kind.
+    ///
+    /// Remedy: name an annotation of a type that has such an action.
     NotThere(ObjRef),
     /// The link would do nothing (12.5.6.5): one that is to do nothing is taken out.
+    ///
+    /// Remedy: remove the link with `DocumentEditor::remove_annotation`, where
+    /// it is to do nothing.
     LinkToNothing(ObjRef),
     /// An annotation has no action for this: it is done to a field.
+    ///
+    /// Remedy: name the field, and not one of its widgets.
     OfAField(FieldEvent),
     /// What is done to the document, and what a field is formatted, changed, validated and
     /// calculated by, can be a script alone (Tables 196 and 197), and this is the type of an
     /// action that is none.
+    ///
+    /// Remedy: write what is to be done there as a script.
     NotAScript(String),
     /// An action says less than its type asks for, or what no reader would find.
+    ///
+    /// Remedy: give the action all that its type asks for (12.6.4).
     Unwritable(UnwritableAction),
     /// The scripts of the document cannot be written again as a tree (7.9.6): there would be more
     /// than are read, or not all that there are can be, and those would be lost.

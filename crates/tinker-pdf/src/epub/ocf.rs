@@ -202,6 +202,9 @@ pub enum Item {
 /// whose `mimetype` is deflated and a book whose `mimetype` is second are two
 /// different bugs in two different producers, and a caller that can only be
 /// told "the mimetype is wrong" cannot tell them apart.
+///
+/// Remedy: have the book packed again, with `mimetype` first, stored and
+/// without an extra field. The book is read all the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MimetypeDefect {
     /// There is no entry named `mimetype` at all.
@@ -226,13 +229,16 @@ pub enum MimetypeDefect {
 /// Every one of §4.3.2's clauses lands here rather than in a refusal: the whole
 /// asymmetry of this layer is that the format is decided by
 /// [`CONTAINER_ITEM`]'s presence and reported on by everything else.
+///
+/// Remedy: have the book packed again as OCF asks. The book is read all the
+/// same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum OcfWarning {
     /// §4.3.2, per clause.
     Mimetype(MimetypeDefect),
     /// §4.2.3 forbids a container from holding two files at one path, and this
-    /// one does (gap 31, milestone 4).
+    /// one does.
     ///
     /// **Milestone 3 left this owed and named milestone 4 as the milestone that
     /// would decide it, *"with the manifest in front of it"*.** With the
@@ -265,6 +271,9 @@ pub enum OcfWarning {
 /// them — [`PathDefect::TooLong`] is a bound this build enforces and the rest
 /// are the container being wrong — and because a test asserting only "it
 /// failed" cannot tell a working check from a deleted one.
+///
+/// Remedy: have the book name its files by paths inside itself, without what
+/// OCF 4.2.3 leaves out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PathDefect {
     /// Nothing, or nothing left after resolution.

@@ -65,6 +65,9 @@ pub struct Type1Cff {
 /// Why a Type 1 program was not converted (`docs/design/subsetting.md`,
 /// *Type 1 to Type 2*). Each names a construct the converter would have to
 /// guess at; the caller keeps the Type 1 program.
+///
+/// Remedy: none is needed: the document keeps the Type 1 program, which draws
+/// the same. To have it smaller, embed the font in another format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Type1CffRefusal {

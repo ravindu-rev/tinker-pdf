@@ -99,8 +99,13 @@ pub enum ExportError {
     /// What the field of this name has, or the name itself, has a character that XML has none
     /// for: a control character other than a tab and the ends of a line. The other formats
     /// have it.
+    ///
+    /// Remedy: export the form in another format, or take the character out of
+    /// the field.
     NotRepresentable(String),
     /// They are more than 2^28 bytes of text.
+    ///
+    /// Remedy: export a part of the form at a time.
     TooLarge,
 }
 

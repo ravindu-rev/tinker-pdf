@@ -2519,11 +2519,17 @@ pub enum SubsetRefusal {
     /// characters: a missing or unreadable `cmap`, most likely, or a symbolic
     /// font addressed some other way. Subsetting on that evidence would keep
     /// `.notdef` alone and every letter would come out blank.
+    ///
+    /// Remedy: use a font whose `cmap` has the characters that are drawn, or
+    /// say the glyphs by their numbers with `PageBuilder::glyphs`.
     NoGlyphResolved,
     /// The program is not one this engine can rebuild. A TrueType missing
     /// `glyf` or `loca`; a CFF whose charstrings this cannot renumber without
     /// guessing (see `tinker_pdf_font::cff_subset` for that list); or bytes
     /// that are neither.
+    ///
+    /// Remedy: none is needed: the document is right, and larger. A whole copy
+    /// of the font may be cut down.
     ProgramNotRebuildable,
     /// The subset came out no smaller than the face. A program a producer had
     /// already cut down to thirty glyphs has almost nothing left to remove,
@@ -2532,6 +2538,8 @@ pub enum SubsetRefusal {
     /// width so the offsets in them cannot move — can exceed what it saves.
     /// The whole face is then both smaller *and* the one the producer tested,
     /// so it is the one that goes in.
+    ///
+    /// Remedy: none is needed: the font was cut down already.
     SubsetNotSmaller,
 }
 
@@ -6425,44 +6433,75 @@ impl ArchivalProfile {
 pub enum ArchivalRefusal {
     /// A font with no embedded program: the standard 14, or a named-encoding
     /// font over one.
+    ///
+    /// Remedy: embed a font with `DocumentBuilder::add_embedded_font` in place
+    /// of the standard one.
     UnembeddedFont {
         /// The resource name the caller asked for.
         resource: Vec<u8>,
     },
     /// Transparency in a part 1 document, which forbids it outright.
+    ///
+    /// Remedy: draw it without an alpha, a mask or a blend mode, or write under
+    /// part 2 or later, which has them.
     Transparency {
         /// Which construct: `Group`, `SMask`, `BM`, `CA` or `ca`.
         feature: &'static str,
     },
     /// A device colour space the destination profile does not admit.
+    ///
+    /// Remedy: use colours of the destination profile's own kind, or define
+    /// each by an ICC profile with `DocumentBuilder::add_icc_color_space`.
     DeviceColour {
         /// The space the caller asked to paint in.
         space: DeviceSpace,
     },
     /// An `/Info` entry part 4 does not admit.
+    ///
+    /// Remedy: leave the entry out, and say it in the XMP metadata, which part
+    /// 4 has for it.
     InfoEntry {
         /// The key.
         key: Vec<u8>,
     },
     /// A conformance level the part does not define.
+    ///
+    /// Remedy: ask for a level that the part has: A or B in part 1, A, B or U
+    /// in parts 2 and 3, E or F or none in part 4.
     LevelNotInPart,
     /// A part 1-to-3 profile with no conformance level.
+    ///
+    /// Remedy: name a level: B is the least of them.
     LevelMissing,
     /// Level A with a page that tagged nothing.
+    ///
+    /// Remedy: tag the page (`PageBuilder::open_tag`, `PageBuilder::tagged`),
+    /// or ask for level B.
     UntaggedPage {
         /// Which page, counting from zero.
         page: usize,
     },
     /// Level A with no natural language.
+    ///
+    /// Remedy: state the document's language with
+    /// `DocumentBuilder::set_language`, or ask for level B.
     LanguageMissing,
     /// A profile with no destination profile bytes.
+    ///
+    /// Remedy: give the profile the bytes of an ICC profile of the colours that
+    /// the document is meant for.
     DestinationProfileMissing,
     /// Optional content in a part 1 document, which forbids it outright: the
     /// catalog of such a file may not carry `/OCProperties`.
+    ///
+    /// Remedy: leave the layers out, or write under part 2 or later, which has
+    /// them.
     OptionalContent,
     /// A way of showing the document's layers that is to have the name of
     /// another ([`DocumentBuilder::add_layer_configuration`]), under parts 2
     /// to 4: ISO 19005-2 6.9 requires each to have one that no other has.
+    ///
+    /// Remedy: give the configuration a name that no other has.
     LayerConfigurationName {
         /// The name both would have.
         name: String,
@@ -6470,6 +6509,8 @@ pub enum ArchivalRefusal {
     /// An order of the document's layers that leaves one of them out
     /// ([`DocumentBuilder::set_layer_order`]), under parts 2 to 4: ISO
     /// 19005-2 6.9 requires one that is there to name every layer.
+    ///
+    /// Remedy: name every layer in the order, or give none.
     LayerOrder {
         /// Whose order it is: that of the way the document opens in, or that
         /// of the configuration at this index.
@@ -6478,6 +6519,9 @@ pub enum ArchivalRefusal {
     /// A `/DeviceN` naming a spot colour its `/Colorants` does not describe,
     /// under parts 2 to 4: ISO 19005-2 6.2.4.4 requires an entry for every
     /// spot colour a `/DeviceN` uses.
+    ///
+    /// Remedy: describe each spot colour with
+    /// `DocumentBuilder::add_device_n_color_space_with`.
     UndescribedColorant {
         /// The first colorant without an entry.
         colorant: Vec<u8>,
@@ -6486,6 +6530,9 @@ pub enum ArchivalRefusal {
     /// different alternate or tint transform, under parts 2 to 4: ISO
     /// 19005-2 6.2.4.4 requires every `/Separation` array of one name in a
     /// file to agree on both.
+    ///
+    /// Remedy: give the colorant the same alternate space and tint wherever it
+    /// is named, or another name where it is another ink.
     InconsistentSeparation {
         /// The colorant both name.
         colorant: Vec<u8>,
@@ -6497,10 +6544,15 @@ pub enum ArchivalRefusal {
     /// which nothing here can check of a caller's bytes; and part 4 level F
     /// requires an `/EmbeddedFiles` name tree (6.9-5) this writer does not
     /// keep. Part 3 admits them, and they are written.
+    ///
+    /// Remedy: write under part 3, which takes any file, or leave the file out.
     AssociatedFile,
     /// An image of more than eight bits a sample in a part 1 document: its
     /// `/BitsPerComponent` may be 1, 2, 4 or 8 (ISO 19005-1 6.2.4), PDF 1.4
     /// having no other.
+    ///
+    /// Remedy: give the image in 8 bits a sample, or write under part 2 or
+    /// later as JPEG 2000.
     SampleDepth {
         /// How many bits its samples are of.
         bits: u8,
@@ -6509,19 +6561,29 @@ pub enum ArchivalRefusal {
     /// does not take the file: one that has to go in by its samples, which the file
     /// says are luminance and colour differences (sYCC), say, and one of another
     /// number of colours than one, three or four (ISO 19005-2 6.2.8.3).
+    ///
+    /// Remedy: give the image with colours of one, three or four components, as
+    /// RGB rather than as luminance and differences.
     ImageColour,
     /// A save that is to encrypt the file, which no part has
     /// (`tinker_pdf::write::save_archival`). The builder encrypts nothing.
+    ///
+    /// Remedy: save without encryption: no part of the standard has any.
     Encrypted,
     /// A document that is there already and says that it is of a later version of PDF
     /// than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
     /// brought is in it still, and saying an earlier one would not take it out.
+    ///
+    /// Remedy: write under part 4, which is of PDF 2.0.
     LaterVersion {
         /// The version, as its header and its catalog have it.
         version: (u8, u8),
     },
     /// A document that is there already, whose metadata cannot be read, so that what it
     /// says cannot be kept beside what the file says under the profile.
+    ///
+    /// Remedy: write the document's metadata again first, with
+    /// `DocumentEditor::set_xmp_metadata`.
     UnreadableMetadata,
 }
 

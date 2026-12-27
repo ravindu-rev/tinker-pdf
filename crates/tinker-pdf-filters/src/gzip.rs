@@ -90,16 +90,24 @@ pub struct GzipMember<'a> {
 }
 
 /// Why a member, or a file of them, is refused.
+///
+/// Remedy: get the file again from where it came: this copy is damaged, or is
+/// no gzip file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GzipError {
     /// Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139.
     NotGzip,
     /// A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and
     /// defines nothing past 8.
+    ///
+    /// Remedy: compress the file again with deflate, which every gzip program
+    /// does.
     Method(u8),
     /// FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2
     /// makes it an error, since the bit may announce a field this reader
     /// would read as data.
+    ///
+    /// Remedy: compress the file again: the flags are of no gzip that there is.
     ReservedFlags(u8),
     /// The input ends inside the header: before XLEN's bytes, before a name's
     /// or a comment's terminating zero, or before the CRC16.
@@ -135,12 +143,18 @@ pub enum GzipError {
     },
     /// The data inflates past the caller's [`Limits::max_output`]: refused,
     /// not cut, for a document cut short is a different document.
+    ///
+    /// Remedy: raise the limit, where the file comes from somebody who is
+    /// trusted. A small file that grows so large may be made to exhaust its
+    /// reader.
     ExceedsOutputLimit {
         /// The caller's ceiling.
         limit: usize,
     },
     /// Bytes after a member that begin no member: 2.2 puts nothing between
     /// or after the members of a file.
+    ///
+    /// Remedy: cut the bytes after the last member off, or get the file again.
     TrailingBytes {
         /// Where they begin.
         at: usize,

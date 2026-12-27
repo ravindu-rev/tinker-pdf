@@ -8,6 +8,8 @@ const whole = await load('testdata/simple-text.pdf');
 const doc = new PdfDocument(whole.subarray(0, whole.length - 400));
 
 print(`${doc.pageCount} pages, the first with "${doc.pageText(0).trimEnd()}"`);
+
+// docs/warnings.md says what each of these means, and what to do about it.
 for (const warning of doc.warnings()) print(warning.kind);
 
 // A copy that is saved has nothing left to mend.

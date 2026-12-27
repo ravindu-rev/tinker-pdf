@@ -49,25 +49,43 @@ pub struct EmbeddedFile {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachError {
     /// The trailer has no `/Root` naming a catalog.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     NoCatalog,
     /// A file is already filed under this name. Two entries under one key is
     /// a tree a reader resolves by whichever it reaches first, so which file
     /// the caller meant is theirs to decide.
+    ///
+    /// Remedy: attach the file under another name, or replace the one there
+    /// with `DocumentEditor::replace_attached_file`.
     NameTaken(String),
     /// No file is filed under this name.
+    ///
+    /// Remedy: ask for a file by a name that `Document::attachments` lists.
     NotAttached(String),
     /// The document has more than one file filed under this name, and which of them is
     /// meant is not to be told by it.
+    ///
+    /// Remedy: detach the files of that name with
+    /// `DocumentEditor::detach_files`, and attach each under a name of its own.
     NameShared(String),
     /// What is filed under this name has no bytes to read: the specification of a file that
     /// is not in the document, or a stream that is missing or that this build cannot
     /// decode.
+    ///
+    /// Remedy: get the file from where it came, since the document has no bytes
+    /// of it.
     Unreadable(String),
     /// The MIME type is empty or carries a byte a name should not: a space,
     /// a control character or anything outside ASCII.
+    ///
+    /// Remedy: give a type such as `text/csv`, or none.
     MimeType(String),
     /// A date with a field out of range (7.9.4): a year outside 0 to 9999, a
     /// month outside 1 to 12, and so on.
+    ///
+    /// Remedy: give a date that the calendar has.
     Date(Date),
     /// The tree writer refused the entries: more than a reader walks, or a tree
     /// in the document that goes on past what is read of it.

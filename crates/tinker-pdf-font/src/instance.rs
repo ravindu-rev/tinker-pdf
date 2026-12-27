@@ -121,6 +121,8 @@ const WIDTH_CLASSES: [i64; 9] = [100, 125, 150, 175, 200, 225, 250, 300, 400];
 /// Why a static instance was not written. Each names the rule the face
 /// broke; a caller embeds nothing rather than a face that is not the
 /// instance asked for.
+///
+/// Remedy: use another copy of the font, or a static one of the same family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum InstanceError {
@@ -145,6 +147,9 @@ pub enum InstanceError {
     /// A varied coordinate, the difference between two consecutive points,
     /// a composite's offset or a box edge does not fit the sixteen bits
     /// `glyf` stores it in.
+    ///
+    /// Remedy: choose an instance nearer to the font's default, or use a static
+    /// font.
     CoordinateRange {
         /// The glyph.
         glyph: u16,
@@ -162,16 +167,23 @@ pub enum InstanceError {
     /// A glyph's charstring at the instance carries an operand no Type 2
     /// charstring can: a whole number past sixteen bits, or a value past the
     /// 16.16 form's range.
+    ///
+    /// Remedy: choose an instance nearer to the font's default, or use a static
+    /// font.
     CharstringOperand {
         /// The glyph.
         glyph: u16,
     },
     /// More Font DICTs than a CFF's FDSelect, a byte a glyph, can name.
+    ///
+    /// Remedy: use a static font of the same family.
     TooManyFontDicts {
         /// How many the `CFF2` table holds.
         count: usize,
     },
     /// More glyphs than a CFF INDEX, counting in sixteen bits, holds.
+    ///
+    /// Remedy: use a static font of the same family.
     TooManyGlyphs {
         /// How many the `CFF2` table holds.
         count: usize,

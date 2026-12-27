@@ -99,16 +99,27 @@ pub struct PageRangeError {
 #[non_exhaustive]
 pub enum PageRangeProblem {
     /// It is neither a page nor a range.
+    ///
+    /// Remedy: write pages as `1`, `2-5` or `last`, with a comma between two of
+    /// them.
     NotPages,
     /// It has a page 0, and the first page is 1, from either end.
+    ///
+    /// Remedy: write the first page as 1.
     Zero,
     /// The first page of the range comes after its last one.
+    ///
+    /// Remedy: write the first page first: `2-5`.
     Backwards,
     /// The range goes from a page counted from the end to one counted from the
     /// start. `last-1` is such a one, and not the page before the last, which
     /// is `2last`.
+    ///
+    /// Remedy: write the page before the last as `2last`.
     TowardsTheStart,
     /// The document has no such page.
+    ///
+    /// Remedy: name a page that the document has.
     NoPage {
         /// The page.
         page: PageNumber,
@@ -117,12 +128,17 @@ pub enum PageRangeProblem {
     },
     /// In a document of so many pages, the first page of the range comes
     /// after its last one.
+    ///
+    /// Remedy: name a range that so short a document has.
     Crossed {
         /// How many pages the document has.
         count: u32,
     },
     /// A document of so many pages has none of it, or none that the list does
     /// not leave out.
+    ///
+    /// Remedy: name pages that the document has and that the list does not
+    /// leave out.
     Empty {
         /// How many pages the document has.
         count: u32,
@@ -502,6 +518,8 @@ pub enum BackOrder {
 
 /// Sides that are not the two of one stack: there is neither a back to every
 /// front nor one to every front but the last.
+///
+/// Remedy: give as many backs as there are fronts, or one fewer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnevenSides {
     /// How many fronts there are.

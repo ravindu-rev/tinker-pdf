@@ -93,6 +93,8 @@ pub struct Embedded {
 #[non_exhaustive]
 pub enum ThumbnailError {
     /// A page was asked for that the document does not have.
+    ///
+    /// Remedy: name a page that the document has. Pages count from 0.
     NoSuchPage {
         /// The page, counted from zero.
         page: u32,

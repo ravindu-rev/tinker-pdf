@@ -93,24 +93,37 @@ pub struct ImageSamples {
 #[non_exhaustive]
 pub enum SampleRefusal {
     /// The reference reaches no stream of `/Subtype /Image`.
+    ///
+    /// Remedy: name an image that the document has: `Page::images` lists those
+    /// of a page.
     NotAnImage,
     /// The dictionary states no positive 32-bit `/Width` and `/Height`, none
     /// of the five depths 8.9.5.1 allows for an image no codec coded, or a
     /// side past the 65 536 a fax and a JBIG2 image are read to; or, for a
     /// page's thumbnail, more pixels than a page is rendered in.
+    ///
+    /// Remedy: have the program that made the document write the image again.
     Geometry,
     /// The stream's bytes are in another file (7.3.8.2), which a save takes in
     /// where it is asked to ([`crate::write::SaveOptions::external`]).
+    ///
+    /// Remedy: write the stream into the document first, with
+    /// `DocumentEditor::internalise_stream`.
     External,
     /// The stream goes through a filter that gives no samples here: `Crypt`,
     /// a name this build does not know, an image codec another filter
     /// follows, or one past the most that are read of a stream's.
+    ///
+    /// Remedy: have the program that made the document write the image with one
+    /// filter that is read.
     Filter {
         /// The filter's name, as the file writes it, or the first 127 bytes of
         /// a longer one.
         name: String,
     },
     /// The image codec's own decoder refused the stream.
+    ///
+    /// Remedy: get a whole copy of the file, or have the image written again.
     Codec {
         /// Which.
         codec: SampleCodec,
@@ -118,13 +131,21 @@ pub enum SampleRefusal {
         why: String,
     },
     /// The filters failed, or gave fewer samples than the geometry asks for.
+    ///
+    /// Remedy: get a whole copy of the file: this image is cut short.
     Samples,
     /// No colour space the samples can be read in: a `/ColorSpace` whose
     /// components cannot be counted, or none at all where the samples do not
     /// say what they are.
+    ///
+    /// Remedy: have the program that made the document write the image's colour
+    /// space again.
     ColorSpace,
     /// The `/ColorSpace` has another number of components than the codec's
     /// samples.
+    ///
+    /// Remedy: have the program that made the document write the image's colour
+    /// space again.
     Components {
         /// The space's.
         space: u8,
@@ -133,9 +154,15 @@ pub enum SampleRefusal {
     },
     /// A stencil mask (8.9.6.2) stored as a JPEG, which has no one bit a
     /// pixel, or as a JPEG 2000 image, which is read for its colour alone.
+    ///
+    /// Remedy: have the program that made the document write the mask with 1
+    /// bit a pixel.
     Stencil,
     /// A JPEG 2000 image with no `/ColorSpace` over it, whose own colour
     /// specification (7.4.9) is one no device space is.
+    ///
+    /// Remedy: have the program that made the document name the image's colour
+    /// space.
     CodestreamColour,
 }
 

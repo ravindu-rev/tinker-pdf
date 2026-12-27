@@ -371,6 +371,10 @@ pub struct LayoutText {
 }
 
 /// Something [`Page::layout_text`] could not write exactly (ruling 10).
+///
+/// Remedy: none is needed where the text reads as it should. Ask for the page
+/// in parts with `Document::layout_text_ranges`, or for its text without the
+/// layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LayoutWarning {

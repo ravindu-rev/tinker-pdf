@@ -109,27 +109,45 @@ pub enum WhyLeft {
     /// for it, or the program draws the glyph with something else. Or it is a procedure
     /// of a Type 3 font that is not run: it does not decode, or stands deeper in other
     /// streams than any is run.
+    ///
+    /// Remedy: hand the document the font with `Document::with_fonts`, or embed
+    /// it first.
     NoOutline,
     /// Its rendering mode adds it to the clipping path in a way that no path written
     /// at the `ET` repeats: it is shown at another flatness than is in force there, or
     /// that is under a transformation matrix without an inverse.
+    ///
+    /// Remedy: none in the engine: a clip of that text cannot be written as
+    /// paths.
     Clips,
     /// It lets through what is under it, and its glyphs overlap in a way no paths
     /// of their own repeat, or something else is painted among them: a text object is
     /// painted as one (9.3.8).
+    ///
+    /// Remedy: none in the engine: the text would look otherwise as paths.
     Overlaps,
     /// It is shown while a path is under construction, which another would end.
+    ///
+    /// Remedy: have the program that made the document end the path before the
+    /// text.
     InPath,
     /// Something on the page goes on from where it ends: text that stays and is
     /// shown outside a text object, where the last one left the text matrix, or a
     /// path begun from the current point.
+    ///
+    /// Remedy: turn the text that follows into paths too, or leave both.
     Follows,
     /// A stream the page draws draws itself, which is drawn once (8.10): the procedure
     /// of a glyph that stays would draw it once more where what is around it is drawn by
     /// another stream.
+    ///
+    /// Remedy: none in the engine: that text is drawn by itself over again.
     DrawsItself,
     /// It is not read: a stream of the page does not decode, or it is shown with
     /// more operands than are read of an operator.
+    ///
+    /// Remedy: get a whole copy of the file, or have the program that made it
+    /// write the stream again.
     Unread,
     /// The page or the stream, with what it draws, would come out larger than it
     /// may: [`tinker_pdf_content::splice::MAX_REPLACED_BYTES`] more in one stream,
@@ -138,6 +156,8 @@ pub enum WhyLeft {
     /// of them for each of its operators; or a text object asks
     /// for a path of more than [`tinker_pdf_content::MAX_PATH_SEGMENTS`], or shows
     /// more glyphs at once than are held of one, which is a million.
+    ///
+    /// Remedy: turn a part of the document's pages into paths at a time.
     TooLarge,
 }
 

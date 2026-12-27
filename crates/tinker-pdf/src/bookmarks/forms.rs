@@ -86,30 +86,50 @@ pub struct ImportError {
 #[non_exhaustive]
 pub enum ImportDefect {
     /// It is no JSON, or a title is no string of JSON: what was to be there.
+    ///
+    /// Remedy: write on that line what the form asks for there.
     Syntax(String),
     /// The object is not of `format` `tinker-pdf/outline`.
+    ///
+    /// Remedy: give what `bookmarks` wrote, or state the `format`.
     NotAnOutline,
     /// The object is of another version than [`OUTLINE_FORMAT_VERSION`].
+    ///
+    /// Remedy: write the outline out again with this version of the engine.
     Version,
     /// An entry has no title.
+    ///
+    /// Remedy: give the entry a title.
     NoTitle,
     /// The key of an entry, or the word a field of a line begins with, is none
     /// there is, or none that goes with the others: `left` beside a `view` of
     /// `Fit`.
+    ///
+    /// Remedy: correct the word, or leave it out.
     Unknown(String),
     /// What is under the key, or after the word, is not what is to be there: a
     /// colour outside its range, a page before the first, a URI that is none.
+    ///
+    /// Remedy: give a value of the kind that is asked for.
     Value(String),
     /// The key, or the word, is there twice.
+    ///
+    /// Remedy: say it once.
     Twice(String),
     /// The entry goes to two places.
+    ///
+    /// Remedy: give the entry one target.
     TwoTargets,
     /// The line is less far in than the one before and as far as none that is
     /// over that.
+    ///
+    /// Remedy: indent the line as far as the entries that it stands beside.
     Indentation,
     /// It is deeper in the outline than [`Document::outline`] reads.
     ///
     /// [`Document::outline`]: crate::Document::outline
+    ///
+    /// Remedy: write the outline with fewer levels.
     TooDeep,
 }
 

@@ -69,16 +69,28 @@ pub struct LeftOut {
 #[non_exhaustive]
 pub enum Unwritten {
     /// It goes to a page the document does not have.
+    ///
+    /// Remedy: point the entry at a page that the document has, or leave it
+    /// without a target.
     NoPage,
     /// It has a destination that is none: a name of no bytes, a URI of none, or
     /// what is neither a name, a URI nor a place.
+    ///
+    /// Remedy: point the entry at a page or a URI, or leave it without a
+    /// target.
     Nowhere,
     /// It is an action of another kind than going to a place in the document or
     /// to a URI, or has one beside where it goes, or after: its kind (`/S`), such
     /// as `GoToR` or `JavaScript`.
+    ///
+    /// Remedy: keep the document's own outline where such an action counts: a
+    /// written one goes to places and URIs alone.
     Action(Vec<u8>),
     /// Another entry of its dictionary (Table 153), such as `SE`, the element of
     /// the structure it is for.
+    ///
+    /// Remedy: keep the document's own outline where that entry counts: a
+    /// written one does not have it.
     Entry(Vec<u8>),
 }
 

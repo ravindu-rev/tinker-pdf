@@ -37,6 +37,8 @@ pub enum AuthLevel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthError {
     /// The document is not encrypted, so there is nothing to authenticate.
+    ///
+    /// Remedy: none is needed: the document is open.
     NotEncrypted,
     /// `/Filter` names a handler this engine does not implement — a vendor's
     /// own, for which no host's handler answered as the document was opened
@@ -47,8 +49,15 @@ pub enum AuthError {
     /// key rather than a password, so a caller that offered a password to one
     /// gets this and not `WrongPassword`: no password was ever going to work,
     /// and saying "wrong password" would send them looking for a better one.
+    ///
+    /// Remedy: hand in a handler that knows it with
+    /// `OpenOptions::with_security_handler`, or open it by a recipient's key
+    /// with `Document::authenticate_with_recipient`.
     UnsupportedHandler,
     /// Neither the user nor the owner password matched.
+    ///
+    /// Remedy: give the password again. Its capitals count, and either of the
+    /// two will do.
     WrongPassword,
 }
 
@@ -233,14 +242,20 @@ pub struct EncryptionReport {
 #[non_exhaustive]
 pub enum FileKeyError {
     /// The document is not encrypted, so there is nothing to open.
+    ///
+    /// Remedy: none is needed: the document is open.
     NotEncrypted,
     /// `/V` names no algorithm that ISO 32000 describes, so there is no saying
     /// what the key is for.
+    ///
+    /// Remedy: open the document with the program that encrypted it.
     UnsupportedAlgorithm {
         /// `/V`.
         version: i64,
     },
     /// The key is not as long as the document's.
+    ///
+    /// Remedy: give the key as `Document::file_key` gave it, whole.
     WrongLength {
         /// How many bytes the document's file key has.
         expected: usize,
@@ -249,6 +264,9 @@ pub enum FileKeyError {
     },
     /// It is not the document's file key: `/U`, or from revision 5 on
     /// `/Perms`, does not decrypt under it to what every document has there.
+    ///
+    /// Remedy: give the key of this document, which every document has another
+    /// of, or its password.
     WrongKey,
 }
 

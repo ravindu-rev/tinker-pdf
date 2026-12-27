@@ -78,27 +78,42 @@ pub trait Recipient {
 pub enum PubSecError {
     /// `/Encrypt` names `/Adobe.PubSec` and carries no `/Recipients`, on the
     /// dictionary or on any crypt filter.
+    ///
+    /// Remedy: get another copy of the file: nobody can open this one, since it
+    /// says for whom it is encrypted nowhere.
     NoRecipients,
     /// Every envelope parsed and none was addressed to a key the caller
     /// offered. The document is somebody else's.
+    ///
+    /// Remedy: give the certificate and the key of a person whom the document
+    /// was encrypted for.
     NoMatchingRecipient,
     /// An envelope would not parse, with the reason.
+    ///
+    /// Remedy: get another copy of the file, or have it encrypted again.
     UnreadableEnvelope(String),
     /// The envelope's content-encryption algorithm is not one this build
     /// implements. Named rather than skipped, because the difference between
     /// "not yours" and "yours, in a cipher I do not have" is the whole of what
     /// a caller can act on.
+    ///
+    /// Remedy: have the document encrypted again with AES or triple DES.
     UnsupportedContentCipher {
         /// The algorithm's dotted OID.
         oid: String,
     },
     /// The unsealed content is not the twenty-byte seed plus four bytes of
     /// permissions that 7.6.5 describes.
+    ///
+    /// Remedy: have the document encrypted again: what was sealed for this
+    /// person is no key.
     SeedWrongLength {
         /// How many bytes came back.
         length: usize,
     },
     /// `/V` or `/Length` describe a key this build cannot derive.
+    ///
+    /// Remedy: have the document encrypted again with a key of 128 or 256 bits.
     UnsupportedKeyLength {
         /// The length in bits that was asked for.
         bits: usize,
@@ -347,8 +362,12 @@ impl core::fmt::Debug for PublicKeyEncryption {
 #[non_exhaustive]
 pub enum SealError {
     /// No certificates: a document nobody could open.
+    ///
+    /// Remedy: give the certificate of one person at least.
     NoRecipients,
     /// A recipient's certificate would not parse.
+    ///
+    /// Remedy: give the certificate whole, in DER.
     Certificate {
         /// Which recipient, counting from zero.
         index: usize,
@@ -357,30 +376,43 @@ pub enum SealError {
     },
     /// A recipient's key is not RSA, the only key transport 7.6.5's handlers
     /// use.
+    ///
+    /// Remedy: give a certificate of an RSA key.
     NotRsa {
         /// Which recipient.
         index: usize,
     },
     /// A recipient's RSA key cannot carry the content key.
+    ///
+    /// Remedy: give a certificate of a longer key, of 2048 bits or more.
     KeyUnusable {
         /// Which recipient.
         index: usize,
     },
     /// A recipient's RSA key is published under `id-RSASSA-PSS`, which
     /// restricts it to signing (RFC 4055 §1.2), so nothing is sealed to it.
+    ///
+    /// Remedy: give a certificate of a key that may encrypt.
     KeyRestricted {
         /// Which recipient.
         index: usize,
     },
     /// The entropy source could not supply the seed, the content key, the IV
     /// or a recipient's padding.
+    ///
+    /// Remedy: give a source of random bytes that does not run dry.
     NoEntropy,
     /// [`crate::DocumentEditor::save_sealed`] was asked for an incremental
     /// save. An update appends into a file whose `/Encrypt` still stands, and
     /// cannot change who it is sealed to.
+    ///
+    /// Remedy: ask for a rewrite (`WriteMode::Rewrite`).
     NotRewrite,
     /// [`crate::WriteOptions::encryption`] asked for a password as well. A
     /// document has one security handler.
+    ///
+    /// Remedy: leave the password out of the options, or save with it and
+    /// without recipients.
     PasswordAlsoRequested,
 }
 

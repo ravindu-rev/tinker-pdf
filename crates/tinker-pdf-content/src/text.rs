@@ -549,6 +549,9 @@ pub struct TextPage {
 pub enum TextWarning {
     /// A font resource the page named could not be resolved, so its codes were
     /// decoded by their bytes rather than by its encoding.
+    ///
+    /// Remedy: have the program that made the document write the font again.
+    /// Its text may be other than what is seen.
     UnknownFont {
         /// The resource name.
         name: String,
@@ -559,6 +562,10 @@ pub enum TextWarning {
     /// Said once for each such code a page shows, before the glyph is
     /// dropped, so a page whose text could not all be decoded does not read
     /// as a page with less text (ruling 2).
+    ///
+    /// Remedy: read the characters by the look of their glyphs with
+    /// `TextOptions::match_outlines`, or write the font a map with
+    /// `DocumentEditor::add_to_unicode`.
     UnmappedCode {
         /// The code, as the font's encoding reads it: a simple font's byte, a
         /// composite font's CMap code.
@@ -570,6 +577,9 @@ pub enum TextWarning {
     /// draws nothing and moves the pen, as a space. Said once for each code
     /// and the text it is read as, under [`ExtractionOptions::match_outlines`]
     /// alone.
+    ///
+    /// Remedy: none is needed where the text reads as it should: it is what the
+    /// glyphs look like.
     MatchedByOutline {
         /// The code, as [`TextWarning::UnmappedCode`] gives one.
         code: u32,
@@ -580,6 +590,9 @@ pub enum TextWarning {
     /// stand for different text each draw its outline, so it was read as none
     /// of them. Said once for each code, under
     /// [`ExtractionOptions::match_outlines`] alone.
+    ///
+    /// Remedy: say what the code stands for with
+    /// `DocumentEditor::add_to_unicode`.
     OutlineAmbiguous {
         /// The code, as [`TextWarning::UnmappedCode`] gives one.
         code: u32,
@@ -587,6 +600,9 @@ pub enum TextWarning {
     /// The document states no text for a glyph's code, and the search for a
     /// known glyph with its outline met a bound before it had an answer. Said
     /// once for each code, under [`ExtractionOptions::match_outlines`] alone.
+    ///
+    /// Remedy: say what the code stands for with
+    /// `DocumentEditor::add_to_unicode`.
     OutlineSearchCapped {
         /// The code, as [`TextWarning::UnmappedCode`] gives one.
         code: u32,

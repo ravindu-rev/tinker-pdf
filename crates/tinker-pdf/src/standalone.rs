@@ -161,7 +161,7 @@ const _: () = assert!(SNIFF_WINDOW >= PDF_HEADER_WINDOW);
 const _: () = assert!(MAX_PROLOG_BYTES > SNIFF_WINDOW);
 
 /// What translating a document written in another language into the EPUB
-/// reader's tree had to do (tier 5's Markdown and FB2 rows), reported as
+/// reader's tree had to do, reported as
 /// [`ArchiveWarning::Translation`] with a count.
 ///
 /// One vocabulary for both translators, because they answer the same
@@ -172,11 +172,15 @@ const _: () = assert!(MAX_PROLOG_BYTES > SNIFF_WINDOW);
 pub enum TranslationDefect {
     /// Markdown bytes that are not UTF-8, each malformed sequence read as
     /// U+FFFD.
+    ///
+    /// Remedy: save the file as UTF-8.
     NotUtf8,
     /// Raw HTML in Markdown, set as the text it is rather than passed through:
     /// a tag that is not well-formed XML would stop the reader and lose the
     /// rest of the document. Counted per tag, or per block, or per piece of one
     /// that a formula divides; a `math` element is a formula and no raw HTML.
+    ///
+    /// Remedy: write it in Markdown, or open the file as HTML.
     RawHtmlAsText,
     /// A Markdown block quote or list item that would have opened past
     /// [`crate::markdown::MAX_MARKDOWN_NESTING`], read as text instead; or an
@@ -186,50 +190,79 @@ pub enum TranslationDefect {
     /// source, so that the XML reader is never stopped by depth and nothing
     /// after the nest is lost. Of a mail, a part that has parts or is a message
     /// past [`crate::MAX_MAIL_NESTING`], attached as the file it is.
+    ///
+    /// Remedy: write the text with fewer quotes and lists inside each other.
     NestingTooDeep,
     /// A Markdown reference link read as the text it is written as, because
     /// the document's references had already copied
     /// [`crate::markdown::MAX_MARKDOWN_REFERENCE_BYTES`] — or the document's
     /// own length, if larger — out of their definitions.
+    ///
+    /// Remedy: write the links in place, or shorter ones.
     ReferenceBudgetSpent,
     /// An FB2 element FictionBook 2.1's schema does not define, or one in
     /// another namespace, read as its content: its text reaches the page and
     /// its structure does not.
+    ///
+    /// Remedy: none is needed for the text: it is there. Write the element that
+    /// the schema has for it.
     UnknownElement,
     /// An FB2 `<binary>` whose base64 would not decode, so the picture that
     /// names it is not drawn.
+    ///
+    /// Remedy: write the picture into the book again.
     BinaryUnreadable,
     /// Bytes of an FB2, or of a mail's text, that the single-byte encoding it
     /// names leaves unmapped, each read as U+FFFD — the Encoding Standard's own
     /// *replacement* error mode. Counted per byte.
+    ///
+    /// Remedy: save the file as UTF-8, or name the encoding that it is in.
     UnmappedByte,
     /// Bytes of a plain text, or of a mail's, that are no character of the encoding it
     /// is in, by its byte-order mark, by what the mail says or by all the rest of it:
     /// each such sequence read as U+FFFD.
+    ///
+    /// Remedy: save the file as UTF-8, or name the encoding that it is in.
     MalformedText,
     /// A plain text, or a mail's that names no encoding, that neither has a byte-order
     /// mark nor is UTF-8, read as windows-1252, which has a character for each byte: a
     /// guess. Counted per byte past ASCII, any of which may be another character in the
     /// encoding the text was written in.
+    ///
+    /// Remedy: save the file as UTF-8, where a letter is not the one that was
+    /// meant.
     EncodingGuessed,
     /// Control characters of a plain text that do nothing on a page, NUL among them,
     /// and code points that are no character: left out. A terminal's control sequence
     /// is counted once.
+    ///
+    /// Remedy: none is needed: they do nothing on a page.
     ControlDropped,
     /// Parts of a mail whose *Content-Transfer-Encoding* is none that RFC 2045 has:
     /// each taken as the bytes it came in.
+    ///
+    /// Remedy: save the mail again with the program that has it.
     TransferCodingUnknown,
     /// What of a mail's base64 or quoted-printable is neither: a character that is not
     /// in the alphabet, which is passed over, and an escape that is none, which stands
     /// as it is written.
+    ///
+    /// Remedy: get the mail again from where it came.
     TransferCodingDamaged,
     /// Texts of a mail in an encoding that is not read here, or that has no such name:
     /// each read as UTF-8 where it is that, and else as windows-1252.
+    ///
+    /// Remedy: open that part by itself, saved as UTF-8.
     CharsetNotDecoded,
     /// Parts of a mail that are said to have parts and have none that a boundary tells:
     /// each read by the boundary that its lines show, or else as a text.
+    ///
+    /// Remedy: get the mail again from where it came, or save its parts by
+    /// themselves.
     PartsNotFound,
     /// Parts of a mail past [`crate::MAX_MAIL_PARTS`], left out.
+    ///
+    /// Remedy: save the parts that are left by themselves.
     PartsLeftOut,
 }
 

@@ -67,8 +67,13 @@ pub enum GzipRefusal {
     /// inflated is not what its checksum and its size say (RFC 1952 2.3).
     Unreadable(GzipError),
     /// It is wrapped in more gzip files than [`MAX_GZIP_NESTING`].
+    ///
+    /// Remedy: unpack the file once or twice yourself, and open what is in it.
     TooDeep,
     /// What it wraps is past [`MAX_GUNZIPPED_BYTES`].
+    ///
+    /// Remedy: unpack the file yourself, and open it from a source
+    /// (`Document::open_streaming`).
     TooLarge,
 }
 

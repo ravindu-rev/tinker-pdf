@@ -201,11 +201,17 @@ pub struct PlacedMark {
 #[non_exhaustive]
 pub enum PrintMarksError {
     /// A setting, which this names, is no number a mark can be drawn by.
+    ///
+    /// Remedy: give the setting that is named a finite number that a mark can
+    /// have.
     Setting(&'static str),
     /// A token in the information stands for nothing.
     Token(TokenError),
     /// The size of the information's style or its leading is none text can be set
     /// with, or a document cannot embed one of its fonts.
+    ///
+    /// Remedy: give a finite size and leading of more than 0, and a font that
+    /// may be embedded.
     Style,
     /// The document claims to be PDF/A, and a mark is not allowed in one: colour bars
     /// where nothing says what its inks look like.
@@ -213,6 +219,9 @@ pub enum PrintMarksError {
     /// The document as the editor has it could not be read.
     Unreadable(OpenError),
     /// A page could not be changed.
+    ///
+    /// Remedy: repair the document first (`Document::repaired`), or open a
+    /// whole copy of it.
     Page,
 }
 

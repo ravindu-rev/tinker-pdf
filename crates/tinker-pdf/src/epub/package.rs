@@ -435,19 +435,25 @@ impl SpineItem {
 }
 
 /// Which of §5.5.3.1's three required elements a package document is missing,
-/// and the other two things this milestone tolerates.
+/// and what else about one is tolerated.
 ///
-/// Five names and not one, because a book missing its language and a book whose
-/// `unique-identifier` points at nothing are different defects, and milestone
-/// 9's obfuscation key depends on exactly one of them.
+/// A name each, because a book missing its language and a book whose
+/// `unique-identifier` points at nothing are different defects, and the key of
+/// an obfuscated font depends on exactly one of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PackageDefect {
     /// §5.5.3.1: no `dc:title`.
+    ///
+    /// Remedy: have the book's package document state a title.
     NoTitle,
     /// §5.5.3.1: no `dc:language`.
+    ///
+    /// Remedy: have the book's package document state its language.
     NoLanguage,
     /// §5.5.3.1: no `dc:identifier` at all.
+    ///
+    /// Remedy: have the book's package document state an identifier.
     NoIdentifier,
     /// §5.4.1's `unique-identifier` names no `dc:identifier` in the metadata —
     /// or the attribute is absent.
@@ -457,9 +463,15 @@ pub enum PackageDefect {
     /// identifiers and point at none of them. OCF §4.4.4's font obfuscation key
     /// is the SHA-1 of *the* unique identifier, so a book with this defect has
     /// no key even though it has identifiers.
+    ///
+    /// Remedy: have `unique-identifier` name an identifier that the package
+    /// document has. An obfuscated font is not read until then.
     UniqueIdentifierUnresolved,
     /// §5.6.1 makes an item's `id` unique in the document. Two items with one
     /// `id` are read as the first, and this says so.
+    ///
+    /// Remedy: have each item of the book's `manifest` state an `id` of its
+    /// own.
     DuplicateItemId,
     /// §8.2.1's `rendition:layout` at a value outside its two-word vocabulary.
     ///
@@ -467,6 +479,8 @@ pub enum PackageDefect {
     /// and the fact that a declaration was thrown away is said out loud: a
     /// misspelt `pre-paginated` would otherwise be a fixed-layout book silently
     /// reflowed, which is a complete-looking book of the wrong shape.
+    ///
+    /// Remedy: have the book state `reflowable` or `pre-paginated`.
     UnknownRenditionLayout,
 }
 
@@ -817,6 +831,9 @@ pub(super) fn content_documents(chain: Vec<&Item>) -> Vec<&Item> {
 }
 
 /// Why a §3.5.1 fallback chain did not reach an EPUB content document.
+///
+/// Remedy: have the book's `manifest` give the chapter a `fallback` that is
+/// XHTML or SVG.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FallbackDefect {
     /// The item is not a content document and names no `fallback`.

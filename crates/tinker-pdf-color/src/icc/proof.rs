@@ -90,15 +90,26 @@ pub enum ProofError {
     /// Nothing takes the connection space to the device: no `B2A*` table or
     /// `B2D*` tag, and no matrix or curve that inverts — an input profile
     /// carrying `A2B*` tables alone, or a matrix with no inverse.
+    ///
+    /// Remedy: use a profile that is meant for output, as a printer's or a
+    /// display's is.
     NoOutputDirection,
     /// Nothing takes the device to the display: no `A2B*` table of the data
     /// space's channels, and no matrix/TRC or grey model.
+    ///
+    /// Remedy: use a profile that also says what the device's colours look
+    /// like, as a printer's does.
     NoInputDirection,
     /// A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature:
     /// no canvas holds its components.
+    ///
+    /// Remedy: use a profile of grey, RGB or CMYK.
     DataSpace([u8; 4]),
     /// A device link, an abstract or a named-colour profile, by its class,
     /// which has no device side to proof.
+    ///
+    /// Remedy: use a profile of a device: a printer's, a display's or a
+    /// scanner's.
     Class([u8; 4]),
 }
 
@@ -737,12 +748,20 @@ pub enum DestinationError {
     Profile(IccError),
     /// Nothing takes the connection space to the device: no `B2A*` table or
     /// `B2D*` tag, and no matrix or curve that inverts.
+    ///
+    /// Remedy: use a profile that is meant for output, as a printer's or a
+    /// display's is.
     NoOutputDirection,
     /// A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature:
     /// no layout holds its components.
+    ///
+    /// Remedy: use a profile of grey, RGB or CMYK.
     DataSpace([u8; 4]),
     /// A device link, an abstract or a named-colour profile, by its class,
     /// which has no device side to render to.
+    ///
+    /// Remedy: use a profile of a device: a printer's, a display's or a
+    /// scanner's.
     Class([u8; 4]),
 }
 

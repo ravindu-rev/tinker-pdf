@@ -67,14 +67,21 @@ pub struct SpawnedPage {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpawnError {
     /// The document has no template of this name.
+    ///
+    /// Remedy: name a template that `Document::page_templates` lists.
     NoSuchTemplate,
     /// The page would stand past the end of the document.
+    ///
+    /// Remedy: put the page at an index that the document has, or right after
+    /// its last.
     PastTheEnd {
         /// How many pages it has.
         pages: u32,
     },
     /// The page's fields would be under one that is a field to fill in, which can have
     /// none under it (12.7.3.2).
+    ///
+    /// Remedy: rename that field, or the template's.
     NameTaken {
         /// What that field is called.
         field: String,

@@ -1196,6 +1196,42 @@ pub(crate) fn module_items(src: &Source) -> Vec<(RawItem, Vec<String>)> {
     out
 }
 
+/// What the method `method` of the type `of`, whose body is a `match` of the
+/// type's own variants, gives for each that it gives a literal for.
+pub(crate) fn literals(src: &Source, of: &str, method: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (item, _) in module_items(src) {
+        let (true, Some((from, to))) = (item.keyword == "impl", item.body) else {
+            continue;
+        };
+        if impl_self(src, item.head) != Some(of) {
+            continue;
+        }
+        let own = items(src, from, to).into_iter();
+        let body = own.filter(|own| own.name.as_deref() == Some(method));
+        for (from, to) in body.filter_map(|own| own.body) {
+            for at in from..to {
+                let is_own = matches!(src.ident(at), Some(name) if name == of || name == "Self");
+                let (true, true, true) = (is_own, src.is(at + 1, ':'), src.is(at + 2, ':')) else {
+                    continue;
+                };
+                let Some(variant) = src.ident(at + 3) else {
+                    continue;
+                };
+                // What the variant holds, then `=>` and the literal's two quotes.
+                let holds = src.is(at + 4, '(') || src.is(at + 4, '{');
+                let then = if holds { src.close(at + 4, to) } else { at + 4 };
+                if src.is(then, '=') && src.is(then + 1, '>') && src.is(then + 2, '"') {
+                    if let Some(text) = src.string_in(then + 2, then + 3) {
+                        out.insert(variant.to_string(), text.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The type an `impl Iterator for Type` is of, or `None` for any other block.
 pub(crate) fn iterator_of(src: &Source, (from, to): (usize, usize)) -> Option<&str> {
     let words = [src.ident(from)?, src.ident(from + 1)?];

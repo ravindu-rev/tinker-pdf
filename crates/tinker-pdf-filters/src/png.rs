@@ -180,6 +180,9 @@ const MAX_DIMENSION: u32 = 0x7FFF_FFFF;
 /// Damage that costs *pixels* rather than meaning is a [`Warning`] instead and
 /// leaves a partial image (ruling 2): a truncated IDAT, a dropped ancillary
 /// chunk, a palette index past the end of PLTE.
+///
+/// Remedy: get the picture again from where it came, or write it again with
+/// another program: this file is damaged or is no PNG.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PngError {
     /// The first eight bytes are not [`PNG_SIGNATURE`].
@@ -195,6 +198,9 @@ pub enum PngError {
     /// which this build does not know. The specification's own rule: a decoder
     /// that cannot interpret a critical chunk must not present the image as
     /// though it had.
+    ///
+    /// Remedy: write the picture again as plain PNG, without the extension that
+    /// the chunk is of.
     UnknownCriticalChunk(ChunkType),
     /// Table 11.1 does not pair this colour type with this bit depth — which
     /// includes every colour type outside {0, 2, 3, 4, 6}. Both numbers are
@@ -224,11 +230,15 @@ pub enum PngError {
     /// Not one IDAT chunk. There is no image, as distinct from a damaged one.
     MissingImageData,
     /// [`MAX_PNG_SAMPLES`] would be spent. Refused before any buffer exists.
+    ///
+    /// Remedy: write the picture smaller. No option moves the bound.
     TooManySamples { samples: u64, max: u64 },
     /// The raster would be larger than the caller's own [`Limits::max_output`].
     /// Separate from [`PngError::TooManySamples`] because one number is this
     /// crate's and the other is the caller's, and a caller that lowered its own
     /// wants to see its own back.
+    ///
+    /// Remedy: raise the limit of the call, or write the picture smaller.
     ExceedsOutputLimit { bytes: u64, limit: usize },
 }
 

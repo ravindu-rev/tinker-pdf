@@ -223,6 +223,9 @@ impl fmt::Display for Kind {
 }
 
 /// Why bytes are no scene.
+///
+/// Remedy: look at what the bytes are: the stream says that they are a U3D
+/// file, and they are none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SceneError {
@@ -247,21 +250,39 @@ impl std::error::Error for SceneError {}
 #[non_exhaustive]
 pub enum Refused {
     /// Its data breaks off.
+    ///
+    /// Remedy: get the artwork again from where it came, or have the program
+    /// that made it write it again.
     CutOff,
     /// Its data contradicts itself or points outside its own lists.
+    ///
+    /// Remedy: get the artwork again from where it came, or have the program
+    /// that made it write it again.
     Broken,
     /// It holds more than its [`Budget`](crate::Budget) has left, which is
     /// [`MAX_DECODED_BYTES`](crate::MAX_DECODED_BYTES) at the most.
+    ///
+    /// Remedy: raise the budget (`three_d::scene::Budget`), or have the thing
+    /// drawn with fewer points.
     TooLarge,
     /// It takes more steps than its [`Budget`](crate::Budget) has left, which
     /// is [`MAX_DECODE_STEPS`](crate::MAX_DECODE_STEPS) at the most, or a
     /// picture more samples, which is
     /// [`MAX_DRAWN_SAMPLES`](crate::MAX_DRAWN_SAMPLES).
+    ///
+    /// Remedy: raise the budget (`three_d::scene::Budget`), or have the thing
+    /// drawn with fewer points.
     TooLong,
     /// It is in another file, which is not opened.
+    ///
+    /// Remedy: have the artwork written into one file, with all that it is made
+    /// of.
     Elsewhere,
     /// It is in a format that nothing here decodes. See
     /// [`Scene::with_decoder`].
+    ///
+    /// Remedy: have the program that made the artwork write it in a format that
+    /// is read, as a picture in PNG.
     Undecoded,
 }
 
@@ -306,20 +327,40 @@ pub enum Warning {
     },
     /// The file breaks off, or stops being blocks, this many bytes in. Nothing
     /// after was read.
+    ///
+    /// Remedy: get the artwork again from where it came, or have the program
+    /// that made it write it again.
     CutOff { at: usize },
     /// The metadata of a block break off. What came before the break is kept,
     /// and the block stands.
+    ///
+    /// Remedy: none is needed: the scene is whole without them.
     Metadata { kind: u32, name: Name },
     /// A kind of block the standard does not describe, passed over wherever it
     /// stands, with the extension that declares it if one does.
+    ///
+    /// Remedy: none is needed where the scene looks as it should: the block is
+    /// an extension of the program that wrote it.
     Unread { kind: u32, extension: Name },
     /// A block that carries on something the file had not declared.
+    ///
+    /// Remedy: none is needed where the scene looks as it should. Otherwise
+    /// have the program that made it write it again.
     Unheralded { kind: u32, name: Name },
     /// The default of a kind declared anew, which is not done (ECMA-363 8.2).
+    ///
+    /// Remedy: none is needed where the scene looks as it should. Otherwise
+    /// have each thing state what it is.
     Default { kind: Kind },
     /// A name that nothing of its kind has. The default stands for it.
+    ///
+    /// Remedy: have the program that made the artwork write what is missing
+    /// into it.
     Missing { kind: Kind, name: Name },
     /// A node that hangs from itself. It is not followed into itself.
+    ///
+    /// Remedy: none is needed: each node is drawn once. The program that made
+    /// the artwork has to write its nodes again.
     Circle { node: Name },
 }
 

@@ -72,11 +72,18 @@ pub struct ImportError {
 #[non_exhaustive]
 pub enum ImportDefect {
     /// It is not of the format: what was to be there.
+    ///
+    /// Remedy: write on that line what the format asks for there.
     Syntax(String),
     /// It is no well-formed XML, and why.
+    ///
+    /// Remedy: write the file as XML that is well formed.
     Xml(String),
     /// A row has more values than there are columns, or fewer, so that there is no telling
     /// which field each is for.
+    ///
+    /// Remedy: give the row a value for each column, an empty one where there
+    /// is none.
     Width {
         /// How many values it has.
         values: usize,
@@ -85,24 +92,40 @@ pub enum ImportDefect {
     },
     /// A field is there twice, among the columns or in a row, or a key of a description, or a
     /// column of the fields of a form.
+    ///
+    /// Remedy: say it once.
     Twice(String),
     /// A field has no name.
+    ///
+    /// Remedy: give the field the name that the form has for it.
     Unnamed,
     /// What is there for the field of this name is no value: a list in a list. In a
     /// description, what is under this key is not what is to be there.
+    ///
+    /// Remedy: give a text, a number, `true` or `false`, or a list of texts.
     Value(String),
     /// The object, or the element that is all of the XML, is not of `format`
     /// `tinker-pdf/form`.
+    ///
+    /// Remedy: give what `form_batch` wrote, or state the `format`.
     NotAForm,
     /// It is of another version than [`FORM_FORMAT_VERSION`].
+    ///
+    /// Remedy: write the file out again with this version of the engine.
     Version,
     /// There is no such key here, or none in the description of a field of that type.
+    ///
+    /// Remedy: correct the key, or leave it out.
     Unknown(String),
     /// There is nothing under this key, which is to have something, or no such column or
     /// attribute.
+    ///
+    /// Remedy: give what is to be under that key.
     Missing(String),
     /// The table has more than 2^26 values, a row having one for each column, or more of the
     /// fields' names than [`form_data::MAX_FORM_DATA_BYTES`].
+    ///
+    /// Remedy: import a part of the table at a time.
     TooLarge,
 }
 
@@ -351,6 +374,8 @@ impl JoinedCopy {
 #[non_exhaustive]
 pub enum JoinError {
     /// There are none, and a document of nothing is no document.
+    ///
+    /// Remedy: give one row at least.
     NoCopies,
     /// One could not be put in.
     Refused {

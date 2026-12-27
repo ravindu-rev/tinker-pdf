@@ -412,13 +412,21 @@ pub enum ImageCoding {
 #[non_exhaustive]
 pub enum UntouchedImageReason {
     /// The policy asks nothing of this kind of image.
+    ///
+    /// Remedy: ask for this kind of image in the policy (`ImagePolicy`), where
+    /// it is to change.
     NotAsked,
     /// Its bytes are in another file (7.3.8.2), and
     /// [`crate::write::SaveOptions::external`] did not take them in.
+    ///
+    /// Remedy: have the save take the data in with `SaveOptions::external`.
     External,
     /// Stored through a filter that gives no samples: `Crypt`, a name this
     /// build does not know, an image codec another filter follows, or one past
     /// the most that are read of a stream's.
+    ///
+    /// Remedy: have the program that made the document write the image with one
+    /// filter that is read.
     Filter {
         /// The filter's name, as the file writes it, or the first 127 bytes of
         /// a longer one.
@@ -430,8 +438,12 @@ pub enum UntouchedImageReason {
     /// JBIG2 page a side past the 65 536 those are read to. No other size is
     /// refused for being large: what it costs is samples, and those are
     /// bounded where every stream is decoded.
+    ///
+    /// Remedy: get a whole copy of the file, or have the image written again.
     Undecodable,
     /// The image codec's own decoder refused the stream.
+    ///
+    /// Remedy: get a whole copy of the file, or have the image written again.
     Codec {
         /// Which.
         codec: SampleCodec,
@@ -440,15 +452,24 @@ pub enum UntouchedImageReason {
     },
     /// The image codec's decoder gave every sample and tolerated damage to do
     /// it, so that some of them are its own way past it and not the picture.
+    ///
+    /// Remedy: get a whole copy of the file. The image stays as it is, damage
+    /// and all.
     Damaged {
         /// What it tolerated, by the names [`crate::PageImage::warnings`]
         /// gives them.
         warnings: Vec<String>,
     },
     /// A `/ColorSpace` whose component count this pass cannot read.
+    ///
+    /// Remedy: have the program that made the document write the image's colour
+    /// space again.
     UnknownColourSpace,
     /// The `/ColorSpace` has another number of components than the image
     /// codec's samples.
+    ///
+    /// Remedy: have the program that made the document write the image's colour
+    /// space again.
     SpaceMismatch {
         /// The space's.
         space: u8,
@@ -459,48 +480,82 @@ pub enum UntouchedImageReason {
     /// defines a default colour space (8.6.5.6) for the device space its
     /// samples are in: a stream has to name that space, and the default would
     /// take the name's place.
+    ///
+    /// Remedy: have the program that made the document name the image's colour
+    /// space.
     UnstatedSpace,
     /// A JPEG 2000 image that names no `/ColorSpace` and whose own colour
     /// specification (7.4.9) is one no device space is.
+    ///
+    /// Remedy: none is needed: the image stays as it is.
     CodestreamColour,
     /// A stencil mask (8.9.6.2) stored as a JPEG or as a JPEG 2000 image, the
     /// codecs read for colour.
+    ///
+    /// Remedy: none is needed: the image stays as it is.
     Stencil,
     /// A JPEG 2000 image the page masks by its own opacity (Table 89's
     /// `/SMaskInData`) where no soft mask says the same: its colours are
     /// multiplied by that opacity, it names an `/SMask` as well, or it is
     /// itself another image's mask.
+    ///
+    /// Remedy: none is needed: the image stays as it is.
     Opacity,
     /// A colour-key `/Mask` (8.9.6.4): a lossy coding or a resample would
     /// change which samples it masks, and any coding of a JPEG 2000 image the
     /// depth it is of, which is the one the codestream was coded in.
+    ///
+    /// Remedy: none is needed: the image stays as it is, since its mask would
+    /// be another. A soft mask in its place would let it change.
     ColourKeyMask,
     /// A soft mask carrying `/Matte`, or the image it masks (11.6.5.3): the
     /// two must keep the same dimensions.
+    ///
+    /// Remedy: none is needed: the image stays as it is, with the size that its
+    /// soft mask has.
     Matte,
     /// `/Indexed`: palette indices, which no quantiser or mean applies to.
+    ///
+    /// Remedy: none is needed: the image stays as it is. Deflate suits it
+    /// better than a lossy coding.
     Indexed,
     /// A depth the coding or the resample cannot carry, or no stream says as
     /// its codec did: a JPEG of more than eight bits, and a JPEG 2000 image of
     /// sixteen in DeviceGray or DeviceRGB.
+    ///
+    /// Remedy: none is needed: the image stays as it is, with every bit that it
+    /// has.
     Depth {
         /// Bits a sample has: `/BitsPerComponent`, or the codec's own.
         bits: u8,
     },
     /// A component count the JPEG coding cannot carry (it codes one or three).
+    ///
+    /// Remedy: none is needed: the image stays as it is. Deflate takes any
+    /// number of colours.
     Components {
         /// How many.
         count: u8,
     },
     /// One bit: a mean of black and white is grey.
+    ///
+    /// Remedy: none is needed: the image stays as it is. A coding for black and
+    /// white suits it better.
     Bilevel,
     /// No page and no annotation's normal appearance draws it, itself or
     /// through a form, a pattern, a glyph or a soft mask, so there is no
     /// resolution to measure.
+    ///
+    /// Remedy: none is needed: no page shows the image, and it stays as it is.
+    /// Take it out of the resources that name it, where nobody wants it.
     Unplaced,
     /// The new coding was no smaller than the stored one.
+    ///
+    /// Remedy: none is needed: the image is as small as it gets by this coding.
     NotSmaller,
     /// The encoder refused, in its own words.
+    ///
+    /// Remedy: none is needed: the image stays as it is.
     Encoder(String),
 }
 

@@ -125,6 +125,9 @@ impl DetectedField {
 }
 
 /// Why a page, or part of one, was not read for fields (ruling 10).
+///
+/// Remedy: none in the engine, which reads no more lines of a page. Add the
+/// fields by hand with `DocumentEditor::add_field`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DetectionWarning {

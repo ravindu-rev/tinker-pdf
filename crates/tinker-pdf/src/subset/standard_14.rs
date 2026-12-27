@@ -75,37 +75,55 @@ impl core::fmt::Display for KeptProgram {
 pub enum KeptReason {
     /// The document claims to conform to PDF/A, PDF/UA, PDF/X or PDF/E, which
     /// have each font that a page is drawn with embed its program.
+    ///
+    /// Remedy: none is needed: the standard asks for the program. Take the
+    /// claim out of the document's metadata first, where it is to go.
     Claimed,
     /// The save embeds faces ([`crate::write::SaveOptions::embed`]), which asks
     /// for the opposite.
+    ///
+    /// Remedy: ask for one of the two alone: to embed faces, or to take the
+    /// standard ones out.
     FacesEmbedded,
     /// Another font names the program too: a composite one, or one that has no
     /// standard font's name.
+    ///
+    /// Remedy: none is needed: the other font is drawn with the program.
     OtherFont,
     /// What is drawn through it is not known, for the reason a cut would leave it
     /// whole.
     Unbounded(UntouchedReason),
     /// It is a program, or its font a dictionary, that is not read here.
+    ///
+    /// Remedy: get a whole copy of the file, or keep the program.
     Unreadable,
     /// The glyph of this code has no name: the font gives none, and the program
     /// none or another.
+    ///
+    /// Remedy: none is needed: the program stays, and the page looks as it did.
     Unnamed {
         /// The code.
         code: u32,
     },
     /// The glyph of this code is none that the standard font has, or none whose
     /// advance there is known.
+    ///
+    /// Remedy: none is needed: the program stays, and the page looks as it did.
     OtherGlyph {
         /// The code.
         code: u32,
     },
     /// The font states a text for this code that is not that of its glyph.
+    ///
+    /// Remedy: none is needed: the program stays, and the text reads as it did.
     OtherText {
         /// The code.
         code: u32,
     },
     /// The width that the font states for this code, or the advance of its glyph
     /// in the program, is not the standard font's.
+    ///
+    /// Remedy: none is needed: the program stays, and the page looks as it did.
     OtherWidth {
         /// The code.
         code: u32,

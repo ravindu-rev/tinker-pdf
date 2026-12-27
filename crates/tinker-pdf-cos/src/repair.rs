@@ -486,8 +486,12 @@ enum Hit {
 pub enum RepairError {
     /// It is encrypted and no password has opened it: what its object streams hold
     /// cannot be found.
+    ///
+    /// Remedy: authenticate the document first (`Document::authenticate`).
     Locked,
     /// Not one object is found in it.
+    ///
+    /// Remedy: look at what the file is. Nothing of a PDF is left in it.
     NoObjects,
     /// The bytes of a streamed document cannot all be fetched.
     SourceUnavailable(SourceMiss),

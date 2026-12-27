@@ -531,6 +531,9 @@ const VECTOR_FLAG_NAMES: [(VectorFlags, &str); 9] = [
 ];
 
 /// Something building a page's model could not do exactly.
+///
+/// Remedy: read the paths by themselves with `Page::vector_data`. The text is
+/// whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelWarning {
     /// The page painted more paths than [`MAX_VECTOR_BLOCKS`], so it keeps no

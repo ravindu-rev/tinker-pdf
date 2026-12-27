@@ -101,8 +101,12 @@ pub struct InsertedSummary {
 #[non_exhaustive]
 pub enum SummaryError {
     /// The document has no comment, or none that is asked for.
+    ///
+    /// Remedy: none is needed: there is nothing to list.
     NoComments,
     /// The document has no such place: it is past its last page.
+    ///
+    /// Remedy: name a place from 0 to the number of pages, which is the end.
     NoSuchPlace {
         /// The place asked for.
         index: u32,
@@ -111,6 +115,8 @@ pub enum SummaryError {
     },
     /// The margins, or the size of the pages or of the text, leave no room for a line of a
     /// comment.
+    ///
+    /// Remedy: make the margins or the text smaller, or the page larger.
     NoRoom,
     /// The document claims to be PDF/A, and what was to be drawn is not allowed in one:
     /// what the builder refused.

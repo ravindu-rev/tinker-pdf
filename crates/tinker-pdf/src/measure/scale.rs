@@ -84,25 +84,42 @@ pub struct Measurement {
 pub enum Unmeasured {
     /// Nothing says what a length there stands for: no viewport holds the first point,
     /// or the one that does has no measure.
+    ///
+    /// Remedy: give the page a viewport with a scale, or measure in points.
     NoMeasure,
     /// The measure is not a scale drawing's but of this `/Subtype`: `GEO` for a map.
+    ///
+    /// Remedy: ask the map for its places instead (`geo`).
     NotAScaleDrawing(String),
     /// The measure has no number formats at this entry of Table 262, `D` for a
     /// distance, or has something there that converts nothing.
+    ///
+    /// Remedy: give the measure a number format for that entry.
     NoFormats(&'static str),
     /// The measure's axes have factors of their own and no `/CYX`, so nothing says what
     /// a length along one is in the other's unit: time against temperature, say.
+    ///
+    /// Remedy: give the measure `/CYX`, or measure along one axis alone.
     AxesDiffer,
     /// There is nothing of the kind to measure: an annotation of another subtype than
     /// `Line`, `PolyLine`, `Polygon`, `Square` and `Circle`, or one of those without its
     /// points; the area of a line; too few points.
+    ///
+    /// Remedy: ask for what the annotation has: a line has a length, and a
+    /// closed figure an area.
     NothingThere,
     /// It is no number: the slope of a line along `y`, or more than a number can say.
+    ///
+    /// Remedy: none is needed: such a line has no slope that a number says.
     NoNumber,
     /// What would write it is longer than any text of a measurement.
+    ///
+    /// Remedy: give the measure fewer or shorter units.
     TooLong,
     /// The measure, or what is measured, was read incompletely
     /// ([`Viewport::incomplete`], [`Annotation::incomplete`]).
+    ///
+    /// Remedy: have the program that made the document write the measure again.
     Incomplete,
 }
 

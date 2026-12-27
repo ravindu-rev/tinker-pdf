@@ -1083,6 +1083,8 @@ impl Mark {
 #[non_exhaustive]
 pub enum ImposeError {
     /// The document has no page at a place that was given.
+    ///
+    /// Remedy: name pages that the document has. Pages count from 0.
     NoPage {
         /// The place, counted from zero.
         page: u32,
@@ -1090,18 +1092,29 @@ pub enum ImposeError {
         count: u32,
     },
     /// A page shows nothing: its crop box has no area.
+    ///
+    /// Remedy: give the page a crop box with an area, or leave the page out.
     Empty {
         /// Its place, counted from zero.
         page: u32,
     },
     /// A setting, which this names, is no number, or not one a sheet can be
     /// laid out or drawn with.
+    ///
+    /// Remedy: give the setting that is named a value that a sheet can be laid
+    /// out with.
     Setting(&'static str),
     /// What stays blank of a sheet leaves no room for a page.
+    ///
+    /// Remedy: make the margins or the marks smaller, or the sheet larger.
     NoRoom,
     /// There would be more sheets than a document can have pages.
+    ///
+    /// Remedy: lay out fewer pages at a time, or more on one sheet.
     TooMany,
     /// There are no sheets to draw.
+    ///
+    /// Remedy: give one page at least.
     NoSheets,
     /// The new document could not be read, or something of the pages has not arrived
     /// ([`OpenError::SourceUnavailable`]).

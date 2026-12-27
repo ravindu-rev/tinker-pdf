@@ -1241,6 +1241,9 @@ pub enum AppendError {
     ///
     /// [`Document::editor`]: crate::Document::editor
     /// [`Document::cos`]: crate::Document::cos
+    ///
+    /// Remedy: hand in the document that the editor was made of
+    /// (`Document::editor`).
     NotThisDocument,
     /// The document and its update did not reopen: only a reopen that opens
     /// the whole document again can fail, as [`crate::Document::open`] fails,
