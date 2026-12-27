@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, ObjRef, Object, Rect};
 
 use super::structure::MAX_FINDINGS_PER_RULE;
-use super::{clauses, UaRaw};
+use super::{clauses, says, UaRaw};
 use crate::judged::{Judging, UnreachedPart};
 use crate::pdfa::FindingKind;
 use crate::structure::{StructKid, StructureTree};
@@ -202,8 +202,8 @@ pub(super) fn rules(
             let parent_type = parent.map(|p| p.standard_type.as_str());
             let parent_alt = parent
                 .and_then(|p| p.alt.as_deref())
-                .is_some_and(|alt| !alt.is_empty());
-            let contents = text(doc, annot, b"Contents").is_some_and(|t| !t.is_empty());
+                .is_some_and(|alt| says(doc, alt.is_empty()));
+            let contents = text(doc, annot, b"Contents").is_some_and(|t| says(doc, t.is_empty()));
             let object = reference.or(Some(page.reference));
 
             // 7.18.1-1, 7.18.4-1, 7.18.5-1: the element each kind sits in.
@@ -335,7 +335,7 @@ fn outside(doc: &CosDocument, annot: &Dict, crop: &Rect) -> bool {
 /// The widget's field carries a non-empty `/TU`: the widget itself when it is
 /// merged with its field (it has a `/T`), its `/Parent` otherwise.
 fn field_tooltip(doc: &CosDocument, widget: &Dict) -> bool {
-    let tooltip = |dict: &Dict| text(doc, dict, b"TU").is_some_and(|t| !t.is_empty());
+    let tooltip = |dict: &Dict| text(doc, dict, b"TU").is_some_and(|t| says(doc, t.is_empty()));
     if widget.contains_key(doc.intern(b"T")) {
         return tooltip(widget);
     }

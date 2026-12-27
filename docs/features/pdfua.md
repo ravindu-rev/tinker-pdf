@@ -110,7 +110,9 @@ one reads. `PdfUaVerdict::found_nothing` is false where there is one. A structur
 tree that is larger than its reader's own bounds is one such place and no
 finding, for that says nothing against the file; and what is missing from the part
 of it that was read, an element around an annotation or a language, is not
-reported as missing from the file.
+reported as missing from the file. Nor is a text of a document that nobody has
+opened, which reads as empty whatever it says
+(`a_locked_document_tells_what_it_has`).
 
 ## API
 

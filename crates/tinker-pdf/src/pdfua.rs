@@ -93,6 +93,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use tinker_pdf_cos::CosDocument;
 use tinker_pdf_xml::{Event, Limits, Name, Source};
 
 use crate::judged::{Judging, Unreached};
@@ -897,6 +898,12 @@ pub(crate) fn judge(
         unreached: judging.unreached(),
     };
     (verdict, machinery.reaches())
+}
+
+/// Whether a text of `doc` that may not be empty says something, which one that is not
+/// empty does, and one that nobody has opened may: that reads as empty whatever it says.
+fn says(doc: &CosDocument, is_empty: bool) -> bool {
+    !is_empty || crate::glyph_match::locked(doc)
 }
 
 /// The staged and undecidable clauses of `part`, staged first.

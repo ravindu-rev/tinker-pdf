@@ -664,6 +664,7 @@ pub struct Held {
     pub scripts: ScriptLimits,
     above: Option<Arc<dyn Any + Send + Sync>>,
     edited: Option<Arc<Held>>,
+    is_for_an_editor: bool,
 }
 
 impl Held {
@@ -676,6 +677,7 @@ impl Held {
             scripts,
             above: None,
             edited: None,
+            is_for_an_editor: false,
         }
     }
 
@@ -697,6 +699,20 @@ impl Held {
     /// What an editor of the document reads it under, where that is not this.
     pub(crate) fn edited(&self) -> Option<&Held> {
         self.edited.as_deref()
+    }
+
+    /// The same for what an editor reads, and whatever is opened over that: a text that
+    /// nobody has the key to is there as it stands in the file, since the editor writes back
+    /// what it reads, where every other reader finds that it says nothing.
+    #[must_use]
+    pub(crate) fn for_an_editor(mut self) -> Held {
+        self.is_for_an_editor = true;
+        self
+    }
+
+    /// Whether it is what an editor reads ([`Held::for_an_editor`]).
+    pub(crate) fn is_for_an_editor(&self) -> bool {
+        self.is_for_an_editor
     }
 
     /// The `T` that a layer above has the document held to, where it said.

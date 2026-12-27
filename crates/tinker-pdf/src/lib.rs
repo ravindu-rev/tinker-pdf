@@ -5643,6 +5643,11 @@ impl Document {
     /// second, which it cannot, because a document that needs a password has
     /// opened perfectly well.
     ///
+    /// Until it is given, the document tells what it has and not what that says:
+    /// its pages, its layers and its fields can be counted, and every text of
+    /// theirs that is encrypted is empty. The data of a stream is handed out as
+    /// it was encrypted.
+    ///
     /// # Errors
     /// [`DocumentError::PasswordRequired`] when the document is encrypted and
     /// nothing has been authenticated, and

@@ -398,8 +398,11 @@ valid only against the table that issued it, so `/Type /Page` in one document an
 in another are unequal by `PartialEq` whenever the two tables interned in different orders —
 a trap for anything that compares two documents. A stream is answered "not the same" without
 being read. The signed revision is unlocked as far as the document is, so what an encrypted
-document's strings say is what is compared; in one that nobody has unlocked, a string that was
-written again was sealed again, and compares unequal.
+document's strings say is what is compared. In one that nobody has unlocked they are compared as
+they are stored, where a string that was written again was sealed again, and compares unequal: so
+a lock that names the field that was filled in, or leaves it out, is not found to, and the change
+is not permitted. What is reported has no word of them, the field's name and the lock's among them
+(`a_change_of_a_locked_document_is_judged_without_its_words`).
 
 **Signing** — `DocumentEditor::save_signed` (`crates/tinker-pdf-cos/src/edit/signing.rs`), its
 types in `crates/tinker-pdf-cos/src/sign.rs`. The `Signer` trait is two calls,

@@ -8,6 +8,9 @@
 //! cross-reference streams, and strings inside object streams — the object
 //! stream was decrypted as a whole, so its contents already are.
 //!
+//! Until a document is opened there is no decryptor of its own, and its strings
+//! read as empty ([`NoKey`]), but to an editor, which writes back what it reads.
+//!
 //! [`EncryptParams`] is the handoff to `docs/features/encryption.md`: plain
 //! integers, booleans and byte strings, no COS types, because
 //! `tinker-pdf-crypto` is a leaf crate.
@@ -51,6 +54,24 @@ impl Decryptor for IdentityDecryptor {
 
     fn decrypt_stream(&self, _r: ObjRef, data: &[u8]) -> Vec<u8> {
         data.to_vec()
+    }
+}
+
+/// What the strings of an encrypted document are read through that nobody has opened:
+/// none says anything, whatever its cipher made of it.
+///
+/// Empty rather than absent, as what a host cannot decrypt is: that there is a title,
+/// a script or a checksum is told by the file, and only what it says is not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct NoKey;
+
+impl Decryptor for NoKey {
+    fn decrypt_string(&self, _containing: ObjRef, _data: &[u8]) -> Vec<u8> {
+        Vec::new()
+    }
+
+    fn decrypt_stream(&self, _r: ObjRef, _data: &[u8]) -> Vec<u8> {
+        Vec::new()
     }
 }
 

@@ -741,6 +741,48 @@ fn saved(label: &str, options: WriteOptions, is_sealed: bool) -> Vec<u8> {
     bytes
 }
 
+/// **An editor has what its document was read from, though the source gives no more.** That of
+/// a document which nobody has opened has its texts as they are stored, to write them back,
+/// where a reader is told nothing by them (7.6.2). It takes the bytes to be read a second time,
+/// and they are not asked for again.
+#[test]
+fn an_editor_asks_for_nothing_that_has_come() {
+    let mut builder = DocumentBuilder::new();
+    builder.set_info(b"Title", "a title");
+    builder.add_page(200.0, 100.0, |_| {});
+    let titled = CosDocument::open(built("titled", builder)).expect("it opens");
+    let bytes = DocumentEditor::new(Arc::new(titled)).save(&WriteOptions {
+        encryption: Some(encryption()),
+        ..WriteOptions::default()
+    });
+    let key = written_support::Key::Password(PASSWORD);
+    let locked = written_support::Locked {
+        bytes: bytes.clone(),
+        key,
+    };
+    written_support::authored("titled, sealed", locked);
+
+    let length = bytes.len() as u64;
+    let source = Arc::new(Fed::new(bytes));
+    source.feed(0..length);
+    let document = CosDocument::open_source(Arc::<Fed>::clone(&source)).expect("it opens");
+    let document = Arc::new(document);
+    let key = document.intern(b"Title");
+    let title = |document: &CosDocument| {
+        let info = document.trailer().get_ref(Name::INFO).expect("it has one");
+        let info = document.get(info).expect("the information");
+        let title = info.as_dict().and_then(|info| info.get_string(key));
+        title.expect("it has one").bytes.clone()
+    };
+    assert_eq!(title(&document), b"");
+    source.available.lock().expect("no panic here").clear();
+
+    let editor = DocumentEditor::new(Arc::clone(&document));
+    let stored = title(editor.document());
+    assert!(!stored.is_empty() && stored != b"a title");
+    assert_eq!(source.take_missed(), []);
+}
+
 /// An update appended to [`twenty_pages`] that turns the first of them, and a
 /// filler beside, so that the table it chains to is in a chunk that nothing of the
 /// update is in; and where that table is.

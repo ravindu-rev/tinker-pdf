@@ -16,16 +16,16 @@
 use std::cell::RefCell;
 
 use tinker_pdf::{
-    annotate, Annotation, Certification, Change, Coverage, DigestAlgorithm, Document, FieldLock,
-    Modification, Modifications, Name, ObjRef, Rect, SignRefused, SignatureAppearance,
-    SignatureImage, Signer, SigningRequest, SigningTarget, Touched, WriteMode, WriteOptions,
-    XrefEntry,
+    annotate, Annotation, Certification, Change, Coverage, DigestAlgorithm, Document, Encryption,
+    FieldKind, FieldLock, Modification, Modifications, Name, ObjRef, Rect, SignRefused,
+    SignatureAppearance, SignatureImage, Signer, SigningRequest, SigningTarget, Touched, WriteMode,
+    WriteOptions, XrefEntry,
 };
 
 // Every save here is an update of the hand-built form, held to the
 // validate-on-save helper as one, over the bytes a reader gets.
 mod written_support;
-use written_support::rewritten;
+use written_support::{rewritten, Key, Locked};
 
 struct Stub;
 
@@ -412,6 +412,73 @@ fn a_lock_on_another_field_leaves_this_one_fillable() {
         disallowed.is_empty(),
         "only the named field is locked; refused {disallowed:?}"
     );
+}
+
+/// **A change of a document that nobody has opened is judged by what the file has, and told
+/// without its words.** The names of the fields that are locked and the name of the one that
+/// was filled in are encrypted, each its own way, so that none is found to be another: what
+/// may have been locked was. Whoever has the password is told which field it is, and that the
+/// lock left it out.
+#[test]
+fn a_change_of_a_locked_document_is_judged_without_its_words() {
+    let opened = |bytes: Vec<u8>| {
+        let document = Document::open(bytes).expect("it opens");
+        document.authenticate("open").expect("its password");
+        document
+    };
+    let base = Document::open(form_document()).expect("it opens").editor();
+    let base = base.save(&WriteOptions {
+        encryption: Some(Encryption {
+            user_password: "open".to_owned(),
+            owner_password: "own".to_owned(),
+            permissions: -1,
+            entropy: [7; 48],
+        }),
+        ..WriteOptions::default()
+    });
+    let lock = |name: &str| FieldLock::Exclude(vec![name.to_owned()]);
+    let target = SigningTarget::NewInvisibleField {
+        name: "Certification".to_owned(),
+    };
+    let mut request = SigningRequest::new(target, &Stub);
+    request.reserve = 1024;
+    request.certification = Some(Certification::FormFillAndSigning);
+    request.field_lock = Some(lock("Name"));
+    let certified = opened(base.clone())
+        .editor()
+        .save_signed(&incremental(), &request);
+    let mut editor = opened(certified.expect("it is certified")).editor();
+    assert!(editor.fill_field("Name", "Ada Lovelace").is_ok());
+    let filled = editor.save(&incremental());
+    let handed = |bytes| Locked {
+        bytes,
+        key: Key::Password("open"),
+    };
+    rewritten(
+        "a locked document, filled in",
+        handed(base),
+        handed(filled.clone()),
+    );
+
+    let document = Document::open(filled).expect("it opens");
+    let report = report_of(&document);
+    assert_eq!(report.field_lock, Some(lock("")));
+    let refused: Vec<&Touched> = report.disallowed().map(|change| &change.what).collect();
+    let what = Touched::FormField {
+        name: None,
+        kind: FieldKind::Text,
+    };
+    assert!(refused.contains(&&what), "{:?}", report.changes);
+
+    document.authenticate("open").expect("its password");
+    let report = report_of(&document);
+    assert_eq!(report.field_lock, Some(lock("Name")));
+    assert_eq!(report.disallowed().count(), 0, "{:?}", report.changes);
+    let what = Touched::FormField {
+        name: Some("Name".to_owned()),
+        kind: FieldKind::Text,
+    };
+    assert!(report.changes.iter().any(|change| change.what == what));
 }
 
 /// Signing again after a level-2 certification is what level 2 exists to

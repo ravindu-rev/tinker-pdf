@@ -67,10 +67,11 @@ use tinker_pdf::HtmlBox;
 use tinker_pdf::{
     annotate, clean, field_flags, impose, inspect, outline_text, redact, structure, structure_edit,
     trim, write, AccessibleHtmlOptions, Action, AnnotationKind, ArchivalLevel, ArchivalPart,
-    ArchivalProfile, BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, Dict, Document,
-    DocumentEditor, ExportOptions, Field, FieldEvent, FieldKind, FileHolder, FileRelationship,
-    FlattenPolicy, HostResources, ImagePolicy, ImageRecoding, InferenceOptions, LayerBase,
-    LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name,
+    ArchivalProfile, BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, DefectKind, Dict,
+    Document, DocumentEditor, DocumentError, Encryption, ExportOptions, Field, FieldEvent,
+    FieldKind, FileChecksum, FileHolder, FileRelationship, FindingKind, FlattenPolicy,
+    HostResources, ImagePolicy, ImageRecoding, InferenceOptions, LayerBase, LayerEntry,
+    LayerMembership, LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name,
     NewAssociatedFile, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object, OpenOptions,
     PageArrangement, PageMode, PageTransition, Rect, RenderOptions, ResourceName, ResourceProvider,
     Sanitise, SaveOptions, Script, StampPlacement, SvgOptions, TableOptions, TableSource,
@@ -78,7 +79,7 @@ use tinker_pdf::{
 };
 use tinker_pdf_cos::form::needs_appearances;
 use tinker_pdf_cos::WarningKind;
-use written_support::Handed;
+use written_support::{Handed, Key, Locked};
 
 /// The twin of the document `bytes` is: each value of its dictionaries and arrays is an
 /// object of its own, down to the numbers of a rectangle.
@@ -1371,6 +1372,133 @@ fn a_page_draws_the_same_with_its_values_apart() {
 #[test]
 fn a_document_of_everything_reads_the_same_with_its_values_apart() {
     read_the_same(vec![("everything".to_owned(), of_everything())]);
+}
+
+/// `bytes`, encrypted under a key that is made of `entropy`, as nobody has opened it. The
+/// password is "open".
+fn locked(bytes: &[u8], entropy: u8) -> Document {
+    let encryption = Encryption {
+        user_password: "open".into(),
+        owner_password: "own".into(),
+        permissions: -1,
+        entropy: [entropy; 48],
+    };
+    let sealed = opened(bytes).editor().save(&WriteOptions {
+        encryption: Some(encryption),
+        ..WriteOptions::default()
+    });
+    let document = opened(&sealed);
+    let key = Key::Password("open");
+    written_support::rewritten("locked", bytes, Locked { bytes: sealed, key });
+    assert_eq!(document.readable(), Err(DocumentError::PasswordRequired));
+    document
+}
+
+/// A document whose texts stand in streams (7.9.3): its scripts, what a field says plain and
+/// rich, and what a comment does.
+fn of_texts_in_streams() -> Vec<u8> {
+    let script = "<< /S /JavaScript /JS 5 0 R >>";
+    let catalog = format!(
+        "<< /Type /Catalog /Pages 2 0 R /OpenAction {script} \
+         /AcroForm << /Fields [4 0 R] /DA (/Helv 12 Tf 0 g) >> \
+         /Names << /JavaScript << /Names [(one) {script}] >> >> >>"
+    );
+    let rich = "<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>sevral words</p></body>";
+    let field = "<< /Type /Annot /Subtype /Widget /FT /Tx /T (field) /V 6 0 R /RV 7 0 R \
+                 /Rect [10 10 90 30] /AA << /K << /S /JavaScript /JS 5 0 R >> >> >>";
+    let note = "<< /Type /Annot /Subtype /Text /Rect [10 50 30 70] /Contents (note) /RC 7 0 R >>";
+    raw_pdf(&[
+        catalog.into_bytes(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 8 0 R] >>".to_vec(),
+        field.as_bytes().to_vec(),
+        raw_stream("", b"app.alert(\"words\");"),
+        raw_stream("", b"what it says"),
+        raw_stream("", rich.as_bytes()),
+        note.as_bytes().to_vec(),
+    ])
+}
+
+/// **A document that nobody has opened says nothing that its cipher made of it** (7.6): it
+/// is read alike whatever key it is locked under, so that no word and no name of what is
+/// read comes of its ciphertext, which is another under every key.
+#[test]
+fn a_locked_document_reads_the_same_whatever_its_key_is() {
+    // What hands out the data of a stream, which is not a text, has it as it is encrypted.
+    let is_of_texts = |name: &str| {
+        let of_data = ["xmp", "intents", "thumbnail"];
+        !of_data.iter().any(|of| name.ends_with(of))
+    };
+    let documents = committed().into_iter();
+    let documents = documents.chain([
+        ("everything".to_owned(), of_everything()),
+        ("in streams".to_owned(), of_texts_in_streams()),
+    ]);
+    let mut out = Vec::new();
+    for (name, bytes) in documents {
+        let [one, other] = [7, 9].map(|entropy| {
+            let read = readings(&locked(&bytes, entropy)).into_iter();
+            read.filter(|(name, _)| is_of_texts(name))
+                .collect::<Readings>()
+        });
+        let differ = differences(&one, &other).into_iter();
+        out.extend(differ.map(|line| format!("{name}: {line}")));
+    }
+    assert!(out.is_empty(), "{} differ:\n{}", out.len(), out.join("\n"));
+}
+
+/// How much `document` has of what is said in words, and what is found wrong with its texts.
+fn has(document: &Document) -> String {
+    let scripts = (document.document_scripts().len(), document.script_summary());
+    let named = [
+        document.outline().len(),
+        document.layers().len(),
+        document.attachments().len(),
+        document.form_fields().len(),
+        document.signatures().len(),
+    ];
+    // What the filters of a stream make of its ciphertext is of no text.
+    let defects = document.validate().into_iter().map(|defect| defect.kind);
+    let defects = defects.filter(|kind| !matches!(kind, DefectKind::RepairedWhileReading(_)));
+    let findings = document.validate_pdfua().findings.into_iter();
+    let findings = findings.map(|finding| finding.kind).filter(|kind| {
+        matches!(
+            kind,
+            FindingKind::AlternativeDescriptionMissing { .. }
+                | FindingKind::AnnotationDescriptionMissing { .. }
+                | FindingKind::CatalogLanguageMissing
+                | FindingKind::EmbeddedFileKeyMissing { .. }
+                | FindingKind::LanguageMalformed { .. }
+                | FindingKind::OptionalContentConfigUnnamed
+        )
+    });
+    let wrong = (defects.collect::<Vec<_>>(), findings.collect::<Vec<_>>());
+    told(&(document.metadata().title.is_some(), scripts, named, wrong))
+}
+
+/// **What it has is told, for all that it does not say it.** A document has as many scripts,
+/// names, signatures and files as when it is opened, and is not found to lack a text that is
+/// there, nor one of them to be malformed; and what a file in it is encrypted to is not taken
+/// for the file.
+#[test]
+fn a_locked_document_tells_what_it_has() {
+    let checksums = |document: &Document| -> Vec<FileChecksum> {
+        let streams = document.attachments().into_iter();
+        let streams = streams.filter_map(|file| file.stream);
+        let read = streams.map(|stream| document.embedded_file_data(stream));
+        read.map(|read| read.expect("a stream").checksum).collect()
+    };
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata");
+    let annotated = std::fs::read(root.join("annotations.pdf")).expect("a committed document");
+    for bytes in [of_everything(), of_texts_in_streams(), annotated.clone()] {
+        let (shut, opened) = (locked(&bytes, 7), locked(&bytes, 7));
+        opened.authenticate("open").expect("its password");
+        assert_eq!(has(&shut), has(&opened));
+    }
+    let document = locked(&annotated, 7);
+    assert_eq!(checksums(&document), [FileChecksum::Differs; 2]);
+    document.authenticate("open").expect("its password");
+    assert_eq!(checksums(&document), [FileChecksum::Matches; 2]);
 }
 
 /// **What had not arrived is remembered by nothing.** The document of everything is read

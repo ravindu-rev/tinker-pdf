@@ -8,7 +8,7 @@
 mod written_support;
 
 use std::path::PathBuf;
-use tinker_pdf_cos::{AuthError, AuthLevel, CosDocument, Name};
+use tinker_pdf_cos::{AuthError, AuthLevel, CosDocument, FieldValue, Name};
 
 fn fixture(name: &str) -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -170,6 +170,79 @@ fn strings_decrypt_after_the_store_is_cleared() {
             "a decrypted /Producer should be readable text, got {:?}",
             after.bytes
         );
+    }
+}
+
+/// **A text that is encrypted says nothing until somebody has opened the document, and one
+/// that the file leaves in the clear is read all the same** (7.6.2; 7.6.5, Table 20). Nobody
+/// opens these, so "words" stands for the ciphertext of a text that is encrypted, and for
+/// itself in the rest.
+#[test]
+fn a_text_says_nothing_until_the_document_is_opened() {
+    // A title, the value of a field that is a stream, and one whose stream says of itself
+    // that it is not encrypted.
+    let filter = "/CF << /StdCF << /CFM /AESV2 /Length 16 >> >>";
+    for (encrypt, read) in [
+        ("/V 2 /R 3".to_owned(), [false, false, true]),
+        (
+            format!("/V 4 /R 4 {filter} /StmF /StdCF /StrF /StdCF"),
+            [false, false, true],
+        ),
+        (
+            format!("/V 4 /R 4 {filter} /StmF /StdCF /StrF /Identity"),
+            [true, false, true],
+        ),
+        (
+            format!("/V 4 /R 4 {filter} /StmF /StdCF"),
+            [true, false, true],
+        ),
+        (
+            format!("/V 4 /R 4 {filter} /StmF /Identity /StrF /StdCF"),
+            [false, true, true],
+        ),
+        (
+            format!("/V 4 /R 4 {filter} /EFF /StdCF"),
+            [true, true, true],
+        ),
+        (
+            // A cipher that is the handler's own.
+            "/V 4 /R 4 /CF << /Own << /CFM /None >> >> /StmF /Own /StrF /Own".to_owned(),
+            [false, false, true],
+        ),
+    ] {
+        let stream = |entries: &str| format!("<< {entries} /Length 5 >>\nstream\nwords\nendstream");
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] >> >>".to_owned(),
+            "<< /Type /Pages /Count 0 /Kids [] >>".to_owned(),
+            "<< /Title (words) >>".to_owned(),
+            "<< /FT /Tx /T (a) /V 6 0 R >>".to_owned(),
+            "<< /FT /Tx /T (b) /V 7 0 R >>".to_owned(),
+            stream(""),
+            stream("/Filter /Crypt"),
+            format!("<< /Filter /Standard {encrypt} /P -4 /O (owner) /U (user) >>"),
+        ];
+        let mut file = "%PDF-1.7\n".to_owned();
+        for (number, object) in (1..).zip(&objects) {
+            file += &format!("{number} 0 obj\n{object}\nendobj\n");
+        }
+        file += "trailer\n<< /Size 9 /Root 1 0 R /Info 3 0 R /Encrypt 8 0 R >>\n%%EOF\n";
+        let doc = CosDocument::open(file.into_bytes()).expect("it opens");
+        assert!(doc.is_encrypted() && doc.auth_level() == AuthLevel::None);
+
+        let title = tinker_pdf_cos::metadata(&doc).title.expect("it has one");
+        let values = tinker_pdf_cos::fields(&doc).into_iter();
+        let values = values.map(|field| match field.value {
+            FieldValue::Text(text) => text,
+            other => panic!("{other:?} of a text field"),
+        });
+        let said: Vec<String> = std::iter::once(title).chain(values).collect();
+        let expected = read.map(|is_read| if is_read { "words" } else { "" });
+        assert_eq!(said, expected, "{encrypt}");
+        // What the file holds of a stream is handed out as it is.
+        for number in [6, 7] {
+            let stream = tinker_pdf_cos::ObjRef::new(number, 0);
+            assert_eq!(doc.stream_raw(stream).as_deref(), Ok(&b"words"[..]));
+        }
     }
 }
 

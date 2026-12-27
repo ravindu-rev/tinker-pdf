@@ -12,9 +12,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use tinker_pdf_cos::{decode_text_string, ObjRef, STANDARD_STRUCTURE_TYPES};
+use tinker_pdf_cos::{decode_text_string, CosDocument, ObjRef, STANDARD_STRUCTURE_TYPES};
 
-use super::{clauses, UaPart, UaRaw};
+use super::{clauses, says, UaPart, UaRaw};
 use crate::judged::{Judging, UnreachedPart};
 use crate::pdfa::logical::{language_is_well_formed, LanguageGrammar};
 use crate::pdfa::{FindingKind, Machinery, RuleGroup};
@@ -86,7 +86,7 @@ pub(super) fn rules(
             FindingKind::StructureTreeUnwalkable,
         ));
     }
-    figures(&tree, part, out);
+    figures(&document.inner, &tree, part, out);
     if part == UaPart::One {
         headings(&tree, out);
     }
@@ -96,7 +96,10 @@ pub(super) fn rules(
             FindingKind::NaturalLanguageMissing,
         ));
     }
-    element_languages(&tree, out);
+    // One that nobody has opened is not told from one that is none.
+    if !crate::glyph_match::locked(&document.inner) {
+        element_languages(&tree, out);
+    }
     if part == UaPart::One {
         structure_types(&tree, out);
         grammar(&tree, out);
@@ -119,6 +122,9 @@ fn catalog_language(document: &Document, part: UaPart, out: &mut Vec<UaRaw>) {
     let declared = value
         .as_string()
         .map(|string| decode_text_string(&string.bytes));
+    if declared.is_some() && crate::glyph_match::locked(doc) {
+        return;
+    }
     if part == UaPart::Two && declared.as_deref().is_none_or(str::is_empty) {
         out.push(UaRaw::file(
             clauses::CATALOG_LANGUAGE,
@@ -255,7 +261,7 @@ fn parents(document: &Document, tree: &StructureTree, out: &mut Vec<UaRaw>) {
 /// ActualText != null`, so an empty `/Alt` stands there. The first version
 /// of this rule read both keys alike under both parts, which passed the
 /// part 1 fixture whose `/Alt` is empty.
-fn figures(tree: &StructureTree, part: UaPart, out: &mut Vec<UaRaw>) {
+fn figures(doc: &CosDocument, tree: &StructureTree, part: UaPart, out: &mut Vec<UaRaw>) {
     let mut reported = 0usize;
     for element in tree.elements() {
         if reported >= MAX_FINDINGS_PER_RULE {
@@ -267,7 +273,10 @@ fn figures(tree: &StructureTree, part: UaPart, out: &mut Vec<UaRaw>) {
             _ => continue,
         };
         let described = match part {
-            UaPart::One => element.alt.as_deref().is_some_and(|alt| !alt.is_empty()),
+            UaPart::One => element
+                .alt
+                .as_deref()
+                .is_some_and(|alt| says(doc, alt.is_empty())),
             UaPart::Two => element.alt.is_some(),
         };
         if !described && element.actual_text.is_none() {

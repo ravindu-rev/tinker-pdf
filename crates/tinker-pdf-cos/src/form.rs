@@ -22,7 +22,7 @@ use crate::kids::Walked;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
-use crate::resolve::{array_at, behind, Resolve};
+use crate::resolve::{array_at, behind, text_stream, Resolve};
 use crate::text_string::decode_text_string;
 use crate::warn::WarningKind;
 
@@ -1146,7 +1146,7 @@ impl TextStreams {
         room: &mut Room,
     ) -> Option<String> {
         let held = self.0.entry(stream.num).or_insert_with(|| {
-            let text = doc.stream_decoded(stream).ok()?;
+            let text = text_stream(doc, stream).ok()?;
             Some(decode_text_string(&text))
         });
         let text = held.as_ref()?;
@@ -1338,7 +1338,7 @@ impl ScriptStreams {
         budget: &mut ScriptBudget,
     ) -> Option<Script> {
         let held = self.0.entry(stream.num).or_insert_with(|| {
-            match doc.stream_decoded(stream) {
+            match text_stream(doc, stream) {
                 // What is kept is within the budget, too.
                 Ok(source) if budget.has(source.len()) => Held::Source(source),
                 Ok(source) => Held::Oversize(source.len()),

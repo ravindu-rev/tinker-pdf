@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use tinker_pdf_cos::{decode_text_string, trees, CosDocument, Dict, ObjRef, Object, XrefEntry};
 
-use super::{clauses, UaPart, UaRaw};
+use super::{clauses, says, UaPart, UaRaw};
 use crate::judged::{Judging, UnreachedPart};
 use crate::pdfa::FindingKind;
 
@@ -142,7 +142,7 @@ fn optional_content(
             let name = doc.resolve_key(config, doc.intern(b"Name"));
             let named = name
                 .as_string()
-                .is_some_and(|name| !decode_text_string(&name.bytes).is_empty());
+                .is_some_and(|name| says(doc, decode_text_string(&name.bytes).is_empty()));
             if !named {
                 out.push(UaRaw {
                     rule: clauses::OPTIONAL_CONTENT,
@@ -349,7 +349,7 @@ fn file_specification(
         let value = doc.resolve_key(dict, doc.intern(key.as_bytes()));
         let present = value
             .as_string()
-            .is_some_and(|value| !value.bytes.is_empty());
+            .is_some_and(|value| says(doc, value.bytes.is_empty()));
         if !present {
             counts.names += 1;
             out.push(UaRaw {

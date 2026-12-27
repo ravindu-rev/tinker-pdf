@@ -93,6 +93,7 @@ pub use annotations::{
     KnownAnnotations, RefusedAnnotation,
 };
 pub(crate) use annotations::{has_markup, write_markup};
+use tinker_pdf_cos::resolve::text_stream;
 use tinker_pdf_cos::{
     decode_text_string, encode_text_string, limits, CosDocument, Dict, DocumentEditor, Field,
     FieldKind, FieldValue, FillError, FillRejection, Given, Name, Object, OpenError, PdfString,
@@ -929,7 +930,7 @@ impl TextStreams {
     fn text(&mut self, doc: &CosDocument, value: &Object, left: usize) -> Option<Arc<str>> {
         let stream = doc.stream_named(value)?;
         let read = || {
-            let text = decode_text_string(&doc.stream_decoded(stream).ok()?);
+            let text = decode_text_string(&text_stream(doc, stream).ok()?);
             (text.len() <= left).then(|| Arc::from(text))
         };
         self.0.entry(stream.num).or_insert_with(read).clone()

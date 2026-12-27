@@ -46,6 +46,7 @@ use std::ops::Range;
 
 use tinker_pdf_content::{is_word, word_boundaries};
 use tinker_pdf_cos::form::{fields_in, flags, Field, FieldKind, FieldValue, ScriptBudget};
+use tinker_pdf_cos::resolve::text_stream;
 use tinker_pdf_cos::{decode_text_string, Dict, DocumentEditor, ObjRef, Object, Resolve};
 use tinker_pdf_shape::unicode::{
     canonical_composite, default_ignorable, hangul_composition, letter_case, mark_category,
@@ -355,7 +356,7 @@ fn in_comments_within(
         let markup = match rich {
             Some(RichText::Text(markup)) => markup,
             Some(RichText::Stream(stream)) => {
-                let bytes = doc.stream_decoded(stream).unwrap_or_default();
+                let bytes = text_stream(doc, stream).unwrap_or_default();
                 let Some(left) = budget.checked_sub(bytes.len()) else {
                     // A page is checked whole or not at all, as it is read.
                     spelling.texts.truncate(before);

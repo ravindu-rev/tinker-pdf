@@ -171,8 +171,9 @@ fn the_encrypted_fixture_reaches_the_crypto_handoff() {
     assert_eq!(filters[0].auth_event.as_deref(), Some(&b"DocOpen"[..]));
     assert_eq!(filters[0].length, Some(32));
 
-    // With the identity decryptor the strings are still ciphertext, which is
-    // fine: the contract is that nothing panics and every object is reachable.
+    // Nobody has opened it, so that its strings are empty and its streams still
+    // ciphertext, which is fine: the contract is that nothing panics and every
+    // object is reachable.
     for (num, _) in doc.xref().iter() {
         let _ = doc.get(ObjRef::new(num, 0)).expect("a value");
     }

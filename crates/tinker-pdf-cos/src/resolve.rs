@@ -224,6 +224,20 @@ pub(crate) fn array_at<'a, R: Resolve + ?Sized>(
     None
 }
 
+/// The bytes of the text that stands in the stream `r` (7.9.3), for
+/// [`decode_text_string`](crate::decode_text_string): its data, and nothing of one that is
+/// encrypted in a document that nobody has opened, whose strings are empty for that too.
+///
+/// # Errors
+/// As [`CosDocument::stream_decoded`].
+#[doc(hidden)]
+pub fn text_stream<R: Resolve + ?Sized>(doc: &R, r: ObjRef) -> Result<Vec<u8>, CosError> {
+    match doc.document().hides_stream(r) {
+        true => Ok(Vec::new()),
+        false => doc.stream_decoded(r),
+    }
+}
+
 /// The first `N` numbers that `dict` has under `key`: [`first_numbers`] of what is there.
 #[must_use]
 pub fn first_numbers_at<const N: usize, R: Resolve + ?Sized>(

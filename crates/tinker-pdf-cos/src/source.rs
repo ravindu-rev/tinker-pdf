@@ -751,11 +751,11 @@ impl Backing {
     }
 
     /// The same bytes for the document opened over them again: those in hand
-    /// shared, and those of a source asked of it.
+    /// shared, those among them that a source has given, and the rest asked of it.
     pub(crate) fn again(&self) -> Backing {
         match self {
             Backing::Whole(bytes) => Backing::whole_buffer(Arc::clone(bytes)),
-            Backing::Chunked(cache) => Backing::chunked(Arc::clone(&cache.source)),
+            Backing::Chunked(cache) => Backing::Chunked(cache.again()),
             Backing::Segments(_) => Backing::segments(self.parts().unwrap_or_default()),
         }
     }
@@ -972,6 +972,24 @@ impl Backing {
 }
 
 impl ChunkCache {
+    /// A cache of its own over the same source, which has what this one has: what
+    /// a document was opened from it is opened from again, and nothing of that is
+    /// asked of a source that may not answer a second time.
+    fn again(&self) -> ChunkCache {
+        // Before the whole is looked at, which empties them once it is there.
+        let chunks = self.chunks.read_lock().clone();
+        let whole = self.whole.clone();
+        let is_whole = whole.get().is_some();
+        ChunkCache {
+            source: Arc::clone(&self.source),
+            len: self.len,
+            chunks: RwLock::new(if is_whole { BTreeMap::new() } else { chunks }),
+            whole,
+            fetched_whole: AtomicBool::new(is_whole),
+            misses: Misses(Some(Arc::default())),
+        }
+    }
+
     /// The chunks `first..past`, which the cache did not hold, fetched as one
     /// range: one read, when the source answers it whole.
     ///

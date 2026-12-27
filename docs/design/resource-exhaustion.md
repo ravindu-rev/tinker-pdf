@@ -252,7 +252,9 @@ own caps for a source that is of no document.
 leaves as it is, and that is a text left under a redaction, or a glyph taken out
 of a font that a page still draws. So where a document is held to less than the
 engine's own caps, its editors read its bytes under those (`Held::with_edited`):
-one reading for all of them, with the names and the security of the document.
+one reading for all of them, with the names and the security of the document. The
+editors of a document that nobody has opened have such a reading too, whose texts
+are as they are stored and not empty ([encryption](../features/encryption.md)).
 What is run or drawn for an editor stays at what the caller set, its scripts
 first of all, and so does what an editor only tells of, since nothing is written
 for it. What is saved is held to whatever its opener sets, and an update that is

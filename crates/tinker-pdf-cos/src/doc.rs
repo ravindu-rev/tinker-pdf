@@ -1047,23 +1047,28 @@ impl CosDocument {
         opened
     }
 
-    /// This document as an editor reads it: itself, or, where it is held to less than
-    /// the engine's own caps, its bytes opened again under those
-    /// ([`Held::with_edited`]), with the names and the security that it has.
+    /// This document as an editor reads it: itself, or its bytes opened again, with the
+    /// names and the security that it has. That is where it is held to less than the
+    /// engine's own caps, under those ([`Held::with_edited`]), and where nobody has opened
+    /// it and its strings say nothing for that ([`Held::for_an_editor`]).
     ///
     /// What an editor is not shown it leaves as it is, and that is a text left under a
     /// redaction, or a glyph taken out of a font that a page still draws. So it is shown
-    /// what a reader is whom nobody held to less. Every editor of this document has the
+    /// what a reader is whom nobody held to less. And what it is shown it writes back,
+    /// which for a string of a document that is locked is its ciphertext: whoever opens
+    /// the document later finds the text in it. Every editor of this document has the
     /// same one.
     pub(crate) fn as_edited(self: &Arc<CosDocument>) -> Arc<CosDocument> {
-        let Some(limits) = self.limits.edited() else {
-            return Arc::clone(self);
-        };
         let mut edited = self.edited.lock_safe();
         if let Some(edited) = &*edited {
             return Arc::clone(edited);
         }
-        let (names, limits) = (self.names.clone(), limits.clone());
+        let limits = match self.limits.edited() {
+            Some(limits) => limits,
+            None if self.hides_strings() => &self.limits,
+            None => return Arc::clone(self),
+        };
+        let (names, limits) = (self.names.clone(), limits.clone().for_an_editor());
         let Ok(again) = CosDocument::open_naming(self.buffer.again(), names, None, limits) else {
             return Arc::clone(self);
         };
@@ -2553,6 +2558,11 @@ impl CosDocument {
     /// about the generation are common. The header wins, and reading through a
     /// stale generation still finds the object every other reader finds.
     ///
+    /// Its strings are decrypted (7.6.2). In a document that is encrypted and that
+    /// nobody has opened they are empty: they are there, and what they say is not
+    /// told. An editor of that document has them as the file has them
+    /// ([`DocumentEditor::document`](crate::DocumentEditor::document)).
+    ///
     /// ```
     /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, ObjRef};
     /// # let mut builder = DocumentBuilder::new();
@@ -2654,6 +2664,20 @@ impl CosDocument {
 
     pub(crate) fn encrypted(&self) -> bool {
         self.security.read_lock().has_decryptor
+    }
+
+    /// How the document is encrypted, where nobody has opened it, so that the texts that are
+    /// encrypted say nothing. `None` in an editor's document, which has them as they stand
+    /// ([`CosDocument::as_edited`]).
+    pub(crate) fn shut_by(&self) -> Option<&EncryptParams> {
+        let encrypt = self.encrypt.as_ref()?;
+        let is_shut = !self.encrypted() && !self.limits.is_for_an_editor();
+        is_shut.then_some(encrypt)
+    }
+
+    /// Whether its strings say nothing for that.
+    fn hides_strings(&self) -> bool {
+        self.shut_by().is_some_and(crate::security::shuts_strings)
     }
 
     /// The installed decryptor, cloned so no lock is held while it runs.
@@ -3776,12 +3800,14 @@ impl CosDocument {
         // whose dictionary is the trailer that finds that one (7.5.8.2).
         let is_xref = matches!(&object, Object::Stream(stream)
             if stream.dict.get_name(Name::TYPE) == Some(self.names.xref));
-        if self.encrypted() && self.encrypt_num() != Some(num) && !is_xref {
-            decrypt::decrypt_strings(
-                &mut object,
-                ObjRef::new(num, parsed.reference.gen),
-                self.decryptor().as_ref(),
-            );
+        if self.encrypt_num() != Some(num) && !is_xref {
+            let containing = ObjRef::new(num, parsed.reference.gen);
+            if self.encrypted() {
+                let decryptor = self.decryptor();
+                decrypt::decrypt_strings(&mut object, containing, decryptor.as_ref());
+            } else if self.hides_strings() {
+                decrypt::decrypt_strings(&mut object, containing, &decrypt::NoKey);
+            }
         }
         Some((object, extent))
     }

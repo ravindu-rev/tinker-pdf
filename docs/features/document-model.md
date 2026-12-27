@@ -604,13 +604,13 @@ A `FeatureReport` has a field for each `FeatureCategory`:
 Each is read by the reader that the engine has for it, so the report says what the
 call for one of them says. An annotation that several pages list is told once, of
 the first, and so is a list of them. A document that nothing has opened yet
-(`readable()`) is told no further than how it is locked: its texts are not what they
-say. `incomplete` names the categories that have not all there is: every other one
-of a document that is locked, and those of which there was more than a reader reads,
-or than the report's own walks and copies go to. Those are bounded as a verdict's
-are, `MAX_JUDGED_MULTIPLE`, and as the listings' of files and of output intents. A
-policy that looks for something and does not find it in such a category has not
-found that it is not there.
+(`readable()`) is told no further than how it is locked: its texts read as empty
+([encryption](encryption.md)). `incomplete` names the categories that have not all
+there is: every other one of a document that is locked, and those of which there was
+more than a reader reads, or than the report's own walks and copies go to. Those are
+bounded as a verdict's are, `MAX_JUDGED_MULTIPLE`, and as the listings' of files and
+of output intents. A policy that looks for something and does not find it in such a
+category has not found that it is not there.
 
 ## API
 
@@ -902,7 +902,7 @@ a question about targets rather than about annotations (ruling 6).
 | Reading what RDF or XML has in a packet and XMP does not where a property, a field, an item or a qualifier is to stand: a typed node at the top, `rdf:ID`, `rdf:nodeID` and `rdf:datatype`, a text beside elements, an attribute without a prefix | `XmpDefectKind::Unread`, with its name; an edit leaves it where it is | the model has nothing that would hold it, and guessing at one would state what the packet does not | ISO 16684-1 7.2, 7.9.3 |
 | Values of a packet that stand in more than sixty others, and what a packet has past the bounds of the reader of XML | `XmpDefectKind::Unread`, `TooMuch`; `XmpError::TooDeep` for one that is to be written | nothing is modelled so deep, and a value of it could not be handed to another language | [ruling 1](../rulings.md) |
 | What a packet has after its markup breaks off | `XmpDefectKind::BreaksOff`; a packet that is edited is written without it | nothing says what it is any more; what stands before is read | ISO 16684-1 7.1 |
-| A report of what a document has beyond how it is locked, before it has been opened | every other category empty, and in `FeatureReport::incomplete` | a text of it reads as what its cipher made of it, which is not what the document says | 7.6 |
+| A report of what a document has beyond how it is locked, before it has been opened | every other category empty, and in `FeatureReport::incomplete` | a text of it reads as empty, which is not what the document says | 7.6 |
 | In that report, a file that nothing but a medium, a form or an image XObject or a marked-content sequence has | none; `Page::media`, `Document::associated_files_of` and `Page::marked_content_associated_files` read them | they are of what a page draws and plays, and not of the document, its structure, its pages or its annotations | 14.13 |
 | A name/number tree cycle, cap breach, or odd-length leaf | `WarningKind::TreeCycle`, `TreeTruncated`, `TreeOddEntries` | the last key of an odd `/Names` array has no value | [ruling 10](../rulings.md) |
 | An embedded file whose bytes are not those its `/CheckSum` is of, or not as many as its `/Size` | `FileChecksum::Differs` and `WarningKind::EmbeddedFileChecksum`; `WarningKind::EmbeddedFileSize` | the bytes there are are handed over; a file damaged or changed since it was embedded is on the record | [ruling 10](../rulings.md); 7.11.4 |

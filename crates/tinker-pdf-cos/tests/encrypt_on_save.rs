@@ -1321,6 +1321,51 @@ fn a_password_finds_what_is_in_the_object_streams_of_a_damaged_document() {
     assert_eq!(saved.get(added).ok().as_deref(), Some(&Object::Int(7)));
 }
 
+/// **An edit of a document that nobody has opened keeps the texts that it writes again**
+/// (7.6.2). A reader is told nothing by them, and an editor has them as they stand, so that
+/// whoever opens the document later reads what they said. And every editor of a document has
+/// the same one to edit, whether it was made before somebody opened that or after.
+#[test]
+fn an_edit_of_a_locked_document_keeps_its_texts() {
+    let title = |doc: &CosDocument| tinker_pdf_cos::metadata(doc).title.expect("it has one");
+    let file = encrypted("open-me", "owner-me", -1);
+    let doc = Arc::new(CosDocument::open(file.clone()).expect("it opens"));
+    assert_eq!(title(&doc), "");
+
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let info = doc.trailer().get_ref(Name::INFO).expect("it has one");
+    let mut said = editor
+        .get(info)
+        .expect("the information")
+        .as_dict()
+        .cloned();
+    let said = said.as_mut().expect("a dictionary");
+    let [trapped, no] = [&b"Trapped"[..], b"False"].map(|name| editor.intern(name));
+    said.insert(trapped, Object::Name(no));
+    editor.put(info, Object::Dict(said.clone()));
+    let update = WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    };
+    assert_eq!(editor.check_save(&update), Ok(()));
+    let label = "an edit of a locked document keeps its texts";
+    let saved = held_save_opened(label, &editor, &update, "open-me");
+    assert!(saved.starts_with(&file) && saved.len() > file.len());
+    let saved = CosDocument::open(saved).expect("it opens");
+    assert_eq!(title(&saved), "");
+    assert_eq!(saved.authenticate("open-me"), Ok(AuthLevel::User));
+    assert_eq!(title(&saved), "a secret title");
+
+    assert_eq!(doc.authenticate("open-me"), Ok(AuthLevel::User));
+    let later = DocumentEditor::new(Arc::clone(&doc));
+    assert!(std::ptr::eq(editor.document(), later.document()));
+    assert!(doc.is_edited_as(later.document()));
+    assert_eq!(
+        [title(&doc), title(later.document())],
+        ["a secret title"; 2]
+    );
+}
+
 /// `editor` saved with `options`, held to the validate-on-save helper as a
 /// rewrite of the bytes it was opened over: an encrypted save with the user
 /// password it was sealed with.

@@ -620,6 +620,11 @@ fn a_signature_of_an_encrypted_document_is_cleared() {
         .editor()
         .save_signed(&incremental(), &request);
     let signed = signed.expect("it is signed");
+    // It is of the bytes of the file, which nobody has to open for it to verify.
+    let shut = opened(&signed);
+    let verdicts = shut.verify_signatures(&anchors(), None);
+    assert_eq!((verdicts.len(), shut.signatures().len()), (1, 1));
+    holds(&verdicts[0]);
 
     let mut editor = unlocked(&signed).editor();
     clear_certification(&mut editor, "Seal").expect("it certifies");

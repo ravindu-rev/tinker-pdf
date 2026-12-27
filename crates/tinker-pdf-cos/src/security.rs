@@ -484,6 +484,28 @@ pub(crate) fn encrypts_streams(params: &EncryptParams) -> bool {
     to_handler_params(params).stream_method != CryptMethod::Identity
 }
 
+/// Whether the strings of a document that `params` encrypt say nothing to whoever has no
+/// key to it.
+pub(crate) fn shuts_strings(params: &EncryptParams) -> bool {
+    is_under_a_cipher(params, params.str_f.as_deref())
+}
+
+/// The same of its streams, but for the embedded files and those that name a crypt filter
+/// of their own.
+pub(crate) fn shuts_streams(params: &EncryptParams) -> bool {
+    is_under_a_cipher(params, params.stm_f.as_deref())
+}
+
+/// Whether what the crypt filter `name` is for is encrypted: everything before `/V 4`, and
+/// from there on what is under any that is not `/Identity`, which passes it through and is
+/// the one that is meant where none is named (7.6.5, Table 20).
+///
+/// A filter whose cipher is the handler's own (`/CFM /None`), or that `/CF` does not have,
+/// encrypts too, for all that nothing here can decrypt it.
+fn is_under_a_cipher(params: &EncryptParams, name: Option<&[u8]>) -> bool {
+    params.v.unwrap_or(0) < 4 || !matches!(name, None | Some(b"Identity"))
+}
+
 /// Flattens `/Encrypt` into the handler's inputs.
 fn to_handler_params(params: &EncryptParams) -> HandlerParams {
     let v = params.v.unwrap_or(0);

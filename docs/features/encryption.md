@@ -54,6 +54,24 @@ where its `/V` and its crypt filters name ciphers this engine has. A file key sa
 nothing of who holds it, so it gives the user's authority. Embedded files that
 have recipients of their own have a key of their own, which it is not.
 
+**Until it is opened, a document tells what it has and not what it says.** Each
+text that is encrypted reads as empty, as one that a host cannot decrypt does,
+whether it stands in a string or in a stream (7.9.3): so there is a title, a
+script, a layer or a checksum to count, and no words that a cipher made of them
+(`a_locked_document_reads_the_same_whatever_its_key_is`,
+`a_locked_document_tells_what_it_has`). One that the file leaves in the clear is
+read all the same, under `/Identity` or a `/Crypt` filter that says so
+(`a_text_says_nothing_until_the_document_is_opened`), and so is whatever is no
+text, as the pages and their boxes, the names and the numbers. The data of a
+stream is handed out as it was encrypted (`stream_decoded()`, `xmp_metadata()`,
+`embedded_file_data()`, where the checksum differs), and `Document::readable()`
+says that the document wants its password.
+
+An editor has the strings as the file has them, so that an update keeps the texts
+of the objects that it writes again, for whoever opens the document later
+(`an_edit_of_a_locked_document_keeps_its_texts`). A text that is read through an
+editor of such a document, or through a view of one, is its ciphertext.
+
 **A host can bring a security handler of its own.** `/Filter` names whose
 handler a document is, and a vendor's own is nothing the engine can have. Where
 `OpenOptions::security_handler` is a host's (`SecurityHandler`, a trait like

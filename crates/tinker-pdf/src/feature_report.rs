@@ -45,8 +45,8 @@
 //! # A document that is locked
 //!
 //! One that nothing has opened yet ([`Document::readable`]) is told no further than how it is
-//! locked, which is in clear. Its texts are not what they say and its streams cannot be read, so
-//! the report has nothing else of it, and says of every other category that it is incomplete.
+//! locked, which is in clear. Its texts read as empty and its streams cannot be read, so the
+//! report has nothing else of it, and says of every other category that it is incomplete.
 //!
 //! # How much of it is read
 //!

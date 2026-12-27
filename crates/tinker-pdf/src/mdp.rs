@@ -125,7 +125,7 @@ use tinker_pdf_cos::limits;
 use tinker_pdf_cos::resolve::Looked;
 use tinker_pdf_cos::sign::{Certification, FieldLock};
 use tinker_pdf_cos::xref::XrefEntry;
-use tinker_pdf_cos::{CosDocument, Dict, FieldKind, Name, ObjRef, Object};
+use tinker_pdf_cos::{CosDocument, Dict, DocumentEditor, FieldKind, Name, ObjRef, Object};
 
 use crate::signature::{as_signed, Coverage, Signature, UsageRight, UsageRights};
 use crate::Document;
@@ -259,7 +259,14 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
         return report;
     };
 
-    let cos = document.cos();
+    // Texts that nobody has opened all read as empty, which would have one that a later
+    // revision wrote be as it was. So they are compared as the file has them, which is
+    // what an editor is shown.
+    let stored = crate::glyph_match::locked(document.cos())
+        .then(|| DocumentEditor::new(document.shared_cos()));
+    let cos = stored
+        .as_ref()
+        .map_or(document.cos(), |editor| editor.document());
     // The prefix is a whole document in its own right — that is what an
     // incremental update means — so it opens the same way any file does, and
     // unlocked as far as this one is. Revisions are numbered from the oldest,
@@ -366,7 +373,31 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
             permitted,
         });
     }
-    report
+    match stored {
+        Some(_) => without_words(report, document.cos().at_revision(number).ok(), signature),
+        None => report,
+    }
+}
+
+/// `report`, which was made of the texts of a document as they are stored, for a reader of
+/// it that nobody has given the key: what `before`, the signed revision, says of
+/// `signature` to that one, and no name of a field.
+fn without_words(
+    report: Modifications,
+    before: Option<CosDocument>,
+    signature: &Signature,
+) -> Modifications {
+    let of = before.and_then(|before| as_signed(&before, signature));
+    let mut changes = report.changes;
+    for change in &mut changes {
+        if let Touched::FormField { name, .. } = &mut change.what {
+            *name = None;
+        }
+    }
+    Modifications {
+        changes,
+        ..Modifications::by(of.as_ref())
+    }
 }
 
 /// Whether a signature's dictionary, which `object` is or which is the value of
@@ -507,9 +538,9 @@ fn references(object: &Object, out: &mut Vec<ObjRef>) {
 /// Keys are compared by their **bytes**, because a [`Name`] is only meaningful
 /// against the table that issued it and these are two documents.
 ///
-/// An encrypted document that nobody has unlocked has its strings as they are
-/// stored, sealed anew by whoever wrote them again, so what was written again
-/// compares unequal and the strict classification stands.
+/// The strings of an encrypted document that nobody has unlocked are compared as
+/// they are stored, sealed anew by whoever wrote them again, so what was written
+/// again compares unequal and the strict classification stands.
 ///
 /// A catalog that gains a document security store, or more in the one it has, is
 /// that change, where it is no other; and so is an object of the store that has

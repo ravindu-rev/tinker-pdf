@@ -966,6 +966,19 @@ impl CosDocument {
         }
     }
 
+    /// Whether the stream `r` is encrypted, in a document that nobody has opened: what
+    /// it is decoded to is none of its data then, and no text of it says anything.
+    pub(crate) fn hides_stream(&self, r: ObjRef) -> bool {
+        let is_shut = |stream: &StreamObj| {
+            let (mut ctx, mut sink) = (ResolveCtx::new(), self.sink());
+            self.stream_is_encrypted(&stream.dict, &mut ctx, &mut sink)
+        };
+        self.shut_by().is_some_and(crate::security::shuts_streams)
+            && self
+                .get(r)
+                .is_ok_and(|r| r.as_stream().is_some_and(is_shut))
+    }
+
     /// Whether a stream's bytes are ciphertext, given what the document says.
     ///
     /// Three exemptions, and each of them turns readable bytes into garbage if
