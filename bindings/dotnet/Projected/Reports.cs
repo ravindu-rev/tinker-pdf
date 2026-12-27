@@ -127,7 +127,7 @@ public abstract partial record ArchiveWarning : IValue
     /// not checksum and ended the walk, a name that is not UTF-8, an archive
     /// with no end-of-archive blocks.
     /// </summary>
-    /// <param name="Value">What the **tar** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks.</param>
+    /// <param name="Value">Value</param>
     public sealed record Tar(TarWarning Value) : ArchiveWarning;
 
     /// <summary>
@@ -135,7 +135,7 @@ public abstract partial record ArchiveWarning : IValue
     /// valid UTF-16, a header property this build does not act on, an entry the
     /// archive recorded no CRC-32 for.
     /// </summary>
-    /// <param name="Value">What the **7z** reader tolerated, carried verbatim: a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for.</param>
+    /// <param name="Value">Value</param>
     public sealed record SevenZip(SevenZipWarning Value) : ArchiveWarning;
 
     /// <summary>
@@ -143,7 +143,7 @@ public abstract partial record ArchiveWarning : IValue
     /// not checksum and ended the walk, a name that is not UTF-8, an entry with
     /// no recorded CRC-32.
     /// </summary>
-    /// <param name="Value">What the **RAR** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32.</param>
+    /// <param name="Value">Value</param>
     public sealed record Rar(RarWarning Value) : ArchiveWarning;
 
     /// <summary>
@@ -164,7 +164,7 @@ public abstract partial record ArchiveWarning : IValue
     public sealed record DegradedImage(uint Page) : ArchiveWarning;
 
     /// <summary>A <c>ComicInfo.xml</c> is present and did not become the document's <c>/Info</c>.</summary>
-    /// <param name="Value">A <c>ComicInfo.xml</c> is present and did not become the document's <c>/Info</c>.</param>
+    /// <param name="Value">Value</param>
     public sealed record ComicInfo(ComicInfoDefect Value) : ArchiveWarning;
 
     /// <summary>
@@ -181,14 +181,14 @@ public abstract partial record ArchiveWarning : IValue
     public sealed record XpsElement(uint Page, XpsElementDefect Defect) : ArchiveWarning;
 
     /// <summary>What OCF 3.3 §4.3.2 tolerated about a book's container.</summary>
-    /// <param name="Value">What OCF 3.3 §4.3.2 tolerated about a book's container.</param>
+    /// <param name="Value">Value</param>
     public sealed record Ocf(OcfWarning Value) : ArchiveWarning;
 
     /// <summary>
     /// What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
     /// document.
     /// </summary>
-    /// <param name="Value">What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document.</param>
+    /// <param name="Value">Value</param>
     public sealed record Package(EpubPackagePackageDefect Value) : ArchiveWarning;
 
     /// <summary>
@@ -846,7 +846,7 @@ public abstract partial record PageDefect : IValue
     /// multi-volume continuation, an entry that holds no file data, or an
     /// archive that ends before the entry does.
     /// </summary>
-    /// <param name="Value">The **tar** would not hand the entry's bytes over: a sparse file, a multi-volume continuation, an entry that holds no file data, or an archive that ends before the entry does.</param>
+    /// <param name="Value">Value</param>
     public sealed record TarEntryRefused(TarEntryError Value) : PageDefect;
 
     /// <summary>
@@ -854,11 +854,11 @@ public abstract partial record PageDefect : IValue
     /// not decompress, a coder this build does not read, an entry whose
     /// recorded CRC-32 does not match.
     /// </summary>
-    /// <param name="Value">The **7z** would not hand the entry's bytes over: a block that would not decompress, a coder this build does not read, an entry whose recorded CRC-32 does not match.</param>
+    /// <param name="Value">Value</param>
     public sealed record SevenZipEntryRefused(SevenZipEntryError Value) : PageDefect;
 
     /// <summary>The **RAR** would not hand the entry's bytes over.</summary>
-    /// <param name="Value">The **RAR** would not hand the entry's bytes over.</param>
+    /// <param name="Value">Value</param>
     public sealed record RarEntryRefused(RarEntryError Value) : PageDefect;
 
     /// <summary>
@@ -1786,7 +1786,7 @@ public abstract partial record SpineDefect : IValue
     public sealed record SvgUnreadable(SvgReadRefusal Value) : SpineDefect;
 
     /// <summary>§3.5.1's fallback chain does not reach an EPUB content document.</summary>
-    /// <param name="Value">§3.5.1's fallback chain does not reach an EPUB content document.</param>
+    /// <param name="Value">Value</param>
     public sealed record Fallback(FallbackDefect Value) : SpineDefect;
 
     /// <summary>The cascade refused the document: one of <c>tinker-pdf-css</c>'s caps fired.</summary>

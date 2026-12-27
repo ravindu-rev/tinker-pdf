@@ -36,7 +36,7 @@ public sealed interface PageDefect extends Value {
      * multi-volume continuation, an entry that holds no file data, or an
      * archive that ends before the entry does.
      *
-     * @param value The **tar** would not hand the entry's bytes over: a sparse file, a multi-volume continuation, an entry that holds no file data, or an archive that ends before the entry does.
+     * @param value value
      */
     record TarEntryRefused(TarEntryError value) implements PageDefect {
         @Override
@@ -51,7 +51,7 @@ public sealed interface PageDefect extends Value {
      * not decompress, a coder this build does not read, an entry whose
      * recorded CRC-32 does not match.
      *
-     * @param value The **7z** would not hand the entry's bytes over: a block that would not decompress, a coder this build does not read, an entry whose recorded CRC-32 does not match.
+     * @param value value
      */
     record SevenZipEntryRefused(SevenZipEntryError value) implements PageDefect {
         @Override
@@ -64,7 +64,7 @@ public sealed interface PageDefect extends Value {
     /**
      * The **RAR** would not hand the entry's bytes over.
      *
-     * @param value The **RAR** would not hand the entry's bytes over.
+     * @param value value
      */
     record RarEntryRefused(RarEntryError value) implements PageDefect {
         @Override

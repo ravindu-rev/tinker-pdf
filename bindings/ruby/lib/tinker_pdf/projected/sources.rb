@@ -103,6 +103,7 @@ module TinkerPdf
   # Gzip:: The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error.
   # SecurityHandler:: What `OpenOptions::security_handler` answered for the document cannot be used, and which way: a fault of the host's, not of the file's.
   # Limit:: One of `OpenOptions::limits` is past the most that it may be: which one, what was asked and what may be. Nothing was read.
+  # NotInThisBuild:: The bytes are of a format that this build was made without what opens it: a build with this part of the engine opens them, or says what is wrong with them.
   OpenError = Values.arms(
     80, 'OpenError',
     NotAPdf: [0, {}],
@@ -112,7 +113,8 @@ module TinkerPdf
     NeedsRepair: [4, { value: '#96;' }],
     Gzip: [5, { value: '#1366;' }],
     SecurityHandler: [6, { value: '#1424;' }],
-    Limit: [7, { value: '#1541;' }]
+    Limit: [7, { value: '#1541;' }],
+    NotInThisBuild: [8, { value: '#1545;' }]
   )
 
   # The most hostile source that still conforms.

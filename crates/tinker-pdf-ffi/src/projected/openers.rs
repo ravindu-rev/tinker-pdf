@@ -680,6 +680,12 @@ pub type TpdfLineBreaking = TpdfValue;
 /// How finely text is set, for a document whose pages its own file does not have.
 pub type TpdfTypography = TpdfValue;
 
+/// `BuildFeature`.
+///
+/// A part of the engine that a build may be made without: a format that is opened, read or made,
+/// or a capability of its own. Each is a Cargo feature of this crate, on by default.
+pub type TpdfBuildFeature = TpdfValue;
+
 /// The facade's default of `OpenOptions`, to set the fields of.
 ///
 /// # Safety
@@ -928,6 +934,71 @@ pub unsafe extern "C" fn tpdf_typography_default(out: *mut *mut TpdfTypography) 
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::Typography>::default(), cx);
+        Ok(())
+    })
+}
+
+/// `BuildFeature::ALL`.
+///
+/// Every one of them, those that this build has and those that it was made without.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_build_feature_all(out: *mut *mut TpdfValue) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::BuildFeature::ALL, cx);
+        Ok(())
+    })
+}
+
+/// `BuildFeature::is_on`.
+///
+/// Whether this build has it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_build_feature_is_on(
+    build_feature: c_int,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let build_feature = crossing::arm(1545, build_feature);
+        let build_feature: tinker_pdf::BuildFeature =
+            crossing::made(&build_feature, "build_feature", cx)?;
+        *out = crossing::plain(tinker_pdf::BuildFeature::is_on(build_feature));
+        Ok(())
+    })
+}
+
+/// `BuildFeature::name`.
+///
+/// The name that Cargo has for it, as `epub`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_build_feature_name(
+    build_feature: c_int,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let build_feature = crossing::arm(1545, build_feature);
+        let build_feature: tinker_pdf::BuildFeature =
+            crossing::made(&build_feature, "build_feature", cx)?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(tinker_pdf::BuildFeature::name(build_feature).to_string()),
+        );
         Ok(())
     })
 }

@@ -5868,6 +5868,7 @@ fn sources_script(out: &mut Shown) {
                 ],
             )],
         ),
+        record(80, 8, vec![Node::Arm { of: 1545, arm: 2 }]),
     ])) {
         out.show(the_one);
     }
@@ -36501,6 +36502,27 @@ fn openers_script(out: &mut Shown) {
     ])) {
         out.show(the_one);
     }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 1545, arm: 0 },
+        Node::Arm { of: 1545, arm: 1 },
+        Node::Arm { of: 1545, arm: 2 },
+        Node::Arm { of: 1545, arm: 3 },
+        Node::Arm { of: 1545, arm: 4 },
+        Node::Arm { of: 1545, arm: 5 },
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::BuildFeature = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::BuildFeature::is_on(on), cx))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::BuildFeature = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::BuildFeature::name(on), cx))
+        }));
+    }
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::BuildFeature::ALL, cx))
+    }));
     out.show(&answer(|cx| {
         Ok(Take::take(tinker_pdf::HtmlTree::new(), cx))
     }));

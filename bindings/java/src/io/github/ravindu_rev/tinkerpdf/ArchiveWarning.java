@@ -22,7 +22,7 @@ public sealed interface ArchiveWarning extends Value {
      * not checksum and ended the walk, a name that is not UTF-8, an archive
      * with no end-of-archive blocks.
      *
-     * @param value What the **tar** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks.
+     * @param value value
      */
     record Tar(TarWarning value) implements ArchiveWarning {
         @Override
@@ -37,7 +37,7 @@ public sealed interface ArchiveWarning extends Value {
      * valid UTF-16, a header property this build does not act on, an entry the
      * archive recorded no CRC-32 for.
      *
-     * @param value What the **7z** reader tolerated, carried verbatim: a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for.
+     * @param value value
      */
     record SevenZip(SevenZipWarning value) implements ArchiveWarning {
         @Override
@@ -52,7 +52,7 @@ public sealed interface ArchiveWarning extends Value {
      * not checksum and ended the walk, a name that is not UTF-8, an entry with
      * no recorded CRC-32.
      *
-     * @param value What the **RAR** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32.
+     * @param value value
      */
     record Rar(RarWarning value) implements ArchiveWarning {
         @Override
@@ -97,7 +97,7 @@ public sealed interface ArchiveWarning extends Value {
     /**
      * A <code>ComicInfo.xml</code> is present and did not become the document's <code>/Info</code>.
      *
-     * @param value A <code>ComicInfo.xml</code> is present and did not become the document's <code>/Info</code>.
+     * @param value value
      */
     record ComicInfo(ComicInfoDefect value) implements ArchiveWarning {
         @Override
@@ -141,7 +141,7 @@ public sealed interface ArchiveWarning extends Value {
     /**
      * What OCF 3.3 §4.3.2 tolerated about a book's container.
      *
-     * @param value What OCF 3.3 §4.3.2 tolerated about a book's container.
+     * @param value value
      */
     record Ocf(OcfWarning value) implements ArchiveWarning {
         @Override
@@ -155,7 +155,7 @@ public sealed interface ArchiveWarning extends Value {
      * What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
      * document.
      *
-     * @param value What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document.
+     * @param value value
      */
     record Package(EpubPackagePackageDefect value) implements ArchiveWarning {
         @Override

@@ -766,6 +766,8 @@ type 80 OpenError
     field value
   arm Limit
     field value
+  arm NotInThisBuild
+    field value
 type 81 PdfString
   field bytes
   field hex
@@ -10814,6 +10816,13 @@ type 1544 ScriptLimits
   field max_script_vars
   field max_calc_fields
   field max_script_functions
+type 1545 BuildFeature
+  arm Comics
+  arm Epub
+  arm Images
+  arm Mobi
+  arm Ofd
+  arm Xps
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields
@@ -11492,3 +11501,4 @@ status 692 OutputError::NotArchival
 status 693 OutputError::Pwg
 status 694 OutputError::Resolutions
 status 695 OpenError::Limit
+status 696 OpenError::NotInThisBuild

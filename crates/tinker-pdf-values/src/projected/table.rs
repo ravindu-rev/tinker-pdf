@@ -955,6 +955,7 @@ pub static TYPES: &[Type] = &[
             (a(5, "Gzip"), &[f("value", "#1366;")]),
             (a(6, "SecurityHandler"), &[f("value", "#1424;")]),
             (a(7, "Limit"), &[f("value", "#1541;")]),
+            (a(8, "NotInThisBuild"), &[f("value", "#1545;")]),
         ]),
     ),
     Type::new(
@@ -15092,6 +15093,18 @@ pub static TYPES: &[Type] = &[
             f("max_script_vars", "z"),
             f("max_calc_fields", "z"),
             f("max_script_functions", "z"),
+        ]),
+    ),
+    Type::new(
+        1545,
+        "BuildFeature",
+        Shape::Plain(&[
+            a(0, "Comics"),
+            a(1, "Epub"),
+            a(2, "Images"),
+            a(3, "Mobi"),
+            a(4, "Ofd"),
+            a(5, "Xps"),
         ]),
     ),
 ];

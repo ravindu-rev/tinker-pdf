@@ -135,7 +135,13 @@ export type OpenError =
    * One of `OpenOptions::limits` is past the most that it may be: which one, what was
    * asked and what may be. Nothing was read.
    */
-  | { kind: "limit"; value: LimitRefusal };
+  | { kind: "limit"; value: LimitRefusal }
+  /**
+   * The bytes are of a format that this build was made without what opens it:
+   * a build with this part of the engine opens them, or says what is wrong with
+   * them.
+   */
+  | { kind: "not_in_this_build"; value: BuildFeature };
 /** A range a source could not supply. */
 export interface SourceMiss {
   /** The bytes the engine asked for and did not get. */

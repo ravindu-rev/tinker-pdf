@@ -256,6 +256,14 @@ public abstract partial record OpenError : IValue
     /// <param name="Value">One of <c>OpenOptions::limits</c> is past the most that it may be: which one, what was asked and what may be. Nothing was read.</param>
     public sealed record Limit(LimitRefusal Value) : OpenError;
 
+    /// <summary>
+    /// The bytes are of a format that this build was made without what opens it:
+    /// a build with this part of the engine opens them, or says what is wrong with
+    /// them.
+    /// </summary>
+    /// <param name="Value">The bytes are of a format that this build was made without what opens it: a build with this part of the engine opens them, or says what is wrong with them.</param>
+    public sealed record NotInThisBuild(BuildFeature Value) : OpenError;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -519,6 +527,7 @@ internal static partial class Codec
             5 => r.Done<OpenError>(fields - 1, new OpenError.Gzip(Codec.ReadGzipRefusal(r))),
             6 => r.Done<OpenError>(fields - 1, new OpenError.SecurityHandler(Codec.ReadHandlerFault(r))),
             7 => r.Done<OpenError>(fields - 1, new OpenError.Limit(Codec.ReadLimitRefusal(r))),
+            8 => r.Done<OpenError>(fields - 1, new OpenError.NotInThisBuild((BuildFeature)r.Arm(1545))),
             _ => throw r.Unknown("OpenError", arm),
         };
     }
@@ -556,6 +565,10 @@ internal static partial class Codec
             case OpenError.Limit arm:
                 w.Record(80, 7, 1);
                 Codec.Write(w, arm.Value);
+                break;
+            case OpenError.NotInThisBuild arm:
+                w.Record(80, 8, 1);
+                w.Arm(1545, (int)arm.Value);
                 break;
         }
     }

@@ -778,7 +778,7 @@ function sources_script(pdf, shown) {
     shown.line(pdf.showValue(one_, "#93;"));
   }
   shown.line(pdf.showValue(pdf.sourceMissAt([8n, 9n]), "#93;"));
-  for (const one_ of [{ kind: "not_a_pdf" }, { kind: "empty" }, { kind: "unsupported_archive", value: "encrypted" }, { kind: "source_unavailable", value: { needed: [4n, 5n] } }, { kind: "needs_repair", value: { offset: 7n, object: { num: 10, gen: 11 }, kind: { kind: "page_count_mismatch" } } }, { kind: "gzip", value: { kind: "too_large" } }, { kind: "security_handler", value: { kind: "key_length", cipher: "none", bytes: 16 } }, { kind: "limit", value: { limit: "t18\u00e9", asked: 19n, ceiling: 20n } }]) {
+  for (const one_ of [{ kind: "not_a_pdf" }, { kind: "empty" }, { kind: "unsupported_archive", value: "encrypted" }, { kind: "source_unavailable", value: { needed: [4n, 5n] } }, { kind: "needs_repair", value: { offset: 7n, object: { num: 10, gen: 11 }, kind: { kind: "page_count_mismatch" } } }, { kind: "gzip", value: { kind: "too_large" } }, { kind: "security_handler", value: { kind: "key_length", cipher: "none", bytes: 16 } }, { kind: "limit", value: { limit: "t18\u00e9", asked: 19n, ceiling: 20n } }, { kind: "not_in_this_build", value: "images" }]) {
     shown.line(pdf.showValue(one_, "#80;"));
   }
   for (const one_ of ["not_a_zip", "damaged", "encrypted", "multi_disk", "zip64_out_of_bounds", "no_images", "too_large", "unreadable_package", "interleaved", "invalid_part_name", "ambiguous_part_names", "no_fixed_pages", "unreadable_container", "rootfile_missing", "encrypted_resources", "unpaginated_book", "unreadable_package_document", "unsupported_package_version", "empty_spine", "not_a_mail"]) {
@@ -3440,6 +3440,12 @@ function openers_script(pdf, shown) {
   for (const one_ of [{ kind: "unknown_element", place: "t1\u00e9", name: "t2\u00e9" }, { kind: "repeated_element", place: "t3\u00e9", name: "t4\u00e9" }, { kind: "unknown_attribute", place: "t5\u00e9", name: "t6\u00e9", value: "t7\u00e9" }, { kind: "unknown_value", place: "t8\u00e9", name: "t9\u00e9", value: "t10\u00e9" }, { kind: "bad_value", place: "t11\u00e9", name: "t12\u00e9", value: "t13\u00e9" }, { kind: "missing", place: "t14\u00e9", name: "t15\u00e9" }, { kind: "repeated_id", place: "t16\u00e9", id: 17 }, { kind: "more", value: 18 }]) {
     shown.line(pdf.showValue(one_, "#1417;"));
   }
+  for (const one_ of ["comics", "epub", "images", "mobi", "ofd", "xps"]) {
+    shown.line(pdf.showValue(one_, "#1545;"));
+    shown.line(pdf.showValue(pdf.buildFeatureIsOn(one_), "b"));
+    shown.line(pdf.showValue(pdf.buildFeatureName(one_), "t"));
+  }
+  shown.line(pdf.showValue(pdf.buildFeatureAll(), "[#1545;"));
   pdf.PdfHtmlTree.new();
   shown.line("object 890");
   shown.tries(() => pdf.PdfMobiBook.read(new Uint8Array([1, 0, 255])), "#1382;", "#1383;");

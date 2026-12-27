@@ -779,7 +779,7 @@ module Projected
       shown.line(TinkerPdf::Values.show(the_one, '#93;'))
     end
     shown.line(TinkerPdf::Values.show(TinkerPdf::SourceMiss.at([8, 9]), '#93;'))
-    [TinkerPdf::OpenError::NotAPdf.new, TinkerPdf::OpenError::Empty.new, TinkerPdf::OpenError::UnsupportedArchive.new(value: TinkerPdf::ArchiveRefusal::ENCRYPTED), TinkerPdf::OpenError::SourceUnavailable.new(value: TinkerPdf::SourceMiss.new(needed: [4, 5])), TinkerPdf::OpenError::NeedsRepair.new(value: TinkerPdf::WarningValue.new(offset: 7, object: TinkerPdf::ObjRef.new(num: 10, gen: 11), kind: TinkerPdf::WarningKind::PageCountMismatch.new)), TinkerPdf::OpenError::Gzip.new(value: TinkerPdf::GzipRefusal::TooLarge.new), TinkerPdf::OpenError::SecurityHandler.new(value: TinkerPdf::HandlerFault::KeyLength.new(cipher: TinkerPdf::EncryptionCipher::NONE, bytes: 16)), TinkerPdf::OpenError::Limit.new(value: TinkerPdf::LimitRefusal.new(limit: "t18\u{e9}", asked: 19, ceiling: 20))].each do |the_one|
+    [TinkerPdf::OpenError::NotAPdf.new, TinkerPdf::OpenError::Empty.new, TinkerPdf::OpenError::UnsupportedArchive.new(value: TinkerPdf::ArchiveRefusal::ENCRYPTED), TinkerPdf::OpenError::SourceUnavailable.new(value: TinkerPdf::SourceMiss.new(needed: [4, 5])), TinkerPdf::OpenError::NeedsRepair.new(value: TinkerPdf::WarningValue.new(offset: 7, object: TinkerPdf::ObjRef.new(num: 10, gen: 11), kind: TinkerPdf::WarningKind::PageCountMismatch.new)), TinkerPdf::OpenError::Gzip.new(value: TinkerPdf::GzipRefusal::TooLarge.new), TinkerPdf::OpenError::SecurityHandler.new(value: TinkerPdf::HandlerFault::KeyLength.new(cipher: TinkerPdf::EncryptionCipher::NONE, bytes: 16)), TinkerPdf::OpenError::Limit.new(value: TinkerPdf::LimitRefusal.new(limit: "t18\u{e9}", asked: 19, ceiling: 20)), TinkerPdf::OpenError::NotInThisBuild.new(value: TinkerPdf::BuildFeature::IMAGES)].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#80;'))
     end
     [TinkerPdf::ArchiveRefusal::NOT_A_ZIP, TinkerPdf::ArchiveRefusal::DAMAGED, TinkerPdf::ArchiveRefusal::ENCRYPTED, TinkerPdf::ArchiveRefusal::MULTI_DISK, TinkerPdf::ArchiveRefusal::ZIP64_OUT_OF_BOUNDS, TinkerPdf::ArchiveRefusal::NO_IMAGES, TinkerPdf::ArchiveRefusal::TOO_LARGE, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE, TinkerPdf::ArchiveRefusal::INTERLEAVED, TinkerPdf::ArchiveRefusal::INVALID_PART_NAME, TinkerPdf::ArchiveRefusal::AMBIGUOUS_PART_NAMES, TinkerPdf::ArchiveRefusal::NO_FIXED_PAGES, TinkerPdf::ArchiveRefusal::UNREADABLE_CONTAINER, TinkerPdf::ArchiveRefusal::ROOTFILE_MISSING, TinkerPdf::ArchiveRefusal::ENCRYPTED_RESOURCES, TinkerPdf::ArchiveRefusal::UNPAGINATED_BOOK, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE_DOCUMENT, TinkerPdf::ArchiveRefusal::UNSUPPORTED_PACKAGE_VERSION, TinkerPdf::ArchiveRefusal::EMPTY_SPINE, TinkerPdf::ArchiveRefusal::NOT_A_MAIL].each do |the_one|
@@ -3439,6 +3439,12 @@ module Projected
     [TinkerPdf::OfdWarning::UnknownElement.new(place: "t1\u{e9}", name: "t2\u{e9}"), TinkerPdf::OfdWarning::RepeatedElement.new(place: "t3\u{e9}", name: "t4\u{e9}"), TinkerPdf::OfdWarning::UnknownAttribute.new(place: "t5\u{e9}", name: "t6\u{e9}", value: "t7\u{e9}"), TinkerPdf::OfdWarning::UnknownValue.new(place: "t8\u{e9}", name: "t9\u{e9}", value: "t10\u{e9}"), TinkerPdf::OfdWarning::BadValue.new(place: "t11\u{e9}", name: "t12\u{e9}", value: "t13\u{e9}"), TinkerPdf::OfdWarning::Missing.new(place: "t14\u{e9}", name: "t15\u{e9}"), TinkerPdf::OfdWarning::RepeatedId.new(place: "t16\u{e9}", id: 17), TinkerPdf::OfdWarning::More.new(value: 18)].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1417;'))
     end
+    [TinkerPdf::BuildFeature::COMICS, TinkerPdf::BuildFeature::EPUB, TinkerPdf::BuildFeature::IMAGES, TinkerPdf::BuildFeature::MOBI, TinkerPdf::BuildFeature::OFD, TinkerPdf::BuildFeature::XPS].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1545;'))
+      shown.line(TinkerPdf::Values.show(TinkerPdf::BuildFeature.is_on(the_one), 'b'))
+      shown.line(TinkerPdf::Values.show(TinkerPdf::BuildFeature.name_value(the_one), 't'))
+    end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::BuildFeature.all, '[#1545;'))
     TinkerPdf::HtmlTree.new
     shown.line('object 890')
     shown.tries(1382, '#1383;') { TinkerPdf::MobiBook.read("\x01\x00\xff".b) }

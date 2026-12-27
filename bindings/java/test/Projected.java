@@ -817,7 +817,7 @@ final class Projected {
             shown.line(one_.show());
         }
         shown.line(SourceMiss.at(new Tuple2<>(8L, 9L)).show());
-        for (OpenError one_ : java.util.List.of(new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.ENCRYPTED), new OpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(4L, 5L))), new OpenError.NeedsRepair(new Warning(7L, new ObjRef(10L, 11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.NONE, 16L)), new OpenError.Limit(new LimitRefusal("t18\u00e9", 19L, 20L)))) {
+        for (OpenError one_ : java.util.List.of(new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.ENCRYPTED), new OpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(4L, 5L))), new OpenError.NeedsRepair(new Warning(7L, new ObjRef(10L, 11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.NONE, 16L)), new OpenError.Limit(new LimitRefusal("t18\u00e9", 19L, 20L)), new OpenError.NotInThisBuild(BuildFeature.IMAGES))) {
             shown.line(one_.show());
         }
         for (ArchiveRefusal one_ : java.util.List.of(ArchiveRefusal.NOT_A_ZIP, ArchiveRefusal.DAMAGED, ArchiveRefusal.ENCRYPTED, ArchiveRefusal.MULTI_DISK, ArchiveRefusal.ZIP64_OUT_OF_BOUNDS, ArchiveRefusal.NO_IMAGES, ArchiveRefusal.TOO_LARGE, ArchiveRefusal.UNREADABLE_PACKAGE, ArchiveRefusal.INTERLEAVED, ArchiveRefusal.INVALID_PART_NAME, ArchiveRefusal.AMBIGUOUS_PART_NAMES, ArchiveRefusal.NO_FIXED_PAGES, ArchiveRefusal.UNREADABLE_CONTAINER, ArchiveRefusal.ROOTFILE_MISSING, ArchiveRefusal.ENCRYPTED_RESOURCES, ArchiveRefusal.UNPAGINATED_BOOK, ArchiveRefusal.UNREADABLE_PACKAGE_DOCUMENT, ArchiveRefusal.UNSUPPORTED_PACKAGE_VERSION, ArchiveRefusal.EMPTY_SPINE, ArchiveRefusal.NOT_A_MAIL)) {
@@ -3606,6 +3606,12 @@ final class Projected {
         for (OfdWarning one_ : java.util.List.of(new OfdWarning.UnknownElement("t1\u00e9", "t2\u00e9"), new OfdWarning.RepeatedElement("t3\u00e9", "t4\u00e9"), new OfdWarning.UnknownAttribute("t5\u00e9", "t6\u00e9", "t7\u00e9"), new OfdWarning.UnknownValue("t8\u00e9", "t9\u00e9", "t10\u00e9"), new OfdWarning.BadValue("t11\u00e9", "t12\u00e9", "t13\u00e9"), new OfdWarning.Missing("t14\u00e9", "t15\u00e9"), new OfdWarning.RepeatedId("t16\u00e9", 17L), new OfdWarning.More(18L))) {
             shown.line(one_.show());
         }
+        for (BuildFeature one_ : java.util.List.of(BuildFeature.COMICS, BuildFeature.EPUB, BuildFeature.IMAGES, BuildFeature.MOBI, BuildFeature.OFD, BuildFeature.XPS)) {
+            shown.line(Shown.arm(1545, one_));
+            shown.line(Shown.bool(one_.isOn()));
+            shown.line(Shown.text(one_.nameValue()));
+        }
+        shown.line(Shown.list(BuildFeature.all(), v0 -> Shown.arm(1545, v0)));
         HtmlTree.new_();
         shown.line(Shown.object(890));
         shown.tries(() -> { var v = MobiBook.read_(new byte[] {1, 0, -1}); return Shown.object(1382); }, e -> ((MobiError) e).show());

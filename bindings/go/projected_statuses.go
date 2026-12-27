@@ -1867,4 +1867,8 @@ const (
 	// StatusOpenErrorLimit: `OpenError::Limit`: One of `OpenOptions::limits` is past the most that it may be: which one, what was
 	// asked and what may be. Nothing was read.
 	StatusOpenErrorLimit Status = C.TPDF_STATUS_OPEN_ERROR_LIMIT
+	// StatusOpenErrorNotInThisBuild: `OpenError::NotInThisBuild`: The bytes are of a format that this build was made without what opens it:
+	// a build with this part of the engine opens them, or says what is wrong with
+	// them.
+	StatusOpenErrorNotInThisBuild Status = C.TPDF_STATUS_OPEN_ERROR_NOT_IN_THIS_BUILD
 )

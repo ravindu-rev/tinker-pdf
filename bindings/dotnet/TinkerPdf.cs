@@ -3487,6 +3487,12 @@ public enum Status
     /// asked and what may be. Nothing was read.
     /// </summary>
     OpenErrorLimit = 695,
+    /// <summary>
+    /// <c>OpenError::NotInThisBuild</c>: The bytes are of a format that this build was made without what opens it:
+    /// a build with this part of the engine opens them, or says what is wrong with
+    /// them.
+    /// </summary>
+    OpenErrorNotInThisBuild = 696,
     // </projected statuses>
 }
 

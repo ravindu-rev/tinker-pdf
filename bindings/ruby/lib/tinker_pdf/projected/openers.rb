@@ -41,6 +41,9 @@ module TinkerPdf
     extern 'int tpdf_ofd_template_default(void **out)'
     extern 'int tpdf_ofd_template_use_default(void **out)'
     extern 'int tpdf_typography_default(void **out)'
+    extern 'int tpdf_build_feature_all(void **out)'
+    extern 'int tpdf_build_feature_is_on(int build_feature, int *out)'
+    extern 'int tpdf_build_feature_name(int build_feature, void **out, size_t *out_len)'
     extern 'int tpdf_document_gzip_layers(void *document, uint64_t *out)'
     extern 'int tpdf_document_handled_by(void *document, int *has_out, uint64_t *out)'
     extern 'int tpdf_document_open_mail(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
@@ -760,6 +763,24 @@ module TinkerPdf
   # optical_margins:: Whether the marks at the two ends of a line, a full stop or a quotation mark or a hyphen, and letters whose sides are hollow are a little past the edges of the column, which looks straighter for it. Off by default. None of them is over anything that is beside the column, nor past the edge of the page.
   Typography = Values.struct(1434, 'Typography', line_breaking: '#1433;', optical_margins: 'b')
 
+  # A part of the engine that a build may be made without: a format that is opened, read or made,
+  # or a capability of its own. Each is a Cargo feature of this crate, on by default.
+  #
+  # COMICS:: `comics`: a ZIP, a tar, a 7z or a RAR of pictures, opened as a document with a page for each.
+  # EPUB:: `epub`: EPUB books.
+  # IMAGES:: `images`: a picture file opened as a document, with a page for each of its pictures.
+  # MOBI:: `mobi`: the reader of Mobipocket books, `mobi`.
+  # OFD:: `ofd`: the reader of OFD files, `ofd`.
+  # XPS:: `xps`: XPS and OpenXPS documents.
+  BuildFeature = Values.constants(
+    COMICS: 0,
+    EPUB: 1,
+    IMAGES: 2,
+    MOBI: 3,
+    OFD: 4,
+    XPS: 5
+  )
+
   # The most bytes that taking one document out of its gzip files may inflate, over
   # every member of them and every wrapping.
   MAX_GUNZIPPED_BYTES = Native.tpdf_max_gunzipped_bytes
@@ -779,6 +800,29 @@ module TinkerPdf
   # and a tab as many as it is wide; and of one mail, all its texts together and what
   # stands at the head of its messages.
   MAX_TEXT_CHARACTERS = Native.tpdf_max_text_characters
+
+  module BuildFeature
+    # Every one of them, those that this build has and those that it was made without.
+    def self.all
+      Crossing.open do |call|
+        call.answer('[#1545;') { |out| Native.tpdf_build_feature_all(out) }
+      end
+    end
+
+    # Whether this build has it.
+    def self.is_on(arm)
+      Crossing.open do |call|
+        call.answer('b') { |out| Native.tpdf_build_feature_is_on(call.integer(arm, 'i32', 'build_feature'), out) }
+      end
+    end
+
+    # The name that Cargo has for it, as `epub`.
+    def self.name_value(arm)
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_build_feature_name(call.integer(arm, 'i32', 'build_feature'), out, out_length) }
+      end
+    end
+  end
 
   class Builder
     # A builder holding `markup` laid out into pages of `page`, with

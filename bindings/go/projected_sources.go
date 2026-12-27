@@ -143,7 +143,7 @@ func (v *CountingSource) lent() *C.TpdfCountingSource {
 
 // OpenError: Why a document could not be opened.
 //
-// It is one of OpenErrorNotAPdf, OpenErrorEmpty, OpenErrorUnsupportedArchive, OpenErrorSourceUnavailable, OpenErrorNeedsRepair, OpenErrorGzip, OpenErrorSecurityHandler, OpenErrorLimit.
+// It is one of OpenErrorNotAPdf, OpenErrorEmpty, OpenErrorUnsupportedArchive, OpenErrorSourceUnavailable, OpenErrorNeedsRepair, OpenErrorGzip, OpenErrorSecurityHandler, OpenErrorLimit, OpenErrorNotInThisBuild.
 type OpenError interface {
 	Value
 	isOpenError()
@@ -260,6 +260,23 @@ func (v OpenErrorLimit) write(w *blockWriter) {
 	v.Value.write(w)
 }
 
+// OpenErrorNotInThisBuild: The bytes are of a format that this build was made without what opens it:
+// a build with this part of the engine opens them, or says what is wrong with
+// them.
+type OpenErrorNotInThisBuild struct {
+	// Value: The bytes are of a format that this build was made without what opens it:
+	// a build with this part of the engine opens them, or says what is wrong with
+	// them.
+	Value BuildFeature
+}
+
+func (OpenErrorNotInThisBuild) isOpenError() {}
+
+func (v OpenErrorNotInThisBuild) write(w *blockWriter) {
+	w.record(80, 8, 1)
+	w.arm(1545, int(v.Value))
+}
+
 func readOpenError(r *blockReader) OpenError {
 	arm, fields := r.arms(80)
 	switch arm {
@@ -293,6 +310,10 @@ func readOpenError(r *blockReader) OpenError {
 		return v
 	case 7:
 		v := OpenErrorLimit{Value: readLimitRefusal(r)}
+		r.skip(fields - 1)
+		return v
+	case 8:
+		v := OpenErrorNotInThisBuild{Value: readArm[BuildFeature](r, 1545)}
 		r.skip(fields - 1)
 		return v
 	}

@@ -1613,3 +1613,32 @@ impl<'a> Make<'a> for tinker_pdf::Typography {
         Ok(own)
     }
 }
+
+impl Take for tinker_pdf::BuildFeature {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::BuildFeature::Comics => 0,
+            tinker_pdf::BuildFeature::Epub => 1,
+            tinker_pdf::BuildFeature::Images => 2,
+            tinker_pdf::BuildFeature::Mobi => 3,
+            tinker_pdf::BuildFeature::Ofd => 4,
+            tinker_pdf::BuildFeature::Xps => 5,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1545, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::BuildFeature {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1545, "a BuildFeature")? {
+            0 => tinker_pdf::BuildFeature::Comics,
+            1 => tinker_pdf::BuildFeature::Epub,
+            2 => tinker_pdf::BuildFeature::Images,
+            3 => tinker_pdf::BuildFeature::Mobi,
+            4 => tinker_pdf::BuildFeature::Ofd,
+            5 => tinker_pdf::BuildFeature::Xps,
+            other => return Err(no_arm(other, "a BuildFeature")),
+        })
+    }
+}

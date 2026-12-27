@@ -1565,6 +1565,7 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_MODEL_LIMITS = 1542,
   TPDF_TYPE_OBJECT_LIMITS = 1543,
   TPDF_TYPE_SCRIPT_LIMITS = 1544,
+  TPDF_TYPE_BUILD_FEATURE = 1545,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -5837,6 +5838,8 @@ typedef enum TpdfOpenErrorKind {
   TPDF_OPEN_ERROR_SECURITY_HANDLER = 6,
   /* One of `OpenOptions::limits` is past the most that it may be: which one, what was asked and what may be. Nothing was read. */
   TPDF_OPEN_ERROR_LIMIT = 7,
+  /* The bytes are of a format that this build was made without what opens it: a build with this part of the engine opens them, or says what is wrong with them. */
+  TPDF_OPEN_ERROR_NOT_IN_THIS_BUILD = 8,
 } TpdfOpenErrorKind;
 
 static inline TpdfOpenErrorKind tpdf_open_error_kind(const TpdfOpenError *of) { return (TpdfOpenErrorKind)tpdf_value_arm(of); }
@@ -5902,6 +5905,15 @@ static inline const TpdfLimitRefusal *tpdf_open_error_limit_value(const TpdfOpen
 static inline TpdfOpenError *tpdf_open_error_new_limit(TpdfLimitRefusal *value) {
   TpdfOpenError *of = tpdf_value_new_record(80, 7);
   tpdf_value_push(of, value);
+  return of;
+}
+
+/* The bytes are of a format that this build was made without what opens it: a build with this part of the engine opens them, or says what is wrong with them. */
+static inline int tpdf_open_error_not_in_this_build_value(const TpdfOpenError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_OPEN_ERROR_NOT_IN_THIS_BUILD ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfOpenError *tpdf_open_error_new_not_in_this_build(int value) {
+  TpdfOpenError *of = tpdf_value_new_record(80, 8);
+  tpdf_value_push(of, tpdf_value_new_arm(1545, (uint16_t)value));
   return of;
 }
 
@@ -14497,7 +14509,6 @@ static inline TpdfArchiveWarning *tpdf_archive_warning_new_zip(TpdfZipWarning *v
   return of;
 }
 
-/* What the **tar** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks. */
 static inline const TpdfTarWarning *tpdf_archive_warning_tar_value(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_TAR ? tpdf_value_at(of, 0) : NULL); }
 
 static inline TpdfArchiveWarning *tpdf_archive_warning_new_tar(TpdfTarWarning *value) {
@@ -14506,7 +14517,6 @@ static inline TpdfArchiveWarning *tpdf_archive_warning_new_tar(TpdfTarWarning *v
   return of;
 }
 
-/* What the **7z** reader tolerated, carried verbatim: a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for. */
 static inline const TpdfSevenZipWarning *tpdf_archive_warning_seven_zip_value(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_SEVEN_ZIP ? tpdf_value_at(of, 0) : NULL); }
 
 static inline TpdfArchiveWarning *tpdf_archive_warning_new_seven_zip(TpdfSevenZipWarning *value) {
@@ -14515,7 +14525,6 @@ static inline TpdfArchiveWarning *tpdf_archive_warning_new_seven_zip(TpdfSevenZi
   return of;
 }
 
-/* What the **RAR** reader tolerated, carried verbatim: a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32. */
 static inline const TpdfRarWarning *tpdf_archive_warning_rar_value(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_RAR ? tpdf_value_at(of, 0) : NULL); }
 
 static inline TpdfArchiveWarning *tpdf_archive_warning_new_rar(TpdfRarWarning *value) {
@@ -14546,7 +14555,6 @@ static inline TpdfArchiveWarning *tpdf_archive_warning_new_degraded_image(uint32
   return of;
 }
 
-/* A `ComicInfo.xml` is present and did not become the document's `/Info`. */
 static inline int tpdf_archive_warning_comic_info_value(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_COMIC_INFO ? tpdf_value_at(of, 0) : NULL)); }
 
 static inline TpdfArchiveWarning *tpdf_archive_warning_new_comic_info(int value) {
@@ -14581,7 +14589,6 @@ static inline TpdfArchiveWarning *tpdf_archive_warning_new_xps_element(uint32_t 
   return of;
 }
 
-/* What OCF 3.3 §4.3.2 tolerated about a book's container. */
 static inline const TpdfOcfWarning *tpdf_archive_warning_ocf_value(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_OCF ? tpdf_value_at(of, 0) : NULL); }
 
 static inline TpdfArchiveWarning *tpdf_archive_warning_new_ocf(TpdfOcfWarning *value) {
@@ -14590,7 +14597,6 @@ static inline TpdfArchiveWarning *tpdf_archive_warning_new_ocf(TpdfOcfWarning *v
   return of;
 }
 
-/* What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document. */
 static inline int tpdf_archive_warning_package_value(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_PACKAGE ? tpdf_value_at(of, 0) : NULL)); }
 
 static inline TpdfArchiveWarning *tpdf_archive_warning_new_package(int value) {
@@ -15377,7 +15383,6 @@ static inline TpdfPageDefect *tpdf_page_defect_new_entry_refused(TpdfZipEntryErr
   return of;
 }
 
-/* The **tar** would not hand the entry's bytes over: a sparse file, a multi-volume continuation, an entry that holds no file data, or an archive that ends before the entry does. */
 static inline int tpdf_page_defect_tar_entry_refused_value(const TpdfPageDefect *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_PAGE_DEFECT_TAR_ENTRY_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
 
 static inline TpdfPageDefect *tpdf_page_defect_new_tar_entry_refused(int value) {
@@ -15386,7 +15391,6 @@ static inline TpdfPageDefect *tpdf_page_defect_new_tar_entry_refused(int value) 
   return of;
 }
 
-/* The **7z** would not hand the entry's bytes over: a block that would not decompress, a coder this build does not read, an entry whose recorded CRC-32 does not match. */
 static inline const TpdfSevenZipEntryError *tpdf_page_defect_seven_zip_entry_refused_value(const TpdfPageDefect *of) { return (tpdf_value_arm(of) == TPDF_PAGE_DEFECT_SEVEN_ZIP_ENTRY_REFUSED ? tpdf_value_at(of, 0) : NULL); }
 
 static inline TpdfPageDefect *tpdf_page_defect_new_seven_zip_entry_refused(TpdfSevenZipEntryError *value) {
@@ -15395,7 +15399,6 @@ static inline TpdfPageDefect *tpdf_page_defect_new_seven_zip_entry_refused(TpdfS
   return of;
 }
 
-/* The **RAR** would not hand the entry's bytes over. */
 static inline const TpdfRarEntryError *tpdf_page_defect_rar_entry_refused_value(const TpdfPageDefect *of) { return (tpdf_value_arm(of) == TPDF_PAGE_DEFECT_RAR_ENTRY_REFUSED ? tpdf_value_at(of, 0) : NULL); }
 
 static inline TpdfPageDefect *tpdf_page_defect_new_rar_entry_refused(TpdfRarEntryError *value) {
@@ -17679,7 +17682,6 @@ static inline TpdfSpineDefect *tpdf_spine_defect_new_svg_unreadable(int value) {
   return of;
 }
 
-/* §3.5.1's fallback chain does not reach an EPUB content document. */
 static inline int tpdf_spine_defect_fallback_value(const TpdfSpineDefect *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SPINE_DEFECT_FALLBACK ? tpdf_value_at(of, 0) : NULL)); }
 
 static inline TpdfSpineDefect *tpdf_spine_defect_new_fallback(int value) {
@@ -53295,6 +53297,25 @@ static inline void tpdf_script_limits_set_max_script_array(TpdfScriptLimits *of,
 static inline void tpdf_script_limits_set_max_script_vars(TpdfScriptLimits *of, uint64_t max_script_vars) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_script_vars)); }
 static inline void tpdf_script_limits_set_max_calc_fields(TpdfScriptLimits *of, uint64_t max_calc_fields) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_calc_fields)); }
 static inline void tpdf_script_limits_set_max_script_functions(TpdfScriptLimits *of, uint64_t max_script_functions) { tpdf_value_set(of, 10, tpdf_value_new_uint(max_script_functions)); }
+
+/* ---- BuildFeature.
+ * A part of the engine that a build may be made without: a format that is opened, read or made,
+ * or a capability of its own. Each is a Cargo feature of this crate, on by default. */
+
+typedef enum TpdfBuildFeatureKind {
+  /* `comics`: a ZIP, a tar, a 7z or a RAR of pictures, opened as a document with a page for each. */
+  TPDF_BUILD_FEATURE_COMICS = 0,
+  /* `epub`: EPUB books. */
+  TPDF_BUILD_FEATURE_EPUB = 1,
+  /* `images`: a picture file opened as a document, with a page for each of its pictures. */
+  TPDF_BUILD_FEATURE_IMAGES = 2,
+  /* `mobi`: the reader of Mobipocket books, `mobi`. */
+  TPDF_BUILD_FEATURE_MOBI = 3,
+  /* `ofd`: the reader of OFD files, `ofd`. */
+  TPDF_BUILD_FEATURE_OFD = 4,
+  /* `xps`: XPS and OpenXPS documents. */
+  TPDF_BUILD_FEATURE_XPS = 5,
+} TpdfBuildFeatureKind;
 
 #ifdef __cplusplus
 }  /* extern "C" */

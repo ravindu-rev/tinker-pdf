@@ -2856,6 +2856,57 @@ func DefaultTypography() (answer Typography, err error) {
 	return takeValue(out, readTypography)
 }
 
+// BuildFeature: A part of the engine that a build may be made without: a format that is opened, read or made,
+// or a capability of its own. Each is a Cargo feature of this crate, on by default.
+type BuildFeature int
+
+// The arms of BuildFeature.
+const (
+	// BuildFeatureComics: `comics`: a ZIP, a tar, a 7z or a RAR of pictures, opened as a document with a page for
+	// each.
+	BuildFeatureComics BuildFeature = 0
+	// BuildFeatureEpub: `epub`: EPUB books.
+	BuildFeatureEpub BuildFeature = 1
+	// BuildFeatureImages: `images`: a picture file opened as a document, with a page for each of its pictures.
+	BuildFeatureImages BuildFeature = 2
+	// BuildFeatureMobi: `mobi`: the reader of Mobipocket books, `mobi`.
+	BuildFeatureMobi BuildFeature = 3
+	// BuildFeatureOfd: `ofd`: the reader of OFD files, `ofd`.
+	BuildFeatureOfd BuildFeature = 4
+	// BuildFeatureXps: `xps`: XPS and OpenXPS documents.
+	BuildFeatureXps BuildFeature = 5
+)
+
+// BuildFeatureAll: Every one of them, those that this build has and those that it was made without.
+func BuildFeatureAll() (answer []BuildFeature, err error) {
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_build_feature_all(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []BuildFeature {
+		return readList(r, func(r *blockReader) BuildFeature { return readArm[BuildFeature](r, 1545) })
+	})
+}
+
+// IsOn: Whether this build has it.
+func (v BuildFeature) IsOn() (answer bool, err error) {
+	var out C.int
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_build_feature_is_on(C.int(v), &out) }); err != nil {
+		return
+	}
+	return out != 0, nil
+}
+
+// Name: The name that Cargo has for it, as `epub`.
+func (v BuildFeature) Name() (answer string, err error) {
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_build_feature_name(C.int(v), &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
 // GzipLayers: How many gzip files, one inside the other, this document was taken out of:
 // none where the bytes it was opened from are the document.
 func (v *Document) GzipLayers() (answer uint64, err error) {

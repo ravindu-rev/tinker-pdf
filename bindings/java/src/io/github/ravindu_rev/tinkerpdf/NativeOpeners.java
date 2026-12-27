@@ -117,6 +117,15 @@ final class NativeOpeners {
     static final Native.Function tpdf_typography_default =
             Native.lazy("tpdf_typography_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_build_feature_all =
+            Native.lazy("tpdf_build_feature_all", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_build_feature_is_on =
+            Native.lazy("tpdf_build_feature_is_on", Native.INT, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_build_feature_name =
+            Native.lazy("tpdf_build_feature_name", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_document_gzip_layers =
             Native.lazy("tpdf_document_gzip_layers", Native.INT, Native.ADDRESS, Native.ADDRESS);
 

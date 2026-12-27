@@ -658,7 +658,7 @@ leave LaidHtml::elements refused
 leave standalone::TranslationDefect SU-12.42
 # What those say with.
 cross PlacedElement
-cross DocumentHandler GzipRefusal GzipError MAX_GUNZIPPED_BYTES MAX_GZIP_NESTING Document::gzip_layers
+cross BuildFeature::* DocumentHandler GzipRefusal GzipError MAX_GUNZIPPED_BYTES MAX_GZIP_NESTING Document::gzip_layers
 cross Document::handled_by standalone::MAX_PROLOG_BYTES Document::open_text MAX_TEXT_CHARACTERS
 cross Document::open_mail MAX_MAIL_NESTING MAX_MAIL_PARTS Typography LineBreaking
 # Files that are read and not opened as documents.

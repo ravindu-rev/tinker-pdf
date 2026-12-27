@@ -52,7 +52,7 @@ public sealed interface SpineDefect extends Value {
     /**
      * §3.5.1's fallback chain does not reach an EPUB content document.
      *
-     * @param value §3.5.1's fallback chain does not reach an EPUB content document.
+     * @param value value
      */
     record Fallback(FallbackDefect value) implements SpineDefect {
         @Override

@@ -88,6 +88,7 @@ impl Take for tinker_pdf::OpenError {
             tinker_pdf::OpenError::Gzip(a0) => (5, vec![Take::take(a0, cx)]),
             tinker_pdf::OpenError::SecurityHandler(a0) => (6, vec![Take::take(a0, cx)]),
             tinker_pdf::OpenError::Limit(a0) => (7, vec![Take::take(a0, cx)]),
+            tinker_pdf::OpenError::NotInThisBuild(a0) => (8, vec![Take::take(a0, cx)]),
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -133,6 +134,10 @@ impl<'a> Make<'a> for tinker_pdf::OpenError {
             7 => {
                 over(fields, 1)?;
                 tinker_pdf::OpenError::Limit(field(fields, 0, "value", cx, None)?)
+            }
+            8 => {
+                over(fields, 1)?;
+                tinker_pdf::OpenError::NotInThisBuild(field(fields, 0, "value", cx, None)?)
             }
             other => return Err(no_arm(other, "a OpenError")),
         })

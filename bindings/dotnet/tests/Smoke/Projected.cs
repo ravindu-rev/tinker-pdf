@@ -914,7 +914,7 @@ internal static class Projected
             shown.Line(Value.Show(@one));
         }
         shown.Line(Value.Show(SourceMiss.At((8UL, 9UL))));
-        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.None, 16UL)), new OpenError.Limit(new LimitRefusal("t18\u00e9", 19UL, 20UL)) })
+        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.None, 16UL)), new OpenError.Limit(new LimitRefusal("t18\u00e9", 19UL, 20UL)), new OpenError.NotInThisBuild(BuildFeature.Images) })
         {
             shown.Line(Value.Show(@one));
         }
@@ -3967,6 +3967,13 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
+        foreach (var @one in new BuildFeature[] { BuildFeature.Comics, BuildFeature.Epub, BuildFeature.Images, BuildFeature.Mobi, BuildFeature.Ofd, BuildFeature.Xps })
+        {
+            shown.Line(Shown.Arm(1545, (int)@one));
+            shown.Line(Shown.Bool(@one.IsOn()));
+            shown.Line(Shown.Text(@one.Name()));
+        }
+        shown.Line(Shown.List(BuildFeatureCalls.All(), v => Shown.Arm(1545, (int)v)));
         _ = HtmlTree.New();
         shown.Line(Shown.Object(890));
         shown.Tries(() => { var v = MobiBook.Read(new byte[] { 1, 0, 255 }); return Shown.Object(1382); }, e => Value.Show(((MobiError)e)));

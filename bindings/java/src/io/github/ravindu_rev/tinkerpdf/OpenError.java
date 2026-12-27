@@ -108,6 +108,21 @@ public sealed interface OpenError extends Value {
         }
     }
 
+    /**
+     * The bytes are of a format that this build was made without what opens it:
+     * a build with this part of the engine opens them, or says what is wrong with
+     * them.
+     *
+     * @param value The bytes are of a format that this build was made without what opens it: a build with this part of the engine opens them, or says what is wrong with them.
+     */
+    record NotInThisBuild(BuildFeature value) implements OpenError {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(80, 8, 1);
+            w.arm(1545, value);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static OpenError read(BlockReader r) {
         int arm = r.record(80);
@@ -120,6 +135,7 @@ public sealed interface OpenError extends Value {
             case 5 -> r.done(r.more(1), new Gzip(GzipRefusal.read(r)));
             case 6 -> r.done(r.more(1), new SecurityHandler(HandlerFault.read(r)));
             case 7 -> r.done(r.more(1), new Limit(LimitRefusal.read(r)));
+            case 8 -> r.done(r.more(1), new NotInThisBuild(r.arm(1545, BuildFeature.values())));
             default -> throw BlockReader.unknown("OpenError", arm);
         };
     }

@@ -82,9 +82,7 @@ func (v ArchiveWarningZip) write(w *blockWriter) {
 // not checksum and ended the walk, a name that is not UTF-8, an archive
 // with no end-of-archive blocks.
 type ArchiveWarningTar struct {
-	// Value: What the **tar** reader tolerated, carried verbatim: a header that did
-	// not checksum and ended the walk, a name that is not UTF-8, an archive
-	// with no end-of-archive blocks.
+	// Value: the facade's value.
 	Value TarWarning
 }
 
@@ -99,9 +97,7 @@ func (v ArchiveWarningTar) write(w *blockWriter) {
 // valid UTF-16, a header property this build does not act on, an entry the
 // archive recorded no CRC-32 for.
 type ArchiveWarningSevenZip struct {
-	// Value: What the **7z** reader tolerated, carried verbatim: a name that is not
-	// valid UTF-16, a header property this build does not act on, an entry the
-	// archive recorded no CRC-32 for.
+	// Value: the facade's value.
 	Value SevenZipWarning
 }
 
@@ -116,9 +112,7 @@ func (v ArchiveWarningSevenZip) write(w *blockWriter) {
 // not checksum and ended the walk, a name that is not UTF-8, an entry with
 // no recorded CRC-32.
 type ArchiveWarningRar struct {
-	// Value: What the **RAR** reader tolerated, carried verbatim: a header that did
-	// not checksum and ended the walk, a name that is not UTF-8, an entry with
-	// no recorded CRC-32.
+	// Value: the facade's value.
 	Value RarWarning
 }
 
@@ -164,7 +158,7 @@ func (v ArchiveWarningDegradedImage) write(w *blockWriter) {
 
 // ArchiveWarningComicInfo: A `ComicInfo.xml` is present and did not become the document's `/Info`.
 type ArchiveWarningComicInfo struct {
-	// Value: A `ComicInfo.xml` is present and did not become the document's `/Info`.
+	// Value: the facade's value.
 	Value ComicInfoDefect
 }
 
@@ -210,7 +204,7 @@ func (v ArchiveWarningXpsElement) write(w *blockWriter) {
 
 // ArchiveWarningOcf: What OCF 3.3 §4.3.2 tolerated about a book's container.
 type ArchiveWarningOcf struct {
-	// Value: What OCF 3.3 §4.3.2 tolerated about a book's container.
+	// Value: the facade's value.
 	Value OcfWarning
 }
 
@@ -224,8 +218,7 @@ func (v ArchiveWarningOcf) write(w *blockWriter) {
 // ArchiveWarningPackage: What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
 // document.
 type ArchiveWarningPackage struct {
-	// Value: What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package
-	// document.
+	// Value: the facade's value.
 	Value EpubPackagePackageDefect
 }
 
@@ -1493,9 +1486,7 @@ func (v PageDefectEntryRefused) write(w *blockWriter) {
 // multi-volume continuation, an entry that holds no file data, or an
 // archive that ends before the entry does.
 type PageDefectTarEntryRefused struct {
-	// Value: The **tar** would not hand the entry's bytes over: a sparse file, a
-	// multi-volume continuation, an entry that holds no file data, or an
-	// archive that ends before the entry does.
+	// Value: the facade's value.
 	Value TarEntryError
 }
 
@@ -1510,9 +1501,7 @@ func (v PageDefectTarEntryRefused) write(w *blockWriter) {
 // not decompress, a coder this build does not read, an entry whose
 // recorded CRC-32 does not match.
 type PageDefectSevenZipEntryRefused struct {
-	// Value: The **7z** would not hand the entry's bytes over: a block that would
-	// not decompress, a coder this build does not read, an entry whose
-	// recorded CRC-32 does not match.
+	// Value: the facade's value.
 	Value SevenZipEntryError
 }
 
@@ -1525,7 +1514,7 @@ func (v PageDefectSevenZipEntryRefused) write(w *blockWriter) {
 
 // PageDefectRarEntryRefused: The **RAR** would not hand the entry's bytes over.
 type PageDefectRarEntryRefused struct {
-	// Value: The **RAR** would not hand the entry's bytes over.
+	// Value: the facade's value.
 	Value RarEntryError
 }
 
@@ -3553,7 +3542,7 @@ func (v SpineDefectSvgUnreadable) write(w *blockWriter) {
 
 // SpineDefectFallback: §3.5.1's fallback chain does not reach an EPUB content document.
 type SpineDefectFallback struct {
-	// Value: §3.5.1's fallback chain does not reach an EPUB content document.
+	// Value: the facade's value.
 	Value FallbackDefect
 }
 

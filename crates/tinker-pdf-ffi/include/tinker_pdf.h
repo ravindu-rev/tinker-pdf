@@ -2007,6 +2007,10 @@ typedef enum TpdfStatus {
   // `OpenError::Limit`: One of `OpenOptions::limits` is past the most that it may be: which one, what was
   // asked and what may be. Nothing was read.
   TPDF_STATUS_OPEN_ERROR_LIMIT = 695,
+  // `OpenError::NotInThisBuild`: The bytes are of a format that this build was made without what opens it:
+  // a build with this part of the engine opens them, or says what is wrong with
+  // them.
+  TPDF_STATUS_OPEN_ERROR_NOT_IN_THIS_BUILD = 696,
 } TpdfStatus;
 
 // How far a password got.
@@ -28751,6 +28755,33 @@ enum TpdfStatus tpdf_ofd_template_use_default(TpdfOfdTemplateUse **out);
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_typography_default(TpdfTypography **out);
+
+// `BuildFeature::ALL`.
+//
+// Every one of them, those that this build has and those that it was made without.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_build_feature_all(TpdfValue **out);
+
+// `BuildFeature::is_on`.
+//
+// Whether this build has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_build_feature_is_on(int build_feature, int *out);
+
+// `BuildFeature::name`.
+//
+// The name that Cargo has for it, as `epub`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_build_feature_name(int build_feature, char **out, size_t *out_len);
 
 // `Document::gzip_layers`.
 //

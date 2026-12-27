@@ -2354,6 +2354,54 @@ public sealed partial record Typography(LineBreaking LineBreaking, bool OpticalM
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+/// <summary>
+/// A part of the engine that a build may be made without: a format that is opened, read or made,
+/// or a capability of its own. Each is a Cargo feature of this crate, on by default.
+/// </summary>
+public enum BuildFeature
+{
+    /// <summary>
+    /// <c>comics</c>: a ZIP, a tar, a 7z or a RAR of pictures, opened as a document with a page for
+    /// each.
+    /// </summary>
+    Comics = 0,
+    /// <summary><c>epub</c>: EPUB books.</summary>
+    Epub = 1,
+    /// <summary><c>images</c>: a picture file opened as a document, with a page for each of its pictures.</summary>
+    Images = 2,
+    /// <summary><c>mobi</c>: the reader of Mobipocket books, <c>mobi</c>.</summary>
+    Mobi = 3,
+    /// <summary><c>ofd</c>: the reader of OFD files, <c>ofd</c>.</summary>
+    Ofd = 4,
+    /// <summary><c>xps</c>: XPS and OpenXPS documents.</summary>
+    Xps = 5,
+}
+
+/// <summary>The calls of <see cref="BuildFeature"/>.</summary>
+public static partial class BuildFeatureCalls
+{
+    /// <summary>Every one of them, those that this build has and those that it was made without.</summary>
+    public static IReadOnlyList<BuildFeature> All()
+    {
+        Native.Check(Native.tpdf_build_feature_all(out var answer));
+        return Crossing.Take(answer, r => r.List(r => (BuildFeature)r.Arm(1545)));
+    }
+
+    /// <summary>Whether this build has it.</summary>
+    public static bool IsOn(this BuildFeature self)
+    {
+        Native.Check(Native.tpdf_build_feature_is_on((int)self, out var answer));
+        return answer != 0;
+    }
+
+    /// <summary>The name that Cargo has for it, as <c>epub</c>.</summary>
+    public static string Name(this BuildFeature self)
+    {
+        Native.Check(Native.tpdf_build_feature_name((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -3606,6 +3654,15 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_typography_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_build_feature_all(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_build_feature_is_on(int buildFeature, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_build_feature_name(int buildFeature, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_gzip_layers(IntPtr document, out ulong @out);

@@ -2404,7 +2404,7 @@ func sourcesScript(out *shown) {
 		v := got(SourceMissAt([2]uint64{uint64(8), uint64(9)}))
 		out.line(got(ShowValue(v)))
 	}
-	for _, one_ := range []OpenError{OpenErrorNotAPdf{}, OpenErrorEmpty{}, OpenErrorUnsupportedArchive{Value: ArchiveRefusalEncrypted}, OpenErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(4), uint64(5)}}}, OpenErrorNeedsRepair{Value: WarningValue{Offset: uint64(7), Object: ptr(ObjRef{Num: uint32(10), Gen: uint16(11)}), Kind: WarningKindPageCountMismatch{}}}, OpenErrorGzip{Value: GzipRefusalTooLarge{}}, OpenErrorSecurityHandler{Value: HandlerFaultKeyLength{Cipher: EncryptionCipherNone, Bytes: uint64(16)}}, OpenErrorLimit{Value: LimitRefusal{Limit: "t18\u00e9", Asked: uint64(19), Ceiling: uint64(20)}}} {
+	for _, one_ := range []OpenError{OpenErrorNotAPdf{}, OpenErrorEmpty{}, OpenErrorUnsupportedArchive{Value: ArchiveRefusalEncrypted}, OpenErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(4), uint64(5)}}}, OpenErrorNeedsRepair{Value: WarningValue{Offset: uint64(7), Object: ptr(ObjRef{Num: uint32(10), Gen: uint16(11)}), Kind: WarningKindPageCountMismatch{}}}, OpenErrorGzip{Value: GzipRefusalTooLarge{}}, OpenErrorSecurityHandler{Value: HandlerFaultKeyLength{Cipher: EncryptionCipherNone, Bytes: uint64(16)}}, OpenErrorLimit{Value: LimitRefusal{Limit: "t18\u00e9", Asked: uint64(19), Ceiling: uint64(20)}}, OpenErrorNotInThisBuild{Value: BuildFeatureImages}} {
 		_ = one_
 		{
 			v := one_
@@ -11017,6 +11017,25 @@ func openersScript(out *shown) {
 			v := one_
 			out.line(got(ShowValue(v)))
 		}
+	}
+	for _, one_ := range []BuildFeature{BuildFeatureComics, BuildFeatureEpub, BuildFeatureImages, BuildFeatureMobi, BuildFeatureOfd, BuildFeatureXps} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1545, int(v)))
+		}
+		{
+			v := got(one_.IsOn())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+	}
+	{
+		v := got(BuildFeatureAll())
+		out.line(showList(v, func(v BuildFeature) string { return showArm(1545, int(v)) }))
 	}
 	_ = got(HtmlTreeNew())
 	out.line(showObject(890))

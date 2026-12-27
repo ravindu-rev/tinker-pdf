@@ -158,6 +158,25 @@ none
 1417.5{"t14\xc3\xa9", "t15\xc3\xa9"}
 1417.6{"t16\xc3\xa9", 17}
 1417.7{18}
+1545.0
+true
+"comics"
+1545.1
+true
+"epub"
+1545.2
+true
+"images"
+1545.3
+true
+"mobi"
+1545.4
+true
+"ofd"
+1545.5
+true
+"xps"
+[1545.0, 1545.1, 1545.2, 1545.3, 1545.4, 1545.5]
 object 890
 ["the file ends inside the list of its records", 1383.0{}]
 ["the file ends inside the list of its records", 1383.0{}]

@@ -111,6 +111,34 @@ pub struct PyOfdPage {
 
 tinker_pdf_values::holds!(PyOfdPage, tinker_pdf::ofd::OfdPage);
 
+/// Every one of them, those that this build has and those that it was made without.
+#[pyfunction]
+#[pyo3(name = "all", signature = ())]
+fn build_feature_all(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::BuildFeature::ALL, "[#1545;", &cx)
+}
+
+/// Whether this build has it.
+#[pyfunction]
+#[pyo3(name = "is_on", signature = (this))]
+fn build_feature_is_on(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1545;", "build_feature")?;
+    let this: tinker_pdf::BuildFeature = crossing::made(&this, "build_feature", &cx)?;
+    crossing::give(py, tinker_pdf::BuildFeature::is_on(this), "b", &cx)
+}
+
+/// The name that Cargo has for it, as `epub`.
+#[pyfunction]
+#[pyo3(name = "name", signature = (this))]
+fn build_feature_name(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1545;", "build_feature")?;
+    let this: tinker_pdf::BuildFeature = crossing::made(&this, "build_feature", &cx)?;
+    crossing::give(py, tinker_pdf::BuildFeature::name(this), "t", &cx)
+}
+
 /// How many gzip files, one inside the other, this document was taken out of:
 /// none where the bytes it was opened from are the document.
 #[pyfunction]
@@ -2876,6 +2904,24 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyOfdDocument>()?;
     module.add_class::<PyOfdPackage>()?;
     module.add_class::<PyOfdPage>()?;
+    static_method(
+        module,
+        "BuildFeature",
+        "all",
+        wrap_pyfunction!(build_feature_all, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "BuildFeature",
+        "is_on",
+        wrap_pyfunction!(build_feature_is_on, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "BuildFeature",
+        "name",
+        wrap_pyfunction!(build_feature_name, module)?.into_any(),
+    )?;
     method(
         module,
         "Document",

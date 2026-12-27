@@ -792,6 +792,26 @@ export interface Typography {
    */
   opticalMargins: boolean;
 }
+/**
+ * A part of the engine that a build may be made without: a format that is opened, read or made,
+ * or a capability of its own. Each is a Cargo feature of this crate, on by default.
+ */
+export type BuildFeature =
+  /**
+   * `comics`: a ZIP, a tar, a 7z or a RAR of pictures, opened as a document with a page for
+   * each.
+   */
+  | "comics"
+  /** `epub`: EPUB books. */
+  | "epub"
+  /** `images`: a picture file opened as a document, with a page for each of its pictures. */
+  | "images"
+  /** `mobi`: the reader of Mobipocket books, `mobi`. */
+  | "mobi"
+  /** `ofd`: the reader of OFD files, `ofd`. */
+  | "ofd"
+  /** `xps`: XPS and OpenXPS documents. */
+  | "xps";
 "##;
 
 /// An element or a text of an `HtmlTree`, which is the one tree it means anything
@@ -895,6 +915,39 @@ pub struct PdfOfdPage {
 }
 
 tinker_pdf_values::holds!(PdfOfdPage, tinker_pdf::ofd::OfdPage);
+
+/// Every one of them, those that this build has and those that it was made without.
+#[wasm_bindgen(js_name = buildFeatureAll, unchecked_return_type = "BuildFeature[]")]
+pub fn build_feature_all() -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    crossing::give(tinker_pdf::BuildFeature::ALL, "[#1545;", &cx)
+}
+
+/// Whether this build has it.
+#[wasm_bindgen(js_name = buildFeatureIsOn, unchecked_return_type = "boolean")]
+pub fn build_feature_is_on(
+    #[wasm_bindgen(js_name = buildFeature, unchecked_param_type = "BuildFeature")]
+    build_feature: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let build_feature = crossing::node(build_feature, "#1545;", "buildFeature")?;
+    let build_feature: tinker_pdf::BuildFeature =
+        crossing::made(&build_feature, "buildFeature", &cx)?;
+    crossing::give(tinker_pdf::BuildFeature::is_on(build_feature), "b", &cx)
+}
+
+/// The name that Cargo has for it, as `epub`.
+#[wasm_bindgen(js_name = buildFeatureName, unchecked_return_type = "string")]
+pub fn build_feature_name(
+    #[wasm_bindgen(js_name = buildFeature, unchecked_param_type = "BuildFeature")]
+    build_feature: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let build_feature = crossing::node(build_feature, "#1545;", "buildFeature")?;
+    let build_feature: tinker_pdf::BuildFeature =
+        crossing::made(&build_feature, "buildFeature", &cx)?;
+    crossing::give(tinker_pdf::BuildFeature::name(build_feature), "t", &cx)
+}
 
 use crate::objects::PdfDocument;
 
