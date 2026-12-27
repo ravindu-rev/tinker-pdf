@@ -75,6 +75,7 @@ use std::sync::Arc;
 
 use tinker_pdf_filters::{crc32, inflate_raw, Limits as InflateLimits};
 
+#[doc(hidden)]
 pub use ranges::Ranges;
 pub use tinker_pdf_filters::Warning as InflateWarning;
 
@@ -1014,6 +1015,7 @@ impl<'a> Archive<'a> {
     ///
     /// [`EntryError`], for an entry that [`Archive::read`] refuses whatever its data is, or
     /// whose bytes are not to be had now.
+    #[doc(hidden)]
     pub fn peek(&self, index: usize, most: usize) -> Result<Option<Vec<u8>>, EntryError> {
         let entry = self.entries.get(index).ok_or(EntryError::NoSuchEntry)?;
         if entry.encrypted {
@@ -1045,6 +1047,7 @@ impl<'a> Archive<'a> {
     /// [`EntryError`], for an entry that a read refuses by its record in the directory alone:
     /// one that is encrypted, or of a method that nobody reads, or past a limit. Nothing is
     /// spent on it.
+    #[doc(hidden)]
     pub fn charge(&mut self, index: usize, accepts: &[u16]) -> Result<(), EntryError> {
         let entry = self.entries.get(index).ok_or(EntryError::NoSuchEntry)?;
         entry.admitted(accepts)?;
