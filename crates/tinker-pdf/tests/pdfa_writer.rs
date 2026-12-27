@@ -52,8 +52,9 @@ use tinker_pdf::{
     ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, BlendMode, BrotliLevel,
     CalculatorOp, CompressedImage, Dict, Document, DocumentBuilder, DocumentEditor, Encryption,
     ExtGState, FileRelationship, FindingKind, Function, ImageColorSpace, ImageData, ImageFilter,
-    LayerEntry, Name, NewAssociatedFile, NewLayerConfiguration, ObjRef, Object, PdfString,
-    SoftMask, StateMask, StreamCoding, StreamData, ViewerPreferences, WriteMode, WriteOptions,
+    LayerEntry, LegacyCipher, LegacyEncryption, Name, NewAssociatedFile, NewLayerConfiguration,
+    ObjRef, Object, PdfString, SoftMask, StateMask, StreamCoding, StreamData, ViewerPreferences,
+    WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::{
     DeviceSpace, FormXObject, MaskKind, TilingPattern, TilingType, TransparencyGroup,
@@ -1381,18 +1382,26 @@ fn what_no_builder_meets_is_refused_by_its_clause() {
         not.refusals
     };
     let document = plain(|_| {});
+    let encryption = Encryption {
+        user_password: String::new(),
+        owner_password: "owner".to_string(),
+        permissions: -4,
+        entropy: [1; 48],
+    };
+    let legacy = LegacyEncryption::new(LegacyCipher::Aes128, encryption.clone());
     let sealed = WriteOptions {
-        encryption: Some(Encryption {
-            user_password: String::new(),
-            owner_password: "owner".to_string(),
-            permissions: -4,
-            entropy: [1; 48],
-        }),
+        encryption: Some(encryption),
+        ..WriteOptions::default()
+    };
+    let sealed_as_before = WriteOptions {
+        legacy_encryption: Some(legacy.expect("both passwords are ASCII")),
         ..WriteOptions::default()
     };
     let encrypted = ArchivalRefusal::Encrypted;
     assert_eq!(encrypted.clause(), "6.1.3");
-    assert_eq!(refused(&document, &sealed, &two), [encrypted]);
+    for sealed in [sealed, sealed_as_before] {
+        assert_eq!(refused(&document, &sealed, &two), [encrypted.clone()]);
+    }
 
     let mut later = DocumentBuilder::with_version(2, 0);
     assert!(later.add_embedded_font(b"F1", b"Fixture", &face()));

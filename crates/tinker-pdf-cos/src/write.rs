@@ -415,7 +415,11 @@ pub struct WriteOptions {
 
 impl WriteOptions {
     /// Whether a rewrite by these options is encrypted.
-    pub(crate) fn encrypts(&self) -> bool {
+    ///
+    /// Plumbing, for a save that no part of PDF/A lets encrypt.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn encrypts(&self) -> bool {
         self.encryption.is_some() || self.legacy_encryption.is_some()
     }
 }

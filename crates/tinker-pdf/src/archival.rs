@@ -102,7 +102,7 @@ pub(crate) fn save(
     }
     // What the passes of a save that is refused did to the document is taken back.
     editor.transaction(|editor| {
-        if options.write.encryption.is_some() {
+        if options.write.encrypts() {
             against.refuse(ArchivalRefusal::Encrypted);
         }
         let version = editor.declared_version();

@@ -61,6 +61,7 @@ impl ArchivalProfile {
             newline_before_endstream: true,
             verbatim_metadata: false,
             encryption: None,
+            legacy_encryption: None,
             ..options.clone()
         }
     }
