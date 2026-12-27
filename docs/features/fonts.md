@@ -712,8 +712,11 @@ text](content-and-text.md)).
 code — selects both the glyph and the advance. The advance is `/W`'s, read in
 both of 9.7.4.3's forms, `c [w1 … wn]` and `c_first c_last w`, mixed freely
 and each entry from its own start, and `/DW`'s (1000 when absent) for a CID no
-entry names; a malformed entry ends the array, and every entry before it
-stands. For a CIDFontType2,
+entry names; the last entry that names a CID says what it has, a malformed entry
+ends the array, and every entry before it stands. What they say is kept by the
+runs of CIDs they say it of, so a font is as large as its lists are long and not
+as the CIDs they speak of are many
+(`a_run_of_many_cids_costs_what_it_is_written_in`). For a CIDFontType2,
 `/CIDToGIDMap` in both its forms (`/Identity`, or a stream of two-byte GIDs,
 9.7.4.2) turns CID into glyph index; the font program's own `cmap` is not
 consulted on this path, because a composite font's code is not a character.
@@ -3343,6 +3346,7 @@ corpora already vendored here. So every name stays on the list.
 | A `usecmap` parent that cannot be resolved | `WarningKind::CMap(cmap::Warning::ParentUnresolved)` | The child keeps what it declared itself rather than inheriting from nothing | 9.7.5.3 |
 | A `usecmap` chain past 4 links, or one that revisits a source | `cmap::Warning::ParentChainCapped`, `cmap::Warning::ParentCycle` | The names come out of the document; being finite is the property that matters (ruling 1) | [rulings](../rulings.md) |
 | A truncated CMap mapping section | `cmap::Warning::SectionUnterminated(Section)` | What parsed is kept and the section is named, so partial coverage is visible | [rulings](../rulings.md) ruling 10 |
+| What the `/W` or the `/W2` of a composite font says past `limits::MAX_ARRAY_LEN` numbers, those of a list counted for each entry that names it | not read, `WarningKind::FontWidthsTruncated`; the CIDs it speaks of have what was said of them before, or the default | One list may stand behind any number of entries, and a CID has one width | 9.7.4.3 |
 | An `sbix` graphic of type `mask` or `pdf `, or of any type but `png `, `jpg ` and `tiff` | `SbixRefusal::GraphicType` | The sbix chapter's *Glyph data* names `mask` and `pdf ` as not supported in OpenType, and defines no other | [design](../design/colour-fonts.md) |
 | A `CBDT` glyph in EBDT's format 3 or 4, which the EBDT chapter says OpenType does not support, or in a format no chapter defines; an inherited format in a strike whose bit depth is not 32; a composite nested past eight levels or of more than 256 components | `CbdtRefusal::DataFormat(n)`, `BitDepth(n)`, `ComponentLimit` | The obsolete and Apple-compressed formats have no definition to read; a monochrome or greyscale strike is no colour bitmap; a nesting a face can make endless is bounded (ruling 1); the glyph is drawn as its next table | [design](../design/colour-fonts.md) |
 | A gzip-encoded `SVG ` document that inflates past `MAX_SVG_DOCUMENT` (16 MiB), or that RFC 1952's reader refuses | `SvgRefusal::TooLarge`, `SvgRefusal::Gzip` | A few kilobytes of deflate inflate to gigabytes (ruling 1), and a document cut short or read past a failed check is a different picture, so the glyph is left to the next table that describes it | [design](../design/colour-fonts.md) |

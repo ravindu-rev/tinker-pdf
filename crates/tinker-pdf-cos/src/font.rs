@@ -12,7 +12,7 @@
 //! crate is handed a glyph index and asked for an outline, which is a
 //! question about a font program and nothing else.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_font::cmap::{collection_character, CMap, CodespaceRange};
@@ -22,6 +22,7 @@ use tinker_pdf_font::{
 };
 
 use crate::doc::CosDocument;
+use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::{behind, Resolve};
@@ -161,13 +162,13 @@ pub struct Font {
     /// `/ToUnicode`, when the document supplies one.
     to_unicode: Option<CMap>,
     /// Composite fonts: `/W` widths by CID, and `/DW`'s default.
-    cid_widths: HashMap<u32, f64>,
+    cid_widths: ByCid<f64>,
     default_width: f64,
     /// Composite fonts: `/W2`'s per-CID vertical metrics, as
     /// `(v_x, v_y, w1_y)` — the order [`Font::vertical_metrics`] returns them
     /// in, so that storing and reading them cannot disagree about which
     /// component is which.
-    cid_vertical: HashMap<u32, (f64, f64, f64)>,
+    cid_vertical: ByCid<(f64, f64, f64)>,
     /// `/DW2` as `(v_y, w1_y)`, or 9.7.4.3's `[880 -1000]` default.
     ///
     /// Only two components, because the third is not a constant: 9.7.4.3
@@ -576,8 +577,8 @@ impl Font {
     pub fn width_of(&self, code: u32) -> (f64, bool) {
         if self.kind == FontKind::Type0 {
             let cid = self.cid_of(code);
-            if let Some(w) = self.cid_widths.get(&cid) {
-                return (*w, true);
+            if let Some(w) = self.cid_widths.get(cid) {
+                return (w, true);
             }
             // 9.7.4.3: /DW defaults to 1000 when absent.
             return (self.default_width, false);
@@ -632,15 +633,11 @@ impl Font {
     /// [`Font::width_of`] answers from.
     #[must_use]
     pub fn vertical_metrics(&self, cid: u32) -> (f64, f64, f64) {
-        if let Some(metrics) = self.cid_vertical.get(&cid) {
-            return *metrics;
+        if let Some(metrics) = self.cid_vertical.get(cid) {
+            return metrics;
         }
         let (v_y, w1_y) = self.default_vertical;
-        let w0 = self
-            .cid_widths
-            .get(&cid)
-            .copied()
-            .unwrap_or(self.default_width);
+        let w0 = self.cid_widths.get(cid).unwrap_or(self.default_width);
         (w0 / 2.0, v_y, w1_y)
     }
 
@@ -652,7 +649,7 @@ impl Font {
     /// to match" are the same three numbers and different documents.
     #[must_use]
     pub fn has_vertical_metrics(&self, cid: u32) -> bool {
-        self.cid_vertical.contains_key(&cid)
+        self.cid_vertical.get(cid).is_some()
     }
 
     /// The character a code stands for, before `/ToUnicode` is consulted: the
@@ -929,6 +926,108 @@ impl Font {
     }
 }
 
+/// What a `/W` or a `/W2` says of the CIDs, in its order: of each run of them one value.
+///
+/// A run is two numbers however many CIDs it is of, and any number of runs may be of the
+/// same ones, so what is said is kept by the runs: a map with every CID that a list speaks of
+/// is as large as the list likes.
+struct Stated<T> {
+    runs: Vec<(i64, i64, T)>,
+    /// How many numbers were gone through for it.
+    gone: usize,
+}
+
+impl<T: Copy> Stated<T> {
+    /// What nothing was said in yet, by an array of `long` items.
+    fn by(long: usize) -> Stated<T> {
+        Stated {
+            runs: Vec::new(),
+            gone: long,
+        }
+    }
+
+    /// Goes through a list of `long` numbers beside the others: whether they are together no
+    /// more than an array has. Any number of entries may name one list that is an object of its
+    /// own, and a CID has its width once.
+    fn goes_through(&mut self, long: usize) -> bool {
+        self.gone = self.gone.saturating_add(long);
+        self.gone <= limits::MAX_ARRAY_LEN
+    }
+
+    /// Takes in that the CIDs from `first` to `last` have `value`.
+    fn say(&mut self, first: i64, last: i64, value: T) {
+        let (first, last) = (first.max(0), last.min(i64::from(u32::MAX)));
+        if first <= last {
+            self.runs.push((first, last, value));
+        }
+    }
+
+    /// What each CID has: what was said of it last.
+    fn by_cid(self) -> ByCid<T> {
+        let mut runs = self.runs;
+        // As a writer has them: each after the one before it.
+        if runs
+            .windows(2)
+            .all(|two| matches!(two, [one, next] if one.1 < next.0))
+        {
+            return ByCid(runs);
+        }
+        // From the last that was said to the first, each run where none that was said after it
+        // has the CIDs already. What those have is kept in runs that do not meet, and each that
+        // a new one runs over becomes part of it, so that none is gone through again.
+        let mut taken: BTreeMap<i64, i64> = BTreeMap::new();
+        let mut own: BTreeMap<i64, (i64, T)> = BTreeMap::new();
+        while let Some((first, last, value)) = runs.pop() {
+            let (mut from, mut to, mut next) = (first, last, first);
+            if let Some((begins, ends)) = taken.range(..first).next_back() {
+                if *ends >= first {
+                    (from, to, next) = (*begins, last.max(*ends), *ends + 1);
+                }
+            }
+            while next <= last {
+                let Some((begins, ends)) = taken.range(next..=last).next() else {
+                    own.insert(next, (last, value));
+                    break;
+                };
+                let (begins, ends) = (*begins, *ends);
+                if next < begins {
+                    own.insert(next, (begins - 1, value));
+                }
+                taken.remove(&begins);
+                to = to.max(ends);
+                next = ends + 1;
+            }
+            taken.insert(from, to);
+        }
+        let own = own.into_iter();
+        ByCid(
+            own.map(|(first, (last, value))| (first, last, value))
+                .collect(),
+        )
+    }
+}
+
+/// What each CID of a font has, by the runs of them that have the same: in their order, and no
+/// two of one CID.
+#[derive(Clone, Debug)]
+struct ByCid<T>(Vec<(i64, i64, T)>);
+
+impl<T> Default for ByCid<T> {
+    fn default() -> ByCid<T> {
+        ByCid(Vec::new())
+    }
+}
+
+impl<T: Copy> ByCid<T> {
+    /// What `cid` has, where something was said of it.
+    fn get(&self, cid: u32) -> Option<T> {
+        let cid = i64::from(cid);
+        let after = self.0.partition_point(|(first, ..)| *first <= cid);
+        let (_, last, value) = self.0.get(after.checked_sub(1)?)?;
+        (cid <= *last).then_some(*value)
+    }
+}
+
 /// What a number in a list of a font's counts, in [`Font::bytes_read`].
 const LISTED: usize = 8;
 
@@ -1080,9 +1179,9 @@ pub fn read_in<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Font {
         base_encoding_named: false,
         encoding_cmap: None,
         to_unicode,
-        cid_widths: HashMap::new(),
+        cid_widths: ByCid::default(),
         default_width: 1000.0,
-        cid_vertical: HashMap::new(),
+        cid_vertical: ByCid::default(),
         // 9.7.4.3: the default default, before any /DW2 is read. A simple
         // font never writes vertically and never reaches it, but a font whose
         // descendant dictionary could not be read does, and the spec's number
@@ -1102,7 +1201,7 @@ pub fn read_in<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Font {
     read_encoding(doc, dict, &mut font, &mut sink);
 
     match kind {
-        FontKind::Type0 => read_composite(doc, dict, &mut font),
+        FontKind::Type0 => read_composite(doc, dict, &mut font, &mut sink),
         _ => read_simple(doc, dict, &mut font, &base_font),
     }
 
@@ -1273,7 +1372,12 @@ fn read_simple<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font, base_
     }
 }
 
-fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
+fn read_composite<R: Resolve + ?Sized>(
+    doc: &R,
+    dict: &Dict,
+    font: &mut Font,
+    sink: &mut WarningSink,
+) {
     // 9.7.1: exactly one descendant, in an array.
     let descendants = doc.resolve_key(dict, Name::DESCENDANT_FONTS);
     let Some(first) = descendants.as_array().and_then(<[Object]>::first).cloned() else {
@@ -1294,8 +1398,8 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
     // 9.7.4.3: /W is [ c [w1 w2 ...] ] or [ cfirst clast w ], mixed freely.
     let w = doc.resolve_key(cid_font, Name::W);
     if let Some(items) = w.as_array() {
-        font.bytes_read += LISTED * items.len();
         let values: Vec<Arc<Object>> = items.iter().map(|o| doc.resolve(o)).collect();
+        let mut stated = Stated::by(items.len());
         let mut i = 0usize;
         while i < values.len() {
             let Some(start) = values.get(i).and_then(|o| o.as_int()) else {
@@ -1303,12 +1407,14 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
             };
             match values.get(i + 1).map(|o| o.as_ref()) {
                 Some(Object::Array(list)) => {
-                    font.bytes_read += LISTED * list.len();
+                    if !stated.goes_through(list.len()) {
+                        sink.warn(0, WarningKind::FontWidthsTruncated);
+                        break;
+                    }
                     for (k, item) in list.iter().enumerate() {
                         if let Some(width) = doc.resolve(item).as_number() {
-                            if let Ok(cid) = u32::try_from(start.saturating_add(k as i64)) {
-                                font.cid_widths.insert(cid, width);
-                            }
+                            let cid = start.saturating_add(k as i64);
+                            stated.say(cid, cid, width);
                         }
                     }
                     i += 2;
@@ -1320,16 +1426,7 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
                     ) else {
                         break;
                     };
-                    // A hostile range would fill memory; bound it to the CID
-                    // space, which is what a real font can address anyway.
-                    let end = end.min(start.saturating_add(65_535));
-                    let count = usize::try_from(end.saturating_sub(start)).unwrap_or(0);
-                    font.bytes_read += LISTED * count;
-                    for cid in start..=end {
-                        if let Ok(cid) = u32::try_from(cid) {
-                            font.cid_widths.insert(cid, width);
-                        }
-                    }
+                    stated.say(start, end, width);
                     // Three values, `c_first c_last w`, so the next entry
                     // starts at the fourth. `/W2`'s range form holds five, and
                     // each form is stepped by its own stride.
@@ -1338,6 +1435,8 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
                 None => break,
             }
         }
+        font.bytes_read += LISTED * stated.gone;
+        font.cid_widths = stated.by_cid();
     }
 
     // 9.7.4.3 Table 116: /DW2 is [v_y w1_y] — the *y* of the position vector
@@ -1366,8 +1465,8 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
     // CID after the first entry gets metrics that are not its own.
     let w2 = doc.resolve_key(cid_font, Name::W2);
     if let Some(items) = w2.as_array() {
-        font.bytes_read += LISTED * items.len();
         let values: Vec<Arc<Object>> = items.iter().map(|o| doc.resolve(o)).collect();
+        let mut stated = Stated::by(items.len());
         let mut i = 0usize;
         while i < values.len() {
             let Some(start) = values.get(i).and_then(|o| o.as_int()) else {
@@ -1375,7 +1474,10 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
             };
             match values.get(i + 1).map(|o| o.as_ref()) {
                 Some(Object::Array(list)) => {
-                    font.bytes_read += LISTED * list.len();
+                    if !stated.goes_through(list.len()) {
+                        sink.warn(0, WarningKind::FontWidthsTruncated);
+                        break;
+                    }
                     // A trailing partial triple is not a fourth CID's metrics
                     // and cannot be guessed at, so `chunks_exact` drops it.
                     for (k, triple) in list.chunks_exact(3).enumerate() {
@@ -1388,9 +1490,8 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
                         let (Some(w1_y), Some(v_x), Some(v_y)) = (at(0), at(1), at(2)) else {
                             continue;
                         };
-                        if let Ok(cid) = u32::try_from(start.saturating_add(k as i64)) {
-                            font.cid_vertical.insert(cid, (v_x, v_y, w1_y));
-                        }
+                        let cid = start.saturating_add(k as i64);
+                        stated.say(cid, cid, (v_x, v_y, w1_y));
                     }
                     i += 2;
                 }
@@ -1404,21 +1505,14 @@ fn read_composite<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &mut Font) {
                     ) else {
                         break;
                     };
-                    // Bounded exactly as /W's range form is, and for the same
-                    // reason: a hostile `clast` would otherwise fill memory.
-                    let end = end.min(start.saturating_add(65_535));
-                    let count = usize::try_from(end.saturating_sub(start)).unwrap_or(0);
-                    font.bytes_read += LISTED * count;
-                    for cid in start..=end {
-                        if let Ok(cid) = u32::try_from(cid) {
-                            font.cid_vertical.insert(cid, (v_x, v_y, w1_y));
-                        }
-                    }
+                    stated.say(start, end, (v_x, v_y, w1_y));
                     i += 5;
                 }
                 None => break,
             }
         }
+        font.bytes_read += LISTED * stated.gone;
+        font.cid_vertical = stated.by_cid();
     }
 
     // 9.7.4.2: /CIDToGIDMap is /Identity or a stream, and only a stream is an

@@ -403,6 +403,12 @@ pub enum WarningKind {
     /// An embedded file is longer or shorter than its stream says
     /// (`/Params /Size`, Table 45). The bytes there are are the file.
     EmbeddedFileSize,
+
+    // ---- the widths of a composite font (9.7.4.3) ----------------------------
+    /// The `/W` or the `/W2` of a font has more numbers, with those of the lists that
+    /// it names as often as it does, than an array has ([`limits::MAX_ARRAY_LEN`]),
+    /// and those from there on were not read.
+    FontWidthsTruncated,
 }
 
 /// What kind of token made a type 4 function's program unreadable
@@ -594,7 +600,8 @@ impl WarningKind {
             | WarningKind::FieldCharacterUnrepresentable { .. }
             | WarningKind::RichText(_)
             | WarningKind::EmbeddedFileChecksum
-            | WarningKind::EmbeddedFileSize => false,
+            | WarningKind::EmbeddedFileSize
+            | WarningKind::FontWidthsTruncated => false,
         }
     }
 
@@ -699,6 +706,7 @@ impl WarningKind {
             WarningKind::RichText(_) => "rich-text",
             WarningKind::EmbeddedFileChecksum => "embedded-file-checksum",
             WarningKind::EmbeddedFileSize => "embedded-file-size",
+            WarningKind::FontWidthsTruncated => "font-widths-truncated",
         }
     }
 }

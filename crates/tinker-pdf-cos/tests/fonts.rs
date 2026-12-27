@@ -11,6 +11,7 @@
 //! this file, which is what makes "the right CID" and "the right glyph"
 //! checkable by arithmetic rather than by trust.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use tinker_pdf_cos::warn::WarningKind;
@@ -431,6 +432,138 @@ fn a_malformed_w_degrades() {
 
 /// A simple font has no CID at all, so the field is the code and nothing
 /// about the one-byte path changes. The code *is* what the encoding maps.
+/// **A CID has what was said of it last**, however the runs that say so lie over each other,
+/// in `/W` and in `/W2`: held to a map of every CID there is, over lists of runs that a small
+/// generator makes, as ranges and as lists of single CIDs.
+#[test]
+fn a_cid_has_what_was_said_of_it_last() {
+    let mut seed = 0x2545_F491u32;
+    let mut below = |most: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed % most
+    };
+    for _ in 0..200 {
+        let mut wide: HashMap<u32, f64> = HashMap::new();
+        let mut high: HashMap<u32, (f64, f64, f64)> = HashMap::new();
+        let (mut w, mut w2) = (String::new(), String::new());
+        for run in 0..1 + below(12) {
+            let (first, count) = (below(40), below(12));
+            let (value, is_a_range) = (100 + run, below(3) > 0);
+            let of_each = format!("{value} ").repeat(count as usize);
+            let triple = format!("-{value} 1 2 ");
+            match is_a_range {
+                true => {
+                    let last = first + count;
+                    w.push_str(&format!("{first} {last} {value} "));
+                    w2.push_str(&format!("{first} {last} {triple}"));
+                    wide.extend((first..=last).map(|cid| (cid, f64::from(value))));
+                    let metrics = (1.0, 2.0, -f64::from(value));
+                    high.extend((first..=last).map(|cid| (cid, metrics)));
+                }
+                false => {
+                    let each = triple.repeat(count as usize);
+                    w.push_str(&format!("{first} [{of_each}] "));
+                    w2.push_str(&format!("{first} [{each}] "));
+                    wide.extend((first..first + count).map(|cid| (cid, f64::from(value))));
+                    let metrics = (1.0, 2.0, -f64::from(value));
+                    high.extend((first..first + count).map(|cid| (cid, metrics)));
+                }
+            }
+        }
+        let widths = format!("/W [{w}] /W2 [{w2}]");
+        let doc = composite_font("/Identity-H", &widths, "/Identity", &[]);
+        let font = font_at(&doc, 3);
+        for cid in 0..60 {
+            let said = wide.get(&cid).copied();
+            let is = font.width_of(cid);
+            assert_eq!(
+                is,
+                (said.unwrap_or(250.0), said.is_some()),
+                "{cid} of [{w}]"
+            );
+            let said = high.get(&cid);
+            assert_eq!(
+                font.has_vertical_metrics(cid),
+                said.is_some(),
+                "{cid} of [{w2}]"
+            );
+            if let Some(said) = said {
+                assert_eq!(font.vertical_metrics(cid), *said, "{cid} of [{w2}]");
+            }
+        }
+    }
+}
+
+/// **What a list of widths costs is what it is long, and not how many CIDs it speaks of.** A run
+/// is three numbers and may be of every CID there is, and a list may have any number of them:
+/// one CID kept for each that is spoken of made a list of a few kilobytes gigabytes.
+#[test]
+fn a_run_of_many_cids_costs_what_it_is_written_in() {
+    let of = |runs: u32| {
+        let w: String = (0..runs)
+            .map(|run| match run % 2 {
+                0 => format!("0 4294967295 {run} "),
+                _ => format!("{} {} {run} ", run * 65_536, run * 65_536 + 65_535),
+            })
+            .collect();
+        let doc = composite_font("/Identity-H", &format!("/W [{w}]"), "/Identity", &[]);
+        let font = font_at(&doc, 3);
+        // The last run of all is of its own CIDs, and the one before it of the others.
+        let last = f64::from(runs - 1);
+        assert_eq!(font.width_of(0), (last - 1.0, true));
+        assert_eq!(
+            font.vertical_metrics((runs - 1) * 65_536),
+            (last / 2.0, 880.0, -1000.0)
+        );
+        assert_eq!(
+            font.vertical_metrics(u32::MAX),
+            ((last - 1.0) / 2.0, 880.0, -1000.0)
+        );
+        font.bytes_read()
+    };
+    assert_eq!(of(10_000), 4 * of(2_500));
+}
+
+/// One list that many entries name is gone through for each of them, and no longer than an array
+/// is: what is past that is not read, and is said not to be.
+#[test]
+fn a_list_of_widths_that_is_named_again_and_again_is_read_so_far() {
+    let list = format!("[{}]", "500 ".repeat(1_000)).into_bytes();
+    let of = |entries: u32| {
+        let w: String = (0..entries)
+            .map(|at| format!("{} 5 0 R ", 1_000 * at))
+            .collect();
+        let doc = composite_font(
+            "/Identity-H",
+            &format!("/W [{w}]"),
+            "/Identity",
+            std::slice::from_ref(&list),
+        );
+        let font = font_at(&doc, 3);
+        assert_eq!(font.width_of(999), (500.0, true));
+        let is_cut = doc
+            .warnings()
+            .iter()
+            .any(|warning| warning.kind == WarningKind::FontWidthsTruncated);
+        (
+            font.bytes_read(),
+            is_cut,
+            font.vertical_metrics(2_000_000).0,
+        )
+    };
+    // Two numbers an entry, and a thousand of the list.
+    assert_eq!(of(1_000), (8 * 1_002_000, false, 125.0));
+    // The last CID is of the last entry.
+    let (read, is_cut, half) = of(2_001);
+    assert!(is_cut && half == 125.0, "{is_cut}, {half}");
+    assert!(
+        read <= 8 * (tinker_pdf_cos::limits::MAX_ARRAY_LEN + 1_000),
+        "{read}"
+    );
+}
+
 #[test]
 fn a_simple_font_carries_its_code_as_its_cid() {
     let doc = open("simple-text.pdf");

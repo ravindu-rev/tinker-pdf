@@ -1030,7 +1030,8 @@ fn repair_tier(kind: WarningKind) -> Tier {
         | WarningKind::Type42Program(_)
         | WarningKind::CalculatorTokenRefused(..)
         | WarningKind::EmbeddedFileChecksum
-        | WarningKind::EmbeddedFileSize => Tier::Semantics,
+        | WarningKind::EmbeddedFileSize
+        | WarningKind::FontWidthsTruncated => Tier::Semantics,
         _ => Tier::Structure,
     }
 }
@@ -1146,7 +1147,8 @@ fn repair_category(kind: WarningKind) -> DefectCategory {
         | WarningKind::FieldCharacterUnrepresentable { .. }
         | WarningKind::RichText(_)
         | WarningKind::EmbeddedFileChecksum
-        | WarningKind::EmbeddedFileSize => DefectCategory::Document,
+        | WarningKind::EmbeddedFileSize
+        | WarningKind::FontWidthsTruncated => DefectCategory::Document,
     }
 }
 
