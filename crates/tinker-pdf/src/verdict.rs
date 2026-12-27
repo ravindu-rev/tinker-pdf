@@ -392,6 +392,12 @@ pub enum Unchecked {
     /// Remedy: ask whoever signed the document for the file that they signed:
     /// this one was changed or cut.
     CoverageUnusable,
+    /// What is there for the signature, or for the token of its time, does not
+    /// read as one (RFC 5652, RFC 3161). The string says what it stops at.
+    ///
+    /// Remedy: ask whoever signed the document for the file that they signed,
+    /// or have it signed again: what is in this one is damaged or cut.
+    Unreadable(String),
     /// The `SignedData` carries no `SignerInfo`.
     ///
     /// Remedy: have the document signed again: nobody signed what is there.
@@ -929,8 +935,8 @@ fn verdict(
     let content = match ContentInfo::parse(blob) {
         Ok(content) => content,
         Err(error) => {
-            verdict.cms = CmsState::Unreadable(format!("{error:?}"));
-            let why = Unchecked::UnsupportedAlgorithm(format!("{error:?}"));
+            verdict.cms = CmsState::Unreadable(error.to_string());
+            let why = Unchecked::Unreadable(error.to_string());
             verdict.document_digest = DocumentDigest::NotChecked(why.clone());
             verdict.signature = SignatureCheck::NotChecked(why);
             return verdict;
@@ -1072,8 +1078,8 @@ fn timestamp(
     let token = match TimeStampToken::parse(der) {
         Ok(token) => token,
         Err(error) => {
-            verdict.token = CmsState::Unreadable(format!("{error}"));
-            let why = Unchecked::UnsupportedAlgorithm(format!("{error}"));
+            verdict.token = CmsState::Unreadable(error.to_string());
+            let why = Unchecked::Unreadable(error.to_string());
             verdict.imprint = DocumentDigest::NotChecked(why.clone());
             verdict.signature = SignatureCheck::NotChecked(why);
             return (verdict, None);
@@ -1097,7 +1103,7 @@ fn timestamp(
             }
         }
         Err(error) => {
-            DocumentDigest::NotChecked(Unchecked::UnsupportedAlgorithm(format!("{error:?}")))
+            DocumentDigest::NotChecked(Unchecked::UnsupportedAlgorithm(error.to_string()))
         }
     };
 
@@ -1293,9 +1299,7 @@ fn check_document_digest(
     let algorithm = match signer.effective_digest() {
         Ok(algorithm) => algorithm,
         Err(error) => {
-            return DocumentDigest::NotChecked(Unchecked::UnsupportedAlgorithm(format!(
-                "{error:?}"
-            )))
+            return DocumentDigest::NotChecked(Unchecked::UnsupportedAlgorithm(error.to_string()))
         }
     };
     if algorithm == DigestAlgorithm::Sha1 {
@@ -1360,9 +1364,7 @@ fn check_encapsulated_sha1(
     let algorithm = match signer.effective_digest() {
         Ok(algorithm) => algorithm,
         Err(error) => {
-            return DocumentDigest::NotChecked(Unchecked::UnsupportedAlgorithm(format!(
-                "{error:?}"
-            )))
+            return DocumentDigest::NotChecked(Unchecked::UnsupportedAlgorithm(error.to_string()))
         }
     };
     if algorithm.digest(content).as_bytes() == expected {
@@ -1389,17 +1391,13 @@ fn check_signature(
     let algorithm = match signer.signature_algorithm() {
         Ok(algorithm) => algorithm,
         Err(error) => {
-            return SignatureCheck::NotChecked(Unchecked::UnsupportedAlgorithm(format!(
-                "{error:?}"
-            )))
+            return SignatureCheck::NotChecked(Unchecked::UnsupportedAlgorithm(error.to_string()))
         }
     };
     let digest = match signer.effective_digest() {
         Ok(digest) => digest,
         Err(error) => {
-            return SignatureCheck::NotChecked(Unchecked::UnsupportedAlgorithm(format!(
-                "{error:?}"
-            )))
+            return SignatureCheck::NotChecked(Unchecked::UnsupportedAlgorithm(error.to_string()))
         }
     };
     // One `match` per algorithm this build has arithmetic for, and a named
@@ -1514,9 +1512,9 @@ fn check_signature(
             let parameters = match pss::parameters(&signer.signature_algorithm_id()) {
                 Ok(parameters) => parameters,
                 Err(error) => {
-                    return SignatureCheck::NotChecked(Unchecked::UnsupportedAlgorithm(format!(
-                        "{error}"
-                    )))
+                    return SignatureCheck::NotChecked(Unchecked::UnsupportedAlgorithm(
+                        error.to_string(),
+                    ))
                 }
             };
             if parameters.hash == DigestAlgorithm::Sha1 {

@@ -507,7 +507,7 @@ fn a_signature_whose_contents_are_not_cms_is_unreadable_rather_than_invalid() {
     assert!(
         matches!(
             verdicts[0].document_digest,
-            DocumentDigest::NotChecked(Unchecked::UnsupportedAlgorithm(_))
+            DocumentDigest::NotChecked(Unchecked::Unreadable(_))
         ),
         "an unreadable blob leaves the digest unchecked, not differing: {:?}",
         verdicts[0].document_digest
