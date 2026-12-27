@@ -77,13 +77,14 @@ impl Paragraph {
         }
         let slack = width - wide(line);
         let stretch = match self.align {
-            TextAlign::Justify => 5.0 * line.matches(' ').count() as f64,
+            // A sixteenth of an em where there is no space.
+            TextAlign::Justify => (5.0 * line.matches(' ').count() as f64).max(0.625),
             TextAlign::Center => 20.0,
             _ => 10.0,
         };
-        let badness = match slack {
-            0.0 => 0.0,
-            _ => (100.0 * (slack / stretch).powi(3)).min(10_000.0),
+        let badness = match slack / stretch {
+            ratio if ratio > 5.0 => 2_500.0 * ratio,
+            ratio => 100.0 * ratio.powi(3),
         };
         let penalty = if line.ends_with('-') { 50.0 } else { 0.0 };
         (1.0 + badness + penalty).powi(2)
@@ -244,6 +245,46 @@ fn a_line_is_not_filled_where_the_next_is_the_worse_for_it() {
         texts(&optimal(&own.tree(), 60.0)),
         ["aaa", "bb cc", "ddddd"]
     );
+}
+
+/// A line with room for much more is the worse the more that is, justified or ragged: one word
+/// is not alone on a line where the text is as well broken with others beside it, though the
+/// line is far too loose with them.
+#[test]
+fn a_word_is_not_left_alone_where_others_have_room_beside_it() {
+    // What the first has no room for has room for the others beside it, so that the lines are
+    // as many either way and the last is as good.
+    let body = "aa bbb cc ddddddddddddd";
+    for align in [TextAlign::Justify, TextAlign::Left, TextAlign::Center] {
+        let own = Paragraph {
+            text: body.to_owned(),
+            width: 200.0,
+            indent: 0.0,
+            align,
+            beside: None,
+        };
+        let lines = lines_of(&optimal(&own.tree(), own.width));
+        let texts: Vec<&str> = lines.iter().map(|(text, ..)| text.as_str()).collect();
+        assert_eq!(texts, ["aa bbb cc", "ddddddddddddd"], "{align:?}");
+    }
+    // A line that nothing can be done about leaves the others of its paragraph as good as they
+    // are without it: here the word before one that no more goes on a line with.
+    let rest = "aaa bbbb cc dddd eee ff gggg hh iii jjjj kk lll mmmm nn ooo";
+    let long = "z".repeat(39);
+    let own = |text: String| Paragraph {
+        text,
+        width: 400.0,
+        indent: 0.0,
+        align: TextAlign::Justify,
+        beside: None,
+    };
+    let texts = |own: &Paragraph| -> Vec<String> {
+        let lines = lines_of(&optimal(&own.tree(), own.width)).into_iter();
+        lines.map(|(text, ..)| text).collect()
+    };
+    let with = texts(&own(format!("see {long} {rest}")));
+    assert_eq!(with[..2], ["see".to_owned(), long]);
+    assert_eq!(with[2..], texts(&own(rest.to_owned())));
 }
 
 /// Each part of a text with a break that is forced is broken by itself, and so is what is

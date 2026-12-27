@@ -239,8 +239,8 @@ from the first of them to the last (`flow::optimal`).
 | Of a line | Is | Because |
 | --- | --- | --- |
 | Slack | what it is short of its measure | no line is wider than that: a space is never made narrower than its font has it, so a word that has no room is on the next line whichever way the lines are found |
-| Stretch | half the width of each of its spaces where it is justified; an em where it is ragged, and two where it is centred | a gap that is half as wide again is still one between two words; a ragged edge is even to the eye within about an em, and a centred line has two |
-| Badness | a hundred times the cube of the slack over the stretch, and 10,000 at the most | by the cube one line that is far too loose is worse than several that are a little loose, which is what makes them share it |
+| Stretch | half the width of each of its spaces where it is justified, and a sixteenth of an em at the least; an em where it is ragged, and two where it is centred | a gap that is half as wide again is still one between two words, and a line of one word, which has none, has less than any: it is worse than the same line with another word on it; a ragged edge is even to the eye within about an em, and a centred line has two |
+| Badness | a hundred times the cube of the slack over the stretch, and from five times the stretch on 2,500 for each time | by the cube one line that is far too loose is worse than several that are a little loose, which is what makes them share it. A line that is past that is no good one, and still the worse the looser it is; but where nothing can be done about it, as before a long address, it does not drown what the other lines of its paragraph come to |
 | Penalty | 50 where it ends in a hyphen that the break puts there | a broken word is worth a line that uses four fifths of its stretch |
 | Demerits | the square of one more than the two together | the one has fewer lines win among those that are as even |
 | Demerits after a line that ends in such a hyphen, where it does too | 3,000 more | two broken words above each other are a flaw that neither is alone |

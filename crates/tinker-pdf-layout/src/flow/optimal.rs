@@ -10,9 +10,10 @@
 //! the measure that is used here with its reasons:
 //!
 //! - a line is `slack` short of the measure, and has something to take that up with: half of
-//!   each of its spaces where it is justified, and an em at each side that is ragged where it is
-//!   not. Its **badness** is a hundred times the cube of the one over the other, and no more
-//!   than [`WORST`]; that of a paragraph's last line is nothing;
+//!   each of its spaces where it is justified, and [`LEAST`] of an em at the least, and an em at
+//!   each side that is ragged where it is not. Its **badness** is a hundred times the cube of
+//!   the one over the other, and goes on from [`LOOSE`] as that does and not by the cube; that
+//!   of a paragraph's last line is nothing;
 //! - its demerits are the square of one more than its badness and its **penalty**, which is
 //!   [`HYPHEN`] for a line that ends in a hyphen that the break puts there; and two of those one
 //!   after the other have [`HYPHENS`] more.
@@ -38,8 +39,13 @@ use crate::metrics::Metrics;
 use crate::uax14::Opportunity;
 use crate::Refusal;
 
-/// The badness of a line that has nothing to take its slack up with, and the most that any has.
-const WORST: f64 = 10_000.0;
+/// What a justified line has at the least to take its slack up with, in ems: less than half of
+/// any font's space, so that a line of one word is worse than the same with another on it.
+const LEAST: f64 = 0.0625;
+/// How many times its stretch a line's slack is from which on its badness goes up as that does,
+/// and no longer by the cube: one line that nothing can be done about would drown what all the
+/// others of its paragraph come to.
+const LOOSE: f64 = 5.0;
 /// The penalty of a line that ends in a hyphen which is not in the text.
 const HYPHEN: f64 = 50.0;
 /// The demerits of the second of two such lines, beside its own.
@@ -54,18 +60,24 @@ const MOST_AGAIN: usize = 8;
 /// How many lines are looked at for one of the budget's breaks.
 const LOOKS: usize = 16;
 
-/// The demerits of a line that is `slack` short of its measure and has `stretch` to take that
-/// up with, `penalty` being that of its end.
-fn demerits(slack: f64, stretch: f64, penalty: f64) -> f64 {
-    let slack = slack.max(0.0);
-    let badness = match (slack <= EPSILON, stretch > 0.0) {
-        (true, _) => 0.0,
-        (false, true) => {
-            let ratio = slack / stretch;
-            (100.0 * ratio * ratio * ratio).min(WORST)
-        }
-        (false, false) => WORST,
+/// How bad a line is that is `slack` short of its measure and has `stretch` to take that up
+/// with.
+fn badness(slack: f64, stretch: f64) -> f64 {
+    if slack <= EPSILON {
+        return 0.0;
+    }
+    // Only a font of no size has none, whose lines are all alike.
+    let ratio = if stretch > 0.0 {
+        slack / stretch
+    } else {
+        LOOSE
     };
+    let cubed = ratio.min(LOOSE);
+    100.0 * cubed * cubed * cubed * (ratio / cubed)
+}
+
+/// The demerits of a line that is so bad, `penalty` being that of its end.
+fn demerits(badness: f64, penalty: f64) -> f64 {
     let line = 1.0 + badness + penalty;
     line * line
 }
@@ -326,6 +338,7 @@ impl<M: Metrics> Builder<'_, M> {
         let container = text.container;
         let height = container.line_height.max(0.0);
         let is_justified = container.text_align == TextAlign::Justify;
+        let least = LEAST * container.font_size;
         let ragged = match container.text_align {
             TextAlign::Center => 2.0 * container.font_size,
             _ => container.font_size,
@@ -382,10 +395,13 @@ impl<M: Metrics> Builder<'_, M> {
                     }
                     let penalty = if to.hyphen.is_some() { HYPHEN } else { 0.0 };
                     let spaces = (to.spaces - stop.spaces - to.trailing).max(0.0);
-                    let stretch = if is_justified { spaces / 2.0 } else { ragged };
+                    let stretch = match is_justified {
+                        true => (spaces / 2.0).max(least),
+                        false => ragged,
+                    };
                     let mut own = match end == last && stops.ends {
-                        true => demerits(0.0, 0.0, 0.0),
-                        false => demerits(slack, stretch, penalty),
+                        true => demerits(0.0, 0.0),
+                        false => demerits(badness(slack, stretch), penalty),
                     };
                     if stop.hyphen.is_some() && to.hyphen.is_some() {
                         own += HYPHENS;

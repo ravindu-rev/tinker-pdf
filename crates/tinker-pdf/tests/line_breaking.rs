@@ -234,13 +234,14 @@ impl Paragraph {
             return 1.0;
         }
         let stretch = match self.align {
-            "justify" => line.matches(' ').count() as f64 * LETTER / 2.0,
+            "justify" => (line.matches(' ').count() as f64 * LETTER / 2.0).max(EM / 16.0),
             "center" => 2.0 * EM,
             _ => EM,
         };
-        let badness = match slack < 1e-6 {
-            true => 0.0,
-            false => (100.0 * (slack / stretch).powi(3)).min(10_000.0),
+        let badness = match slack / stretch {
+            _ if slack < 1e-6 => 0.0,
+            ratio if ratio > 5.0 => 2_500.0 * ratio,
+            ratio => 100.0 * ratio.powi(3),
         };
         let penalty = if is_hyphenated { 50.0 } else { 0.0 };
         (1.0 + badness + penalty).powi(2)
@@ -433,19 +434,22 @@ impl Numbers {
 fn no_way_to_break_a_paragraph_is_better() {
     for optical_margins in [false, true] {
         let mut next = Numbers(0x9E37_79B9_7F4A_7C15);
-        let paragraphs = next.paragraphs(160, typography(LineBreaking::Optimal, optical_margins));
-        let mut set = on_a_page(&paragraphs).into_iter();
         let mut better = 0;
-        for paragraph in &paragraphs {
-            let ends = paragraph.ends(&mut set);
-            let (total, least) = (paragraph.total(&ends), paragraph.least(0, 0.0, false));
-            assert!(
-                (total - least).abs() <= 1e-6 * least,
-                "{total} and not {least}, with lines to {ends:?}: {paragraph:?}"
-            );
-            better += usize::from(least < 0.99 * paragraph.total(&paragraph.filled()));
+        for _ in 0..2 {
+            let optimal = typography(LineBreaking::Optimal, optical_margins);
+            let paragraphs = next.paragraphs(120, optimal);
+            let mut set = on_a_page(&paragraphs).into_iter();
+            for paragraph in &paragraphs {
+                let ends = paragraph.ends(&mut set);
+                let (total, least) = (paragraph.total(&ends), paragraph.least(0, 0.0, false));
+                assert!(
+                    (total - least).abs() <= 1e-6 * least,
+                    "{total} and not {least}, with lines to {ends:?}: {paragraph:?}"
+                );
+                better += usize::from(least < 0.99 * paragraph.total(&paragraph.filled()));
+            }
+            assert!(set.next().is_none());
         }
-        assert!(set.next().is_none());
         assert!(better > 30, "{better} are the better for it");
     }
 }
