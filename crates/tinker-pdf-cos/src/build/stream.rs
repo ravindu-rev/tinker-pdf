@@ -68,7 +68,8 @@ pub(super) struct Pages {
     pub(super) tree: PageTree,
     pub(super) fonts: PageFonts,
     /// The profile of each output condition pages name, by its digest and how many
-    /// components it has, so that pages naming one share one stream.
+    /// components it has, so that pages naming one share one stream; and an ink's
+    /// spectral data, which has none.
     pub(super) profiles: BTreeMap<([u8; 32], u32), ObjRef>,
     /// The structure tree's root, where it had to have a number before the pages had theirs.
     pub(super) struct_root: Option<ObjRef>,

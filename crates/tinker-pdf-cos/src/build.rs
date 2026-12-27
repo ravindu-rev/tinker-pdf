@@ -29,6 +29,7 @@ mod content_text;
 mod draw;
 pub(crate) mod image;
 mod image_pages;
+mod inks;
 mod layers;
 mod placed;
 mod scope;
@@ -42,6 +43,7 @@ pub use draw::{Fill, LineCap, LineJoin, Path, PathStyle, Stroke, QUARTER_ARC};
 #[doc(hidden)]
 pub use image_pages::page_unit;
 pub use image_pages::{ImagePages, ImagePagesError, ImagePagesProblem};
+pub use inks::{DotGain, MixingHints, NewSpectralData, ProfileReference, Solidity};
 use scope::{Numbers, Scoped};
 #[doc(hidden)]
 pub use scope::{Scope, WrittenImage};
@@ -4512,9 +4514,14 @@ impl PageBuilder {
     ///   that one profile — a page naming another would be a combination
     ///   this writer does not check;
     /// - `/S` or the required `/OutputConditionIdentifier` is empty, or a
-    ///   destination profile is given with no bytes.
+    ///   destination profile is given with no bytes;
+    /// - what it says of a profile elsewhere or of how inks are laid over one
+    ///   another cannot be written ([`ProfileReference::is_writable`],
+    ///   [`MixingHints::is_writable`]), or its spectral data names an ink
+    ///   twice or by no name, or has no bytes for one.
     pub fn output_intent(&mut self, intent: NewOutputIntent) -> bool {
         if !self.page_intents
+            || !intent.has_writable_inks()
             || intent.subtype.is_empty()
             || intent.output_condition_identifier.is_empty()
             || intent
@@ -5979,6 +5986,12 @@ pub struct NewOutputIntent {
     /// out of the bytes, for the reason [`ArchivalProfile::destination_space`]
     /// gives.
     pub destination_profile: Option<(Vec<u8>, DeviceSpace)>,
+    /// `/DestOutputProfileRef`: a profile that the document does not hold.
+    pub profile_reference: Option<ProfileReference>,
+    /// `/MixingHints`: how the inks are laid over one another.
+    pub mixing_hints: Option<MixingHints>,
+    /// `/SpectralData`: what light each of some inks sends back.
+    pub spectral_data: Vec<NewSpectralData>,
 }
 
 impl NewOutputIntent {
@@ -5992,6 +6005,9 @@ impl NewOutputIntent {
             registry_name: None,
             info: None,
             destination_profile: None,
+            profile_reference: None,
+            mixing_hints: None,
+            spectral_data: Vec::new(),
         }
     }
 
@@ -11155,6 +11171,7 @@ impl DocumentBuilder {
                             Object::Ref(reference),
                         );
                     }
+                    self.state_inks(intent, to, &mut entry);
                     listed.push(Object::Dict(entry));
                 }
                 dict.insert(self.names.intern(b"OutputIntents"), Object::Array(listed));

@@ -666,7 +666,7 @@ fn outputs(function: &Function) -> usize {
 }
 
 /// How much evaluating `function` takes, in what is read or done of it.
-pub(super) fn weight(function: &Function) -> usize {
+pub(crate) fn weight(function: &Function) -> usize {
     fn steps(program: &[PsOp]) -> usize {
         let each = program.iter().map(|step| match step {
             PsOp::Block(block) => 1 + steps(block),

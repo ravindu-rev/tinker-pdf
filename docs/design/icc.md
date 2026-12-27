@@ -1920,11 +1920,13 @@ device by using some other raster output device)".
   `/SpectralData`, a `/DestOutputProfileRef`'s colorant table. 14.11.5 says
   of the first two that "This document intentionally does not specify how a
   PDF processor may make use of the data … and a PDF processor may ignore
-  such data altogether". A `/Separation` or `/DeviceN` reaches the proof
+  such data altogether". `OutputIntent` hands all three out, and no proof goes by
+  them. A `/Separation` or `/DeviceN` reaches the proof
   device through its alternate, as below.
 - **A profile by reference.** `/DestOutputProfileRef` names profiles by
-  checksum, URL or embedded file (Table 402); only the embedded
-  `/DestOutputProfile` stream is read.
+  checksum and URL (Table 402); a proof has only what the embedded
+  `/DestOutputProfile` stream is, and fetching the other is for the host, which
+  `OutputIntent::profile_reference` tells where it is to be had.
 - **A standard production condition with no profile.** 14.11.5 lets an
   intent name a registered condition by `/OutputConditionIdentifier` alone,
   "the production software … responsible for providing the corresponding

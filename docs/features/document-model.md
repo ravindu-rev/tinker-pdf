@@ -453,19 +453,29 @@ file describes as able to *override the output intent for the document in
 the catalog*. Each is an `OutputIntent`: `/S`, the required
 `/OutputConditionIdentifier`, `/OutputCondition`, `/RegistryName`, `/Info`,
 and the `/DestOutputProfile` stream by reference with its `/N` — every field
-`None` where the dictionary says nothing usable, nothing defaulted. A page's
+`None` where the dictionary says nothing usable, nothing defaulted. What PDF 2.0
+adds to one (Table 401) is read with it: `profile_reference`, a profile that is not in
+the document, by its checksum, its inks and where it is to be had; `mixing_hints`, how
+solid each ink is, the order they are printed in and how much their dots grow; and
+`spectral_data`, a stream for each ink that is measured. A dot gain is a function in the
+file and a curve here: its own samples where it is a table of them along a tint, and
+otherwise what it gives for each tint of eight bits
+(`an_output_intent_another_producer_wrote_is_read_as_written`). Nothing is drawn or
+proofed by any of the three ([icc](../design/icc.md)). A page's
 list is the page's alone: the Arlington model does not make the entry
 inheritable, and the two lists are not merged, because how a page's intents
 combine with the catalog's when their subtypes differ is not in a source this
 build could read. One listing copies at most `MAX_OUTPUT_INTENT_BYTES`
 (64 MiB) of strings and names, because every entry may name one intent whose
-`/Info` is as long as the file; an entry the budget cut reads `None` where it
+`/Info` is as long as the file, and works out its curves within the same; an entry the
+budget cut reads `None` where it
 was cut and says so with `OutputIntent::incomplete`. The PDF/A validator keeps its own reading (`pdfa/colour.rs`),
 which judges intents against the part claimed and is untouched by this one.
 On the write side `PageBuilder::output_intent(NewOutputIntent)` gives a page
 its own, in a document declaring 2.0 and not under an archival profile — the
 profile writes the catalog's intent and checks device colour against that
-one — and pages naming one profile share one stream.
+one — and pages naming one profile share one stream. It takes the 2.0 keys in the types
+they are read in.
 
 **Associated files** (ISO 32000-2 14.13). `Document::associated_files()`,
 `Page::associated_files()` and `StructElement::associated_files` read the

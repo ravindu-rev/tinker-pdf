@@ -652,6 +652,15 @@ fn of_everything() -> Vec<u8> {
              /Size << /Type /CollectionField /Subtype /Size /N (Size) /O 1 /V false >> >> >> \
              /OpenAction [3 0 R /FitH 250] /Outlines 10 0 R /StructTreeRoot 20 0 R \
              /AcroForm 30 0 R /Perms << /DocMDP 39 0 R /UR3 89 0 R >> /Metadata 43 0 R \
+             /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputCondition (Coated) \
+             /OutputConditionIdentifier (Custom) /RegistryName (none) /Info (A press) \
+             /DestOutputProfile 105 0 R /DestOutputProfileRef << /CheckSum <0102> \
+             /ColorantTable [/Cyan /Gold] /ICCVersion (4.4) /ProfileCS (2CLR) \
+             /ProfileName (A press) /URLs [<< /Type /Filespec /FS /URL \
+             /F (https://example.org/press.icc) >>] >> /MixingHints << \
+             /Solidities << /Gold 0.5 /Default 0 >> /PrintingOrder [/Cyan /Gold] \
+             /DotGain << /Gold 107 0 R /Cyan << /FunctionType 2 /Domain [0 1] /C0 [0] \
+             /C1 [0.9] /N 2 >> >> >> /SpectralData << /Gold 106 0 R >> >>] \
              /OCProperties << /OCGs [50 0 R 51 0 R] \
              /D << /Name (Default) /BaseState /OFF /ON [50 0 R] \
              /Order [(Layers) [50 0 R 51 0 R] [(Alone) 50 0 R]] /RBGroups [[50 0 R 51 0 R]] \
@@ -1204,6 +1213,14 @@ fn of_everything() -> Vec<u8> {
              /ColorSpace /DeviceGray /Matte [0] /Filter /ASCIIHexDecode",
             "FF8040FF>",
         ),
+        (105, "/N 3", "no profile"),
+        (106, "", "a spectrum"),
+        (
+            107,
+            "/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [3] /BitsPerSample 8 \
+             /Encode [0 2] /Decode [0 1] /Filter /ASCIIHexDecode",
+            "0099FF>",
+        ),
         (90, form, "0 g 2 2 12 12 re f"),
         (91, form, "0 g 2 2 12 12 re S"),
         (
@@ -1225,7 +1242,7 @@ fn of_everything() -> Vec<u8> {
         (90, "/BBox [0 0 16 16]"),
         (91, "/BBox [0 0 16 16]"),
     ];
-    let mut bodies = vec![b"null".to_vec(); 104];
+    let mut bodies = vec![b"null".to_vec(); 107];
     for (number, body) in objects {
         bodies[number - 1] = body.as_bytes().to_vec();
     }

@@ -30,6 +30,7 @@
 mod annotations;
 mod colour;
 mod functions;
+pub(crate) use functions::weight;
 mod images;
 mod meshes;
 mod shadings;

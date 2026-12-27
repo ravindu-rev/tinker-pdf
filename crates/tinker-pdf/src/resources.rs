@@ -6493,6 +6493,11 @@ impl PageResources {
         Some((dashes, phase))
     }
 
+    /// The function that `object`, an entry as it is written, is (7.10).
+    pub(crate) fn function_at(&self, object: &Object) -> Option<Arc<Function>> {
+        self.kept_function(object, 0)
+    }
+
     /// A function a graphics state names, read as written, through the
     /// scope's cache when it is an object of its own
     /// ([`PageResources::kept_function`]).

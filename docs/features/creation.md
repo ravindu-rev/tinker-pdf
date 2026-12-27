@@ -1175,10 +1175,19 @@ byte-deterministic XMP packet and the header version its part requires.
 gives a page its own `/OutputIntents` entry — `/S`, the required
 `/OutputConditionIdentifier`, `/OutputCondition`, `/RegistryName`, `/Info` and
 an ICC `/DestOutputProfile` whose `/N` comes from the `DeviceSpace` declared
-beside it — and pages naming one profile share one stream. It returns `false`
+beside it — and pages naming one profile share one stream. Three calls say what
+PDF 2.0 adds: `by_reference(ProfileReference)` that the profile is not in the document
+and which it is, `mixing(MixingHints)` how solid the inks are, in which order they are
+printed and how their dots grow, each `DotGain` a curve that is written as a sampled
+function, and `spectrum(ink, data)` the file that measures an ink, written once however
+many pages have it (`what_an_output_intent_says_of_inks_and_of_a_profile_elsewhere_reads_back`).
+It returns `false`
 below 2.0, under an archival profile (which writes the catalog's intent and
-judges every device colour against that one), and for an empty `/S`,
-identifier or profile. `Page::output_intents` reads it back
+judges every device colour against that one), for an empty `/S`,
+identifier or profile, and for hints or a reference that cannot be written: solidities
+without the printing order that Table 73 of ISO 32000-1 asks for, a number outside 0 to 1,
+an ink without a name or named twice (`an_output_intent_is_refused_for_what_it_says_of_inks`).
+`Page::output_intents` reads it back
 ([document-model](document-model.md)).
 
 **Associated files** (ISO 32000-2 14.13). `DocumentBuilder::associate_file`,

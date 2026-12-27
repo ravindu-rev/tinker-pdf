@@ -270,7 +270,7 @@ e-invoices.
 
 ## SD-16 — The PDF 2.0 remainder
 
-**The PDF 2.0 remainder**: `/AF` written on a document part; Table 401's `/DestOutputProfileRef`, `/MixingHints` and `/SpectralData`
+**The PDF 2.0 remainder**: `/AF` written on a document part, and three things that no source at hand states
 
 **Exit criterion.** each read and written from a cited source, its row in `pdf20-deltas.md` moved; the three unstated semantics wait on the 2.0 text (H-95)
 
@@ -279,7 +279,6 @@ e-invoices.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | SD-16.2 | build | `/AF` written on a document part. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/pdf20.rs`, `docs/pdf20-deltas.md` | A part's files read back through `associated_files_of`; the row drops document parts. | SD-14.2 |
-| SD-16.4 | build | Table 401's 2.0 output-intent keys `/DestOutputProfileRef`, `/MixingHints` and `/SpectralData` read and written, from the object-grammar model's keys cited by commit. | `crates/tinker-pdf/src/output_intents.rs`, `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/pdf20.rs`, `docs/pdf20-deltas.md` | Each key written reads back; the page-level output intents row drops them from what is not done. | — |
 | SD-16.6 | build | The three semantics no reachable source states, from the 2.0 text: which namespace a bare-name `/RoleMapNS` value means, whether the global `/RoleMap` applies to a namespaced element, and how a page's output intents combine with the catalog's across subtypes. | `crates/tinker-pdf/src/structure.rs`, `crates/tinker-pdf/src/output_intents.rs`, `crates/tinker-pdf/tests/pdf20.rs`, `docs/pdf20-deltas.md` | Each is implemented from its cited clause with a fixture, and its 'not stated' sentence in `pdf20-deltas.md` is replaced by the clause. | H-95 |
 
 ## SD-17 — The 2.0 blend and dash clarifications

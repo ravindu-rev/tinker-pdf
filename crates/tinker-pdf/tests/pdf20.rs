@@ -1965,3 +1965,281 @@ fn an_image_is_refused_with_a_file_it_cannot_have() {
     };
     assert!(!builder.add_image_with_files(b"Im1", &none, &[named("a.txt")]));
 }
+
+// ---- what an output intent says of inks -------------------------------------
+
+use tinker_pdf::{DotGain, MixingHints, ProfileReference, Solidity};
+
+fn solidity(colorant: &str, solidity: f64) -> Solidity {
+    let colorant = colorant.to_owned();
+    Solidity { colorant, solidity }
+}
+
+fn gain(colorant: &str, curve: &[f64]) -> DotGain {
+    DotGain {
+        colorant: colorant.to_owned(),
+        curve: curve.to_vec(),
+    }
+}
+
+/// A profile for a press with a fifth ink, which is not in the document.
+fn elsewhere() -> ProfileReference {
+    let inks = ["Cyan", "Magenta", "Yellow", "Black", "Gold leaf"];
+    ProfileReference {
+        checksum: Some((0..16).collect()),
+        colorants: inks.map(str::to_owned).to_vec(),
+        icc_version: Some(b"4.4.0".to_vec()),
+        colour_space: Some(b"5CLR".to_vec()),
+        name: Some("Coated, 5 inks \u{2014} \u{91d1}".to_owned()),
+        urls: vec!["https://example.org/coated%20gold.icc".to_owned()],
+    }
+}
+
+/// A 2.0 file of `objects`, the first of which is its catalog.
+fn object_file(objects: &[String]) -> Vec<u8> {
+    let numbered = objects.iter().enumerate();
+    let spelled = numbered.map(|(at, object)| format!("{} 0 obj\n{object}\nendobj\n", at + 1));
+    let spelled: String = spelled.collect();
+    format!("%PDF-2.0\n{spelled}trailer\n<< /Root 1 0 R >>\n%%EOF\n").into_bytes()
+}
+
+/// How that press lays its inks, and how much two of them grow.
+fn mixed() -> MixingHints {
+    MixingHints {
+        solidities: vec![solidity("Gold leaf", 0.875), solidity("Default", 0.0)],
+        printing_order: vec!["Black".to_owned(), "Gold leaf".to_owned()],
+        dot_gains: vec![
+            gain("Gold leaf", &[0.0, 0.2, 0.6, 1.0]),
+            gain("Default", &[0.0, 1.0]),
+        ],
+    }
+}
+
+/// What PDF 2.0 adds to an output intent, written on two pages and read back from both: the
+/// profile that is elsewhere, the hints with their curves, and the files that measure two inks,
+/// each of which is written once.
+#[test]
+fn what_an_output_intent_says_of_inks_and_of_a_profile_elsewhere_reads_back() {
+    let measured = |ink: &str| format!("<cc:CxF>{ink}</cc:CxF>").into_bytes();
+    let intent = NewOutputIntent::new(b"GTS_PDFX", "Custom")
+        .by_reference(elsewhere())
+        .mixing(mixed())
+        .spectrum("Gold leaf", measured("gold"))
+        .spectrum("Black", measured("black"));
+    let mut builder = DocumentBuilder::with_version(2, 0);
+    for _ in 0..2 {
+        builder.add_page(200.0, 200.0, |page| {
+            assert!(page.output_intent(intent.clone()));
+        });
+    }
+    builder.add_page(200.0, 200.0, |page| {
+        assert!(page.output_intent(NewOutputIntent::new(b"GTS_PDFX", "Plain")));
+    });
+    let doc = authored("what an output intent says of inks", builder.finish());
+
+    let of_page = |at: u32| doc.page(at).expect("a page").output_intents().remove(0);
+    let (first, second) = (of_page(0), of_page(1));
+    assert_eq!(first.profile_reference, Some(elsewhere()));
+    assert_eq!(second.profile_reference, Some(elsewhere()));
+    assert!(!first.incomplete);
+
+    let hints = first.mixing_hints.expect("hints");
+    assert_eq!(hints.solidities, mixed().solidities);
+    assert_eq!(hints.printing_order, mixed().printing_order);
+    assert_eq!(hints.dot_gains.len(), 2);
+    for (read, given) in hints.dot_gains.iter().zip(&mixed().dot_gains) {
+        assert_eq!(read.colorant, given.colorant);
+        assert_eq!(read.curve.len(), given.curve.len());
+        for (read, given) in read.curve.iter().zip(&given.curve) {
+            // Sixteen bits a value.
+            assert!(
+                (read - given).abs() <= 0.5 / 65_535.0 + 1e-12,
+                "{read} for {given}"
+            );
+        }
+    }
+
+    let spectra = &first.spectral_data;
+    assert_eq!(spectra, &second.spectral_data, "each file is written once");
+    let inks: Vec<&str> = spectra.iter().map(|ink| ink.colorant.as_str()).collect();
+    assert_eq!(inks, ["Gold leaf", "Black"]);
+    let file = doc.cos().stream_decoded(spectra[0].stream);
+    assert_eq!(file.expect("it decodes"), measured("gold"));
+
+    let plain = of_page(2);
+    assert_eq!(plain.profile_reference, None);
+    assert_eq!(plain.mixing_hints, None);
+    assert!(plain.spectral_data.is_empty());
+}
+
+/// One that another producer wrote, in every shape there is: the hints of an intent whose gains
+/// are of each type of function, each at the tints of eight bits, or at its own where it is a
+/// table of them; and a reference whose addresses are of several kinds, of which a URL
+/// specification is one (erratum 482).
+#[test]
+fn an_output_intent_another_producer_wrote_is_read_as_written() {
+    let intent = "<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Custom) \
+        /DestOutputProfileRef << /CheckSum <000102> /ProfileCS (CMYK) /ColorantTable [/Cyan 7 \
+        (Magenta) /Key#20ink] /URLs [<< /FS /URL /F (https://example.org/a.icc) >> (b.icc) \
+        << /Type /Filespec /F (c.icc) >> 7 << /FS /URL /F 9 0 R >>] >> \
+        /MixingHints << /Solidities << /Gold 0.5 /Silver (none) /Default 1 >> \
+        /PrintingOrder [/Gold /Silver] /DotGain << /Square 5 0 R /Turned 6 0 R /Table 7 0 R \
+        /Half 8 0 R /Direct << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] \
+        /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [0.75] /N 1 >> << \
+        /FunctionType 2 /Domain [0 1] /C0 [0.75] /C1 [1] /N 1 >>] >> /None 3 0 R /Absent 99 0 R \
+        >> >> \
+        /SpectralData << /Gold 10 0 R /Silver (none) >> >>";
+    let stream = |dict: &str, data: &str| {
+        let length = data.len();
+        format!("<< {dict} /Length {length} >>\nstream\n{data}\nendstream")
+    };
+    let objects = [
+        format!("<< /Type /Catalog /Pages 2 0 R /OutputIntents [{intent}] >>"),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources << >> >>".to_owned(),
+        "null".to_owned(),
+        "<< /FunctionType 2 /Domain [0 1] /N 2 >>".to_owned(),
+        // From its last sample to its first.
+        stream(
+            "/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [2] /BitsPerSample 8 /Encode [1 0] \
+             /Filter /ASCIIHexDecode",
+            "FF00>",
+        ),
+        stream(
+            "/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [3] /BitsPerSample 8 \
+             /Filter /ASCIIHexDecode",
+            "0033FF>",
+        ),
+        stream("/FunctionType 4 /Domain [0 1] /Range [0 1]", "{ 2 div }"),
+        "(https://example.org/d.icc)".to_owned(),
+        stream("", "spectrum"),
+    ];
+    let doc = Document::open(object_file(&objects)).expect("it opens");
+    let intent = doc.output_intents().remove(0);
+    let profile = intent.profile_reference.expect("a reference");
+    assert_eq!(profile.checksum.as_deref(), Some(&[0, 1, 2][..]));
+    assert_eq!(profile.colour_space.as_deref(), Some(&b"CMYK"[..]));
+    assert_eq!((profile.icc_version, profile.name), (None, None));
+    assert_eq!(profile.colorants, ["Cyan", "Key ink"]);
+    let addresses = ["https://example.org/a.icc", "https://example.org/d.icc"];
+    assert_eq!(profile.urls, addresses);
+
+    let hints = intent.mixing_hints.expect("hints");
+    let solidities = [solidity("Gold", 0.5), solidity("Default", 1.0)];
+    assert_eq!(hints.solidities, solidities);
+    assert_eq!(hints.printing_order, ["Gold", "Silver"]);
+    let value = |ink: &str, tint: f64| match ink {
+        "Square" => tint * tint,
+        "Turned" => tint,
+        "Half" => tint / 2.0,
+        "Direct" if tint < 0.5 => 1.5 * tint,
+        "Direct" => 0.5 + 0.5 * tint,
+        other => panic!("{other}"),
+    };
+    let inks: Vec<&str> = hints
+        .dot_gains
+        .iter()
+        .map(|gain| gain.colorant.as_str())
+        .collect();
+    assert_eq!(
+        inks,
+        ["Square", "Turned", "Table", "Half", "Direct", "None"]
+    );
+    for DotGain { colorant, curve } in &hints.dot_gains {
+        match colorant.as_str() {
+            "Table" => assert_eq!(curve.len(), 3, "its own samples"),
+            "None" => assert!(curve.is_empty(), "no function"),
+            ink => {
+                assert_eq!(curve.len(), 256, "{ink}");
+                for (at, given) in curve.iter().enumerate() {
+                    let expected = value(ink, at as f64 / 255.0);
+                    assert!((given - expected).abs() < 1e-9, "{ink} at {at}: {given}");
+                }
+            }
+        }
+    }
+    let table = &hints.dot_gains[2].curve;
+    for (given, expected) in table.iter().zip([0.0, 0.2, 1.0]) {
+        assert!((given - expected).abs() < 1e-9, "{table:?}");
+    }
+    assert_eq!(intent.spectral_data.len(), 1);
+    assert_eq!(intent.spectral_data[0].colorant, "Gold");
+    let file = doc.cos().stream_decoded(intent.spectral_data[0].stream);
+    assert_eq!(file.expect("it decodes"), b"spectrum");
+    assert!(!intent.incomplete);
+}
+
+/// What says nothing that can be written is refused with the intent it is of.
+#[test]
+fn an_output_intent_is_refused_for_what_it_says_of_inks() {
+    let mut nowhere = elsewhere();
+    nowhere.urls.push(String::new());
+    let mut unordered = mixed();
+    unordered.printing_order.clear();
+    let mut builder = DocumentBuilder::with_version(2, 0);
+    builder.add_page(100.0, 100.0, |page| {
+        let intent = || NewOutputIntent::new(b"GTS_PDFX", "Custom");
+        for refused in [
+            intent().by_reference(ProfileReference::default()),
+            intent().by_reference(nowhere.clone()),
+            intent().mixing(MixingHints::default()),
+            intent().mixing(unordered.clone()),
+            intent().spectrum("", b"data".to_vec()),
+            intent().spectrum("Gold", Vec::new()),
+            intent()
+                .spectrum("Gold", b"one".to_vec())
+                .spectrum("Gold", b"two".to_vec()),
+        ] {
+            assert!(!page.output_intent(refused.clone()), "{refused:?}");
+        }
+    });
+    let doc = authored("an output intent refused for its inks", builder.finish());
+    assert!(doc.page(0).expect("a page").output_intents().is_empty());
+}
+
+/// 4 096 entries naming one intent whose hints have a curve for each of 64 inks, within
+/// `MAX_OUTPUT_INTENT_BYTES`: what is worked out for them is paid for as what is copied is.
+#[test]
+fn what_an_intent_says_of_inks_is_of_the_listings_budget() {
+    let gains: String = (0..64).map(|ink| format!("/Ink{ink} 5 0 R ")).collect();
+    let intent = format!(
+        "<< /S /GTS_PDFX /OutputConditionIdentifier (x) /MixingHints << /DotGain << {gains} >> >> >>"
+    );
+    let entries = 4_096;
+    let objects = [
+        format!(
+            "<< /Type /Catalog /Pages 2 0 R /OutputIntents [{}] >>",
+            "4 0 R ".repeat(entries)
+        ),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources << >> >>".to_owned(),
+        intent,
+        "<< /FunctionType 2 /Domain [0 1] /N 1 >>".to_owned(),
+    ];
+    let doc = Document::open(object_file(&objects)).expect("it opens");
+    let intents = doc.output_intents();
+    assert_eq!(intents.len(), entries, "every entry is listed");
+    let whole = intents
+        .iter()
+        .take_while(|intent| !intent.incomplete)
+        .count();
+    let values = |intent: &OutputIntent| -> usize {
+        let gains = intent
+            .mixing_hints
+            .iter()
+            .flat_map(|hints| &hints.dot_gains);
+        gains.map(|gain| gain.curve.len()).sum()
+    };
+    assert!((1..entries).contains(&whole), "{whole} are whole");
+    assert!(intents[..whole]
+        .iter()
+        .all(|intent| values(intent) == 64 * 256));
+    let held: usize = intents.iter().map(values).sum();
+    assert!(
+        held * size_of::<f64>() <= MAX_OUTPUT_INTENT_BYTES,
+        "{held} values"
+    );
+    assert!(intents[whole + 1..]
+        .iter()
+        .all(|intent| intent.incomplete && values(intent) == 0));
+}

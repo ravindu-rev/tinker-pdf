@@ -12,12 +12,20 @@
 //! `c48b363`) make `/OutputIntents` a 2.0 page entry, not inheritable, with
 //! Table 401's keys; the PDF Association's `pdf20examples` (at `c20f2c1`)
 //! carry a file whose page-level intent, in its own words, *"can override the
-//! output intent for the document in the catalog"*.
+//! output intent for the document in the catalog"*. The keys that PDF 2.0 adds to an
+//! intent are read by `output_intents/inks.rs`.
 
-use tinker_pdf_cos::{limits, CosDocument, Dict, ObjRef};
+use std::sync::Arc;
+
+use tinker_pdf_cos::{limits, CosDocument, Dict, MixingHints, ObjRef, ProfileReference, Resolve};
 
 use crate::copies::Copies;
+use crate::resources::PageResources;
 use crate::{Document, Page};
+
+mod inks;
+
+pub use inks::SpectralData;
 
 /// How many bytes one [`Document::output_intents`] or
 /// [`Page::output_intents`] listing may copy out of the document.
@@ -30,7 +38,9 @@ use crate::{Document, Page};
 /// cannot pay for reads as absent **and says so**:
 /// [`OutputIntent::incomplete`].
 ///
-/// A string costs its bytes before decoding and a name its bytes.
+/// A string costs its bytes before decoding and a name its bytes; of the lists
+/// that PDF 2.0 adds an entry costs what it is held in as well, and a dot gain
+/// what its function takes to work out.
 ///
 /// | | Bytes |
 /// | --- | --- |
@@ -71,10 +81,21 @@ pub struct OutputIntent {
     pub destination_profile: Option<ObjRef>,
     /// That stream's `/N`: how many components its colour space has.
     pub components: Option<u32>,
-    /// Whether a string or name this entry carries was left unread because
-    /// the listing had spent [`MAX_OUTPUT_INTENT_BYTES`]. The fields it would
-    /// have filled read `None`; the profile and its `/N` are read regardless,
-    /// because neither is a copy.
+    /// `/DestOutputProfileRef` (PDF 2.0): a profile that is not in the
+    /// document, by what tells it from others.
+    pub profile_reference: Option<ProfileReference>,
+    /// `/MixingHints` (PDF 2.0): how the inks are laid over one another. The
+    /// curve of a [`tinker_pdf_cos::DotGain`] has the function's own samples
+    /// where it is a table of them along a tint, and otherwise what it gives
+    /// for each tint of eight bits; one of no values is of a function that
+    /// cannot be read. Nothing here that draws or proofs a page goes by them.
+    pub mixing_hints: Option<MixingHints>,
+    /// `/SpectralData` (PDF 2.0): what light each of some inks sends back.
+    pub spectral_data: Vec<SpectralData>,
+    /// Whether something this entry says was left unread because the listing
+    /// had spent [`MAX_OUTPUT_INTENT_BYTES`]. The fields it would have filled
+    /// read `None`, or are short of it; the profile and its `/N` are read
+    /// regardless, because neither is a copy.
     pub incomplete: bool,
 }
 
@@ -86,9 +107,9 @@ impl Document {
     /// is not a dictionary is skipped; empty when the catalog has none.
     #[must_use]
     pub fn output_intents(&self) -> Vec<OutputIntent> {
-        let doc = &*self.inner;
+        let doc = &self.inner;
         doc.catalog()
-            .map(|catalog| intents_in(doc, &catalog))
+            .map(|catalog| all_of(doc, &catalog))
             .unwrap_or_default()
     }
 }
@@ -108,20 +129,35 @@ impl Page {
     /// the combination is the caller's.
     #[must_use]
     pub fn output_intents(&self) -> Vec<OutputIntent> {
-        let doc = &*self.doc;
+        let doc = &self.doc;
         match doc.get(self.inner.reference) {
             Ok(object) => object
                 .as_dict()
-                .map(|dict| intents_in(doc, dict))
+                .map(|dict| all_of(doc, dict))
                 .unwrap_or_default(),
             Err(_) => Vec::new(),
         }
     }
 }
 
+/// [`intents_in`], with what PDF 2.0 has an intent say of a profile elsewhere and
+/// of its inks.
+fn all_of(doc: &Arc<CosDocument>, holder: &Dict) -> Vec<OutputIntent> {
+    if !holder.contains_key(doc.intern(b"OutputIntents")) {
+        return Vec::new();
+    }
+    listed_in(doc, holder, Some(&inks::scope(doc)))
+}
+
 /// The `/OutputIntents` array of `holder`, read, within
-/// [`MAX_OUTPUT_INTENT_BYTES`].
+/// [`MAX_OUTPUT_INTENT_BYTES`], for what goes by the profiles: what an intent
+/// says of a profile elsewhere and of its inks is left out.
 pub(crate) fn intents_in(doc: &CosDocument, holder: &Dict) -> Vec<OutputIntent> {
+    listed_in(doc, holder, None)
+}
+
+/// The intents of `holder`, and with a `scope` to read functions in all that they say.
+fn listed_in(doc: &CosDocument, holder: &Dict, scope: Option<&PageResources>) -> Vec<OutputIntent> {
     let listed = doc.resolve_key(holder, doc.intern(b"OutputIntents"));
     let Some(entries) = listed.as_array() else {
         return Vec::new();
@@ -134,7 +170,9 @@ pub(crate) fn intents_in(doc: &CosDocument, holder: &Dict) -> Vec<OutputIntent> 
             let refused = copies.refused();
             let resolved = doc.resolve(entry);
             let intent = resolved.as_dict()?;
-            let destination_profile = intent.get_ref(doc.intern(b"DestOutputProfile"));
+            let destination_profile = intent.get(doc.intern(b"DestOutputProfile"));
+            let destination_profile =
+                destination_profile.and_then(|profile| doc.object_named(profile));
             let components = destination_profile.and_then(|profile| {
                 let stream = doc.get(profile).ok()?;
                 let dict = stream.as_dict()?;
@@ -147,7 +185,7 @@ pub(crate) fn intents_in(doc: &CosDocument, holder: &Dict) -> Vec<OutputIntent> 
             let output_condition = copies.text(doc, intent, b"OutputCondition");
             let registry_name = copies.text(doc, intent, b"RegistryName");
             let info = copies.text(doc, intent, b"Info");
-            Some(OutputIntent {
+            let mut read = OutputIntent {
                 subtype,
                 output_condition_identifier,
                 output_condition,
@@ -155,8 +193,17 @@ pub(crate) fn intents_in(doc: &CosDocument, holder: &Dict) -> Vec<OutputIntent> 
                 info,
                 destination_profile,
                 components,
+                profile_reference: None,
+                mixing_hints: None,
+                spectral_data: Vec::new(),
                 incomplete: copies.refused() > refused,
-            })
+            };
+            if let Some(scope) = scope {
+                let copies = &mut copies;
+                let mut inks = inks::Inks { doc, copies, scope };
+                inks.add(intent, &mut read);
+            }
+            Some(read)
         })
         .collect()
 }
@@ -186,7 +233,11 @@ pub(crate) fn proofing(
     let candidate = |intent: &OutputIntent| {
         subtype.is_none_or(|asked| intent.subtype.as_deref() == Some(asked))
     };
-    let own = page.output_intents();
+    let own = page.doc.get(page.inner.reference);
+    let own = own.ok().and_then(|page| page.as_dict().cloned());
+    let own = own
+        .map(|own| intents_in(&page.doc, &own))
+        .unwrap_or_default();
     let list = if own.iter().any(candidate) {
         own
     } else {

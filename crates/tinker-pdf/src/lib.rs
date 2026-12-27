@@ -281,7 +281,12 @@ pub use outline_matches::{
 };
 /// Output intents, the catalog's and (PDF 2.0) a page's: what
 /// `Document::output_intents` and `Page::output_intents` hand back.
-pub use output_intents::{OutputIntent, MAX_OUTPUT_INTENT_BYTES};
+///
+/// `ProfileReference` and `MixingHints`, with its `Solidity` and its `DotGain`, are what
+/// PDF 2.0 has one say of a profile elsewhere and of its inks, read and written
+/// ([`NewOutputIntent::by_reference`], [`NewOutputIntent::mixing`]); an ink's spectral data
+/// is a `SpectralData` where it is read and a `NewSpectralData` where it is written.
+pub use output_intents::{OutputIntent, SpectralData, MAX_OUTPUT_INTENT_BYTES};
 /// PDF/A conformance (ISO 19005), behind [`Document::validate_pdfa`].
 pub use pdfa::{
     Clause, ConformanceFinding, Coverage as PdfACoverage, FindingKind, Flavour, Level, Part,
@@ -444,6 +449,7 @@ pub use tinker_pdf_cos::{
 pub use tinker_pdf_cos::{
     ByteSource, CountingSource, ShreddedSource, SliceSource, SourceMiss, CHUNK_SIZE,
 };
+pub use tinker_pdf_cos::{DotGain, MixingHints, NewSpectralData, ProfileReference, Solidity};
 /// 9.6/9.7's font families and 9.9's `/FontFile*` keys, as [`Document::fonts`]
 /// reports them.
 ///
