@@ -72,8 +72,8 @@ impl Reader<'_, '_> {
     /// `element` and what it holds; `None` where other pages draw all of it.
     fn element(&mut self, element: &StructElement) -> Option<Nested> {
         let before = (self.found, self.elsewhere);
-        let known =
-            element.namespace.as_deref() == Some(MATHML_NAMESPACE) && is_name(&element.raw_type);
+        let known = element.namespace.as_deref() == Some(MATHML_NAMESPACE)
+            && is_of(ELEMENTS, &element.raw_type);
         // What is no element of the language groups what it holds.
         let name = if known { &element.raw_type } else { "mrow" };
         let mut whole = MathElement {
@@ -163,8 +163,7 @@ impl Reader<'_, '_> {
     }
 }
 
-/// The attributes of MathML an element states, those that markup can hold, each
-/// once.
+/// The attributes of MathML an element states, each once.
 fn attributes(element: &StructElement) -> Vec<(String, String)> {
     let mut seen = BTreeSet::new();
     element
@@ -172,14 +171,40 @@ fn attributes(element: &StructElement) -> Vec<(String, String)> {
         .iter()
         .filter(|owned| owned.namespace.as_deref() == Some(MATHML_NAMESPACE))
         .flat_map(|owned| &owned.entries)
-        .filter(|(name, _)| is_name(name) && name != "xmlns" && seen.insert(name.as_str()))
+        .filter(|(name, _)| is_of(ATTRIBUTES, name) && seen.insert(name.as_str()))
         .cloned()
         .collect()
 }
 
-/// Whether `name` is one MathML could give an element or an attribute: a
-/// letter, and letters, digits and hyphens after it.
-fn is_name(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_alphabetic())
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+/// Presentation MathML's elements (MathML 3 3.1.9, MathML Core 1.3), and those that
+/// keep another form of a formula beside it (MathML 3 5.1).
+const ELEMENTS: &str = "math mi mn mo ms mspace mtext \
+    menclose merror mfenced mfrac mpadded mphantom mroot mrow msqrt mstyle \
+    mmultiscripts mover mprescripts msub msubsup msup munder munderover none \
+    maligngroup malignmark mlabeledtr mtable mtd mtr \
+    mlongdiv mscarries mscarry msgroup msline msrow mstack \
+    maction annotation annotation-xml semantics";
+
+/// The attributes of those elements that say how a formula reads or is set. What else
+/// MathML lets an element state is of the document round it: its address there, its
+/// style, and where it goes or what it runs when it is pressed.
+const ATTRIBUTES: &str = "accent accentunder actiontype align alignmentscope alttext arg \
+    bevelled charalign charspacing close columnalign columnlines columnspacing columnspan \
+    columnwidth crossout decimalpoint denomalign depth dir display displaystyle \
+    edge encoding equalcolumns equalrows \
+    fence fontfamily fontsize fontstyle fontweight form frame framespacing groupalign height \
+    indentalign indentalignfirst indentalignlast indentshift indentshiftfirst \
+    indentshiftlast indenttarget infixlinebreakstyle intent \
+    largeop leftoverhang length linebreak linebreakmultchar linebreakstyle lineleading \
+    linethickness location longdivstyle lquote lspace \
+    mathbackground mathcolor mathsize mathvariant maxsize minlabelspacing minsize \
+    movablelimits mslinethickness notation numalign open overflow position \
+    rightoverhang rowalign rowlines rowspacing rowspan rquote rspace \
+    scriptlevel scriptminsize scriptsizemultiplier selection separator separators shift side \
+    stackalign stretchy subscriptshift superscriptshift symmetric voffset width";
+
+/// Whether `name` is one of `names`. Names are the file's to state, and what is written
+/// with them stands in other markup, where a reader knows more than these.
+fn is_of(names: &str, name: &str) -> bool {
+    names.split(' ').any(|known| known == name)
 }

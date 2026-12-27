@@ -3215,7 +3215,8 @@ Its `tree` is the formula as Presentation MathML, a `MathElement` of a name,
 attributes and either text or children from its `math` down, and
 `MathZone::mathml()` the same as markup. A stated formula's is what its elements
 state, a sign that is drawn by lines and no glyph what its marked content's
-`/ActualText` says it is. An inferred one's is built from the glyphs' sizes and
+`/ActualText` says it is; it has no name of an element or an attribute that
+Presentation MathML does not, whatever the file states. An inferred one's is built from the glyphs' sizes and
 places: its tokens, each letter in the style of its face; the scripts that hang
 on them, after a base or before it, one over the other, and scripts of scripts;
 what a delimiter and its partner enclose; fractions, and radicals with their

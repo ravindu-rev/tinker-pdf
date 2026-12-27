@@ -1888,6 +1888,56 @@ fn a_formulas_number_and_caption_are_none_of_its_characters() {
     assert!(right < 172.0, "its number is drawn at 172, not {right}");
 }
 
+/// The names of a formula's elements and attributes are the file's to state, and what
+/// is written with them stands in markup that knows more names than MathML's: one
+/// that MathML does not have groups what it holds, and an attribute that is not of the
+/// formula is left out, in the MathML and in the Markdown that has it.
+#[test]
+fn a_stated_formula_has_the_names_of_mathml_alone() {
+    let content = "BT /R 12 Tf 72 700 Td /mi << /MCID 0 >> BDC (x) Tj EMC \
+                   /mo << /MCID 1 >> BDC (=) Tj EMC /mn << /MCID 2 >> BDC (1) Tj EMC \
+                   /script << /MCID 3 >> BDC (alert\\(2\\)) Tj EMC ET";
+    let owned = |entries: &str| format!("/A << /O /NSO /NS 7 0 R {entries} >>");
+    let handler = owned("/onclick (alert\\(1\\)) /mathvariant (normal) /style (position:fixed)");
+    let going = owned("/href (javascript:alert\\(1\\)) /encoding (text/html) /onload (go\\(\\))");
+    let picture = mathml("img", "", &owned("/src (x) /onerror (alert\\(1\\))"));
+    let kids = [
+        mathml("mi", "0", &handler),
+        mathml(
+            "annotation-xml",
+            &format!("{} {picture}", mathml("svg", "1", "")),
+            &going,
+        ),
+        mathml(
+            "msup",
+            &format!("{} {}", mathml("mn", "2", ""), mathml("script", "3", "")),
+            "",
+        ),
+    ];
+    let formula = element(
+        "Formula",
+        &mathml("math", &kids.concat(), &owned("/tabindex 1")),
+        "",
+    );
+    let document = tagged(content, &formula);
+    assert_eq!(
+        stated_trees(&document, 0),
+        [
+            "<math><mi mathvariant=\"normal\">x</mi><annotation-xml encoding=\"text/html\">\
+          <mrow><mtext>=</mtext></mrow><mrow/></annotation-xml>\
+          <msup><mn>1</mn><mrow><mtext>alert(2)</mtext></mrow></msup></math>"
+        ]
+    );
+    let export = document.export(&tinker_pdf::export::ExportOptions::default());
+    let markdown = export.markdown();
+    assert!(markdown.contains("<math"), "{markdown}");
+    for named in [
+        "<script", "<img", "<svg", "onclick", "onerror", "onload", "href", "style",
+    ] {
+        assert!(!markdown.contains(named), "{named}: {markdown}");
+    }
+}
+
 /// A sign that lines draw, and no glyph, says what its sequence's property list
 /// states of it, once however often it is claimed; a glyph that has a stated text
 /// says that text and no more.

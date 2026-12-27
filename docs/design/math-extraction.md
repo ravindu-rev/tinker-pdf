@@ -324,9 +324,13 @@ operator whose limits stand over it and under it where the formula is not
 displayed (MathML Core 3.4.4), `linethickness="0"` on a fraction stacked with no
 rule. Text is escaped as XML 1.0 escapes it (§2.4). A formula the structure states
 is written as its elements state it: each with its attributes in the MathML
-namespace, its text what the page draws of it or its `/ActualText`; an element of
-another namespace is an `mrow` of what it holds, and one that other pages draw all
-of is left to them.
+namespace, its text what the page draws of it or its `/ActualText`; one that other
+pages draw all of is left to them. The names are MathML's own, for what is written
+goes into HTML and Markdown, where a name that a file made up would be markup of
+another kind: an element of another namespace, or of a name that Presentation MathML
+does not have, is an `mrow` of what it holds, and an attribute that says nothing of
+how the formula reads or is set, a handler or an address, is left out
+(`a_stated_formula_has_the_names_of_mathml_alone`).
 
 `MathZone::latex()` writes the same tree as LaTeX, a mathematics-mode string,
 `\[ … \]` for a displayed zone and `\( … \)` for an inline one. It writes the
