@@ -1127,8 +1127,8 @@ fn refused_by_hint(format: Option<&FontFormat>) -> Option<String> {
 /// collapsed with it — thirteen rules that all failed are thirteen rules, and
 /// [`super::ArchiveWarning::FontFace`]'s count is where that is said.
 #[doc(hidden)]
-pub fn load<R: Resources + ?Sized>(
-    book: &mut R,
+pub fn load(
+    book: &mut dyn Resources,
     faces: &[FontFace],
     identifier: Option<&str>,
     encryption: &Encryption,
@@ -1176,8 +1176,8 @@ pub fn load<R: Resources + ?Sized>(
 /// build that stopped at the first failure would lose every book that writes
 /// `url(x.woff2) format("woff2"), url(x.otf) format("opentype")` — which is
 /// what a modern producer writes, with the entry this build cannot use first.
-fn load_one<R: Resources + ?Sized>(
-    book: &mut R,
+fn load_one(
+    book: &mut dyn Resources,
     rule: &FontFace,
     identifier: Option<&str>,
     encryption: &Encryption,

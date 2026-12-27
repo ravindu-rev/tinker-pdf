@@ -358,14 +358,14 @@ impl Resources for NoResources {
 /// `RefCell` is not a shortcut: [`Ocf::read`] takes `&mut self` because
 /// inflating an entry spends the archive's budget, and the trait takes `&self`
 /// because a resolver is shared by a whole parse.
-pub(crate) struct Imports<'b, R: ?Sized> {
-    resources: RefCell<&'b mut R>,
+pub(crate) struct Imports<'b> {
+    resources: RefCell<&'b mut dyn Resources>,
     limits: Limits,
 }
 
-impl<'b, R: Resources + ?Sized> Imports<'b, R> {
+impl<'b> Imports<'b> {
     /// A resolver over `resources`, for one parse.
-    pub(crate) fn new(resources: &'b mut R, limits: Limits) -> Self {
+    pub(crate) fn new(resources: &'b mut dyn Resources, limits: Limits) -> Self {
         Imports {
             resources: RefCell::new(resources),
             limits,
@@ -373,7 +373,7 @@ impl<'b, R: Resources + ?Sized> Imports<'b, R> {
     }
 }
 
-impl<R: Resources + ?Sized> ImportResolver for Imports<'_, R> {
+impl ImportResolver for Imports<'_> {
     fn resolve(&self, href: &str, base: Option<&str>) -> Option<(String, Vec<u8>)> {
         // A sheet with no address of its own is a `<style>` element, and its
         // base is the document that holds it — which the caller put in `base`
@@ -487,8 +487,8 @@ pub struct Reading {
 /// walk. A markup failure is **not** an error — it is a
 /// [`super::xhtml::MarkupDefect`] on a partial tree, because a chapter that
 /// stops half way has still said most of itself.
-pub fn read_document<R: Resources + ?Sized>(
-    book: &mut R,
+pub fn read_document(
+    book: &mut dyn Resources,
     path: &str,
     bytes: &[u8],
     context: &Context<'_>,
@@ -526,8 +526,8 @@ pub fn markup(bytes: &[u8], limits: &tinker_pdf_xml::Limits) -> Dom {
 ///
 /// # Errors
 /// [`read_document`]'s.
-pub fn read_dom<R: Resources + ?Sized>(
-    book: &mut R,
+pub fn read_dom(
+    book: &mut dyn Resources,
     path: &str,
     dom: Dom,
     context: &Context<'_>,
@@ -653,8 +653,8 @@ impl AuthorSheets {
 /// property at the same specificity are decided by which came later, and a
 /// build that read every `<link>` before every `<style>` would get that
 /// backwards for calibre's books, which write both.
-pub(super) fn author_sheets<R: Resources + ?Sized>(
-    book: &mut R,
+pub(super) fn author_sheets(
+    book: &mut dyn Resources,
     path: &str,
     dom: &Dom,
     limits: &Limits,
@@ -934,8 +934,8 @@ impl Pictures {
 /// `css-content-3` §2.2 has a `url()` that names no picture *"represent nothing"*: no box,
 /// and the text round it is as if it were not there. It is reported as an `<img>` is, by
 /// its element.
-pub(super) fn pictures<'d, R: Resources + ?Sized, K: Reference<'d>>(
-    book: &mut R,
+pub(super) fn pictures<'d, K: Reference<'d>>(
+    book: &mut dyn Resources,
     path: &str,
     dom: &'d Dom,
     styles: &StyleTree,
@@ -1018,8 +1018,8 @@ impl<'d> From<&'d str> for PictureName<'d> {
 ///
 /// What an `<object>` names is something else where the publication says so, or, where that
 /// says nothing, the element's own `type` (HTML §4.8.7, the type of the resource).
-fn names_picture<'d, R: Resources + ?Sized>(
-    book: &R,
+fn names_picture<'d>(
+    book: &dyn Resources,
     path: &str,
     node: &'d Node,
     limits: &Limits,
@@ -1132,9 +1132,9 @@ impl<K: Borrow<str> + Eq + Hash> PictureFiles<K> {
     }
 
     /// One reference, resolved and read, or the reason it was not.
-    fn read<'d, R: Resources + ?Sized>(
+    fn read<'d>(
         &mut self,
-        book: &mut R,
+        book: &mut dyn Resources,
         path: &str,
         name: PictureName<'d>,
         orientation: Orienting,
@@ -1154,9 +1154,9 @@ impl<K: Borrow<str> + Eq + Hash> PictureFiles<K> {
 
     /// The same of one in a stylesheet, which is relative to that, or to the document at
     /// `path` where the style is in the document.
-    fn read_styled<R: Resources + ?Sized>(
+    fn read_styled(
         &mut self,
-        book: &mut R,
+        book: &mut dyn Resources,
         path: &str,
         image: &ImageRef,
         orientation: Orienting,
@@ -1177,10 +1177,10 @@ impl<K: Borrow<str> + Eq + Hash> PictureFiles<K> {
     ///
     /// It is what the reference names, or, where that is not drawn, the first in its place
     /// that is ([`Resources::fallback`]); and where none of them is, why the first was not.
-    fn shown<R: Resources + ?Sized>(
+    fn shown(
         &mut self,
         named: Option<Named>,
-        book: &mut R,
+        book: &mut dyn Resources,
         (base, name): (&str, PictureName<'_>),
         orientation: Orienting,
         limits: &Limits,

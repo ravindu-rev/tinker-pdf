@@ -1515,8 +1515,8 @@ fn scaled_for_formulas(initial: &ComputedStyle, dom: &xhtml::Dom) -> Option<Comp
 /// Which face that is depends on the faces the book brings, and those are known
 /// by the sheets the first reading read. A chapter the second reading refuses
 /// at a cap keeps the first (ruling 2), its scripts at the other face's sizes.
-fn scale_formulas<R: read::Resources + ?Sized>(
-    resources: &mut R,
+fn scale_formulas(
+    resources: &mut dyn read::Resources,
     chapters: &mut [Chapter],
     faces: &FaceSet,
     context: &read::Context<'_>,
@@ -1588,8 +1588,8 @@ struct PassOne<'a> {
 /// the book's own — which is how a run naming that family is set in it.
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "svg")]
-fn read_svg<R: read::Resources + ?Sized>(
-    resources: &mut R,
+fn read_svg(
+    resources: &mut dyn read::Resources,
     path: &str,
     bytes: &[u8],
     page: (f64, f64),
@@ -1649,8 +1649,8 @@ fn read_svg<R: read::Resources + ?Sized>(
 /// the first did not joins them, after the item's last.
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "svg")]
-fn measure_svg<R: read::Resources + ?Sized>(
-    resources: &mut R,
+fn measure_svg(
+    resources: &mut dyn read::Resources,
     path: &str,
     bytes: &[u8],
     page: (f64, f64),
@@ -1712,13 +1712,13 @@ fn measure_svg<R: read::Resources + ?Sized>(
 /// document's path in for it. The SVG leaf has no path to hand in (ruling 8),
 /// so this fills it in: a `<style>` element's base is the document's.
 #[cfg(feature = "svg")]
-struct SvgImports<'b, R: ?Sized> {
-    imports: read::Imports<'b, R>,
+struct SvgImports<'b> {
+    imports: read::Imports<'b>,
     path: &'b str,
 }
 
 #[cfg(feature = "svg")]
-impl<R: read::Resources + ?Sized> tinker_pdf_css::ImportResolver for SvgImports<'_, R> {
+impl tinker_pdf_css::ImportResolver for SvgImports<'_> {
     fn resolve(&self, href: &str, base: Option<&str>) -> Option<(String, Vec<u8>)> {
         self.imports.resolve(href, Some(base.unwrap_or(self.path)))
     }
@@ -1729,8 +1729,8 @@ impl<R: read::Resources + ?Sized> tinker_pdf_css::ImportResolver for SvgImports<
 ///
 /// `path` is what the document's own references resolve against and `name` is
 /// what a warning about it says; for a book they are the same container path.
-fn read_markup<R: read::Resources + ?Sized>(
-    resources: &mut R,
+fn read_markup(
+    resources: &mut dyn read::Resources,
     path: &str,
     name: &str,
     dom: xhtml::Dom,
@@ -1902,8 +1902,8 @@ struct Setting {
 impl Setting {
     /// That of the document `name`, whose references resolve against `base`
     /// where it states one.
-    fn of<R: read::Resources + ?Sized>(
-        resources: &mut R,
+    fn of(
+        resources: &mut dyn read::Resources,
         name: &str,
         base: Option<&str>,
         sheet: &Sheet<'_>,
@@ -1993,8 +1993,8 @@ fn spread_without_joining(style: &ComputedStyle, text: &str) -> bool {
 
 /// One content document, read and laid out as a book whose spine is one item
 /// long, and written into `builder`: [`compose`], and [`Composed::write`].
-pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
-    resources: &mut R,
+pub(crate) fn lay_out_one(
+    resources: &mut dyn read::Resources,
     builder: &mut DocumentBuilder,
     name: &str,
     content: Loose<'_>,
@@ -2006,8 +2006,8 @@ pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
 
 /// Content documents as the chapters of one book, each on pages of its own, by its
 /// name: [`lay_out_one`] of them all, by one sheet and out of one budget.
-pub(crate) fn lay_out_all<R: read::Resources + ?Sized>(
-    resources: &mut R,
+pub(crate) fn lay_out_all(
+    resources: &mut dyn read::Resources,
     builder: &mut DocumentBuilder,
     contents: Vec<(String, Loose<'_>)>,
     sheet: &Sheet<'_>,
@@ -2117,9 +2117,9 @@ impl Composed {
     }
 
     /// Writes it into `builder`: pass 4 of [`synthesise`], and the pages.
-    pub(crate) fn write<R: read::Resources + ?Sized>(
+    pub(crate) fn write(
         &mut self,
-        resources: &mut R,
+        resources: &mut dyn read::Resources,
         builder: &mut DocumentBuilder,
         limits: &Limits,
     ) -> Laid {
@@ -2144,18 +2144,18 @@ impl Composed {
     /// through on: a colour that is, as white paper has it
     /// ([`paint::Effects::on_paper`]). What was tolerated in it is what
     /// [`Composed::write`] has.
-    pub(crate) fn write_on_paper<R: read::Resources + ?Sized>(
+    pub(crate) fn write_on_paper(
         &mut self,
-        resources: &mut R,
+        resources: &mut dyn read::Resources,
         builder: &mut DocumentBuilder,
         limits: &Limits,
     ) {
         self.written(resources, builder, limits, true, &mut Vec::new());
     }
 
-    fn written<R: read::Resources + ?Sized>(
+    fn written(
         &mut self,
-        resources: &mut R,
+        resources: &mut dyn read::Resources,
         builder: &mut DocumentBuilder,
         limits: &Limits,
         on_paper: bool,
@@ -2195,8 +2195,8 @@ impl Composed {
 /// the item every warning about it names; the first `<base href>` of the
 /// markup moves what they resolve against first
 /// ([`read::Resources::rebase`]).
-pub(crate) fn compose<R: read::Resources + ?Sized>(
-    resources: &mut R,
+pub(crate) fn compose(
+    resources: &mut dyn read::Resources,
     name: &str,
     content: Loose<'_>,
     sheet: &Sheet<'_>,
@@ -2207,8 +2207,8 @@ pub(crate) fn compose<R: read::Resources + ?Sized>(
 
 /// [`compose`] of content documents that are the chapters of one book, each by its
 /// name.
-fn compose_all<R: read::Resources + ?Sized>(
-    resources: &mut R,
+fn compose_all(
+    resources: &mut dyn read::Resources,
     contents: Vec<(String, Loose<'_>)>,
     sheet: &Sheet<'_>,
     limits: &Limits,
@@ -2398,8 +2398,8 @@ fn compose_all<R: read::Resources + ?Sized>(
 ///
 /// # Errors
 /// What the style sheet or the cascade is refused for.
-pub(crate) fn styled<R: read::Resources + ?Sized>(
-    resources: &mut R,
+pub(crate) fn styled(
+    resources: &mut dyn read::Resources,
     name: &str,
     dom: xhtml::Dom,
     sheet: &Sheet<'_>,
@@ -2608,8 +2608,8 @@ fn set_lines(
 /// `on_paper` whether the pages are for where nothing may be seen through
 /// ([`paint::Effects::on_paper`]).
 #[allow(clippy::too_many_arguments)]
-fn write_chapters<R: read::Resources + ?Sized>(
-    resources: &mut R,
+fn write_chapters(
+    resources: &mut dyn read::Resources,
     builder: &mut DocumentBuilder,
     chapters: &mut [Chapter],
     faces: &FaceSet,
@@ -2823,9 +2823,9 @@ impl Written {
 
     /// Writes the pages of `chapters`, those there are to write
     /// ([`Chapter::written`]), into `builder`.
-    fn write<R: read::Resources + ?Sized>(
+    fn write(
         &mut self,
-        resources: &mut R,
+        resources: &mut dyn read::Resources,
         builder: &mut DocumentBuilder,
         chapters: &[Chapter],
         faces: &FaceSet,
@@ -2872,9 +2872,9 @@ impl Written {
             reason = "what a drawing names is read as it is drawn"
         )
     )]
-    fn write_chapter<R: read::Resources + ?Sized>(
+    fn write_chapter(
         &mut self,
-        resources: &mut R,
+        resources: &mut dyn read::Resources,
         builder: &mut DocumentBuilder,
         chapters: &[Chapter],
         spine_at: usize,
@@ -3547,9 +3547,9 @@ impl Written {
 
     /// Reads, decodes and registers every background image that a chapter's
     /// pages draw, and notes by element which ones do not reach the page.
-    fn register_backgrounds<R: read::Resources + ?Sized>(
+    fn register_backgrounds(
         &mut self,
-        resources: &mut R,
+        resources: &mut dyn read::Resources,
         builder: &mut DocumentBuilder,
         chapter: &Chapter,
         spine_at: usize,
@@ -3597,8 +3597,8 @@ impl Written {
 /// that is drawn there, the first in its place that is
 /// ([`read::Resources::fallback`]).
 #[cfg(feature = "svg")]
-fn svg_image<R: read::Resources + ?Sized>(
-    resources: &mut R,
+fn svg_image(
+    resources: &mut dyn read::Resources,
     source: &str,
     href: &str,
     limits: &Limits,
@@ -3697,9 +3697,9 @@ impl Backgrounds {
 
     /// Has the pages of `part` have the image that a reference written against
     /// `base` names, or says why they do not.
-    fn read<R: read::Resources + ?Sized>(
+    fn read(
         &mut self,
-        resources: &mut R,
+        resources: &mut dyn read::Resources,
         builder: &mut DocumentBuilder,
         (base, href, orientation): (&str, &str, Orienting),
         limits: &Limits,
@@ -3735,9 +3735,9 @@ impl Backgrounds {
     /// One background reference, fetched against the sheet that wrote it, or, where
     /// what it names is not drawn, the first picture in its place that is
     /// ([`read::Resources::fallback`]).
-    fn read_file<R: read::Resources + ?Sized>(
+    fn read_file(
         &mut self,
-        resources: &mut R,
+        resources: &mut dyn read::Resources,
         builder: &mut DocumentBuilder,
         (base, href, orientation): (&str, &str, Orienting),
         limits: &Limits,

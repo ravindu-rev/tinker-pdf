@@ -709,8 +709,8 @@ impl Stream {
     /// # Errors
     /// The document refused as a whole one is whose caller's style sheet is
     /// ([`SpineDefect::NotStyled`]).
-    pub(crate) fn begin<R: read::Resources + ?Sized>(
-        resources: &mut R,
+    pub(crate) fn begin(
+        resources: &mut dyn read::Resources,
         builder: &mut DocumentBuilder,
         dom: &Dom,
         sheet: &Sheet<'_>,
@@ -797,9 +797,9 @@ impl Stream {
     ///
     /// # Errors
     /// [`Refused`]: no page of this part is written, and there is no next one.
-    pub(crate) fn part<R: read::Resources + ?Sized>(
+    pub(crate) fn part(
         &mut self,
-        resources: &mut R,
+        resources: &mut dyn read::Resources,
         builder: &mut DocumentBuilder,
         dom: Dom,
         table: usize,
