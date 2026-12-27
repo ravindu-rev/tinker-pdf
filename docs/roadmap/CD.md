@@ -197,7 +197,7 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 
 ## CD-14 — Language-conditional CSS data
 
-**Language-conditional CSS data**: `quotes: auto` per language, `text-transform` in Lithuanian, Turkish and Azeri, `full-width` and `full-size-kana`
+**Language-conditional CSS data**: `text-transform` in Lithuanian, Turkish and Azeri, `full-width` and `full-size-kana`
 
 **Exit criterion.** each held to its specification's tables, vendored under an admitted licence
 
@@ -205,7 +205,6 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| CD-14.1 | build | `quotes: auto` per language from HTML's per-language table, vendored under a licence the allowlist admits. | `crates/tinker-pdf-css/src/counter.rs`, `crates/tinker-pdf-css/data/quotes` (new), `THIRDPARTY.md`, `crates/tinker-pdf/tests/epub_reftest.rs` | Each language's marks equal the table's on reftest pairs; the count against `quotes` stops firing; in the default and `bundled-fonts` builds. | H-116 |
 | CD-14.2 | build | `text-transform` in Lithuanian, Turkish and Azeri from the special-casing data, and `full-width` and `full-size-kana` from their specification's tables. | `crates/tinker-pdf-layout/src/case.rs`, `crates/tinker-pdf-unicode/src/unicode.rs`, `THIRDPARTY.md`, `crates/tinker-pdf/tests/epub_reftest.rs` | Each mapping equals its table's on reftest pairs; the refusals by value stop firing. | H-116 |
 
 ## CD-15 — Replaced-element and pseudo-element remainder

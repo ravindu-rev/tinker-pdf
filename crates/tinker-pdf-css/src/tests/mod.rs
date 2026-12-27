@@ -8,6 +8,7 @@ mod font_face;
 mod parser;
 mod part;
 mod pseudo;
+mod quotes;
 mod selector;
 mod tokenizer;
 

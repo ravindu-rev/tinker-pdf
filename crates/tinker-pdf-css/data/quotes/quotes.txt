@@ -1,0 +1,26 @@
+« » “ ” ast blo bm br ca cv dyo el es-us eu ewo ie it kab kk lij mg mua nnh plt pms pt-ao pt-ch pt-cv pt-gq pt-gw pt-lu pt-mo pt-mz pt-pt pt-st pt-tl sc sg src ti
+「 」 『 』 ja yue zh-au zh-bn zh-cmn-hant zh-gb zh-gf zh-hant zh-hk zh-id zh-mo zh-pa zh-pf zh-ph zh-sr zh-th zh-tw zh-us zh-vn zh-yue
+„ “ ‚ ‘ bs-cyrl bxk cs de dsb ekk et hr hsb i-lux is ksh lb luy mk nds scr sk sl
+« » ‹ › am az-cyrl az-ru drw fa fr-ch gsw jgo kkj mzn pes rm tnf wae
+« » ‘ ’ ady dua el-polyton kbd ksf nb nn no rw
+“ ” ‘ ’ ff-adlm uz-af uz-arab uz-cn uz-cyrl
+« » „ “ bas be bua bxr ky os ru sah tyv uk
+» « › ‹ kk-af kk-arab kk-cn kk-ir kk-mn ug
+” ” ’ ’ fi he iw ji lag rn se sn sv ydd yi
+” “ ’ ‘ ar arb cld lld syr ur
+„ ” ’ ’ cnr scc sh sr
+« » « » fr hy oc yav
+‘ ’ “ ” fur ia ti-er
+„ ” « » mo nmg pl ro
+„ ” ‚ ’ agq ff fuc
+„ “ „ “ bg lt prg
+« » „ ” shi zgh
+“ ” ’ ‘ uz uzn
+„ ” » « hu szl
+« » ” “ fr-ca
+“ ” “ ” tk tn
+‘ ’ ‘ ’ nl
+“ ’ “ ” st
+“ ” « » eo
+„ “ « » ka
+„ ” ‘ ’ bs

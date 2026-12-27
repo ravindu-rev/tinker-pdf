@@ -61,6 +61,7 @@ fails the same allowlist a crate licence would.
 | `crates/tinker-pdf-font-fallback-music/data/noto` | notofonts.github.io at `3460ae9`, the Regular of Noto Music and of Noto Znamenny Musical Notation, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-font-fallback-symbols/data/noto` | notofonts.github.io at `3460ae9`, the Regular of each of the five symbol families, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-content/data/cldr` | CLDR's `Latin-ASCII` transform, `common/transforms/Latin-ASCII.xml` from [unicode-org/cldr](https://github.com/unicode-org/cldr) at tag `release-49`, commit `96e54b2` (2026-10-21) | `Unicode-3.0` |
+| `crates/tinker-pdf-css/data/quotes` | The quotation marks of each locale, cut from the `delimiters` of [CLDR 49](https://www.unicode.org/Public/cldr/49/), the same release | `Unicode-3.0` |
 
 ### `crates/tinker-pdf-font/data/cmap-resources`
 
@@ -2054,6 +2055,41 @@ Unicode-3.0` — the licence the UCD trees carry, which `deny.toml`'s allowlist
 already admits. The transform is data of the repository and not the
 specification, so it is that grant's, and its permission notice travels with
 it in `LICENSE`, as the licence's condition (a) asks.
+
+### `crates/tinker-pdf-css/data/quotes`
+
+The quotation marks of each locale of the Unicode Common Locale Data Repository, which
+`quotes: auto` has in a text of its language (`css-content-3` §2.4.1, whose note names the
+repository as where such marks are kept). `tinker_pdf_css::quotes` reads the table where a
+mark is asked for, and it is in every build.
+
+Cut from release 49's `core.zip`
+(`https://www.unicode.org/Public/cldr/49/core.zip`, 37 372 589 bytes, SHA-256
+`78403d8d6fb1fed6e208bf9001bf5be00bb5abfd9f8110dae062bf49309d6a89`), of which the whole tree
+is a hundred times what the marks are. Each line of `quotes.txt` is one system of marks, the
+`quotationStart`, `quotationEnd`, `alternateQuotationStart` and `alternateQuotationEnd` of a
+`delimiters` element, and after them the tags that have it, in lower case with hyphens. They
+are:
+
+- each locale of `common/main` with the marks that it resolves to: its own, in no lesser
+  draft status than *contributed*, and where it states none its parent's, which is that of
+  `supplementalData.xml`'s `parentLocales`, `root` for a language in a script that is not its
+  likely one, and otherwise the locale without the last part of its name;
+- a language and region that `likelySubtags.xml` gives another script than the language has by
+  itself, such as `zh-tw`, with the marks of the locale in that script;
+- a tag of `supplementalMetadata.xml`'s `languageAlias` that is deprecated, legacy or of a
+  language in a macrolanguage, with the marks of what replaces it.
+
+A tag that has the marks of the one it is cut down to is left out, as is one that has the
+root locale's and is cut down to nothing. The lines are the longest first.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `quotes.txt` | 1 128 | `1888a079db851fac51dd7760b5c6fdfa83d44927725e3aeba7275426d8b9f11e` |
+| `LICENSE` | 3 193 | `65eb33419e22a297550a811b5b535f5e532f9a7e0114b516c0ea18afd53c3804` |
+
+**The licence** is that of the transform above, by the same file of the repository: the
+marks are its data and not its specification.
 
 ### `crates/tinker-pdf-archive/data/zstd-golden`
 

@@ -349,13 +349,12 @@ fn quotes_reads_pairs_none_and_auto() {
 
 /// **The quote depth is the document's**: an open mark is the pair at the
 /// current depth, the last pair past the list; a close lowers it first; a
-/// close at zero produces nothing and does not go negative; `no-open-quote`
-/// moves the depth without a mark; and under `auto` nothing is drawn and each
-/// box that asked is counted against `quotes`.
+/// close at zero produces nothing and does not go negative; and `no-open-quote`
+/// moves the depth without a mark, as every keyword does under `none`.
 #[test]
 fn quote_keywords_walk_one_depth_across_the_document() {
     // 0 body; 1 p (close at zero), 2 q, 3 q inside 2, 4 q inside 3, 5 p
-    // (no-open-quote), 6 q after it, 7 em (auto).
+    // (no-open-quote), 6 q after it, 7 em (none).
     let nodes = tree(&[
         ("body", None),
         ("p", Some(0)),
@@ -373,7 +372,7 @@ fn quote_keywords_walk_one_depth_across_the_document() {
          p::before { content: close-quote \"|\" } \
          q::before { content: open-quote } q::after { content: close-quote } \
          .n::after { content: no-open-quote } \
-         em { quotes: auto } em::before { content: open-quote \"x\" }",
+         em { quotes: none } em::before { content: open-quote \"x\" }",
         &nodes,
     );
     let text = |at: usize, which: PseudoElement| {
@@ -396,15 +395,6 @@ fn quote_keywords_walk_one_depth_across_the_document() {
     // The second p's ::after opened a level with no mark, so the next q is at
     // depth one.
     assert_eq!(text(6, PseudoElement::Before), "(");
-    assert_eq!(text(7, PseudoElement::Before), "x", "auto draws no mark");
-    assert_eq!(
-        styles
-            .report
-            .unsupported
-            .iter()
-            .find(|(name, _)| *name == "quotes")
-            .map(|(_, count)| *count),
-        Some(1),
-        "one box met `auto`"
-    );
+    assert_eq!(text(7, PseudoElement::Before), "x", "none draws no mark");
+    assert_eq!(styles.report.unsupported, []);
 }

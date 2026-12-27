@@ -1053,7 +1053,6 @@ const UNIMPLEMENTED_CEILINGS: &[(&str, usize)] = &[
     ("font", 435),
     ("white-space", 243),
     ("word-wrap", 81),
-    ("quotes", 6),
 ];
 
 /// **What the fetched books ask of CSS that this build does not lay out**,

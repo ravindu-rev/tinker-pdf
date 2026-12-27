@@ -1420,7 +1420,7 @@ fn cascade_with<E: Element>(
 
     // `css-lists-3` §4.5, over the finished styles. See [`crate::counter`]
     // for why it is a walk of its own.
-    crate::counter::resolve(elements, &styles, &mut generated, &mut reports, budget)?;
+    crate::counter::resolve(elements, &styles, &mut generated, budget)?;
     note_flattened_opacity(elements, &styles, &mut reports);
     note_unturned_direction(elements, &styles, &mut reports);
     note_fixed_under_transform(elements, &styles, &mut reports);

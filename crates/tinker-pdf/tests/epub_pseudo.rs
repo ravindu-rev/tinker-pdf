@@ -458,9 +458,8 @@ fn a_generated_picture_that_is_not_there_is_left_out_by_name() {
 /// Latin digits would be a plausible wrong page.
 /// [`counter_and_counters_number_the_generated_boxes`] is their positive half.
 ///
-/// **The four quote keywords left it the same day** with `quotes`, and what is
-/// left of them is counted against `quotes` rather than `content`:
-/// [`a_quote_keyword_under_quotes_auto_is_a_gap_in_quotes`].
+/// The four quote keywords are of `quotes`:
+/// [`a_quote_keyword_under_quotes_auto_has_the_marks_of_the_language`].
 #[test]
 fn the_refused_content_families_are_named() {
     use tinker_pdf::ArchiveWarning;
@@ -500,31 +499,24 @@ fn the_refused_content_families_are_named() {
     );
 }
 
-/// **`quotes: auto` is the one value of `quotes` this build does not
-/// resolve**, and a quote keyword that meets it is counted against `quotes`
-/// and draws nothing — the marks are a per-language table this build does not
-/// carry, and English marks in a French book are a plausible wrong page.
+/// **`quotes: auto` has the marks of the language of the text round the box**
+/// (`css-content-3` §2.4.1), and nothing of it is a gap: a `<q>` in a book in
+/// French has French marks, and one that says which it wants has those.
 #[test]
-fn a_quote_keyword_under_quotes_auto_is_a_gap_in_quotes() {
-    use tinker_pdf::ArchiveWarning;
+fn a_quote_keyword_under_quotes_auto_has_the_marks_of_the_language() {
+    let quoted = r#"<p>a <q>b <q lang="en">c</q></q></p>"#;
+    let french = format!(r#"<div lang="fr">{quoted}</div>"#);
     let doc = converted(
-        "a quote keyword under quotes auto is a gap in quotes",
-        Document::open(book("p { margin: 0 }", "<p><q>body</q></p>")).expect("a book"),
+        "a quote keyword under quotes auto has the marks of the language",
+        Document::open(book("p { margin: 0 }", &french)).expect("a book"),
     );
-    let warnings = doc.archive().expect("a report").warnings().to_vec();
-    assert!(
-        warnings.iter().any(|w| matches!(
-            w,
-            ArchiveWarning::UnimplementedProperty { property, elements: 2 } if *property == "quotes"
-        )),
-        "a `<q>`'s two marks under `auto` were not counted against `quotes`: {warnings:?}"
-    );
-    assert_eq!(text_of("p { margin: 0 }", "<p><q>body</q></p>"), "body");
-    // A book that says which marks it wants gets them.
-    assert_eq!(
-        text_of("q { quotes: \"\u{ab}\" \"\u{bb}\" }", "<p><q>body</q></p>"),
-        "\u{ab}body\u{bb}"
-    );
+    assert_eq!(doc.archive().expect("a report").warnings(), []);
+    let read = |style: &str, body: &str| text_of(&format!("p {{ margin: 0 }} {style}"), body);
+    assert_eq!(read("", &french), "a \u{ab}b \u{ab}c\u{bb}\u{bb}");
+    assert_eq!(read("", quoted), "a \u{201c}b \u{2018}c\u{2019}\u{201d}");
+    let stated = "q { quotes: '[' ']' }";
+    assert_eq!(read(stated, &french), "a [b [c]]");
+    assert_eq!(read("q { quotes: none }", &french), "a b c");
 }
 
 /// **`counter()` and `counters()` read `css-lists-3` §4's counter tree**, on

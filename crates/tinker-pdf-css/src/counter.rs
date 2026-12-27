@@ -50,9 +50,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::cascade::{ComputedStyle, Generated, PseudoBox, Reports, StyleTree};
+use crate::cascade::{ComputedStyle, Generated, Language, PseudoBox, StyleTree};
 use crate::part;
 use crate::property::{ContentItem, Display, ListStyleType, QuoteKeyword, Quotes};
+use crate::quotes::pairs_of;
 use crate::{Budget, Element, Refusal};
 
 /// The counter `display: list-item` increments without being asked,
@@ -92,8 +93,6 @@ struct Scope {
     /// number for the whole document, which is what makes a `<q>` inside a
     /// `<q>` take the second pair.
     quote_depth: usize,
-    /// Whether a quote keyword met `quotes: auto` in the box being resolved.
-    auto_quoted: bool,
     /// Whether something in a list left the depth other than it was before it.
     is_quote_moved: bool,
     /// Whether the walk is in an element of a list, and whether it is in one that every
@@ -300,9 +299,15 @@ impl Scope {
     /// the last pair where the depth is past the list — and then the depth
     /// rises; a close lowers it first and then takes that level's close mark,
     /// and a close at depth zero produces nothing and stays at zero. Under
-    /// `auto` the depth still moves, so the marks a later `quotes` declares
-    /// sit at the depth the document says.
-    fn quote(&mut self, keyword: QuoteKeyword, quotes: &Quotes) -> String {
+    /// `none` the depth still moves, so the marks a later `quotes` declares
+    /// sit at the depth the document says. Under `auto` the pairs are those of
+    /// the `language`.
+    fn quote(
+        &mut self,
+        keyword: QuoteKeyword,
+        quotes: &Quotes,
+        language: Option<&Language>,
+    ) -> String {
         let pick = |depth: usize, open: bool| -> String {
             match quotes {
                 Quotes::Pairs(pairs) => pairs
@@ -310,13 +315,14 @@ impl Scope {
                     .or(pairs.last())
                     .map(|(o, c)| if open { o.clone() } else { c.clone() })
                     .unwrap_or_default(),
-                Quotes::None | Quotes::Auto => String::new(),
+                Quotes::Auto => {
+                    let [outer, inner] = pairs_of(language.map(Language::as_str));
+                    let (o, c) = if depth == 0 { outer } else { inner };
+                    String::from(if open { o } else { c })
+                }
+                Quotes::None => String::new(),
             }
         };
-        let marks = matches!(keyword, QuoteKeyword::Open | QuoteKeyword::Close);
-        if marks && *quotes == Quotes::Auto {
-            self.auto_quoted = true;
-        }
         match keyword {
             QuoteKeyword::Open => {
                 let mark = pick(self.quote_depth, true);
@@ -341,15 +347,26 @@ impl Scope {
         }
     }
 
-    /// Writes what a generated box's `content` comes to: its text, and where in
-    /// that its pictures are.
+    /// Writes what the `content` of a box that the element at `at` generates comes to: its
+    /// text, and where in that its pictures are.
+    ///
+    /// Its quotation marks are those that the text round the element has, where they are left
+    /// to its language: *"the content language of the parent (or, if there is no parent, of the
+    /// element itself)"* (`css-content-3` §2.4.1), so that a quotation in another language than
+    /// what it is in has the marks of that (§2.4.2's note).
     fn write<E: Element>(
         &mut self,
         generated: &mut PseudoBox,
-        element: &E,
-        owner: Option<usize>,
+        (elements, styles): (&[E], &[ComputedStyle]),
+        at: usize,
         budget: &mut Budget,
     ) -> Result<(), Refusal> {
+        let owner = Some(at);
+        let Some(element) = elements.get(at) else {
+            return Ok(());
+        };
+        let around = styles.get(element.parent().unwrap_or(at));
+        let language = around.and_then(|style| style.language.as_ref());
         let quotes = &generated.style.quotes;
         let mut text = String::new();
         let mut pictures = Vec::new();
@@ -368,7 +385,7 @@ impl Scope {
                     if matches!(keyword, QuoteKeyword::Open | QuoteKeyword::Close) {
                         self.is_known(self.is_quote_moved)?;
                     }
-                    text.push_str(&self.quote(*keyword, quotes));
+                    text.push_str(&self.quote(*keyword, quotes, language));
                 }
                 ContentItem::Counters {
                     name,
@@ -413,12 +430,11 @@ pub(crate) fn resolve<E: Element>(
     elements: &[E],
     styles: &[ComputedStyle],
     generated: &mut [Generated],
-    reports: &mut Reports,
     budget: &mut Budget,
 ) -> Result<(), Refusal> {
-    let (mut scope, mut open) = walk(elements, styles, generated, elements.len(), reports, budget)?;
+    let (mut scope, mut open) = walk((elements, styles), generated, elements.len(), budget)?;
     while let Some(top) = open.pop() {
-        finish(elements, generated, &mut scope, top, reports, budget)?;
+        finish((elements, styles), generated, &mut scope, top, budget)?;
     }
     Ok(())
 }
@@ -433,14 +449,12 @@ pub(crate) fn before<E: Element>(
     let StyleTree {
         styles, generated, ..
     } = tree;
-    // What it writes is what is there, and what it could not honour is told of.
-    let mut told = Reports::of(elements);
-    let (mut scope, mut open) = walk(elements, styles, generated, index, &mut told, budget)?;
+    // What it writes is what is there.
+    let of = (elements, styles.as_slice());
+    let (mut scope, mut open) = walk(of, generated, index, budget)?;
     let element = elements.get(index);
     let parent = element.and_then(Element::parent);
-    close_to(
-        parent, elements, generated, &mut scope, &mut open, &mut told, budget,
-    )?;
+    close_to(parent, of, generated, &mut scope, &mut open, budget)?;
     if let Some(passed) = element.and_then(Element::passed) {
         // Nothing more than what was gone before this part is before the element.
         scope.restore(&passed.counters, &open);
@@ -449,14 +463,12 @@ pub(crate) fn before<E: Element>(
 }
 
 /// Ends the elements that are open down to `parent`.
-#[allow(clippy::too_many_arguments)]
 fn close_to<E: Element>(
     parent: Option<usize>,
-    elements: &[E],
+    of: (&[E], &[ComputedStyle]),
     generated: &mut [Generated],
     scope: &mut Scope,
     open: &mut Vec<Open>,
-    reports: &mut Reports,
     budget: &mut Budget,
 ) -> Result<(), Refusal> {
     while let Some(&top) = open.last() {
@@ -464,7 +476,7 @@ fn close_to<E: Element>(
             break;
         }
         open.pop();
-        finish(elements, generated, scope, top, reports, budget)?;
+        finish(of, generated, scope, top, budget)?;
     }
     Ok(())
 }
@@ -472,11 +484,9 @@ fn close_to<E: Element>(
 /// The walk over the elements before `end`. Returns the counters there and the open
 /// elements, outermost first.
 fn walk<E: Element>(
-    elements: &[E],
-    styles: &[ComputedStyle],
+    (elements, styles): (&[E], &[ComputedStyle]),
     generated: &mut [Generated],
     end: usize,
-    reports: &mut Reports,
     budget: &mut Budget,
 ) -> Result<(Scope, Vec<Open>), Refusal> {
     let mut scope = Scope::default();
@@ -484,7 +494,12 @@ fn walk<E: Element>(
     for at in 0..end.min(elements.len()) {
         let parent = elements[at].parent();
         close_to(
-            parent, elements, generated, &mut scope, &mut open, reports, budget,
+            parent,
+            (elements, styles),
+            generated,
+            &mut scope,
+            &mut open,
+            budget,
         )?;
         let Some(style) = styles.get(at) else {
             continue;
@@ -524,29 +539,19 @@ fn walk<E: Element>(
         if let Some(before) = slot.before.as_mut() {
             if before.style.display != Display::None {
                 scope.apply(&before.style, Some(at), false, budget)?;
-                scope.write(before, &elements[at], Some(at), budget)?;
-                note_auto(&mut scope, reports);
+                scope.write(before, (elements, styles), at, budget)?;
             }
         }
     }
     Ok((scope, open))
 }
 
-/// A box whose quote keywords met `quotes: auto` is a gap in `quotes`, counted
-/// once per box — `UnimplementedProperty`'s by-element count.
-fn note_auto(scope: &mut Scope, reports: &mut Reports) {
-    if std::mem::take(&mut scope.auto_quoted) {
-        reports.at(scope.at).note_unsupported("quotes");
-    }
-}
-
 /// An element's subtree has ended: its `::after`, then its scope.
 fn finish<E: Element>(
-    elements: &[E],
+    (elements, styles): (&[E], &[ComputedStyle]),
     generated: &mut [Generated],
     scope: &mut Scope,
     element: Open,
-    reports: &mut Reports,
     budget: &mut Budget,
 ) -> Result<(), Refusal> {
     let at = element.at;
@@ -555,8 +560,7 @@ fn finish<E: Element>(
         if let Some(after) = generated.get_mut(at).and_then(|slot| slot.after.as_mut()) {
             if after.style.display != Display::None {
                 scope.apply(&after.style, Some(at), false, budget)?;
-                scope.write(after, &elements[at], Some(at), budget)?;
-                note_auto(scope, reports);
+                scope.write(after, (elements, styles), at, budget)?;
             }
         }
     }

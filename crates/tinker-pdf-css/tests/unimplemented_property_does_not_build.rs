@@ -193,6 +193,11 @@ impl Source {
             copied.iter().any(|file| file == "parser.rs"),
             "the crate's modules were copied: {copied:?}"
         );
+        // What the source has included.
+        let quotes = scratch.join("data/quotes");
+        std::fs::create_dir_all(&quotes).expect("the scratch directory");
+        let table = read(&root.join("data/quotes/quotes.txt"));
+        std::fs::write(quotes.join("quotes.txt"), table).expect("write");
         std::fs::write(src.join("lib.rs"), &self.lib).expect("write");
         std::fs::write(src.join("property.rs"), &self.property).expect("write");
         std::fs::write(src.join("cascade.rs"), &self.cascade).expect("write");

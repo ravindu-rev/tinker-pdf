@@ -1878,6 +1878,42 @@ fn hyphens_auto_without_a_table_is_manual() {
     }
 }
 
+// ---- the marks of a language ----------------------------------------------------
+
+/// **A quotation has the marks of the language of the text that it is in** (`css-content-3`
+/// §2.4.1), and one in it the second pair: for every language that CLDR's table names, and
+/// for one that it does not, the page is the one where the marks are written out.
+///
+/// The mismatch is the same quotations in a paragraph of no language.
+#[test]
+fn a_quotation_has_the_marks_that_its_language_has() {
+    const TABLE: &str = include_str!("../../tinker-pdf-css/data/quotes/quotes.txt");
+    let mut quoted = String::new();
+    let mut written = String::new();
+    let mut plain = String::new();
+    let mut count = 0;
+    let table = TABLE
+        .lines()
+        .chain(["\u{201c} \u{201d} \u{2018} \u{2019} en tlh"]);
+    for line in table {
+        let words: Vec<&str> = line.split(' ').collect();
+        let (&[a, b, c, d], tags) = words.split_first_chunk().expect("four marks");
+        for tag in tags {
+            quoted += &format!(r#"<p lang="{tag}">x <q>y <q>z</q> <q>w</q></q></p>"#);
+            // Each mark is a text by itself, as it is where it is generated.
+            let [a, b, c, d] = [a, b, c, d].map(|mark| format!("<i>{mark}</i>"));
+            written += &format!(r#"<p lang="{tag}">x {a}y {c}z{d} {c}w{d}{b}</p>"#);
+            plain += "<p>x <q>y <q>z</q> <q>w</q></q></p>";
+            count += 1;
+        }
+    }
+    assert!(count > 150, "{count} languages");
+    let style = "p { white-space: nowrap } i { font-style: normal }";
+    let [left, right, other] = [quoted, written, plain].map(|body| lay(style, &body));
+    assert!(left.len() >= count, "{} lines", left.len());
+    same("quotation marks", left, right, other);
+}
+
 // ---- positioned boxes written inside a line -------------------------------------
 
 /// [`lay`], its lines in the order they sit on the page rather than the order

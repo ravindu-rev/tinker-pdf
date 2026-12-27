@@ -127,6 +127,7 @@ pub mod media;
 pub mod parser;
 pub mod part;
 pub mod property;
+pub mod quotes;
 pub mod selector;
 mod sort;
 pub mod supports;

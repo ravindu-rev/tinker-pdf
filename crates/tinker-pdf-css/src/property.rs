@@ -1814,11 +1814,10 @@ pub enum OutlineStyle {
 /// produce, a pair per nesting level.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Quotes {
-    /// `auto`, the initial value: *"appropriate quote marks for the content
-    /// language of the element"*. **Not resolved here**: the marks are a table
-    /// per language this build does not vendor, and guessing English marks
-    /// would be wrong in every other language. A quote keyword under `auto`
-    /// produces nothing and is counted against `quotes`.
+    /// `auto`, the initial value: a *"quotation mark system [...]
+    /// automatically chosen by the UA based on the content language of the
+    /// parent"*, which is resolved where a mark is made, since the value is
+    /// inherited as a keyword ([`crate::quotes`]).
     Auto,
     /// `none`: the keywords produce no marks, and still move the depth.
     None,
