@@ -53,6 +53,15 @@ use crate::store::{LockExt, MutexExt};
 /// miss's answer forever.
 ///
 /// Remedy: fetch the range, feed it to the source and make the call again.
+/// ```
+/// # use tinker_pdf_cos::SourceMiss;
+/// // What a source answers that was asked for bytes it does not have yet, and what a host does
+/// // with that: it asks for them where they are.
+/// let miss = SourceMiss::at(4096..8192);
+/// let SourceMiss { needed } = miss;
+/// let header = format!("Range: bytes={}-{}", needed.start, needed.end - 1);
+/// assert_eq!(header, "Range: bytes=4096-8191");
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SourceMiss {
     /// The bytes the engine asked for and did not get.
@@ -166,6 +175,43 @@ impl ReadSince {
 ///
 /// Not an I/O trait: it performs no transport, blocks on nothing, and on wasm
 /// is backed by memory the host has already fetched.
+///
+/// A document whose bytes are fetched as they are needed, by whatever a program has for that:
+///
+/// ```
+/// # use std::ops::Range;
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{pages, ByteSource, CosDocument, DocumentBuilder, SourceMiss};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let file = builder.finish();
+/// struct Fetched<F> {
+///     len: u64,
+///     fetch: F,
+/// }
+///
+/// impl<F: Fn(Range<u64>) -> Option<Vec<u8>> + Send + Sync> ByteSource for Fetched<F> {
+///     fn len(&self) -> u64 {
+///         self.len
+///     }
+///
+///     fn read(&self, range: Range<u64>) -> Result<Arc<[u8]>, SourceMiss> {
+///         let inside = range.start.min(self.len)..range.end.min(self.len);
+///         let bytes = (self.fetch)(inside).ok_or(SourceMiss { needed: range })?;
+///         Ok(bytes.into())
+///     }
+/// }
+///
+/// let len = file.len() as u64;
+/// let fetch = move |range: Range<u64>| {
+///     file.get(range.start as usize..range.end as usize).map(<[u8]>::to_vec)
+/// };
+/// let document = CosDocument::open_source(Arc::new(Fetched { len, fetch }))?;
+/// assert_eq!(pages::count(&document), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub trait ByteSource: Send + Sync {
     /// How many bytes the whole document has.
     ///
@@ -205,6 +251,24 @@ impl<T: ByteSource + ?Sized> ByteSource for Arc<T> {
 ///
 /// This is today's contract, which is why `Document::open(bytes)` keeps its
 /// exact signature. It never misses and never returns a short read.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{ByteSource, CosDocument, DocumentBuilder, SliceSource};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let file = builder.finish();
+/// let source = SliceSource::new(file.clone());
+/// assert_eq!(source.len(), file.len() as u64);
+/// assert_eq!(source.read(0..5)?[..], *b"%PDF-");
+/// // A read past the end has what there is, and the bytes are one copy, however many hold them.
+/// assert_eq!(source.read(source.len() - 2..source.len() + 100)?.len(), 2);
+/// let bytes = source.bytes();
+/// let document = CosDocument::open_source(Arc::new(source))?;
+/// assert!(document.is_streamed());
+/// assert_eq!(document.bytes(), &bytes[..]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct SliceSource {
     bytes: Arc<[u8]>,
@@ -271,6 +335,36 @@ fn clamped<'a>(buf: &'a [u8], range: &Range<u64>) -> &'a [u8] {
 /// passes through — ruling 4 would not survive a counter that did — so a
 /// document opened over one is the same document, byte for byte, as the same
 /// document opened over the source it wraps.
+///
+/// What it takes to show the first page of a long document over a slow link:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use std::time::Duration;
+/// # use tinker_pdf_cos::{
+/// #     pages, CosDocument, CountingSource, DocumentBuilder, DocumentEditor, SliceSource,
+/// #     WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..200 {
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(&b"0 0 m 100 50 l S\n".repeat(20)));
+/// # }
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let file = editor.save(&WriteOptions { linearize: true, ..WriteOptions::default() });
+/// # let len = file.len() as u64;
+/// // `file` was written for its first page to come first.
+/// let source = Arc::new(CountingSource::new(SliceSource::new(file)));
+/// let document = CosDocument::open_source(source.clone())?;
+/// let page = pages::at(&document, 0).ok_or("no page")?;
+/// pages::content_bytes(&document, &page);
+/// assert!(source.bytes_read() * 5 < len);
+/// assert!(!source.touched(&(len - 1000..len)), "nothing of its end was asked for");
+///
+/// // A tenth of a second to each request, and ten million bits a second.
+/// let took = source.link_time(Duration::from_millis(100), 10_000_000);
+/// assert!(took > Duration::from_millis(100) * source.reads() as u32);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct CountingSource<S> {
     inner: S,
     reads: Mutex<Vec<Range<u64>>>,
@@ -289,6 +383,19 @@ impl<S: ByteSource> CountingSource<S> {
     ///
     /// The order is a diagnostic and never an input: two runs that fetch the
     /// same bytes in a different order produce the same document.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{ByteSource, CountingSource, SliceSource};
+    /// let source = CountingSource::new(SliceSource::new(vec![0; 100]));
+    /// source.read(0..10)?;
+    /// source.reset(); // what comes now is what is counted
+    /// source.read(40..60)?;
+    /// source.read(90..100)?;
+    /// assert_eq!(source.ranges(), [40..60, 90..100]);
+    /// assert_eq!((source.reads(), source.bytes_read()), (2, 30));
+    /// assert_eq!(source.touching(&(50..95)), [40..60, 90..100]);
+    /// # Ok::<(), tinker_pdf_cos::SourceMiss>(())
+    /// ```
     #[must_use]
     pub fn ranges(&self) -> Vec<Range<u64>> {
         self.reads.lock_safe().clone()
@@ -390,6 +497,25 @@ impl<S: ByteSource> ByteSource for CountingSource<S> {
 /// asked for reads the wrong bytes. Nothing is reordered and nothing is
 /// withheld, because a source that lied about the bytes would be testing the
 /// wrong thing — what is being tested is that arrival is not an input.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     pages, ByteSource, CosDocument, DocumentBuilder, ShreddedSource, SliceSource,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # let file = builder.finish();
+/// let shredded = ShreddedSource::new(SliceSource::new(file.clone()));
+/// assert_eq!(shredded.read(0..1000)?.len(), 1, "a byte at a time, whatever is asked for");
+/// // A document is the same however its bytes come.
+/// let document = CosDocument::open_source(Arc::new(shredded))?;
+/// let content = |document: &CosDocument| {
+///     pages::at(document, 0).map(|page| pages::content_bytes(document, &page))
+/// };
+/// assert_eq!(content(&document), content(&CosDocument::open(file)?));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct ShreddedSource<S> {
     inner: S,
 }
@@ -420,6 +546,26 @@ impl<S: ByteSource> ByteSource for ShreddedSource<S> {
 /// [`crate::limits::MAX_HEADER_SCAN`] -- the head window is exactly one chunk,
 /// and a budget that had to explain a granularity nothing else uses would be a
 /// budget nobody could check.
+///
+/// ```
+/// # use std::ops::Range;
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, CountingSource, DocumentBuilder, SliceSource, CHUNK_SIZE};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..200 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let source = Arc::new(CountingSource::new(SliceSource::new(builder.finish())));
+/// // A host that fetches more than it is asked for fetches whole chunks,
+/// let widened = |range: Range<u64>| {
+///     range.start / CHUNK_SIZE * CHUNK_SIZE..range.end.next_multiple_of(CHUNK_SIZE)
+/// };
+/// assert_eq!(widened(5000..9000), 4096..12288);
+/// // since what is read of a document is asked for by them.
+/// CosDocument::open_source(source.clone())?;
+/// assert!(source.ranges().iter().all(|range| range.start % CHUNK_SIZE == 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const CHUNK_SIZE: u64 = 4096;
 
 /// Where a document's bytes live: all of them, a cache over a source, or the

@@ -32,6 +32,29 @@ use crate::streams::{build_chain, resolve_extent, slice_range};
 use crate::warn::{WarningKind, WarningSink};
 
 /// One cross-reference entry (7.5.4 Table 18, 7.5.8.3 Table 18).
+///
+/// How many objects of a file are packed together, and how many stand by themselves:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, WriteOptions, XrefEntry};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let packed = WriteOptions { object_streams: true, ..WriteOptions::default() };
+/// # let document = CosDocument::open(editor.save(&packed))?;
+/// let (mut packed, mut alone) = (0, 0);
+/// for (_, entry) in document.xref().iter() {
+///     match entry {
+///         XrefEntry::InStream { .. } => packed += 1,
+///         XrefEntry::Offset { .. } => alone += 1,
+///         XrefEntry::Free { .. } => {}
+///     }
+/// }
+/// // The catalog, the page and its tree; and what the page draws, their stream and the table.
+/// assert_eq!((packed, alone), (3, 3));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum XrefEntry {
     /// A free object: `next` is the next free object number, `gen` the
@@ -62,6 +85,23 @@ pub enum XrefEntry {
 ///
 /// Dense up to [`limits::MAX_XREF_SLOTS`], a `BTreeMap` above it. Iteration is
 /// in ascending object-number order across both halves.
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, XrefEntry, XrefTable};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let file = builder.finish();
+/// # let document = CosDocument::open(file.clone())?;
+/// let table: &XrefTable = document.xref();
+/// // The four objects of a page, and the head of the list of free ones.
+/// assert_eq!((table.len(), table.max_number()), (5, 4));
+/// let Some(XrefEntry::Offset { offset, .. }) = table.get(4) else {
+///     return Err("it stands by itself".into());
+/// };
+/// assert!(file[offset as usize..].starts_with(b"4 0 obj"));
+/// assert_eq!(table.get(5), None);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct XrefTable {
     dense: Vec<Option<XrefEntry>>,
@@ -71,6 +111,14 @@ pub struct XrefTable {
 
 impl XrefTable {
     /// An empty table.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::XrefTable;
+    /// let table = XrefTable::new();
+    /// assert!(table.is_empty());
+    /// assert_eq!(table.max_number(), 0);
+    /// assert_eq!(table.iter().next(), None);
+    /// ```
     pub fn new() -> XrefTable {
         XrefTable::default()
     }
@@ -209,6 +257,26 @@ pub(crate) fn unused_past(num: u32, unused: u32) -> u32 {
 /// Usually one cross-reference section, and two where the revision wrote two:
 /// a linearized file has one at its front, which leads to another at its end
 /// (F.3.4).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, Name, Revision, WriteMode, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # editor.rotate_page(0, 90);
+/// # let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+/// # let document = CosDocument::open(editor.save(&update))?;
+/// let revisions: &[Revision] = document.revisions();
+/// let [last, first] = revisions else { return Err("not two".into()) };
+/// // The table of the last save says where that of the one before it is.
+/// let before = last.trailer.get_int(Name::PREV);
+/// assert_eq!(before.map(|at| at as u64), Some(first.xref_at));
+/// assert!(first.byte_range.end < last.byte_range.end);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Revision {
     /// The document as of this revision: bytes `0..end`, where `end` is just

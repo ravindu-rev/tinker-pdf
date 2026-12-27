@@ -440,6 +440,21 @@ impl CosDocument {
     /// This is the forensic tier — signature byte ranges and byte-identical
     /// revision copies read here and nowhere else.
     ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+    /// # let file = std::fs::read(file)?;
+    /// let document = CosDocument::open(file.clone())?;
+    /// document.authenticate("open-sesame")?;
+    /// let page = pages::at(&document, 0).ok_or("no page")?;
+    /// let content = pages::contents(&document, &page)[0];
+    /// // As it stands in the file, which is as the cipher left it, and as it was before that.
+    /// let stored = document.stream_raw_encrypted(content)?;
+    /// assert!(file.windows(stored.len()).any(|bytes| bytes == stored));
+    /// assert_ne!(document.stream_raw(content)?, stored);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// [`CosError::NotAStream`] when the object is not a stream (7.3.8),
     /// including when it does not exist.
@@ -454,6 +469,27 @@ impl CosDocument {
     ///
     /// This is the extraction tier: a `DCTDecode` stream comes back as the
     /// JPEG the file embedded, byte for byte.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, DocumentBuilder, DocumentEditor, Name, Object, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(&b"0 0 m 100 50 l S\n".repeat(20)));
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let compressed = WriteOptions { compress: true, ..WriteOptions::default() };
+    /// # let document = CosDocument::open(editor.save(&compressed))?;
+    /// let page = pages::at(&document, 0).ok_or("no page")?;
+    /// let content = pages::contents(&document, &page)[0];
+    /// // What the file holds of the stream, and the filter that it takes to read it.
+    /// let stored = document.stream_raw(content)?;
+    /// let filter = document.get(content)?.as_dict().and_then(|dict| dict.get_name(Name::FILTER));
+    /// assert_eq!(filter, Some(document.intern(b"FlateDecode")));
+    /// let decoded = document.stream_decoded(content)?;
+    /// assert!(decoded.starts_with(b"0 0 m 100 50 l S") && stored.len() < decoded.len());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// [`CosError::NotAStream`] when the object is not a stream.
@@ -486,6 +522,22 @@ impl CosDocument {
     /// filter chain into `work` when the operation is counting: the run, the
     /// stream it ran on, and the bytes it returned. A reference that names no
     /// stream runs no chain and counts nothing.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, ObjRef, Work};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let document = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&document, 0).ok_or("no page")?;
+    /// # let content = pages::contents(&document, &page)[0];
+    /// let work = Work::new();
+    /// let read = document.stream_decoded_counted(content, Some(&work))?;
+    /// assert_eq!(work.stats().bytes_decoded, read.len() as u64);
+    /// // What is no stream is not decoded, and not counted.
+    /// assert!(document.stream_decoded_counted(page.reference, Some(&work)).is_err());
+    /// assert_eq!(work.stats().streams_decoded, 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// As [`CosDocument::stream_decoded`].
@@ -620,6 +672,30 @@ impl CosDocument {
     /// `ImageCodecNotDecoded`: that warning is for a caller who wanted pixels
     /// and did not get them, and here the caller is about to produce them.
     ///
+    /// A JPEG that whoever made the file has compressed once more, as the reader of JPEGs takes it:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     parse_object_at, CosDocument, Dict, DocumentBuilder, DocumentEditor, Name, Object,
+    /// #     StreamData, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let jpeg = [0xFF, 0xD8, 0xFF, 0xD9];
+    /// # let filters = [&b"ASCIIHexDecode"[..], b"DCTDecode"].map(|name| editor.intern(name));
+    /// # let filters = Object::Array(filters.map(Object::Name).to_vec());
+    /// # let dict = Dict::from_entries([(Name::FILTER, filters)]);
+    /// # let image = editor.allocate();
+    /// # editor.put_stream(image, StreamData { dict, data: b"FFD8FFD9>".to_vec() });
+    /// # let document = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// let read = document.stream_image_input(image)?;
+    /// assert_eq!(read, jpeg);
+    /// assert!(document.warnings().is_empty(), "nobody asked for its pixels");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// As [`CosDocument::stream_decoded`].
     pub fn stream_image_input(&self, r: ObjRef) -> Result<Vec<u8>, CosError> {
@@ -628,6 +704,23 @@ impl CosDocument {
 
     /// [`CosDocument::stream_image_input`], counting the run of the chain
     /// into `work` as [`CosDocument::stream_decoded_counted`] does.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, ImageData, Work, XrefEntry};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_image(b"Im", &ImageData::Gray8 { width: 4, height: 2, data: &[7; 8] });
+    /// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 0.0, 0.0, 40.0, 20.0));
+    /// # let document = CosDocument::open(builder.finish())?;
+    /// # let page = tinker_pdf_cos::pages::at(&document, 0).ok_or("no page")?;
+    /// # let resources = page.resources.ok_or("no resources")?;
+    /// # let images = resources.get_dict(tinker_pdf_cos::Name::XOBJECT).ok_or("no images")?;
+    /// # let image = images.get_ref(document.intern(b"Im")).ok_or("no image")?;
+    /// let work = Work::new();
+    /// let samples = document.stream_image_input_counted(image, Some(&work))?;
+    /// assert_eq!(samples, [7; 8]);
+    /// assert_eq!(work.stats().bytes_decoded, 8);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// As [`CosDocument::stream_decoded`].

@@ -223,7 +223,3 @@ tinker_pdf_3d::scene
 tinker_pdf_3d::shown
 tinker_pdf_3d::texture
 tinker_pdf_3d::u3d
-tinker_pdf_cos::doc
-tinker_pdf_cos::source
-tinker_pdf_cos::streams
-tinker_pdf_cos::xref

@@ -61,6 +61,21 @@ use crate::Object;
 ///
 /// Fixed when the document opens, so "it opened" and "it opened after a full
 /// rescan" are different observable facts that no later read can blur.
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, LadderLevel};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # let file = builder.finish();
+/// let sound = CosDocument::open(file.clone())?;
+/// assert_eq!(sound.ladder_level(), LadderLevel::Trust);
+///
+/// // The end of the file did not come through, and with it where its objects are.
+/// let cut = CosDocument::open(&file[..file.len() - 60])?;
+/// assert_eq!(cut.ladder_level(), LadderLevel::Rescan);
+/// assert!(cut.ladder_level() > sound.ladder_level(), "the more had to be mended");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LadderLevel {
     /// The tables were used as written and every offset validated.
@@ -76,6 +91,34 @@ pub enum LadderLevel {
 /// that was wanted, and a range is not `Copy`. Naming the bytes is worth more
 /// than the convenience — a host told only "a range was missing" has to guess
 /// which one to fetch.
+///
+/// ```
+/// # use std::ops::Range;
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{ByteSource, CosDocument, OpenError, SourceMiss};
+/// assert_eq!(CosDocument::open(*b"GIF89a").err(), Some(OpenError::NoObjects));
+///
+/// /// A file of which nothing has arrived yet.
+/// struct OnItsWay;
+///
+/// impl ByteSource for OnItsWay {
+///     fn len(&self) -> u64 {
+///         100_000
+///     }
+///
+///     fn read(&self, range: Range<u64>) -> Result<Arc<[u8]>, SourceMiss> {
+///         Err(SourceMiss::at(range))
+///     }
+/// }
+///
+/// // This may be a document, and says what to fetch to know.
+/// let opened = CosDocument::open_source(Arc::new(OnItsWay));
+/// let Err(OpenError::SourceUnavailable(miss)) = opened else {
+///     return Err("opened from nothing".into());
+/// };
+/// assert_eq!(miss.needed.start, 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum OpenError {
     /// Not one indirect object could be located, even after a full rescan.
@@ -109,6 +152,20 @@ impl fmt::Display for OpenError {
 impl std::error::Error for OpenError {}
 
 /// A per-object failure. Never fatal to the document.
+///
+/// ```
+/// # use tinker_pdf_cos::{pages, CosDocument, CosError, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # let file = builder.finish();
+/// # let document = CosDocument::open(file)?;
+/// // A page is a dictionary, and what it draws is a stream.
+/// let page = pages::at(&document, 0).ok_or("no page")?;
+/// let read = document.stream_decoded(page.reference);
+/// assert_eq!(read, Err(CosError::NotAStream(page.reference)));
+/// assert!(document.stream_decoded(pages::contents(&document, &page)[0]).is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CosError {
     /// The object is not a stream (7.3.8) — including when it does not exist,
@@ -219,6 +276,28 @@ impl DocNames {
 }
 
 /// A PDF file's object layer.
+///
+/// What a document says, from its trailer down to its first page:
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, Name, Object};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # let file = builder.finish();
+/// let document = CosDocument::open(file)?;
+/// let catalog = document.resolve_key(document.trailer(), Name::ROOT);
+/// let tree = document.resolve_key(catalog.as_dict().ok_or("no catalog")?, Name::PAGES);
+/// let kids = tree.as_dict().and_then(|tree| tree.get_array(Name::KIDS)).ok_or("no pages")?;
+/// let page = document.resolve(&kids[0]);
+/// let page = page.as_dict().ok_or("no page")?;
+/// let size = page.get_array(Name::MEDIA_BOX).ok_or("no size")?;
+/// assert_eq!(size, [0, 0, 200, 100].map(Object::Int));
+///
+/// // The keys it has, as the file spells them.
+/// let keys = page.iter().filter_map(|(key, _)| document.name_bytes(*key));
+/// assert!(keys.map(|key| key.to_vec()).any(|key| key == b"Contents"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct CosDocument {
     pub(crate) buffer: Backing,
     pub(crate) names: DocNames,
@@ -338,6 +417,24 @@ impl Reopen {
 ///
 /// Each is a test of the base or of the update the reopen has just read, and
 /// nothing else sends a reopen to a full open.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, FullOpen, WriteOptions};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # let file = builder.finish();
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(file.clone())?));
+/// # editor.rotate_page(0, 90);
+/// # let update = editor.save_update(&WriteOptions::default());
+/// let base = Arc::new(CosDocument::open(file)?);
+/// assert_eq!(CosDocument::reopen(&base, update)?.full_open, None);
+/// // Text that somebody put behind a file is no update of it.
+/// let noted = CosDocument::reopen(&base, *b"% seen, A. Clerk\n")?;
+/// assert_eq!(noted.full_open, Some(FullOpen::Unchained));
+/// assert!(noted.document.catalog().is_some(), "it is opened all the same");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FullOpen {
@@ -369,6 +466,26 @@ pub enum FullOpen {
 
 /// A document [`CosDocument::reopen`] opened over a base and an update
 /// appended to it.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     pages, CosDocument, DocumentBuilder, DocumentEditor, Reopened, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # let file = builder.finish();
+/// # let base = Arc::new(CosDocument::open(file)?);
+/// let mut editor = DocumentEditor::new(Arc::clone(&base));
+/// editor.rotate_page(0, 90);
+/// let update = editor.save_update(&WriteOptions::default());
+/// // The document as it is now, for which the update alone was read.
+/// let Reopened { document, full_open } = CosDocument::reopen(&base, update)?;
+/// assert_eq!(full_open, None);
+/// assert_eq!(pages::at(&document, 0).map(|page| page.rotation), Some(90));
+/// assert_eq!(pages::at(&base, 0).map(|page| page.rotation), Some(0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 pub struct Reopened {
     /// The document: the base's bytes followed by the update.
@@ -406,6 +523,22 @@ impl fmt::Debug for CosDocument {
 impl CosDocument {
     /// Opens a document, running the leniency ladder.
     ///
+    /// ```
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, LadderLevel};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// # let mut damaged = file;
+    /// # let at = damaged.windows(9).rposition(|bytes| bytes == b"startxref").ok_or("no end")?;
+    /// # damaged[at + 10] = b'9';
+    /// // A file whose last lines say that its table is where there is none.
+    /// let document = CosDocument::open(damaged)?;
+    /// assert_eq!(document.ladder_level(), LadderLevel::Rescan);
+    /// assert!(!document.warnings().is_empty());
+    /// assert!(document.catalog().is_some(), "what it says is there");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// [`OpenError::NoObjects`] when not one indirect object could be located,
     /// even after a full rescan. Every lesser problem is a warning plus
@@ -425,6 +558,20 @@ impl CosDocument {
     /// on it, so a later read counts only through
     /// [`CosDocument::get_counted`].
     ///
+    /// ```
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, Work};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// let work = Work::new();
+    /// let document = CosDocument::open_counted(file, &work)?;
+    /// let stats = work.stats();
+    /// // The table was read, and the file was not looked through for what the table says.
+    /// assert_eq!(stats.xref_entries_read, document.xref().len() as u64);
+    /// assert_eq!(stats.bytes_scanned, 0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// As [`CosDocument::open`]; a failed open's steps are counted too.
     pub fn open_counted(
@@ -443,6 +590,33 @@ impl CosDocument {
     /// warnings, the same ladder level and the same pixels, whatever order or
     /// size the source answered in -- see `docs/design/streaming-open.md`, and
     /// `ShreddedSource` for the instrument that proves it.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, CountingSource, DocumentBuilder, LadderLevel, SliceSource,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..200 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(&b"0 0 m 100 50 l S\n".repeat(20)));
+    /// # }
+    /// # let file = builder.finish();
+    /// # let len = file.len() as u64;
+    /// # let source = Arc::new(CountingSource::new(SliceSource::new(file)));
+    /// // A source that counts what is asked of it, over a file of two hundred pages.
+    /// let document = CosDocument::open_source(source.clone())?;
+    /// assert!(document.is_streamed() && !document.whole_file_fetched());
+    /// assert!(source.bytes_read() * 4 < len);
+    ///
+    /// // Whether it reads as it would have, had the whole of it been here.
+    /// assert_eq!(document.complete_validation(), LadderLevel::Trust);
+    /// assert!(document.answers_as_buffered());
+    ///
+    /// // What asks for every byte has every byte fetched.
+    /// assert_eq!(document.bytes().len() as u64, len);
+    /// assert!(document.whole_file_fetched());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// [`OpenError::NoObjects`] as [`CosDocument::open`], and for a source
@@ -464,6 +638,22 @@ impl CosDocument {
     /// inside either is that one's bytes, and only a read across the seam is
     /// copied, its own range alone (`docs/design/performance.md`, P-17).
     /// [`crate::DocumentEditor::save_update`] writes such a section.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(file.clone())?));
+    /// # editor.rotate_page(0, 90);
+    /// # let update = editor.save_update(&WriteOptions::default());
+    /// // A document that is kept as it was first written, and beside it what was changed since.
+    /// let document = CosDocument::open_appended(file.clone(), update.clone())?;
+    /// assert_eq!(document.revisions().len(), 2);
+    /// assert_eq!(document.bytes(), [file, update].concat());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// As [`CosDocument::open`].
@@ -501,6 +691,26 @@ impl CosDocument {
     /// [`CosDocument::open_appended`] opens them and with the base's
     /// security, and [`Reopened::full_open`] says why ([`FullOpen`]).
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// // A program that saves at every change has the document of each to show.
+    /// let mut document = Arc::new(CosDocument::open(file)?);
+    /// for _ in 0..3 {
+    ///     let mut editor = DocumentEditor::new(Arc::clone(&document));
+    ///     editor.rotate_page(0, 90);
+    ///     let update = editor.save_update(&WriteOptions::default());
+    ///     let reopened = CosDocument::reopen(&document, update)?;
+    ///     assert_eq!(reopened.full_open, None, "the update alone was read");
+    ///     document = Arc::new(reopened.document);
+    /// }
+    /// assert_eq!(DocumentEditor::new(document).page_rotation(0), Some(270));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// As [`CosDocument::open`], for a reopen that opens whole, and
     /// [`OpenError::SourceUnavailable`] for a streamed base whose bytes
@@ -515,6 +725,26 @@ impl CosDocument {
     /// [`CosDocument::reopen`], counting what it read into `work` as
     /// [`CosDocument::open_counted`] counts an open: the update's tokens and
     /// rows, and all a full open reads when the reopen opens whole.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Work, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..100 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let file = builder.finish();
+    /// # let base = Arc::new(CosDocument::open(file.clone())?);
+    /// # let mut editor = DocumentEditor::new(Arc::clone(&base));
+    /// # editor.rotate_page(0, 90);
+    /// # let update = editor.save_update(&WriteOptions::default());
+    /// let (whole, again) = (Work::new(), Work::new());
+    /// CosDocument::open_counted([&file[..], &update].concat(), &whole)?;
+    /// CosDocument::reopen_counted(&base, update, &again)?;
+    /// // Of a document of a hundred pages one of which was turned.
+    /// assert!(again.stats().xref_entries_read * 50 < whole.stats().xref_entries_read);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// As [`CosDocument::reopen`].
@@ -1039,6 +1269,22 @@ impl CosDocument {
     /// touches no byte of the tail. Where the source cannot supply the main
     /// table, this is the first page's for that call, and the next one asks
     /// again.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, ObjRef, XrefEntry};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// # let document = CosDocument::open(file)?;
+    /// // Every object there is, by its number.
+    /// let table = document.xref();
+    /// let is_there = |entry: &XrefEntry| !matches!(entry, XrefEntry::Free { .. });
+    /// let numbers = table.iter().filter(|(_, entry)| is_there(entry)).map(|(number, _)| number);
+    /// let streams = numbers.filter(|number| document.stream_raw(ObjRef::new(*number, 0)).is_ok());
+    /// assert_eq!(streams.count(), 1, "what its page draws");
+    /// assert_eq!(document.max_object_number(), table.max_number());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn xref(&self) -> &XrefTable {
         self.whole_xref().unwrap_or(&self.xref)
     }
@@ -1090,6 +1336,22 @@ impl CosDocument {
     /// A [`Name`] is only meaningful against the table that issued it, and
     /// every document has its own, so a caller looking up a key outside the
     /// pre-interned set goes through here.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.set_rotation(90);
+    /// # });
+    /// # let document = CosDocument::open(builder.finish())?;
+    /// let page = pages::at(&document, 0).ok_or("no page")?;
+    /// let page = document.get(page.reference)?;
+    /// // A key that has no constant of its own.
+    /// let rotate = document.intern(b"Rotate");
+    /// assert_eq!(page.as_dict().and_then(|page| page.get_int(rotate)), Some(90));
+    /// assert_eq!(document.name_bytes(rotate).as_deref(), Some(&b"Rotate"[..]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn intern(&self, bytes: &[u8]) -> Name {
         self.names.table.intern(bytes)
     }
@@ -1132,6 +1394,32 @@ impl CosDocument {
     /// head-only open engaged rather than assuming it from the file. Every
     /// byte from here to the end is the tail, and rendering page one touches
     /// none of it.
+    ///
+    /// The first page of a file that was written for it to come first, from the head of that
+    /// file alone:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, CountingSource, DocumentBuilder, DocumentEditor, SliceSource,
+    /// #     WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..200 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(&b"0 0 m 100 50 l S\n".repeat(20)));
+    /// # }
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let file = editor.save(&WriteOptions { linearize: true, ..WriteOptions::default() });
+    /// # let source = Arc::new(CountingSource::new(SliceSource::new(file)));
+    /// let document = CosDocument::open_source(source.clone())?;
+    /// let end = document.first_page_end().ok_or("not written so")?;
+    /// let page = pages::at(&document, 0).ok_or("no page")?;
+    /// assert_eq!(document.first_page_object(), Some(page.reference.num));
+    /// assert!(!pages::content_bytes(&document, &page).is_empty());
+    /// assert!(source.bytes_read() < end.next_multiple_of(4096) + 1);
+    /// assert!(!document.main_table_fetched());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn first_page_end(&self) -> Option<u64> {
         self.linearized.as_ref().map(|l| l.end_of_first_page)
     }
@@ -1180,6 +1468,25 @@ impl CosDocument {
     /// [`CosDocument::main_table_fetched`], which says what a read *cost*:
     /// this says whether the accelerator is live, which is what changes when a
     /// password arrives for a document whose hint stream was ciphertext.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, DocumentBuilder, DocumentEditor, SliceSource, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..200 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(&b"0 0 m 100 50 l S\n".repeat(20)));
+    /// # }
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let file = editor.save(&WriteOptions { linearize: true, ..WriteOptions::default() });
+    /// let document = CosDocument::open_source(Arc::new(SliceSource::new(file)))?;
+    /// assert!(!document.hint_tables_read());
+    /// // A page in the middle is found by the hints, and not by the table at the end of the file.
+    /// assert!(pages::at(&document, 100).is_some());
+    /// assert!(document.hint_tables_read() && !document.main_table_fetched());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn hint_tables_read(&self) -> bool {
         matches!(&*self.page_hints.lock_safe(), HintState::Read(_))
     }
@@ -1392,6 +1699,23 @@ impl CosDocument {
     /// base's warnings, as they stand, and then its own: the base's open, and
     /// every read of a number the base parsed, besides what the update and
     /// this document's own parses raised.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// # let mut file = file;
+    /// # let at = file.windows(10).position(|bytes| bytes == b"/Length 16").ok_or("no length")?;
+    /// # file[at..at + 10].copy_from_slice(b"/Length 99");
+    /// // A stream is shorter than it says, which nobody knows until it is read.
+    /// let document = CosDocument::open(file)?;
+    /// assert!(document.warnings().is_empty());
+    /// let page = pages::at(&document, 0).ok_or("no page")?;
+    /// pages::content_bytes(&document, &page);
+    /// assert!(!document.warnings().is_empty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn warnings(&self) -> Vec<Warning> {
         let own = self.warnings.lock_safe().warnings().to_vec();
         match &self.base {
@@ -1406,6 +1730,18 @@ impl CosDocument {
 
     /// The `/Encrypt` scalars and the first `/ID` element, if the file is
     /// encrypted, as plain values for the security handler to consume.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::CosDocument;
+    /// # let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata");
+    /// let revision = |name: &str| -> Result<Option<i64>, Box<dyn std::error::Error>> {
+    ///     let document = CosDocument::open(std::fs::read(format!("{folder}/{name}"))?)?;
+    ///     Ok(document.encrypt_params().and_then(|params| params.r))
+    /// };
+    /// assert_eq!(revision("encrypted-aes256.pdf")?, Some(6));
+    /// assert_eq!(revision("simple-text.pdf")?, None, "it is not encrypted");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn encrypt_params(&self) -> Option<&EncryptParams> {
         self.encrypt.as_ref()
     }
@@ -1539,6 +1875,18 @@ impl CosDocument {
     ///
     /// `None` only when no catalog could be found at all — after a rescan the
     /// synthesized trailer points at the best candidate the scanner saw.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.set_language("pt-BR");
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = CosDocument::open(builder.finish())?;
+    /// let catalog = document.catalog().ok_or("no catalog")?;
+    /// let language = catalog.get_string(document.intern(b"Lang"));
+    /// assert_eq!(language.map(|text| text.bytes.as_slice()), Some(&b"pt-BR"[..]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn catalog(&self) -> Option<Arc<Dict>> {
         let root = self.trailer().get_ref(Name::ROOT)?;
         let object = self.get(root).ok()?;
@@ -1560,6 +1908,19 @@ impl CosDocument {
     /// Read from the buffer rather than stored at open, because a document
     /// with junk before its header has one at a shifted offset and the scan
     /// that found it is cheap.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::with_version(2, 0);
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let file = builder.finish();
+    /// let document = CosDocument::open(file.clone())?;
+    /// assert_eq!(document.header_version().as_deref(), Some("2.0"));
+    /// // A line that a mail program put ahead of the file.
+    /// let mailed = CosDocument::open([&b"--part\n"[..], &file].concat())?;
+    /// assert_eq!(mailed.header_version().as_deref(), Some("2.0"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn header_version(&self) -> Option<String> {
         // One head window, which on a streamed document is one chunk and on
         // a buffer is a copy of its first page. Both the keyword and the
@@ -1703,6 +2064,18 @@ impl CosDocument {
     /// trigger the fall. A file whose catalog and pages happened to be in the
     /// update stayed at [`LadderLevel::Trust`] and quietly read the rest as
     /// null.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// let document = CosDocument::open(file.clone())?;
+    /// let at = document.last_startxref();
+    /// assert!(file[at as usize..].starts_with(b"xref"));
+    /// assert_eq!(document.revisions()[0].xref_at, at);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn last_startxref(&self) -> u64 {
         self.revisions
             .first()
@@ -1790,6 +2163,22 @@ impl CosDocument {
     /// The owner password is tried first, so a document whose two passwords
     /// are equal authenticates as the owner. Whatever the handler had to
     /// tolerate reaching that answer becomes document warnings.
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{AuthError, AuthLevel, CosDocument};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/permissions-noprint.pdf");
+    /// let document = CosDocument::open(std::fs::read(file)?)?;
+    /// assert!(document.is_encrypted());
+    /// assert_eq!(document.auth_level(), AuthLevel::None);
+    /// assert_eq!(document.authenticate("guess"), Err(AuthError::WrongPassword));
+    /// document.authenticate("user")?;
+    /// assert_eq!(document.auth_level(), AuthLevel::User);
+    /// assert!(!document.permissions().print());
+    /// // Its owner is held to nothing.
+    /// document.authenticate("owner")?;
+    /// assert!(document.permissions().print());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn authenticate(&self, password: &str) -> Result<AuthLevel, AuthError> {
         let params = self.encrypt.clone().ok_or(AuthError::NotEncrypted)?;
         // A host's handler has no use for a password, and has opened it.
@@ -1820,6 +2209,35 @@ impl CosDocument {
     /// Opens the document with its file key, the key that every password and
     /// every recipient's key leads to.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     AuthLevel, CosDocument, DocumentBuilder, DocumentEditor, Encryption, OpenedBy,
+    /// #     WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(file)?));
+    /// # let mut entropy = [0; 48];
+    /// # entropy[..32].copy_from_slice(&[7; 32]);
+    /// # let encryption = Encryption {
+    /// #     user_password: "read".to_string(),
+    /// #     owner_password: "own".to_string(),
+    /// #     permissions: -4,
+    /// #     entropy,
+    /// # };
+    /// # let encryption = Some(encryption);
+    /// # let file = editor.save(&WriteOptions { encryption, ..WriteOptions::default() });
+    /// # let key = [7; 32];
+    /// // Whoever has kept the key a document was encrypted with needs none of its passwords.
+    /// let document = CosDocument::open(file)?;
+    /// assert_eq!(document.authenticate_with_file_key(&key), Ok(AuthLevel::User));
+    /// let report = document.encryption().ok_or("not encrypted")?;
+    /// assert_eq!(report.opened_by, Some(OpenedBy::FileKey));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// [`FileKeyError`]: a key of another length, and one that is not the
     /// document's where the document can tell.
@@ -1832,6 +2250,28 @@ impl CosDocument {
     /// Asks the host's `handler` for what this document is encrypted by, where
     /// `/Filter` names no handler of the engine's own, and installs what it
     /// answers: `None` where it is not asked and where it has nothing for it.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     AuthError, AuthLevel, CosDocument, DocumentBuilder, EncryptedItem,
+    /// #     EncryptionDictionary, SecurityHandler, Unlocked,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// # let at = file.windows(10).position(|bytes| bytes == b"trailer\n<<").ok_or("none")? + 10;
+    /// # let encrypt = b"/Encrypt <</Filter /Vendor.Secure/V 4>>";
+    /// # let file = [&file[..at], encrypt, &file[at..]].concat();
+    /// // A document of a vendor's: no password opens it, and the host's handler does.
+    /// let document = CosDocument::open(file)?;
+    /// assert_eq!(document.authenticate("read"), Err(AuthError::UnsupportedHandler));
+    /// let unlock = |_: &EncryptionDictionary| Unlocked::PerObject { owner: false };
+    /// let decrypt = |_: EncryptedItem, data: &[u8]| Some(data.to_vec());
+    /// let handler: Arc<dyn SecurityHandler> = Arc::new((unlock, decrypt));
+    /// assert_eq!(document.unlock_with(&handler), Ok(Some(AuthLevel::User)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// [`HandlerFault`] for an answer that cannot be used, which leaves the
@@ -1894,6 +2334,51 @@ impl CosDocument {
     /// `/Filter` first, because a document whose `/Filter` says `Standard`
     /// simply has no `/Recipients` and is refused for that.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     AuthError, AuthLevel, CosDocument, DocumentBuilder, DocumentEditor, EntropySource,
+    /// #     PublicKeyEncryption, Recipient, WriteOptions,
+    /// # };
+    /// # /// A certificate in DER, of a key too short for any other use.
+    /// # const CERTIFICATE: &str = "\
+    /// #     3081ce3081b8020107300d06092a864886f70d01010b050030133111300f06035504030c0841\
+    /// #     2e20436c65726b301e170d3235303130313030303030305a170d333530313031303030303030\
+    /// #     5a30133111300f06035504030c08412e20436c65726b305a300d06092a864886f70d01010105\
+    /// #     000349003046024100ba5dd41a98d218d10538b469383d245084e55af16e1fdbcaf03dc168cf\
+    /// #     6239351cd82da7c6b68dc0c7c8219494f1fedd4bdacc5be5f22399041973c24d5d0afb020103\
+    /// #     300d06092a864886f70d01010b050003020000";
+    /// # fn bytes(hex: &str) -> Vec<u8> {
+    /// #     let pairs = (0..hex.len()).step_by(2).map(|at| &hex[at..at + 2]);
+    /// #     pairs.map(|pair| u8::from_str_radix(pair, 16).unwrap()).collect()
+    /// # }
+    /// # struct Random;
+    /// # impl EntropySource for Random {
+    /// #     fn fill(&mut self, out: &mut [u8]) -> bool {
+    /// #         out.fill(7);
+    /// #         true
+    /// #     }
+    /// # }
+    /// # /// Somebody's card, and what comes out of it here: the key that `Random` gave.
+    /// # struct Card;
+    /// # impl Recipient for Card {
+    /// #     fn unseal(&self, _: &[u8], _: Option<&[u8]>, _: Option<&[u8]>) -> Option<Vec<u8>> {
+    /// #         Some(vec![7; 32])
+    /// #     }
+    /// # }
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(file)?));
+    /// # let sealed = PublicKeyEncryption::seal(&[bytes(CERTIFICATE)], -4, &mut Random)?;
+    /// # let file = editor.save_sealed(&WriteOptions::default(), &sealed)?;
+    /// // `Card` is a type of the program's own that has a key and implements `Recipient`.
+    /// let document = CosDocument::open(file)?;
+    /// assert_eq!(document.authenticate("read"), Err(AuthError::UnsupportedHandler));
+    /// assert_eq!(document.authenticate_with_recipient(&Card), Ok(AuthLevel::User));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// [`crate::pubsec::PubSecError`].
     pub fn authenticate_with_recipient(
@@ -1927,6 +2412,22 @@ impl CosDocument {
     /// A diagnostic: fifty objects resolved out of one container must report
     /// one decode. Concurrent first reads of the same container may each
     /// decode it, since neither blocks the other, and only one result is kept.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..50 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let packed = WriteOptions { object_streams: true, ..WriteOptions::default() };
+    /// let document = CosDocument::open(editor.save(&packed))?;
+    /// // Fifty pages lie in one stream, which is decoded for the first of them.
+    /// assert_eq!(pages::count(&document), 50);
+    /// assert_eq!(document.object_stream_decodes(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn object_stream_decodes(&self) -> u64 {
         self.objstm.decodes()
     }
@@ -1942,6 +2443,20 @@ impl CosDocument {
     /// about the generation are common. The header wins, and reading through a
     /// stale generation still finds the object every other reader finds.
     ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, ObjRef};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// # let document = CosDocument::open(file)?;
+    /// let page = pages::at(&document, 0).ok_or("no page")?;
+    /// let object = document.get(page.reference)?;
+    /// let kind = object.as_dict().and_then(|page| page.get_name(tinker_pdf_cos::Name::TYPE));
+    /// assert_eq!(kind, Some(document.intern(b"Page")));
+    /// assert!(document.get(ObjRef::new(900, 0))?.is_null(), "there is no such object");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     /// Never, today. The result type is the API's, because a later phase's
     /// per-object failures belong here rather than in a panic.
@@ -1954,6 +2469,20 @@ impl CosDocument {
     /// the member read out of it, and a repair scan the read had to build. A
     /// read the store answers parses nothing and counts nothing
     /// (`docs/design/resource-exhaustion.md`, "The counters").
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, ObjRef, Work};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let file = builder.finish();
+    /// # let document = CosDocument::open(file)?;
+    /// let work = Work::new();
+    /// let first = document.get_counted(ObjRef::new(1, 0), &work)?;
+    /// let again = document.get_counted(ObjRef::new(1, 0), &work)?;
+    /// assert_eq!(first, again);
+    /// assert_eq!(work.stats().objects_parsed, 1, "the second was kept");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     /// As [`CosDocument::get`].
@@ -2325,6 +2854,35 @@ impl CosDocument {
     /// that is empty is left out. There are none for a document that was not opened from the
     /// head of a linearized file ([`CosDocument::first_page_end`]), for a page that the
     /// tables do not have, and where they do not read or have not come.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, CountingSource, DocumentBuilder, DocumentEditor, SliceSource,
+    /// #     WriteOptions, CHUNK_SIZE,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..200 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(&b"0 0 m 100 50 l S\n".repeat(20)));
+    /// # }
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let file = editor.save(&WriteOptions { linearize: true, ..WriteOptions::default() });
+    /// # let source = Arc::new(CountingSource::new(SliceSource::new(file)));
+    /// let document = CosDocument::open_source(source.clone())?;
+    /// let ahead: Vec<_> = document.prefetch_ranges(100).into_iter().map(|range| {
+    ///     range.start / CHUNK_SIZE * CHUNK_SIZE..range.end.next_multiple_of(CHUNK_SIZE)
+    /// }).collect();
+    ///
+    /// // All that is then asked for to read the page lies in what a host would have fetched.
+    /// source.reset();
+    /// let page = pages::at(&document, 100).ok_or("no page")?;
+    /// pages::content_bytes(&document, &page);
+    /// let is_ahead = |read: &std::ops::Range<u64>| {
+    ///     ahead.iter().any(|range| range.start <= read.start && read.end <= range.end)
+    /// };
+    /// assert!(source.reads() > 0 && source.ranges().iter().all(is_ahead));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn prefetch_ranges(&self, index: u32) -> Vec<Range<u64>> {
         let Some(hints) = self.page_hints() else {
