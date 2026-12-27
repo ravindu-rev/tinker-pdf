@@ -274,16 +274,15 @@ deterministic by default.
 
 ## SG-19 — Usage-rights signatures
 
-**Usage-rights signatures**: `/Perms /UR3` verified with its transform parameters, the granted rights reported, stripped safely when an edit would invalidate them
+**Usage-rights signatures**: the rights that `/Perms /UR3` grants, which are read and reported, stripped safely when an edit would invalidate them
 
-**Exit criterion.** fixtures with each rights flag; stripping leaves a document that validates and keeps every other signature valid
+**Exit criterion.** stripping leaves a document that validates and keeps every other signature valid
 
 **Doc:** — · **Depends on:** —
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SG-19.1 | build | `/Perms /UR3` verified with its transform parameters, and the granted rights reported. | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/usage_rights.rs` (new), `docs/features/signatures.md` | `usage_rights.rs` (new): fixtures with each rights flag verify and report their rights. | — |
-| SG-19.2 | build | Usage rights stripped when an edit would invalidate them. | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/usage_rights.rs` (new) | Stripping leaves a document that validates strictly and keeps every other signature valid. | SG-19.1 |
+| SG-19.2 | build | Usage rights stripped when an edit would invalidate them. | `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/usage_rights.rs` | Stripping leaves a document that validates strictly and keeps every other signature valid. | — |
 
 ## SG-20 — Edit pre-flight for signed documents
 

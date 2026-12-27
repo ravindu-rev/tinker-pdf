@@ -606,7 +606,7 @@ fn of_everything() -> Vec<u8> {
              /Topic << /Type /CollectionField /Subtype /S /N (Topic) /O 2 /E true >> \
              /Size << /Type /CollectionField /Subtype /Size /N (Size) /O 1 /V false >> >> >> \
              /OpenAction [3 0 R /FitH 250] /Outlines 10 0 R /StructTreeRoot 20 0 R \
-             /AcroForm 30 0 R /Perms << /DocMDP 39 0 R >> /Metadata 43 0 R \
+             /AcroForm 30 0 R /Perms << /DocMDP 39 0 R /UR3 89 0 R >> /Metadata 43 0 R \
              /OCProperties << /OCGs [50 0 R 51 0 R] \
              /D << /Name (Default) /BaseState /OFF /ON [50 0 R] \
              /Order [(Layers) [50 0 R 51 0 R] [(Alone) 50 0 R]] /RBGroups [[50 0 R 51 0 R]] \
@@ -788,6 +788,15 @@ fn of_everything() -> Vec<u8> {
              /TransformParams << /Type /TransformParams /P 2 /V /1.2 >> >> \
              << /Type /SigRef /TransformMethod /FieldMDP /TransformParams \
              << /Type /TransformParams /Action /Include /Fields [(name)] /V /1.2 >> >>] >>",
+        ),
+        (
+            89,
+            "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached \
+             /ByteRange [0 10 20 10] /Contents <00> \
+             /Reference [<< /Type /SigRef /TransformMethod /UR3 /TransformParams \
+             << /Type /TransformParams /V /2.2 /Msg (For readers) /P true \
+             /Document [/FullSave] /Annots [/Create /Online] /Form [/FillIn /Fold] \
+             /Signature [/Modify] /EF [/Import] >> >>] >>",
         ),
         (
             40,

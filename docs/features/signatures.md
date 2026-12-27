@@ -191,6 +191,30 @@ excuse a change by having a field draw what it changed. What a field or an
 annotation is drawn as is of it, with the images and the fonts that a later
 revision added for that.
 
+**Usage rights.** A signature that the catalog's `/Perms` names as `/UR3`, or
+as `/UR`, the entry before it, lets programs do more with the document than
+they do for any (12.8.4). `Signature::usage_rights` has what it grants, as the
+parameters of its `/UR` transform say it (12.8.2.3 Table 255), and is `None`
+for every other signature. `UsageRights::granted` lists the rights, each a
+`UsageRight` called by the entry that names it and its name there. `FullSave` is
+among them where another implies it: in a document that has a `/UR3`, one that
+lets the annotations be changed does; in one that has none, and where `/P`
+restricts the document to what is granted, any does that lets the document be
+changed; the right to sign never does. The four names that PDF 1.6 added count
+under `/UR3` alone, a version other than 2.2 grants nothing, and what stands in
+the place of a right and is none is named in `UsageRights::ignored`.
+
+That is what the dictionary says, and no more is made of it. Whether the
+signature holds is asked of its verdict, as of any other's; who may grant a
+right is for the caller to say, by the anchors it trusts; and no call of this
+engine asks for a right. A change that none of the rights is to ends them, so
+`Signature::modifications` holds what came after to them: a field that is filled
+in takes `/Form /FillIn` or `/Import`, one that is added `/Add`, a signature in
+a field that is there `/Signature /Modify`, a comment that is changed
+`/Annots /Modify` or `/Import`. Instantiating a page template and changing an
+embedded file are reported as not permitted whatever is granted, because what
+they write, the tree of the pages or of the names, says other things as well.
+
 **Writing.** `DocumentEditor::save_signed` reserves the `/Contents` gap,
 finishes the file, patches `/ByteRange` to describe what it finished, digests
 the covered spans and hands the digest to a `Signer` that returns finished CMS
@@ -294,6 +318,7 @@ for signature in document.signatures() {
     signature.field;                    // the field's qualified name, if any
     signature.anchor;                   // which root found it
     signature.certification;            // /DocMDP, if it certifies
+    signature.usage_rights;             // what a /UR3 grants, if it is one
     signature.cms();                    // the DER, with the reservation trimmed
     signature.digest(&document, alg);   // over the covered spans
     signature.modifications(&document); // what came after, classified

@@ -73,8 +73,10 @@ use crate::copies::Copies;
 use crate::Document;
 
 mod clear;
+mod rights;
 
 pub use clear::{clear, clear_certification, ClearSignatureError, ClearedSignature};
+pub use rights::{IgnoredRight, UsageRight, UsageRights};
 
 /// How a signature dictionary was reached, which is part of what it means.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -320,6 +322,15 @@ pub struct Signature {
     /// `/Reference` with `/TransformMethod /FieldMDP` (12.8.2.4): the form
     /// fields this signature locks against later change.
     pub field_lock: Option<FieldLock>,
+    /// `/Reference` with `/TransformMethod /UR` (12.8.2.3), of a signature
+    /// that the catalog's `/Perms` names as `/UR3` or `/UR`: what it lets a
+    /// program do with the document.
+    ///
+    /// `Some` for every signature that [`Signature::is_usage_rights`] is true
+    /// of, with nothing granted where it has no such transform, and `None` for
+    /// all others: 12.8.4 has the rights given by the permissions dictionary,
+    /// and what a signature elsewhere says of them gives none.
+    pub usage_rights: Option<UsageRights>,
     /// What was read leniently, or not at all.
     pub warnings: Vec<SignatureWarning>,
 }
@@ -408,9 +419,10 @@ impl Signature {
 
     /// Whether this is a usage-rights signature (12.8.4), which grants a
     /// reader capabilities and makes no claim about the document's content.
+    /// [`Signature::usage_rights`] has which.
     #[must_use]
     pub fn is_usage_rights(&self) -> bool {
-        matches!(&self.anchor, Anchor::Permissions(key) if key == "UR" || key == "UR3")
+        self.usage_rights.is_some()
     }
 }
 
@@ -770,6 +782,8 @@ fn signatures_in(cos: &CosDocument, most: usize) -> Vec<Signature> {
         revisions.entry(revision.byte_range.end).or_insert(index);
     }
     let mut said = Said::new(most);
+    let grants = |of: &Candidate| matches!(&of.anchor, Anchor::Permissions(key) if key == "UR3");
+    said.has_ur3 = candidates.iter().any(grants);
     candidates
         .into_iter()
         .map(|candidate| read(cos, &keys, &revisions, candidate, &mut said))
@@ -783,6 +797,9 @@ struct Said {
     /// What the `/Reference` arrays say that are objects of their own, each
     /// gone through once.
     transforms: HashMap<ObjRef, Transforms>,
+    /// Whether one of them is a usage-rights signature under `/UR3`, by which
+    /// Table 255 has what the rights of the document imply.
+    has_ur3: bool,
 }
 
 impl Said {
@@ -790,6 +807,7 @@ impl Said {
         Said {
             copies: Copies::new(most),
             transforms: HashMap::new(),
+            has_ur3: false,
         }
     }
 
@@ -815,6 +833,7 @@ impl Said {
         let Transforms {
             certification,
             lock,
+            ..
         } = self.transforms(doc, sig, keys);
         let lock = lock.and_then(|lock| field_lock(doc, &lock, keys, &mut self.copies));
         (certification, lock)
@@ -950,6 +969,17 @@ fn read(
     };
 
     let (certification, field_lock) = said.claims(cos, sig, keys);
+    let usage_rights = match &candidate.anchor {
+        Anchor::Permissions(key) if key == "UR3" || key == "UR" => {
+            let grant = said.transforms(cos, sig, keys).grant;
+            let by = rights::GrantedBy {
+                is_ur3: key == "UR3",
+                has_ur3: said.has_ur3,
+            };
+            Some(rights::read(cos, grant.as_deref(), by, &mut said.copies))
+        }
+        _ => None,
+    };
     let copies = &mut said.copies;
 
     let mut named = |key: Name| {
@@ -1006,6 +1036,7 @@ fn read(
         contact,
         certification,
         field_lock,
+        usage_rights,
         warnings,
     }
 }
@@ -1018,15 +1049,19 @@ struct Transforms {
     certification: Option<Certification>,
     /// The entry of the array that says which fields are locked.
     lock: Option<Arc<Object>>,
+    /// The entry of the array that says which rights are granted.
+    grant: Option<Arc<Object>>,
 }
 
-/// Both methods are read from the same array in one pass, because a signature
-/// may carry both and reading it twice would be two chances to disagree about
-/// what it said. Of two entries of one method the last says it.
+/// The methods are read from the same array in one pass, because a signature
+/// may carry several and reading it twice would be two chances to disagree
+/// about what it said. Of two entries of one method the last says it. The
+/// method of Table 255 is called by the name of the entry that has the
+/// signature as well as by its own.
 fn transforms(cos: &dyn Resolve, sig: &Dict, keys: &Keys) -> Transforms {
     let array = Looked::key(cos, sig, keys.reference);
     let entries = array.as_array().unwrap_or_default();
-    let (mut certification, mut lock) = (None, None);
+    let (mut certification, mut lock, mut grant) = (None, None, None);
     for entry in entries {
         let reference = Looked::at(cos, entry);
         let Some(reference) = reference.as_dict() else {
@@ -1048,12 +1083,15 @@ fn transforms(cos: &dyn Resolve, sig: &Dict, keys: &Keys) -> Transforms {
                 };
             }
             (b"FieldMDP", Some(_)) => lock = Some(entry),
+            (b"UR" | b"UR3", _) => grant = Some(entry),
             _ => {}
         }
     }
+    let held = |entry: Option<&Object>| entry.map(|entry| Arc::new(entry.clone()));
     Transforms {
         certification,
-        lock: lock.map(|entry| Arc::new(entry.clone())),
+        lock: held(lock),
+        grant: held(grant),
     }
 }
 

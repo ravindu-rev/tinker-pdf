@@ -220,3 +220,43 @@ impl Signer for RsaSigner {
         ))
     }
 }
+
+/// `file`, which has one `/ByteRange [0 0000000000 0000000000 0000000000]` and one `/Contents` of
+/// zeros, with the range stated that is all of it but those: a signature that is not there yet.
+#[track_caller]
+pub fn covered_in_place(file: Vec<u8>) -> Vec<u8> {
+    covered(file).0
+}
+
+/// [`covered_in_place`], and the signature put in its place.
+#[track_caller]
+pub fn signed_in_place(file: Vec<u8>) -> Vec<u8> {
+    let (mut file, start, end) = covered(file);
+    let digest = sha256(&[&file[..start], &file[end..]].concat());
+    let value = RsaSigner::committed().sign(&digest).expect("it signs");
+    let value: String = value.iter().map(|byte| format!("{byte:02X}")).collect();
+    assert!(value.len() <= end - start - 2, "it fits");
+    file[start + 1..start + 1 + value.len()].copy_from_slice(value.as_bytes());
+    file
+}
+
+/// [`covered_in_place`], with where the string of the `/Contents` starts and where it ends.
+#[track_caller]
+fn covered(mut file: Vec<u8>) -> (Vec<u8>, usize, usize) {
+    let place = |what: &[u8]| {
+        let places = file.windows(what.len()).enumerate();
+        let mut places = places.filter(|(_, at)| *at == what).map(|(at, _)| at);
+        let place = places.next().expect("room for it");
+        assert_eq!(places.next(), None, "one alone");
+        place
+    };
+    let start = place(b"/Contents <0000") + b"/Contents ".len();
+    let zeros = file[start..].iter().position(|byte| *byte == b'>');
+    let end = start + zeros.expect("its end") + 1;
+    let blank = b"/ByteRange [0 0000000000 0000000000 0000000000]";
+    let range = place(blank);
+    let rest = file.len() - end;
+    let covers = format!("/ByteRange [0 {start:010} {end:010} {rest:010}]");
+    file[range..range + blank.len()].copy_from_slice(covers.as_bytes());
+    (file, start, end)
+}

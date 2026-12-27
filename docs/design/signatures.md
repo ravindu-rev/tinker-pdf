@@ -363,6 +363,14 @@ change of the field. The level and the lock are those the signature was made wit
 the signed revision too: a signature's own dictionary is an object that a later one can write
 again, and that it does is reported as not permitted whatever the level.
 
+**Usage rights** — `crates/tinker-pdf/src/signature/rights.rs`. The `/UR` transform is read as
+the two others are, and `mdp.rs` holds a later revision to it by the same list, but what it
+says is of another kind: a `/DocMDP` level permits every change of a kind, and a right one
+operation. So a change is told by what was done to the field or the annotation that an object
+is of, and not by what became of the object: a new look of a field that was there is that field
+filled in. The rights stand as their dictionary has them, with the save that Table 255 has some
+of them imply, and are never put together with what a verdict finds.
+
 **What object granularity forces.**
 
 A cross-reference table's finest grain is an object, and two containers every document has are
@@ -418,7 +426,9 @@ dictionary over the same bytes; its object, unless another field has it; its wid
 bit 2 of `/SigFlags` with the last one. It asks nothing, and a reset of the form goes through it
 too. The facade's call asks first, and what it asks is `mdp::permits`, the function the report
 over a later revision is made by, so a call that is refused is a change that would have been
-reported as not permitted, and no other: `the_refusals_are_what_the_report_would_be`
+reported as not permitted by a certification or a lock, and no other. A usage-rights signature
+is not asked: what it does not grant is not forbidden, but ends what it does.
+`the_refusals_are_what_the_report_would_be`
 (`tests/clear_signature.rs`) makes each change that was refused all the same and holds the
 report to it. Who asks is not known, which is why a certification, that everybody but its
 signer is held to, goes by a call of its own name rather than by a flag.

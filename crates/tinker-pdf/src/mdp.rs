@@ -59,7 +59,7 @@ use tinker_pdf_cos::sign::{Certification, FieldLock};
 use tinker_pdf_cos::xref::XrefEntry;
 use tinker_pdf_cos::{CosDocument, Dict, FieldKind, Name, ObjRef, Object};
 
-use crate::signature::{as_signed, Coverage, Signature};
+use crate::signature::{as_signed, Coverage, Signature, UsageRight, UsageRights};
 use crate::Document;
 
 /// How an object differs between the signed bytes and the whole file.
@@ -118,7 +118,9 @@ pub struct Modification {
     pub change: Change,
     /// What it is.
     pub what: Touched,
-    /// Whether the signature's own `/DocMDP` and `/FieldMDP` permit it.
+    /// Whether the signature's own `/DocMDP` and `/FieldMDP` permit it, and,
+    /// for one that grants usage rights, whether a right it grants is to do it:
+    /// a change that none is to ends them (12.8.2.3).
     ///
     /// `true` when the signature certifies nothing, because a signature that
     /// certifies nothing forbids nothing — it simply does not cover the
@@ -135,18 +137,31 @@ pub struct Modifications {
     /// The fields this signature locks, when it locks any, by what it was made
     /// with too.
     pub field_lock: Option<FieldLock>,
+    /// What this signature granted, when it is one that grants usage rights.
+    pub usage_rights: Option<UsageRights>,
     /// Every object a revision after the signed bytes wrote, freed or added.
     pub changes: Vec<Modification>,
 }
 
 impl Modifications {
+    /// What `signature` says of what may come after it, and nothing that did:
+    /// nothing at all, for a dictionary that says it of a revision it was not in.
+    fn by(signature: Option<&Signature>) -> Modifications {
+        Modifications {
+            certification: signature.and_then(|own| own.certification),
+            field_lock: signature.and_then(|own| own.field_lock.clone()),
+            usage_rights: signature.and_then(|own| own.usage_rights.clone()),
+            changes: Vec::new(),
+        }
+    }
+
     /// Nothing came after the signature.
     #[must_use]
     pub fn is_unmodified(&self) -> bool {
         self.changes.is_empty()
     }
 
-    /// The changes the certification does not permit.
+    /// The changes that what the signature says does not permit.
     pub fn disallowed(&self) -> impl Iterator<Item = &Modification> {
         self.changes.iter().filter(|change| !change.permitted)
     }
@@ -154,11 +169,7 @@ impl Modifications {
 
 /// What later revisions changed, for one signature.
 pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modifications {
-    let mut report = Modifications {
-        certification: signature.certification,
-        field_lock: signature.field_lock.clone(),
-        changes: Vec::new(),
-    };
+    let mut report = Modifications::by(Some(signature));
 
     // A signature over the whole file has nothing after it, and one whose
     // coverage did not hold up has no trustworthy prefix to compare against —
@@ -179,9 +190,7 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
         return report;
     };
 
-    let signed = as_signed(&before, signature);
-    report.certification = signed.as_ref().and_then(|signed| signed.certification);
-    report.field_lock = signed.and_then(|signed| signed.field_lock);
+    report = Modifications::by(as_signed(&before, signature).as_ref());
     let own = signature.value_ref.or(signature.field_ref);
     let own = own.map(|own| ObjRef::new(own.num, 0));
     let own = own.filter(|own| !is_as_it_was(cos, &before, *own, signature.value_ref.is_none()));
@@ -192,8 +201,20 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
     let parts = parts_of_looks(&are, &were, &changed);
     for num in changed {
         let object = ObjRef::new(num, 0);
+        // What was done to the field or the annotation that the object is of: a
+        // look that is new is a change of one that was there.
+        let of = parts.get(&num).or_else(|| are.of.get(&num));
+        let of = of.or_else(|| were.of.get(&num)).map(|(of, _)| *of);
+        let done = match of.map(|of| (were.of.contains_key(&of), are.of.contains_key(&of))) {
+            Some((false, _)) => Change::Added,
+            Some((_, false)) => Change::Removed,
+            _ => Change::Altered,
+        };
         let permits = |what: &Touched| {
-            own != Some(object) && permits(report.certification, report.field_lock.as_ref(), what)
+            let rights = report.usage_rights.as_ref();
+            own != Some(object)
+                && rights.is_none_or(|rights| lets(rights, done, what))
+                && permits(report.certification, report.field_lock.as_ref(), what)
         };
         let one = |change, what: Touched| {
             let permitted = permits(&what);
@@ -202,7 +223,10 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
         let (change, what, permitted) = match (were.classify(object), are.classify(object)) {
             (None, None) => continue,
             (None, Some(_)) if are.stores(object) => continue,
-            (None, Some(is)) => one(Change::Added, parts.get(&num).cloned().unwrap_or(is)),
+            (None, Some(is)) => {
+                let of_a_look = parts.get(&num).map(|(_, what)| what.clone());
+                one(Change::Added, of_a_look.unwrap_or(is))
+            }
             (Some(was), None) => one(Change::Removed, was),
             (Some(was), Some(is)) if was == is => match catalog == Some(object) {
                 true => one(Change::Altered, is),
@@ -283,15 +307,15 @@ fn changed(after: &CosDocument, before: &CosDocument, catalog: Option<ObjRef>) -
 /// fills or signs a field or adds a comment writes beside it. What was there
 /// already is not taken for the look's: a page may draw with it too. Nothing
 /// does with what was added, or it was written again itself.
-fn parts_of_looks(are: &Kinds, were: &Kinds, changed: &[u32]) -> BTreeMap<u32, Touched> {
+fn parts_of_looks(are: &Kinds, were: &Kinds, changed: &[u32]) -> BTreeMap<u32, (u32, Touched)> {
     let mut parts = BTreeMap::new();
-    let mut looks: Vec<(ObjRef, Touched)> = Vec::new();
+    let mut looks = Vec::new();
     for num in changed.iter().rev() {
         let object = ObjRef::new(*num, 0);
-        if let Some(of @ (Touched::FormField { .. } | Touched::Annotation)) = are.classify(object) {
+        if let Some(of) = are.of.get(num) {
             let value = are.document.get(object);
             if value.is_ok_and(|value| value.as_stream().is_some()) {
-                looks.push((object, of));
+                looks.push((object, of.clone()));
             }
         }
     }
@@ -482,6 +506,37 @@ pub(crate) fn permits(
     }
 }
 
+/// Whether one of `rights` lets what was `done` to a field or an annotation be
+/// done, or what holds them be changed for it (12.8.2.3).
+///
+/// A right is one to what Table 255 has it called: a field that was there is
+/// filled in, one that was not is added, and signing one is neither. Instantiating
+/// a page template changes the tree of the pages, and a named embedded file the
+/// tree of the names, and what those hold besides cannot be told from it, so what
+/// `/SpawnTemplate` and `/EF` let be done is reported as not permitted.
+fn lets(rights: &UsageRights, done: Change, what: &Touched) -> bool {
+    let signs = |right: &UsageRight| *right == UsageRight::SignatureModify;
+    let of_it = |right: &UsageRight| match (what, done) {
+        (Touched::SignatureValue, _) => signs(right),
+        (Touched::FormField { kind, .. }, Change::Altered) => match kind {
+            FieldKind::Signature => signs(right),
+            _ => matches!(right, UsageRight::FormFillIn | UsageRight::FormImport),
+        },
+        (Touched::FormField { .. }, Change::Added) => *right == UsageRight::FormAdd,
+        (Touched::FormField { .. }, Change::Removed) => *right == UsageRight::FormDelete,
+        (Touched::Annotation, Change::Altered) => {
+            matches!(right, UsageRight::AnnotsModify | UsageRight::AnnotsImport)
+        }
+        (Touched::Annotation, Change::Added) => {
+            matches!(right, UsageRight::AnnotsCreate | UsageRight::AnnotsImport)
+        }
+        (Touched::Annotation, Change::Removed) => *right == UsageRight::AnnotsDelete,
+        (Touched::FormPlumbing, _) => signs(right) || right.modifies() && right.entry() != "EF",
+        (Touched::Page | Touched::Catalog | Touched::Other, _) => false,
+    };
+    rights.granted.iter().any(of_it)
+}
+
 /// The object numbers of every appearance stream an annotation names (12.5.5).
 ///
 /// `/AP` holds `/N`, `/R` and `/D`, each of which is either the stream itself
@@ -532,27 +587,31 @@ fn appearances(document: &CosDocument, annotation: ObjRef) -> Vec<u32> {
 /// in the object alone.
 struct Kinds<'d> {
     document: &'d CosDocument,
-    fields: BTreeMap<u32, (Option<String>, FieldKind)>,
+    /// What is of a field or of an annotation, and what each of those is drawn
+    /// as: which it is of, by its number, and what that makes it.
+    of: BTreeMap<u32, (u32, Touched)>,
     plumbing: BTreeSet<u32>,
-    /// What the pages list as their annotations, and what each is drawn as.
-    annotations: BTreeSet<u32>,
 }
 
 impl<'d> Kinds<'d> {
     fn of(document: &'d CosDocument) -> Kinds<'d> {
-        let mut fields = BTreeMap::new();
+        let mut of = BTreeMap::new();
         let mut plumbing = BTreeSet::new();
         for field in tinker_pdf_cos::fields(document) {
-            let entry = (Some(field.name), field.kind);
-            fields.insert(field.reference.num, entry.clone());
+            let what = Touched::FormField {
+                name: Some(field.name),
+                kind: field.kind,
+            };
+            let entry = (field.reference.num, what);
+            of.insert(field.reference.num, entry.clone());
             for widget in &field.widgets {
-                fields.entry(widget.num).or_insert_with(|| entry.clone());
+                of.entry(widget.num).or_insert_with(|| entry.clone());
                 // A widget's appearance streams belong to the field, and
                 // filling a field rewrites them (12.7.4.3). Left
                 // unclassified they would be `Other`, and an ordinary
                 // level-2 form fill would report itself as a violation.
                 for appearance in appearances(document, *widget) {
-                    fields.entry(appearance).or_insert_with(|| entry.clone());
+                    of.entry(appearance).or_insert_with(|| entry.clone());
                 }
             }
         }
@@ -570,7 +629,6 @@ impl<'d> Kinds<'d> {
             }
         }
         let annots = document.intern(b"Annots");
-        let mut annotations = BTreeSet::new();
         let mut lists = BTreeSet::new();
         for page in tinker_pdf_cos::pages::collect(document) {
             let Ok(page) = document.get(page.reference) else {
@@ -589,16 +647,20 @@ impl<'d> Kinds<'d> {
             let list = Looked::key(document, page, annots);
             let list = list.as_array().unwrap_or_default().iter();
             for annotation in list.filter_map(Object::as_objref) {
-                if annotations.insert(annotation.num) {
-                    annotations.extend(appearances(document, annotation));
+                if of.contains_key(&annotation.num) {
+                    continue;
+                }
+                let entry = (annotation.num, Touched::Annotation);
+                of.insert(annotation.num, entry.clone());
+                for appearance in appearances(document, annotation) {
+                    of.entry(appearance).or_insert_with(|| entry.clone());
                 }
             }
         }
         Kinds {
             document,
-            fields,
+            of,
             plumbing,
-            annotations,
         }
     }
 
@@ -613,17 +675,11 @@ impl<'d> Kinds<'d> {
         {
             return None;
         }
-        if let Some((name, kind)) = self.fields.get(&object.num) {
-            return Some(Touched::FormField {
-                name: name.clone(),
-                kind: *kind,
-            });
+        if let Some((_, what)) = self.of.get(&object.num) {
+            return Some(what.clone());
         }
         if self.plumbing.contains(&object.num) {
             return Some(Touched::FormPlumbing);
-        }
-        if self.annotations.contains(&object.num) {
-            return Some(Touched::Annotation);
         }
         let Some(dict) = value.as_ref().ok().and_then(|value| value.as_dict()) else {
             return Some(Touched::Other);
