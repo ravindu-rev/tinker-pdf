@@ -101,19 +101,30 @@ a choice inside a step; so is anything a change would cost that works today.
 
 ## Order of work
 
-The owner's list below is the order: take the first step in it whose
-**Depends on** is done, several lanes at once, each in its own worktree. A
-step that waits on the owner is passed over until the owner decides, and a
-step leaves the list when it leaves its file. MS-01 closes once the P rows
-that land its guards have closed.
+**Everything is implemented first, and every long run comes last.** The order
+is the owner's list below, then the capability tiers in the order of the table
+above, then container depth, then OCR, and after all of them the end phase.
+Take the first step in it whose **Depends on** is done, several lanes at once,
+each in its own worktree. A step that waits on the owner is passed over until
+the owner decides, and a step leaves the list when it leaves its file. MS-01
+closes once the P rows that land its guards have closed.
 
-**Long proofs and wall-clock timing run after the list** (ruling 15). A step
-whose exit is a run or census over the fetched corpora, a fuzz campaign, a
-peak checked over several runs, or a wall-clock figure, band, ratio or floor
-belongs to the end phase, and while the list runs a dependency on such a step
-is met for every step outside the phase. A step this order split has an `a`
-piece in the list, which lands its code (a bench operation unmeasured), and a
-`b` piece in the end phase.
+**A long run belongs to the end phase, whatever tier its step is in** (ruling
+15): a run or census over the fetched corpora, a fuzz campaign, a peak checked
+over several runs, a package's size over several builds, and a wall-clock
+figure, band, ratio or floor. The end phase starts when no step outside it is
+left; where the steps left all wait on the owner, the owner says whether it
+starts. Until then a dependency on one of its steps is met for every step
+outside it.
+
+A step whose exit holds such a run is split. Its `a` piece lands the code: a
+census with its run over the corpora `#[ignore]`d, a bench operation
+unmeasured. Its `b` piece is the run, in the end phase. Two kinds of run need
+no piece of their own, because the end phase makes each for the whole tree: a
+fuzz target lands compiled with its seeds replayed, which is what an exit that
+says it runs clean asks, and K-05.3b and K-04.12 give every target its
+session; a new speed row lands unmeasured, and MS-04.10 measures the whole
+set. A census over a suite vendored in the tree is a test like any other.
 
 **The list.**
 
@@ -214,32 +225,7 @@ FT-29.8, FT-29.9.
 
 1001–1030: SU-12.50b.
 
-**The end phase.** First the full test and gate run on every target, each
-failure traced to the step that wrote it and each moved pin decided by
-correctness (ruling 24). Then the long proofs, several lanes at once:
-
-MS-18.2, K-06.2, K-02.5, MS-13.2, MS-13.3, MS-13.4, MS-13.5b, K-04.12,
-RC-20.16, FT-01.7, FT-01.12, FT-11.10, FT-14.9, FT-30.7, FT-30.9, FT-31.2,
-FT-31.3, ED-04.5b, ED-25.5, ED-38.4b, ED-44.7b, AN-01.2, K-04.11b, MS-22.2b,
-MS-25.2b, MS-27.2b, K-05.3b, RC-01.9b, ED-01.7b, ED-01.17b, ED-02.15b,
-ED-51.1b, ED-29.4b.
-
-Then the timing runs, on the named machine with nothing else running:
-
-MS-24.1, MS-24.2, MS-04.10, MS-02.6, MS-02.7, RC-16.6a, P-01.5, P-02.8, P-03.7,
-P-04.6, P-05.9, MS-10.3, P-06.4, P-09.11, P-10.13, P-11.5, P-12.5,
-P-13.9, P-14.6, P-16.11, P-17.9, P-20.3, P-20.6, P-21.2, P-21.3, P-22.8,
-P-23.3, P-24.5, P-25.5, P-26.5, P-04.8, MS-07.4, P-08.10, P-15.11, P-18.6;
-then the `b` pieces, each after its `a`: MS-09.2b, MS-09.3b,
-MS-10.1b, MS-10.2b, P-07.9b, P-09.9b, P-10.4b, P-10.12b, P-15.10b, P-16.10b, P-17.8b,
-P-20.1b, RC-01.8b, RC-03.9b, RC-04.17b, RC-05.6b, RC-06.7b, RC-07.16b,
-RC-08.12b, RC-09.7b, RC-10.7b, RC-11.7b, RC-12.7b, RC-15.5b, RC-16.6b,
-RC-17.6b, RC-18.10b, RC-20.15b, FT-04c.9b, FT-04d.8b, FT-05.17b, FT-06.17b,
-FT-07a.7b, FT-07b.9b, FT-07e.8b, FT-08.18b, FT-14.5b, FT-25.11b, FT-32.7b,
-ED-01.19b, ED-02.16b, ED-08.6b, ED-26.14b, FO-18.1b, ED-28.4b, ED-27.7b; then
-P-07.10, after MS-10's `b` pieces, and MS-09.5b, after P-15's.
-
-**After them**, the capability tiers in the order of the table above, then
+**After the list**, the capability tiers in the order of the table above, then
 container depth, then OCR.
 
 **Dependencies that cross tiers.** A row waits for every row it names,
@@ -258,3 +244,34 @@ CD-13; FI-36 → FI-02d, FI-02f, FI-02g, FO-19; FT-30, FT-31 → SD-07, OC-06,
 FO-14a, FT-25; ED-01 → ED-02, ED-03; ED-49 → ED-50 → ED-12, OC-15b, AN-24;
 ED-26, ED-27 → OC-12; MS-01 lands with every P row; MS-13 (the corpus runs)
 closes AN-01, SG-26, SD-01, SD-04, SD-11, FT-30, FT-31, CD-01 and CD-08.
+
+**The end phase.** It comes after every tier. First the full test and gate run
+on every target, each failure traced to the step that wrote it and each moved
+pin decided by correctness (ruling 24). Then the long proofs, several lanes at
+once:
+
+MS-18.2, K-06.2, K-02.5, MS-13.2, MS-13.3, MS-13.4, MS-13.5b, K-04.12,
+RC-20.16, FT-01.7, FT-01.12, FT-11.10, FT-14.9, FT-30.7, FT-30.9, FT-31.2,
+FT-31.3, ED-04.5b, ED-25.5, ED-38.4b, ED-44.7b, AN-01.2, K-04.11b, MS-22.2b,
+MS-25.2b, MS-27.2b, K-05.3b, RC-01.9b, ED-01.7b, ED-01.17b, ED-02.15b,
+ED-51.1b, ED-29.4b, SE-01.2b, SG-10.6b, SG-18.8b, SG-26.2, SD-01.10b,
+SD-04.10b, SD-11.2b, SD-11.6b, SD-24b.10b, CD-07.1, CD-07.2, FJ-05.4,
+FI-31.2b, P-19.2b, SU-22.2.
+
+Then the timing runs, on the named machine with nothing else running:
+
+MS-24.1, MS-24.2, MS-04.10, MS-02.6, MS-02.7, P-01.5, P-02.8, P-03.7, P-04.6,
+P-05.9, MS-10.3, P-06.4, P-09.11, P-10.13, P-11.5, P-12.5, P-13.9, P-14.6,
+P-16.11, P-17.9, P-20.3, P-20.6, P-21.2, P-21.3, P-22.8, P-23.3, P-24.5,
+P-25.5, P-26.5, P-04.8, MS-07.4, P-08.10, P-15.11, P-18.6; then the `b`
+pieces, each after its `a`: MS-09.2b, MS-09.3b, MS-10.1b, MS-10.2b, P-07.9b,
+P-09.9b, P-10.4b, P-10.12b, P-15.10b, P-16.10b, P-17.8b, P-20.1b, RC-01.8b,
+RC-03.9b, RC-04.17b, RC-05.6b, RC-06.7b, RC-07.16b, RC-08.12b, RC-09.7b,
+RC-10.7b, RC-11.7b, RC-12.7b, RC-15.5b, RC-16.6b, RC-17.6b, RC-18.10b,
+RC-20.15b, FT-04c.9b, FT-04d.8b, FT-05.17b, FT-06.17b, FT-07a.7b, FT-07b.9b,
+FT-07e.8b, FT-08.18b, FT-14.5b, FT-25.11b, FT-32.7b, ED-01.19b, ED-02.16b,
+ED-08.6b, ED-26.14b, FO-18.1b, ED-28.4b, ED-27.7b, RC-21.5b, SG-02.7b,
+FJ-16.1b, OC-17.2b, OC-17.3b, FO-07a.1b, FO-20.1b; then FJ-16.2, after
+FJ-16.1b; P-07.10 and P-19.3b, after MS-10's `b` pieces; P-19.4, then P-19.5;
+and MS-09.5b, after P-15's. MS-03.3 and MS-09.4b are the pinned machine's,
+once there is one (H-110).

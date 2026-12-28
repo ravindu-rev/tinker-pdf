@@ -568,7 +568,8 @@ it.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | FI-31.1 | build | 64-bit offsets in `ByteSource` and the parser, and wide cross-reference stream fields. | `crates/tinker-pdf-cos/src/source.rs`, `crates/tinker-pdf-cos/src/xref.rs`, `crates/tinker-pdf-cos/tests/large_files.rs` (new) | `large_files.rs` (new): a synthetic source with offsets past 4 GiB parses its cross-reference and objects. | P-05 |
-| FI-31.2 | build | Streaming paths that never hold the file: open, page lookup and rendering by ranges. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/large_files.rs` (new) | A generated 5 GiB file, produced lazily by a synthetic source and never held, opens and renders its last page within its MS-05 band on native targets. | FI-31.1, MS-05 |
+| FI-31.2a | build | Streaming paths that never hold the file: open, page lookup and rendering by ranges. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/large_files.rs` (new) | A generated 5 GiB file, produced lazily by a synthetic source and never held, opens and renders its last page on native targets; the source counts the bytes it is asked for, and they stay under the bound the test states. | FI-31.1 |
+| FI-31.2b | measure | The peak of that open and render, held. | `crates/tinker-pdf/tests/large_files.rs` (new) | The last page renders within its MS-05 band on native targets, recorded here. | FI-31.2a, MS-05 |
 | FI-31.3 | build | On wasm32, a file past the address space refused by a typed error. | `crates/tinker-pdf-cos/src/source.rs`, `docs/features/opening.md` | The wasm build's test returns the typed error and never panics. | FI-31.1 |
 
 ## FI-33 — XSL-FO input

@@ -284,7 +284,7 @@ FJ-18's coverage check counts it as open work, not as done.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | FJ-05.1 | test | Grammar-aware generation for the fuzz targets: syntax trees generated from the fuzzer's bytes and printed as source, shared by every script target. | `fuzz/src/script_gen.rs` (new), `fuzz/Cargo.toml` | A unit test: every generated program parses, and the generator reaches every statement and expression kind. | FJ-01.37, FJ-01.40, FJ-01.42, K-04 |
-| FJ-05.2 | test | Targets for the parser, the interpreter under its budgets, and `RegExp` patterns and inputs under its step budget. | `fuzz/fuzz_targets/script_parse.rs` (new), `fuzz/fuzz_targets/script_run.rs` (new), `fuzz/fuzz_targets/script_regexp.rs` (new), `fuzz/Cargo.toml`, `fuzz/README.md` | The three targets build and run clean in the fuzz check, their seeds replay clean in a local twenty-second `cargo fuzz run`, recorded here. | FJ-05.1 |
+| FJ-05.2 | test | Targets for the parser, the interpreter under its budgets, and `RegExp` patterns and inputs under its step budget. | `fuzz/fuzz_targets/script_parse.rs` (new), `fuzz/fuzz_targets/script_run.rs` (new), `fuzz/fuzz_targets/script_regexp.rs` (new), `fuzz/Cargo.toml`, `fuzz/README.md` | The three targets build and their seeds replay clean in the fuzz check. | FJ-05.1 |
 | FJ-05.3 | test | The FormCalc target AN-31 adds over the same generation joins this row's set. | `fuzz/fuzz_targets/formcalc.rs` (new) | The FormCalc target runs in the fuzz check beside the three script targets. | AN-31 |
 | FJ-05.4 | measure | Each new target run locally on Linux for 600 seconds (`cargo fuzz run <target> fuzz/corpus/<target> -- -max_total_time=600`), with its coverage recorded as K-04 records it. | `fuzz/coverage.tsv` (new) | Each local session runs its target to its budget and finds nothing, recorded here, and their coverage figures are committed. | FJ-05.2, FJ-05.3, MS-11 |
 
@@ -455,8 +455,9 @@ FJ-18's coverage check counts it as open work, not as done.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FJ-16.1 | measure | The cascade and appearance rows: a 500-field calculation cascade after one committed change and 500 field appearances regenerated, beside FJ-01.41's compile row, with bands in `baseline.json`. | `crates/tinker-pdf/benches/scripts.rs`, `crates/tinker-pdf/benches/baseline.json` | The three rows run in the benchmark set with their bands recorded. | MS-04, FJ-07, FJ-01.41 |
-| FJ-16.2 | ci | The three rows gated as calibrated targets in MS-02's paired comparison: the cascade at most 20 ms, the appearances at most 25 ms, the compile at most 5 ms. | `crates/tinker-pdf/benches/baseline.json` | MS-02's paired comparison, run locally, holds the three targets and fails a change that misses one, recorded here. | FJ-16.1, MS-02 |
+| FJ-16.1a | test | The cascade and appearance rows in the benchmark set, unmeasured: a 500-field calculation cascade after one committed change and 500 field appearances regenerated, beside FJ-01.41's compile row. | `crates/tinker-pdf/benches/scripts.rs`, `crates/tinker-pdf/benches/baseline.json` | `cargo xtask baseline` holds the three operations in the scripts group, the bench file and `baseline.json` agreeing. | MS-04, FJ-07, FJ-01.41 |
+| FJ-16.1b | measure | The three rows' bands in `baseline.json`. | `crates/tinker-pdf/benches/baseline.json` | The three rows run in the benchmark set with their bands recorded. | FJ-16.1a |
+| FJ-16.2 | ci | The three rows gated as calibrated targets in MS-02's paired comparison: the cascade at most 20 ms, the appearances at most 25 ms, the compile at most 5 ms. | `crates/tinker-pdf/benches/baseline.json` | MS-02's paired comparison, run locally, holds the three targets and fails a change that misses one, recorded here. | FJ-16.1b, MS-02 |
 
 ## FJ-17 — The script host across the C ABI and every binding
 

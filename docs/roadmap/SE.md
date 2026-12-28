@@ -19,7 +19,8 @@ reconstruction — each a typed report before it is a removal.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SE-01.2 | test | A corpus check: for each file `corpus/passwords.tsv` lists at R2 to R4, `/O` and `/U` computed from the file's own parameters and known password and compared with its bytes. | `crates/tinker-pdf/tests/legacy_encryption_census.rs` (new) | The check prints `RAN` and passes for every listed file in a local run over the fetched corpora, recorded here. | SE-01.1, MS-11 |
+| SE-01.2a | test | A corpus check: for each file `corpus/passwords.tsv` lists at R2 to R4, `/O` and `/U` computed from the file's own parameters and known password and compared with its bytes, its run over the corpora `#[ignore]`d. | `crates/tinker-pdf/tests/legacy_encryption_census.rs` (new) | The check passes on a file this engine writes at each revision and fails on its twin with one byte of `/U` changed. | SE-01.1 |
+| SE-01.2b | test | SE-01.2a's check run over the fetched corpora. | `crates/tinker-pdf/tests/legacy_encryption_census.rs` (new) | The check prints `RAN` and passes for every listed file in a local run over the fetched corpora, recorded here. | SE-01.2a, MS-11 |
 
 ## SE-02 — AES-256-GCM crypt filters
 

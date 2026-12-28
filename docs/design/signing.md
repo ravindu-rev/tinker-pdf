@@ -279,7 +279,7 @@ entropy seam and `Secret` above.
 6. **SG-01.7, SHA-3.** Exit: `rsa_sign.rs` `the_sha3_pairs_pass`, for both
    schemes.
 7. **SG-02's section**, by SG-02.1: ECDSA as above. Its exits are SG-02.2 to
-   SG-02.7's: field and scalar operation counts independent of operands,
+   SG-02.7b's: field and scalar operation counts independent of operands,
    RFC 6979 A.2.5 to A.2.7 reproduced byte for byte, CAVP's and Wycheproof's
    ECDSA vectors, and the four speed targets.
 8. **SG-03's section**, by SG-03.1: EdDSA. Its exits are SG-03.2 to SG-03.4's:

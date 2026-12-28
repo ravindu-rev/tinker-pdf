@@ -413,7 +413,8 @@ renders each moves, and how they are priced before H-15 chooses one.
   moves (RC-21.2).
 - Three mechanisms, each shadowed beside today's answer by a test-only
   implementation that decides nothing, and priced in one table (RC-21.3);
-  the one H-15 takes lands (RC-21.4) and a bench holds its price (RC-21.5).
+  the one H-15 takes lands (RC-21.4) and a bench holds its price (RC-21.5a,
+  RC-21.5b).
 
 ### Non-goals
 
@@ -636,10 +637,12 @@ holds a render with every shadow on to the render with none; and
    asserts equality; `a_tile_reads_only_the_bands_its_runs_meet` holds a
    tile's counted reads to the bands above; the probe re-run on the landed
    code rewrites the table.
-4. **RC-21.5: the price held.** Exit: MS-04's render group gains "a 300-dpi
-   page of abutting image strips in four bands", generated in the bench and
-   sized 20–300 ms; `cargo xtask baseline` holds the bench file and
-   `baseline.json` to one list; a local MS-02 paired run is green.
+4. **RC-21.5a: the price's operation.** Exit: MS-04's render group gains "a
+   300-dpi page of abutting image strips in four bands", generated in the
+   bench and sized for 20–300 ms; `cargo xtask baseline` holds the bench file
+   and `baseline.json` to one list.
+5. **RC-21.5b: the price held**, in the end phase. Exit: a local MS-02 paired
+   run is green.
 
 ### Risks
 
